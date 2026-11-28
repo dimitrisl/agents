@@ -776,6 +776,107 @@ describe('PlayerComponent — DM roll requests', () => {
       expect(TestBed.inject(RollToastService).activeRoll()?.message).toContain('Misty Step (Level 2)');
     });
 
+    it('previews and rolls duration/retaliation spells with dice (Fire Shield) and 2024 save wording (Wall of Fire)', () => {
+      const charState = TestBed.inject(CharacterStateService);
+      charState.activeCharacter.set({
+        ...HERO,
+        char_level: 9,
+        dnd_edition: '2024 Revision (5.5e)',
+        spell_save_dc: 15,
+      });
+      const spellRules = TestBed.inject(SpellRulesService);
+      const fireShield = analyzeSpell({
+        name: 'Fire Shield',
+        level: 4,
+        duration: '10 minutes',
+        description: 'The attacker takes 2d8 Fire damage from a warm shield or 2d8 Cold damage from a chill shield.',
+      });
+      const wall2024 = analyzeSpell({
+        name: 'Wall of Fire',
+        level: 4,
+        concentration: true,
+        duration: 'up to 1 minute',
+        description:
+          'Each creature within its area makes a Dexterity saving throw, taking 5d8 Fire damage on a failed save or half as much damage on a successful one.',
+        higherLevelSlot: 'The damage increases by 1d8 for each spell slot level above 4.',
+      });
+      jest.spyOn(spellRules, 'profileNow').mockImplementation((name) =>
+        name === 'Fire Shield' ? fireShield : wall2024
+      );
+      jest.spyOn(spellRules, 'profile').mockImplementation((name) =>
+        of(name === 'Fire Shield' ? fireShield : wall2024)
+      );
+
+      expect(component.spellCastPreview('Fire Shield', 4)).toBe('2d8');
+      expect(component.spellCastPreview('Wall of Fire', 5)).toBe('6d8');
+
+      component.onCastSpell({ spellName: 'Fire Shield', level: 4, isRitual: false });
+      const shieldRoll = TestBed.inject(RollToastService).activeRoll()!;
+      expect(shieldRoll.title).toContain('FIRE SHIELD · LEVEL 4');
+      expect(shieldRoll.rolls?.length).toBe(2);
+
+      const shieldReq = http.expectOne(
+        (r) => r.method === 'POST' && r.url.endsWith('/campaigns/Curse%20of%20Strahd/rolls')
+      );
+      shieldReq.flush({ roll: { id: 'r-fs', ...shieldReq.request.body, campaign_name: 'Curse of Strahd', sender_user_id: 'u1', created_at: '2026-11-12T10:06:00Z' } });
+
+      component.onCastSpell({ spellName: 'Wall of Fire', level: 5, isRitual: false });
+      const wallRoll = TestBed.inject(RollToastService).activeRoll()!;
+      expect(wallRoll.rolls?.length).toBe(6);
+      expect(wallRoll.damageParts?.[0]).toEqual(
+        expect.objectContaining({ label: 'Wall of Fire · fire', saveHalf: { dc: 'DC 15 DEX' } })
+      );
+
+      const wallReq = http.expectOne(
+        (r) => r.method === 'POST' && r.url.endsWith('/campaigns/Curse%20of%20Strahd/rolls')
+      );
+      wallReq.flush({ roll: { id: 'r-wof24', ...wallReq.request.body, campaign_name: 'Curse of Strahd', sender_user_id: 'u1', created_at: '2026-11-12T10:07:00Z' } });
+    });
+
+    it('previews and rolls 2014 Absorb Elements and Fire Shield on cast/upcast', () => {
+      const charState = TestBed.inject(CharacterStateService);
+      charState.activeCharacter.set({
+        ...HERO,
+        char_level: 8,
+        dnd_edition: '2014 Edition',
+      });
+      const spellRules = TestBed.inject(SpellRulesService);
+      const absorb2014 = analyzeSpell({
+        name: 'Absorb Elements',
+        level: '1',
+        duration: '1 round',
+        description:
+          'Also, the first time you hit with a melee attack on your next turn, the target takes an extra 1d6 damage of the triggering type.',
+        higherLevelSlot:
+          'When you cast this spell using a spell slot of 2nd level or higher, the extra damage increases by 1d6 for each slot level above 1st.',
+      });
+      const shield2014 = analyzeSpell({
+        name: 'Fire Shield',
+        level: '4',
+        duration: '10 minutes',
+        description: 'The attacker takes 2d8 fire damage from a warm shield, or 2d8 cold damage from a chill shield.',
+      });
+      jest.spyOn(spellRules, 'profileNow').mockImplementation((name) =>
+        name === 'Absorb Elements' ? absorb2014 : shield2014
+      );
+      jest.spyOn(spellRules, 'profile').mockImplementation((name) =>
+        of(name === 'Absorb Elements' ? absorb2014 : shield2014)
+      );
+
+      expect(component.spellCastPreview('Absorb Elements', 2)).toBe('2d6');
+      expect(component.spellCastPreview('Fire Shield', 4)).toBe('2d8');
+
+      component.onCastSpell({ spellName: 'Absorb Elements', level: 3, isRitual: false });
+      const absorbRoll = TestBed.inject(RollToastService).activeRoll()!;
+      expect(absorbRoll.title).toContain('ABSORB ELEMENTS · LEVEL 3');
+      expect(absorbRoll.rolls?.length).toBe(3);
+
+      const absorbReq = http.expectOne(
+        (r) => r.method === 'POST' && r.url.endsWith('/campaigns/Curse%20of%20Strahd/rolls')
+      );
+      absorbReq.flush({ roll: { id: 'r-ae14', ...absorbReq.request.body, campaign_name: 'Curse of Strahd', sender_user_id: 'u1', created_at: '2026-11-12T10:08:00Z' } });
+    });
+
     it('updates HP and equipment immutably in a single save on onConsumePotion', () => {
       const charState = TestBed.inject(CharacterStateService);
       const potion = { name: 'Potion of Healing', quantity: 2, equipped: false };

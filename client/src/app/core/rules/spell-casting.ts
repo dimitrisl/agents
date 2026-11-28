@@ -37,6 +37,8 @@ export interface SpellCastProfile {
   instancesPerSlotLevel: number;
   /** Extra dice per slot level above the base, e.g. "1d6". */
   perSlotLevel: string | null;
+  /** Number of extra slot levels needed per `perSlotLevel` bump (defaults to 1; 2 for 2014 Spiritual Weapon / Flame Blade). */
+  perSlotStep?: number;
   /** "fire", "radiant"… for damage; null for healing or "type you chose". */
   damageType: string | null;
   healing: boolean;
@@ -45,8 +47,8 @@ export interface SpellCastProfile {
   spellAttack: boolean;
   save: { ability: SaveAbility; halfOnSuccess: boolean } | null;
   /**
-   * The dice land when the spell is cast. False for effects that deal damage
-   * later (Fire Shield's retaliation), which must not be rolled on casting.
+   * True whenever the spell specifies dice to display in Cast/Upcast previews
+   * and roll automatically when cast (including delayed, buff, and smite effects).
    */
   rollsOnCast: boolean;
   /** Casting it starts concentration (and ends any other: only one at a time). */
@@ -66,6 +68,153 @@ const ABILITIES: Record<string, SaveAbility> = {
 
 const WORD_NUMBERS: Record<string, number> = { one: 1, two: 2, three: 3, four: 4, five: 5 };
 
+const DAMAGE_TYPES = new Set([
+  'acid',
+  'bludgeoning',
+  'cold',
+  'fire',
+  'force',
+  'lightning',
+  'necrotic',
+  'piercing',
+  'poison',
+  'psychic',
+  'radiant',
+  'slashing',
+  'thunder',
+]);
+
+const DAMAGE_MODIFIER_WORDS = new Set([...DAMAGE_TYPES, 'extra', 'initial', 'bonus', 'additional', 'or']);
+
+const DAMAGE_TAIL_ALTS = Array.from(DAMAGE_MODIFIER_WORDS).join('|');
+const DAMAGE_TYPE_ALTS = Array.from(DAMAGE_TYPES).join('|');
+const EXPLICIT_DAMAGE_RE = new RegExp(
+  `\\b(\\d+d\\d+)\\b(?:\\s*\\+\\s*(\\d+))?((?:(?:,\\s*|\\s+)(?:${DAMAGE_TAIL_ALTS}))*)\\s+(?:damage\\b|of the type you chose\\b)`,
+  'g'
+);
+const EQUAL_DAMAGE_RE = /\bdamage\s+(?:equal\s+to|is)\s+(\d+d\d+)\b(?:\s*\+\s*(\d+))?/g;
+const ADJACENT_DAMAGE_TAIL_RE = new RegExp(`(?:^|[^a-z,])((?:(?:${DAMAGE_TAIL_ALTS})(?:,\\s*|\\s+))+)$`);
+const PRIOR_DAMAGE_TYPE_RE = new RegExp(`\\b(${DAMAGE_TYPE_ALTS})\\s+damage\\s+equal\\s+to\\b`, 'g');
+const PARAGRAPH_MISHAP_RE = /\bmishap\b|\benduring that stress\b/;
+const SENTENCE_MISHAP_RE =
+  /expels you|\boccupied\s+by\b|\byou (?:and [^.;]{0,40})?(?:each )?take\s+(?:\d+d\d+|(?:[a-z]+\s+)?damage)\b/;
+const HEALING_PRIMARY_RE =
+  /\b(?:regains?|restores?|gains?)\b(?:(?!\bdamage\b)[^.;])*\b(\d+d\d+)\b(?:\s*\+\s*(\d+))?(?:(?!\bdamage\b)[^.;])*\b(?:temporary\s+)?hit points\b/;
+const HEALING_EQUAL_RE =
+  /\b(?:regains?|restores?|gains?)\b(?:(?!\bdamage\b)[^.;])*\bhit points\s+equal\s+to\s+(\d+d\d+)\b(?:\s*\+\s*(\d+))?/;
+const HEALING_INCREASE_RE =
+  /\bhit points?\s+(?:maximum\s+)?(?:also\s+)?increases?\s+by\s+(\d+d\d+)\b(?:\s*\+\s*(\d+))?/;
+const HP_POOL_RE = /\broll\s+(\d+d\d+)\s*;\s*the total is how many hit points\b/;
+
+interface ParsedSpellDice {
+  dice: string;
+  flatBonus: number;
+  damageType: string | null;
+  healing: boolean;
+}
+
+function resolveSingleDamageType(raw: string): string | null {
+  if (!raw || /,|\bor\b/.test(raw)) return null;
+  const matchedTypes = raw
+    .trim()
+    .split(/\s+/)
+    .filter((token) => DAMAGE_TYPES.has(token));
+  return matchedTypes.length === 1 ? matchedTypes[0] : null;
+}
+
+function isSelfMishapContext(text: string, matchStart: number, matchEnd: number): boolean {
+  const windowStart = Math.max(0, matchStart - 200);
+  const paraBreak = text.lastIndexOf('\n\n', matchStart);
+  const paraStart = paraBreak >= windowStart ? paraBreak + 2 : windowStart;
+  if (PARAGRAPH_MISHAP_RE.test(text.slice(paraStart, matchEnd))) return true;
+
+  const dotBreak = text.lastIndexOf('.', matchStart);
+  const sentenceStart = dotBreak >= windowStart ? dotBreak + 1 : windowStart;
+  return SENTENCE_MISHAP_RE.test(text.slice(sentenceStart, matchEnd));
+}
+
+/**
+ * Extracts explicit spell combat/effect dice (damage, healing/HP boost, or HP threshold pools),
+ * ignoring table rolls ("roll 1d8 to determine"), durations ("1d4 x 10 minutes"), turn counts
+ * ("1d4 + 1 turns"), enemy penalties ("subtracts 1d8 from"), and mishap/stress self-damage
+ * (Meld into Stone, Teleport, Dimension Door, Wish, Contact Other Plane).
+ */
+function extractSpellDice(text: string): ParsedSpellDice | null {
+  const damageCandidates: Array<ParsedSpellDice & { index: number }> = [];
+
+  for (const match of text.matchAll(EXPLICIT_DAMAGE_RE)) {
+    const idx = match.index ?? 0;
+    if (isSelfMishapContext(text, idx, idx + match[0].length)) continue;
+    damageCandidates.push({
+      index: idx,
+      dice: match[1],
+      flatBonus: match[2] ? Number(match[2]) : 0,
+      damageType: resolveSingleDamageType(match[3] || ''),
+      healing: false,
+    });
+  }
+
+  for (const match of text.matchAll(EQUAL_DAMAGE_RE)) {
+    const idx = match.index ?? 0;
+    if (isSelfMishapContext(text, idx, idx + match[0].length)) continue;
+    const beforeSlice = text.slice(Math.max(0, idx - 80), idx);
+    const adjacentMatch = ADJACENT_DAMAGE_TAIL_RE.exec(beforeSlice);
+    let damageType: string | null = null;
+    if (adjacentMatch) {
+      damageType = resolveSingleDamageType(adjacentMatch[1]);
+    } else {
+      const prior = text.slice(Math.max(0, idx - 220), idx);
+      const priorMatches = Array.from(prior.matchAll(PRIOR_DAMAGE_TYPE_RE));
+      if (priorMatches.length) damageType = priorMatches[priorMatches.length - 1][1];
+    }
+    damageCandidates.push({
+      index: idx,
+      dice: match[1],
+      flatBonus: match[2] ? Number(match[2]) : 0,
+      damageType,
+      healing: false,
+    });
+  }
+
+  damageCandidates.sort((a, b) => a.index - b.index);
+  const firstDamage = damageCandidates[0] ?? null;
+
+  const healingMatch =
+    HEALING_PRIMARY_RE.exec(text) || HEALING_EQUAL_RE.exec(text) || HEALING_INCREASE_RE.exec(text);
+  const hpPoolMatch = HP_POOL_RE.exec(text);
+
+  // Pick whichever effect clause appears first in the rules text (e.g., 2024 Conjure Celestial
+  // describes Healing Light 4d12 before Searing Light 6d12).
+  if (healingMatch && (!firstDamage || healingMatch.index < firstDamage.index)) {
+    return {
+      dice: healingMatch[1],
+      flatBonus: healingMatch[2] ? Number(healingMatch[2]) : 0,
+      damageType: null,
+      healing: true,
+    };
+  }
+
+  if (firstDamage && (!hpPoolMatch || firstDamage.index < hpPoolMatch.index)) {
+    return {
+      dice: firstDamage.dice,
+      flatBonus: firstDamage.flatBonus,
+      damageType: firstDamage.damageType,
+      healing: false,
+    };
+  }
+
+  if (hpPoolMatch) {
+    return {
+      dice: hpPoolMatch[1],
+      flatBonus: 0,
+      damageType: null,
+      healing: false,
+    };
+  }
+
+  return null;
+}
+
 /** The imported texts contain OCR slips: "ld8" for 1d8, "lO-foot". */
 function cleanText(text: string | null | undefined): string {
   return (text || '')
@@ -79,33 +228,40 @@ export function analyzeSpell(spell: SpellRulesText): SpellCastProfile {
   const higher = cleanText(spell.higherLevelSlot === 'None' ? '' : spell.higherLevelSlot);
   const baseLevel = Number(spell.level) || 0;
 
-  const diceMatch = /\b(\d+d\d+)\b(?:\s*\+\s*(\d+))?\s*([a-z]+)?\s*(damage)?/.exec(text);
-  const healing =
-    /regains?\b[^.]*\b\d+d\d+|\b\d+d\d+\b[^.]*hit points/.test(text) && !/damage/.test(text.slice(0, 200));
-  const typeWord = diceMatch?.[3];
-  const damageType = diceMatch && !healing && diceMatch[4] && typeWord && typeWord !== 'damage' ? typeWord : null;
+  const parsedDice = extractSpellDice(text);
+  const dice = parsedDice?.dice ?? null;
+  const healing = parsedDice?.healing ?? false;
 
-  const perSlot = /increases? by (\d+d\d+)/.exec(higher);
-  const save = /(?:make|succeed on) an? (strength|dexterity|constitution|intelligence|wisdom|charisma) saving throw/.exec(
-    text
-  );
+  const perSlot =
+    baseLevel > 0 && dice ? /(?:inc(?:rea|ea)ses?[^.]*?\bby|roll an additional)\s+(\d+d\d+)/.exec(higher) : null;
+  const save =
+    /(?:makes?|succeeds? on) an?(?: dc \d+)? (strength|dexterity|constitution|intelligence|wisdom|charisma) sav(?:ing throw|e\b)/.exec(
+      text
+    );
   const darts = /creates? (\w+) glowing darts/.exec(text);
   const spellAttack = /spell attack/.test(text);
-  const instantaneous = /instantaneous/i.test(spell.duration || '');
 
   return {
     baseLevel,
-    dice: diceMatch ? diceMatch[1] : null,
-    flatBonus: diceMatch?.[2] ? Number(diceMatch[2]) : 0,
+    dice,
+    flatBonus: parsedDice?.flatBonus ?? 0,
     instances: darts ? WORD_NUMBERS[darts[1]] ?? (Number(darts[1]) || 1) : 1,
     instancesPerSlotLevel: darts && /one more dart/.test(higher) ? 1 : 0,
     perSlotLevel: perSlot ? perSlot[1] : null,
-    damageType,
+    perSlotStep: perSlot && /for every two slot levels/.test(higher) ? 2 : 1,
+    damageType: parsedDice?.damageType ?? null,
     healing,
     addsAbilityModifier: healing && /spellcasting ability modifier/.test(text),
     spellAttack,
-    save: save ? { ability: ABILITIES[save[1]], halfOnSuccess: /half as much damage/.test(text) } : null,
-    rollsOnCast: spellAttack || !!save || healing || instantaneous,
+    // Healing rolls must never receive a half-damage save toggle (e.g. 2024 Conjure Celestial).
+    save:
+      !healing && save
+        ? {
+            ability: ABILITIES[save[1]],
+            halfOnSuccess: /half as much|takes?\s+half(?: the initial)? damage|half damage on/.test(text),
+          }
+        : null,
+    rollsOnCast: Boolean(dice),
     concentration:
       String(spell.concentration).toLowerCase() === 'true' || /concentration/i.test(spell.duration || ''),
     ritual: spell.ritual === true || String(spell.ritual).toLowerCase() === 'true',
@@ -132,10 +288,12 @@ export function diceForCast(profile: SpellCastProfile, slotLevel: number, charac
   if (profile.baseLevel === 0) diceCount *= cantripDiceMultiplier(characterLevel);
 
   let extra = '';
-  if (extraLevels && profile.perSlotLevel) {
+  const step = profile.perSlotStep && profile.perSlotStep > 1 ? profile.perSlotStep : 1;
+  const scaledSteps = Math.floor(extraLevels / step);
+  if (scaledSteps > 0 && profile.perSlotLevel) {
     const [perCount, perSides] = profile.perSlotLevel.split('d').map(Number);
-    if (perSides === sides) diceCount += perCount * extraLevels;
-    else extra = ` + ${perCount * extraLevels}d${perSides}`;
+    if (perSides === sides) diceCount += perCount * scaledSteps;
+    else extra = ` + ${perCount * scaledSteps}d${perSides}`;
   }
 
   const flat = profile.flatBonus * instances;
