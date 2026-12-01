@@ -418,6 +418,114 @@ class ClassEntry(BaseModel):
     subclass: Optional[str] = None
 
 
+def _safe_int(v: Any, default: int) -> int:
+    if v is None or isinstance(v, bool):
+        return default
+    try:
+        return int(v)
+    except (ValueError, TypeError):
+        return default
+
+
+def _normalize_stat_block_dict(v: Any) -> Any:
+    if isinstance(v, dict):
+        upper_map = {str(k).upper(): val for k, val in v.items() if val is not None}
+        return {
+            k: max(1, min(30, _safe_int(upper_map.get(k), 10)))
+            for k in ("STR", "DEX", "CON", "INT", "WIS", "CHA")
+        }
+    return v
+
+
+class CompanionAttackSchema(BaseModel):
+    name: str = "Strike"
+    kind: Literal["attack", "save", "utility"] = "attack"
+    attack_bonus: int = 0
+    damage: str = "1d4"
+    damage_type: str = "bludgeoning"
+    notes: Optional[str] = ""
+
+    @field_validator("attack_bonus", mode="before")
+    @classmethod
+    def coerce_attack_bonus(cls, v: Any) -> int:
+        if v is None or isinstance(v, bool):
+            return 0
+        try:
+            return int(str(v).strip().lstrip("+"))
+        except (ValueError, TypeError):
+            return 0
+
+
+class CompanionSchema(BaseModel):
+    id: str = Field(default_factory=lambda: str(uuid.uuid4()))
+    name: str = "Companion"
+    kind: Literal[
+        "beast_form",
+        "familiar",
+        "primal_companion",
+        "steel_defender",
+        "eldritch_cannon",
+        "drake_companion",
+        "steed",
+        "summon",
+        "custom",
+    ] = "custom"
+    template_id: Optional[str] = None
+    auto_scale: bool = False
+    creature_type: str = "Beast"
+    size: str = "Medium"
+    cr: Optional[str] = None
+    ac: int = Field(default=12, ge=1, le=35)
+    hp_current: int = Field(default=10, ge=0)
+    hp_max: int = Field(default=10, ge=1)
+    hp_temp: int = Field(default=0, ge=0)
+    speed: str = "30 ft."
+    stats: StatBlock = Field(default_factory=StatBlock)
+    saving_throws: List[str] = Field(default_factory=list)
+    senses: List[str] = Field(default_factory=list)
+    attacks: List[CompanionAttackSchema] = Field(default_factory=list)
+    traits: List[FeatureTrait] = Field(default_factory=list)
+    is_active: bool = True
+    notes: Optional[str] = ""
+
+    @field_validator("stats", mode="before")
+    @classmethod
+    def normalize_stats(cls, v: Any) -> Any:
+        return _normalize_stat_block_dict(v)
+
+    @field_validator("hp_current", mode="before")
+    @classmethod
+    def clamp_hp_current(cls, v: Any) -> int:
+        return max(0, _safe_int(v, 0))
+
+    @field_validator("hp_max", mode="before")
+    @classmethod
+    def clamp_hp_max(cls, v: Any) -> int:
+        return max(1, _safe_int(v, 1))
+
+
+class WildShapeStateSchema(BaseModel):
+    active: bool = False
+    beast_id: Optional[str] = None
+    beast_name: str = ""
+    cr: Optional[str] = None
+    beast_ac: int = Field(default=10, ge=1, le=35)
+    beast_hp_current: int = Field(default=1, ge=0)
+    beast_hp_max: int = Field(default=1, ge=1)
+    beast_speed: str = "30 ft."
+    beast_stats: StatBlock = Field(default_factory=StatBlock)
+    beast_senses: List[str] = Field(default_factory=list)
+    attacks: List[CompanionAttackSchema] = Field(default_factory=list)
+    traits: List[FeatureTrait] = Field(default_factory=list)
+    temp_hp_granted: int = Field(default=0, ge=0)
+    edition_mode: Literal["2014", "2024"] = "2014"
+
+    @field_validator("beast_stats", mode="before")
+    @classmethod
+    def normalize_beast_stats(cls, v: Any) -> Any:
+        return _normalize_stat_block_dict(v)
+
+
 class CharacterSchema(BaseModel):
     char_id: Optional[str] = None
     owner_id: Optional[str] = None
@@ -509,6 +617,8 @@ class CharacterSchema(BaseModel):
     dm_hp_bonus_applied: Optional[int] = 0
     currency: CurrencySchema = Field(default_factory=CurrencySchema)
     class_resources: List[ClassResourceSchema] = Field(default_factory=list)
+    companions: List[CompanionSchema] = Field(default_factory=list, max_length=50)
+    wild_shape: Optional[WildShapeStateSchema] = None
     total_weight_lb: float = 0.0
     carrying_capacity_lb: float = 150.0
     encumbrance_status: str = "unencumbered"
@@ -575,6 +685,13 @@ class CharacterSchema(BaseModel):
     @field_validator("class_resources", mode="before")
     @classmethod
     def normalize_class_resources(cls, v: Any) -> List[Any]:
+        if not isinstance(v, list):
+            return []
+        return v
+
+    @field_validator("companions", mode="before")
+    @classmethod
+    def normalize_companions(cls, v: Any) -> List[Any]:
         if not isinstance(v, list):
             return []
         return v

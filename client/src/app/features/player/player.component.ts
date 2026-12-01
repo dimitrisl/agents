@@ -33,7 +33,7 @@ import { ActiveRollEvent, RollToastService, SheetRollCategory } from '../../core
 import { WebSocketService, WsMessage } from '../../core/services/websocket.service';
 import { WakeLockService } from '../../core/services/wake-lock.service';
 import { HapticsService } from '../../core/services/haptics.service';
-import { CharacterSchema, EquipmentItem } from '../../core/models/character.model';
+import { CharacterSchema, Companion, EquipmentItem } from '../../core/models/character.model';
 import {
   CampaignMessages,
   CampaignRollLog,
@@ -52,13 +52,16 @@ import {
 import {
   ALL_SKILLS,
   AUTO_FAIL_STR_DEX_CONDITIONS,
+  BeastPreset,
   SkillDefinition,
   abilityCheckModifier,
   abilityModifier,
   abilityModifierOf,
   adjustedHp,
+  applyWildShapeDamage,
   availableHitDice,
   availableHitDieOptions,
+  classLevelFor,
   conModifier,
   DamageMitigationMode,
   describeDmModifiers,
@@ -288,6 +291,13 @@ export class PlayerComponent implements OnInit, OnDestroy, AfterViewChecked {
   isImporting = signal(false);
   importError = signal<string | null>(null);
   importWarnings = signal<string[]>([]);
+  wildShapeBeasts = signal<BeastPreset[]>([]);
+  bestiaryCreatures = signal<BeastPreset[]>([]);
+  beastsLoading = signal(false);
+  bestiaryLoading = signal(false);
+  exportingPdfKey = signal<string | null>(null);
+  private wildShapeReqSeq = 0;
+  private bestiaryReqSeq = 0;
   editDraftChar: CharacterSchema | null = null;
   isValidating = false;
   isAutoFixing = false;
@@ -615,6 +625,44 @@ export class PlayerComponent implements OnInit, OnDestroy, AfterViewChecked {
     const activeHeroKey = computed(() => {
       const char = this.charState.activeCharacter();
       return char ? (char.char_id || char.char_name) : null;
+    });
+    const wildShapeCacheKey = computed(() => {
+      const char = this.charState.activeCharacter();
+      const ed = char ? (is2024Edition(char) ? '2024' : '2014') : this.charState.dndEdition();
+      const druidEntry = (char?.classes || []).find(
+        (c) => (c.class_name || '').toLowerCase() === 'druid'
+      );
+      const druidLvl = classLevelFor(char, 'druid');
+      const sub = druidEntry
+        ? druidEntry.subclass || ''
+        : (char?.char_class || '').toLowerCase() === 'druid'
+          ? char?.subclass || ''
+          : '';
+      return `${char?.char_id || ''}|${ed}|${druidLvl}|${sub}`;
+    });
+    const bestiaryCacheKey = computed(() => {
+      const char = this.charState.activeCharacter();
+      return char ? (is2024Edition(char) ? '2024' : '2014') : this.charState.dndEdition();
+    });
+    let prevWildShapeCacheKey: string | undefined;
+    effect(() => {
+      const nextKey = wildShapeCacheKey();
+      if (prevWildShapeCacheKey !== undefined && nextKey !== prevWildShapeCacheKey) {
+        this.wildShapeReqSeq++;
+        this.beastsLoading.set(false);
+        this.wildShapeBeasts.set([]);
+      }
+      prevWildShapeCacheKey = nextKey;
+    });
+    let prevBestiaryCacheKey: string | undefined;
+    effect(() => {
+      const nextKey = bestiaryCacheKey();
+      if (prevBestiaryCacheKey !== undefined && nextKey !== prevBestiaryCacheKey) {
+        this.bestiaryReqSeq++;
+        this.bestiaryLoading.set(false);
+        this.bestiaryCreatures.set([]);
+      }
+      prevBestiaryCacheKey = nextKey;
     });
     let prevCharKey: string | null | undefined;
     effect(() => {
@@ -1147,6 +1195,12 @@ export class PlayerComponent implements OnInit, OnDestroy, AfterViewChecked {
     if (Array.isArray(payload.class_resources)) {
       target.class_resources = payload.class_resources.map((r: any) => ({ ...r }));
     }
+    if (Array.isArray(payload.companions)) {
+      target.companions = JSON.parse(JSON.stringify(payload.companions));
+    }
+    if (payload.wild_shape !== undefined) {
+      target.wild_shape = payload.wild_shape ? JSON.parse(JSON.stringify(payload.wild_shape)) : null;
+    }
     if (typeof payload.total_weight_lb === 'number') {
       target.total_weight_lb = payload.total_weight_lb;
     }
@@ -1614,6 +1668,18 @@ export class PlayerComponent implements OnInit, OnDestroy, AfterViewChecked {
       class_resources: updated.class_resources
         ? updated.class_resources.map((r) => ({ ...r, current: r.max }))
         : updated.class_resources,
+      wild_shape: updated.wild_shape?.active
+        ? {
+            ...updated.wild_shape,
+            active: false,
+            beast_hp_current: updated.wild_shape.beast_hp_max,
+          }
+        : updated.wild_shape,
+      companions: updated.companions
+        ? updated.companions.map((c) =>
+            c.is_active ? { ...c, hp_current: c.hp_max, hp_temp: 0 } : c
+          )
+        : updated.companions,
     };
     this.charState.activeCharacter.set(updated);
     this.saveCurrentChar();
@@ -2819,6 +2885,9 @@ export class PlayerComponent implements OnInit, OnDestroy, AfterViewChecked {
     const success = this.charState.selectCharacter(charId);
     if (!success) {
       this.rollToast.showMessage('⚠️ EDITION MISMATCH', 'You can only select characters matching the active edition mode!');
+    } else {
+      this.wildShapeBeasts.set([]);
+      this.bestiaryCreatures.set([]);
     }
   }
 
@@ -3284,6 +3353,28 @@ export class PlayerComponent implements OnInit, OnDestroy, AfterViewChecked {
     const char = this.charState.activeCharacter();
     if (!char || amount <= 0) return;
     this.haptics.damageTaken();
+
+    if (char.wild_shape?.active) {
+      const wsResult = applyWildShapeDamage(char, amount);
+      this.charState.activeCharacter.set(wsResult.char);
+      this.enqueueDebouncedSave(wsResult.char);
+      if (wsResult.reverted) {
+        const heroHpAfter = wsResult.char.hp_current ?? wsResult.char.hp_max;
+        const msg =
+          wsResult.excessCarriedOver > 0
+            ? `Beast form dropped to 0 HP — ${wsResult.excessCarriedOver} excess damage carried over to hero.`
+            : heroHpAfter <= 0
+              ? 'Returned to normal form at 0 HP.'
+              : 'Beast form dropped to 0 HP — reverted to normal form.';
+        this.rollToast.showMessage('🐻 WILD SHAPE REVERTED', msg);
+      }
+      if (char.concentrating_on && amount > 0) {
+        const dc = Math.max(10, Math.floor(amount / 2));
+        this.concentrationDc.set(dc);
+        this.showConcentrationPrompt.set(true);
+      }
+      return;
+    }
 
     const currentTemp = char.hp_temp || 0;
     let remainingDamage = amount;
@@ -4163,9 +4254,47 @@ export class PlayerComponent implements OnInit, OnDestroy, AfterViewChecked {
   onExportPdf() {
     const char = this.charState.activeCharacter();
     if (!char || !char.char_id) return;
-    this.rollToast.showMessage('📄 EXPORTING PDF', 'Generating your character sheet...');
-    this.http.post(`${environment.apiBaseUrl}/characters/${char.char_id}/export-pdf`, {}, { responseType: 'blob' })
-      .pipe(takeUntilDestroyed(this.destroyRef))
+    this.openPdfFromEndpoint(
+      `${environment.apiBaseUrl}/characters/${char.char_id}/export-pdf`,
+      'Generating your character sheet...'
+    );
+  }
+
+  onExportCompanionPdf(comp: Companion) {
+    const char = this.charState.activeCharacter();
+    if (!char || !char.char_id || !comp?.id || this.exportingPdfKey()) return;
+    this.openPdfFromEndpoint(
+      `${environment.apiBaseUrl}/characters/${char.char_id}/companions/${encodeURIComponent(comp.id)}/export-pdf`,
+      `Generating printable sheet for ${comp.name}...`,
+      `companion:${comp.id}`
+    );
+  }
+
+  onExportWildShapePdf() {
+    const char = this.charState.activeCharacter();
+    if (!char || !char.char_id || !char.wild_shape?.active || this.exportingPdfKey()) return;
+    this.openPdfFromEndpoint(
+      `${environment.apiBaseUrl}/characters/${char.char_id}/wild-shape/export-pdf`,
+      `Generating printable sheet for ${char.wild_shape.beast_name}...`,
+      'wild-shape'
+    );
+  }
+
+  private openPdfFromEndpoint(urlPath: string, toastText: string, exportingKey?: string) {
+    if (exportingKey) {
+      this.exportingPdfKey.set(exportingKey);
+    }
+    this.rollToast.showMessage('📄 EXPORTING PDF', toastText);
+    this.http
+      .post(urlPath, {}, { responseType: 'blob' })
+      .pipe(
+        takeUntilDestroyed(this.destroyRef),
+        finalize(() => {
+          if (exportingKey && this.exportingPdfKey() === exportingKey) {
+            this.exportingPdfKey.set(null);
+          }
+        })
+      )
       .subscribe({
         next: (blob) => {
           this.closePdfPreview();
@@ -4173,7 +4302,124 @@ export class PlayerComponent implements OnInit, OnDestroy, AfterViewChecked {
           this.pdfPreviewBlobUrl = url;
           this.pdfPreviewUrl = url;
         },
-        error: () => this.rollToast.showMessage('⚠️ EXPORT FAILED', 'Failed to generate character sheet.')
+        error: () =>
+          this.rollToast.showMessage('⚠️ EXPORT FAILED', 'Failed to generate printable sheet.'),
+      });
+  }
+
+  onCompanionCharPatch(patch: Partial<CharacterSchema>) {
+    const char = this.charState.activeCharacter();
+    if (!char) return;
+    const next: CharacterSchema = { ...char, ...patch };
+    this.charState.activeCharacter.set(next);
+    this.charState.upsertCharacter(next);
+    this.saveCurrentChar();
+  }
+
+  onCompanionCharPatchDebounced(patch: Partial<CharacterSchema>) {
+    const char = this.charState.activeCharacter();
+    if (!char) return;
+    const next: CharacterSchema = { ...char, ...patch };
+    this.charState.activeCharacter.set(next);
+    this.charState.upsertCharacter(next);
+    this.enqueueDebouncedSave(next);
+  }
+
+  async onDeleteCompanion(comp: Companion): Promise<void> {
+    const char = this.charState.activeCharacter();
+    if (!char || !comp) return;
+    const targetCharId = char.char_id;
+    const confirmed = await this.confirmDialog.ask({
+      title: `Remove ${comp.name}?`,
+      message: `Remove "${comp.name}" from ${char.char_name}'s companions list?`,
+      confirmLabel: 'Remove Companion',
+      tone: 'danger',
+    });
+    if (!confirmed) return;
+    const latest = this.charState.activeCharacter();
+    if (!latest || latest.char_id !== targetCharId) return;
+    const remaining = (latest.companions || []).filter((c) => c.id !== comp.id);
+    this.onCompanionCharPatch({ companions: remaining });
+  }
+
+  loadWildShapeBeasts() {
+    const char = this.charState.activeCharacter();
+    if (!char) return;
+    const edition = is2024Edition(char) ? '2024' : '2014';
+    const druidEntry = (char.classes || []).find(
+      (c) => (c.class_name || '').toLowerCase() === 'druid'
+    );
+    const druidLvl = Math.max(1, classLevelFor(char, 'druid') || char.char_level || 2);
+    const subclass = druidEntry
+      ? druidEntry.subclass || ''
+      : (char.char_class || '').toLowerCase() === 'druid'
+        ? char.subclass || ''
+        : '';
+    const seq = ++this.wildShapeReqSeq;
+    this.beastsLoading.set(true);
+    this.http
+      .get<BeastPreset[]>(`${environment.apiBaseUrl}/rules/wild-shape/beasts`, {
+        params: {
+          edition,
+          druid_level: String(druidLvl),
+          ...(subclass ? { subclass } : {}),
+        },
+      })
+      .pipe(
+        finalize(() => {
+          if (seq === this.wildShapeReqSeq) {
+            this.beastsLoading.set(false);
+          }
+        }),
+        takeUntilDestroyed(this.destroyRef)
+      )
+      .subscribe({
+        next: (beasts) => {
+          if (seq === this.wildShapeReqSeq) {
+            this.wildShapeBeasts.set(beasts || []);
+          }
+        },
+        error: () => {
+          if (seq === this.wildShapeReqSeq) {
+            this.rollToast.showMessage('⚠️ LOAD FAILED', 'Could not load eligible Wild Shape beasts.');
+          }
+        },
+      });
+  }
+
+  loadBestiaryCreatures() {
+    const char = this.charState.activeCharacter();
+    const edition = char && is2024Edition(char) ? '2024' : '2014';
+    const seq = ++this.bestiaryReqSeq;
+    this.bestiaryLoading.set(true);
+    this.http
+      .get<BeastPreset[]>(`${environment.apiBaseUrl}/bestiary`, {
+        params: {
+          edition,
+          include_official: 'true',
+          include_mine: 'false',
+          include_community: 'false',
+        },
+      })
+      .pipe(
+        finalize(() => {
+          if (seq === this.bestiaryReqSeq) {
+            this.bestiaryLoading.set(false);
+          }
+        }),
+        takeUntilDestroyed(this.destroyRef)
+      )
+      .subscribe({
+        next: (creatures) => {
+          if (seq === this.bestiaryReqSeq) {
+            this.bestiaryCreatures.set(creatures || []);
+          }
+        },
+        error: () => {
+          if (seq === this.bestiaryReqSeq) {
+            this.rollToast.showMessage('⚠️ LOAD FAILED', 'Could not load SRD Bestiary creatures.');
+          }
+        },
       });
   }
 

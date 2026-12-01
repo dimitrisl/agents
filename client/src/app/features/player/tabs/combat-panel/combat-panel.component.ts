@@ -18,6 +18,8 @@ import { FormsModule } from '@angular/forms';
 import {
   CharacterSchema,
   ClassResource,
+  Companion,
+  CompanionAttack,
   EquipmentItem,
   FeatureTrait,
   Weapon,
@@ -42,6 +44,10 @@ import {
 } from '../../../../shared/ui';
 import { CombatDicePanelComponent } from './combat-dice-panel/combat-dice-panel.component';
 import {
+  CompanionPanelComponent,
+  CompanionRollRequest,
+} from '../companion-panel/companion-panel.component';
+import {
   calculateWeaponBreakdown,
   extractMagicBonus,
   getBracersOfArcheryBonus,
@@ -50,6 +56,7 @@ import {
 } from '../../../../core/rules/weapon-calc';
 import {
   abilityModifier,
+  BeastPreset,
   catalogDefaultSaveBonus,
   classifyUtilityConsumable,
   classifyWeaponAmmo,
@@ -100,6 +107,7 @@ const EMPTY_PROFILE: CombatProfile = {
     ForgeModalComponent,
     ForgeSelectDirective,
     CombatDicePanelComponent,
+    CompanionPanelComponent,
   ],
   templateUrl: './combat-panel.component.html',
   changeDetection: ChangeDetectionStrategy.OnPush,
@@ -113,6 +121,11 @@ export class CombatPanelComponent implements OnInit, OnChanges, OnDestroy {
   @Input() compactMobile = false;
   @Input() rollMode: RollMode = 'normal';
   @Input() encounterState: any = null;
+  @Input() beastsLoading = false;
+  @Input() bestiaryLoading = false;
+  @Input() exportingPdfKey: string | null = null;
+  @Input() wildShapeBeasts: BeastPreset[] = [];
+  @Input() bestiaryCreatures: BeastPreset[] = [];
 
   @Output() addWeapon = new EventEmitter<void>();
   @Output() deleteWeapon = new EventEmitter<number>();
@@ -125,6 +138,14 @@ export class CombatPanelComponent implements OnInit, OnChanges, OnDestroy {
   @Output() useConsumable = new EventEmitter<{ item: EquipmentItem; action: UtilityConsumableAction }>();
   @Output() updateHeroStatus = new EventEmitter<{ inspiration?: boolean; exhaustion_level?: number }>();
   @Output() combatAction = new EventEmitter<'Dodge' | 'Dash' | 'Disengage' | 'Help'>();
+  @Output() requestWildShapeBeasts = new EventEmitter<void>();
+  @Output() requestBestiaryCreatures = new EventEmitter<void>();
+  @Output() charPatch = new EventEmitter<Partial<CharacterSchema>>();
+  @Output() charPatchDebounced = new EventEmitter<Partial<CharacterSchema>>();
+  @Output() deleteCompanion = new EventEmitter<Companion>();
+  @Output() applyHeroDamage = new EventEmitter<number>();
+  @Output() exportCompanionPdf = new EventEmitter<Companion>();
+  @Output() exportWildShapePdf = new EventEmitter<void>();
 
   // --- Mobile Companion State ---
   mobileCombatSubTab = signal<MobileCombatSubTab>('attacks');
@@ -901,6 +922,49 @@ export class CombatPanelComponent implements OnInit, OnChanges, OnDestroy {
     const damage = this.dice.rollDamage([{ label: action.name, notation }]);
 
     this.showDamage(`${action.icon} ${action.name.toUpperCase()}`, damage, 'class_action');
+  }
+
+  onRollCompanionAttack(event: CompanionRollRequest): void {
+    const { sourceName, attack, mode } = event;
+    const label = `${sourceName} · ${attack.name}`.toUpperCase();
+    const dmgText = (attack.damage || '').trim();
+    const hasDamage = !!dmgText && dmgText !== '0';
+
+    if (mode === 'attack') {
+      const atkRoll = this.dice.rollD20(attack.attack_bonus || 0, this.rollMode);
+      this.rollToast.showRoll({
+        title: `🐾 ${label} ATTACK${this.dice.modeLabel(atkRoll.mode)}`,
+        expression: atkRoll.expression,
+        raw: atkRoll.raw,
+        rolls: atkRoll.rolls,
+        sides: atkRoll.sides,
+        modifier: atkRoll.modifier,
+        total: atkRoll.total,
+        mode: atkRoll.mode,
+        rollType: 'attack',
+      });
+      return;
+    }
+
+    if (hasDamage) {
+      const damage = this.dice.rollDamage([
+        {
+          label: attack.damage_type ? `${attack.name} (${attack.damage_type})` : attack.name,
+          notation: dmgText,
+        },
+      ]);
+      this.showDamage(
+        mode === 'damage' ? `🩸 ${label} DAMAGE` : `🐾 ${label}`,
+        damage,
+        'damage'
+      );
+      return;
+    }
+
+    this.rollToast.showMessage(
+      `🐾 ${label}`,
+      attack.notes || `${sourceName} uses ${attack.name}.`
+    );
   }
 
   // ------------------------------------------------------------------ helpers //

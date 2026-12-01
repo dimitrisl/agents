@@ -151,7 +151,7 @@ const SAVE_FULL_TO_CODE: Record<string, string> = {
   CHARISMA: 'CHA',
 };
 
-function classLevelFor(char: CharacterSchema | null | undefined, className: string): number {
+export function classLevelFor(char: CharacterSchema | null | undefined, className: string): number {
   if (!char) return 0;
   const target = className.toLowerCase();
   if (char.classes && char.classes.length > 0) {

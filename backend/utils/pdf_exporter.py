@@ -19,6 +19,18 @@ from backend.services.mechanics_service import get_modifier as calculate_modifie
 logger = logging.getLogger("DnDAssistant.PDFExporter")
 
 
+def _format_companion_attack_summary(atk: dict) -> str:
+    name = str(atk.get("name") or "Action")
+    kind = str(atk.get("kind") or "attack").lower()
+    dmg = str(atk.get("damage") or "").strip()
+    if kind == "save":
+        return f"{name} (Save · {dmg})" if dmg else f"{name} (Save)"
+    if kind == "utility":
+        return f"{name} ({dmg})" if dmg and dmg != "0" else name
+    bonus_txt = format_mod(int(atk.get("attack_bonus") or 0))
+    return f"{name} ({bonus_txt} · {dmg})" if dmg else f"{name} ({bonus_txt})"
+
+
 def format_mod(mod: int) -> str:
     return f"+{mod}" if mod >= 0 else str(mod)
 
@@ -76,6 +88,11 @@ class PDFMappingProvider:
             if init_mod is None:
                 init_mod = calculate_modifier(stats.get("DEX", 10))
             field_data["Initiative"] = format_mod(int(init_mod))
+
+        if char_data.get("_is_companion_sheet") and char_data.get("hp_current") is not None:
+            field_data["HPCurrent"] = str(char_data["hp_current"])
+        if int(char_data.get("hp_temp") or 0) > 0:
+            field_data["HPTemp"] = str(int(char_data["hp_temp"]))
 
         # 4. Skills
         char_skills = char_data.get("skills", {})
@@ -302,6 +319,7 @@ class PDFMappingProvider:
                 field_data[pdf_field] = str(slot_info)
 
         # 10. Spellcasting Stats
+        is_companion_sheet = bool(char_data.get("_is_companion_sheet"))
         char_class = char_data.get("char_class") or char_data.get("class_name") or ""
         spellcasting = self.mapping.get("spellcasting", {})
         spell_ability_map = {
@@ -317,13 +335,14 @@ class PDFMappingProvider:
         }
         spell_stat = char_data.get("spell_ability", spell_ability_map.get(char_class, "INT"))
         spell_mod = calculate_modifier(stats.get(spell_stat, 10))
-
-        field_data[spellcasting["class"]] = char_class
-        field_data[spellcasting["ability"]] = spell_stat
         spell_dc = char_data.get("spell_save_dc", 8 + spell_mod + prof_bonus)
         spell_atk = char_data.get("spell_attack_bonus", format_mod(spell_mod + prof_bonus))
-        field_data[spellcasting["dc"]] = str(spell_dc)
-        field_data[spellcasting["bonus"]] = str(spell_atk)
+
+        if not is_companion_sheet:
+            field_data[spellcasting["class"]] = char_class
+            field_data[spellcasting["ability"]] = spell_stat
+            field_data[spellcasting["dc"]] = str(spell_dc)
+            field_data[spellcasting["bonus"]] = str(spell_atk)
 
         # 11. Attacks & Spellcasting on Page 1
         atk_spell_lines = []
@@ -334,7 +353,7 @@ class PDFMappingProvider:
                 w_dmg = extra_w.get("damage", "")
                 atk_spell_lines.append(f"{w_name}: {w_atk} ({w_dmg})")
 
-        if spell_stat:
+        if spell_stat and not is_companion_sheet:
             atk_spell_lines.append(
                 f"Spellcasting: {char_class} ({spell_stat}) | DC {spell_dc} | Atk {spell_atk}"
             )
@@ -387,6 +406,50 @@ class PDFMappingProvider:
                 atk_spell_lines.append(f"{lvl_label}{slots_str}: " + ", ".join(s_names))
 
         field_data["AttacksSpellcasting"] = "\n".join(atk_spell_lines)
+
+        # 12. Page 2 Allies / Companions directory (native AcroForm field)
+        if char_data.get("char_name"):
+            field_data["CharacterName 2"] = str(char_data.get("char_name", ""))
+
+        allies_override = char_data.get("_allies_summary")
+        if allies_override:
+            field_data["Allies"] = str(allies_override)
+        else:
+            allies_lines: list[str] = []
+            ws = char_data.get("wild_shape")
+            if isinstance(ws, dict) and ws.get("active"):
+                ws_atks = ", ".join(
+                    _format_companion_attack_summary(a)
+                    for a in (ws.get("attacks") or [])
+                    if isinstance(a, dict)
+                )
+                ws_hp_part = (
+                    f"Temp HP +{ws.get('temp_hp_granted', 0)} (Druid HP)"
+                    if ws.get("edition_mode") == "2024"
+                    else f"HP {ws.get('beast_hp_current', 0)}/{ws.get('beast_hp_max', 0)}"
+                )
+                allies_lines.append(
+                    f"[ACTIVE WILD SHAPE] {ws.get('beast_name', 'Beast')} (CR {ws.get('cr', '?')}) — "
+                    f"AC {ws.get('beast_ac', 10)} | {ws_hp_part} | "
+                    f"Spd {ws.get('beast_speed', '30 ft.')}" + (f" | {ws_atks}" if ws_atks else "")
+                )
+
+            for comp in char_data.get("companions") or []:
+                if not isinstance(comp, dict):
+                    continue
+                status_tag = "" if comp.get("is_active", True) else " [Dismissed]"
+                c_atks = ", ".join(
+                    _format_companion_attack_summary(a)
+                    for a in (comp.get("attacks") or [])
+                    if isinstance(a, dict)
+                )
+                allies_lines.append(
+                    f"{comp.get('name', 'Companion')} ({comp.get('creature_type', 'Beast')}){status_tag} — "
+                    f"AC {comp.get('ac', 10)} | HP {comp.get('hp_current', 0)}/{comp.get('hp_max', 0)} | "
+                    f"Spd {comp.get('speed', '30 ft.')}" + (f" | {c_atks}" if c_atks else "")
+                )
+            if allies_lines:
+                field_data["Allies"] = "\n\n".join(allies_lines)
 
         return field_data
 
@@ -592,3 +655,189 @@ def export_character_to_pdf(char_data: dict, template_path: str) -> bytes:
     except Exception as e:
         logger.error(f"Failed to generate PDF: {e}", exc_info=True)
         return None
+
+
+def build_companion_pdf_data(
+    owner_char: dict,
+    source: dict,
+    *,
+    is_wild_shape: bool = False,
+) -> dict:
+    """
+    Translates a CompanionSchema or active WildShapeStateSchema dict into a
+    CharacterSchema-compatible payload so the standard 5e fillable PDF template
+    renders a standalone printable sheet for the companion or Wild Shape form.
+    """
+    owner_name = str(owner_char.get("char_name") or "Hero")
+    owner_class = str(owner_char.get("char_class") or "")
+    owner_level = owner_char.get("char_level") or 1
+    edition = str(owner_char.get("dnd_edition") or "2014 Edition")
+    pb = int(owner_char.get("proficiency_bonus") or 2)
+
+    owner_stats = owner_char.get("stats") or {}
+
+    def _read_stat(block: dict, key: str, fallback: int = 10) -> int:
+        val = block.get(key, block.get(key.lower()))
+        if val is None or isinstance(val, bool):
+            return fallback
+        try:
+            return int(val)
+        except (ValueError, TypeError):
+            return fallback
+
+    if is_wild_shape:
+        ws_mode = str(source.get("edition_mode") or ("2024" if "2024" in edition else "2014"))
+        is_2024_ws = ws_mode == "2024"
+        name = f"{source.get('beast_name') or 'Wild Shape'} (Wild Shape)"
+        kind_label = f"Wild Shape CR {source.get('cr') or '0'}"
+        creature_label = "Beast"
+        ac = int(source.get("beast_ac") or 10)
+        if is_2024_ws:
+            hp_max = max(1, int(owner_char.get("hp_max") or 1))
+            owner_hp_curr = owner_char.get("hp_current")
+            hp_curr = max(0, int(owner_hp_curr if owner_hp_curr is not None else hp_max))
+            hp_temp = max(0, int(source.get("temp_hp_granted") or owner_char.get("hp_temp") or 0))
+            notes = (
+                f"Druid Wild Shape (2024 rules). Retains Druid HP ({hp_curr}/{hp_max}) + "
+                f"{hp_temp} Temp HP. Retains Druid INT/WIS/CHA."
+            )
+        else:
+            hp_max = max(1, int(source.get("beast_hp_max") or 1))
+            hp_curr = max(
+                0,
+                int(
+                    source.get("beast_hp_current")
+                    if source.get("beast_hp_current") is not None
+                    else hp_max
+                ),
+            )
+            hp_temp = 0
+            notes = (
+                f"Druid Wild Shape (2014 rules). Separate Beast HP pool ({hp_curr}/{hp_max}); "
+                f"excess damage carries over to Druid. Retains Druid INT/WIS/CHA."
+            )
+        speed = str(source.get("beast_speed") or "30 ft.")
+        beast_stats = source.get("beast_stats") or {}
+        # Both 2014 PHB p. 67 and 2024 PHB p. 82: replace STR/DEX/CON with beast's, retain Druid INT/WIS/CHA.
+        stats = {
+            "STR": _read_stat(beast_stats, "STR", 10),
+            "DEX": _read_stat(beast_stats, "DEX", 10),
+            "CON": _read_stat(beast_stats, "CON", 10),
+            "INT": _read_stat(owner_stats, "INT", _read_stat(beast_stats, "INT", 10)),
+            "WIS": _read_stat(owner_stats, "WIS", _read_stat(beast_stats, "WIS", 10)),
+            "CHA": _read_stat(owner_stats, "CHA", _read_stat(beast_stats, "CHA", 10)),
+        }
+        senses = source.get("beast_senses") or []
+        saving_throws = list(
+            dict.fromkeys(
+                list(owner_char.get("saving_throws") or [])
+                + list(source.get("saving_throws") or [])
+            )
+        )
+    else:
+        name = str(source.get("name") or "Companion")
+        kind_raw = str(source.get("kind") or "companion").replace("_", " ").title()
+        cr_txt = f" · CR {source['cr']}" if source.get("cr") else ""
+        kind_label = f"{kind_raw}{cr_txt}"
+        size_txt = str(source.get("size") or "").strip()
+        ctype_txt = str(source.get("creature_type") or "Beast").strip()
+        creature_label = f"{size_txt} {ctype_txt}".strip()
+        ac = int(source.get("ac") or 10)
+        hp_max = max(1, int(source.get("hp_max") or 1))
+        hp_curr = max(
+            0, int(source.get("hp_current") if source.get("hp_current") is not None else hp_max)
+        )
+        hp_temp = max(0, int(source.get("hp_temp") or 0))
+        speed = str(source.get("speed") or "30 ft.")
+        raw_stats = source.get("stats") or {}
+        stats = {
+            k: _read_stat(raw_stats, k, 10) for k in ("STR", "DEX", "CON", "INT", "WIS", "CHA")
+        }
+        senses = source.get("senses") or []
+        notes = str(source.get("notes") or "")
+        saving_throws = list(source.get("saving_throws") or [])
+
+    wis_mod = calculate_modifier(stats["WIS"])
+    dex_mod = calculate_modifier(stats["DEX"])
+    if is_wild_shape:
+        owner_profs = {
+            str(s).strip().lower() for s in (owner_char.get("skill_proficiencies") or [])
+        }
+        owner_exps = {str(s).strip().lower() for s in (owner_char.get("skill_expertise") or [])}
+        perc_bonus = (
+            2 * pb if "perception" in owner_exps else (pb if "perception" in owner_profs else 0)
+        )
+        passive_perception = 10 + wis_mod + perc_bonus
+    else:
+        passive_perception = 10 + wis_mod
+
+    weapons = []
+    for atk in source.get("attacks") or []:
+        if not isinstance(atk, dict):
+            continue
+        kind = str(atk.get("kind") or "attack").lower()
+        bonus = int(atk.get("attack_bonus") or 0)
+        dmg = str(atk.get("damage") or "1").strip()
+        dtype = str(atk.get("damage_type") or "").strip()
+        if kind == "save":
+            atk_display = "Save"
+        elif kind == "utility":
+            atk_display = "—"
+        else:
+            atk_display = format_mod(bonus)
+        weapons.append(
+            {
+                "name": str(atk.get("name") or "Attack"),
+                "attack_bonus": atk_display,
+                "damage": f"{dmg} {dtype}".strip() if dmg and dmg != "0" else (dtype or "—"),
+            }
+        )
+
+    traits = list(source.get("traits") or [])
+    if notes:
+        traits.append({"name": "Notes", "description": notes})
+
+    allies_summary = (
+        f"Bonded Hero: {owner_name} ({owner_class} Lvl {owner_level})\nEdition: {edition}"
+    )
+
+    return {
+        "char_name": name,
+        "char_class": kind_label,
+        "char_level": f"({owner_name})",
+        "race": creature_label,
+        "background": f"Companion of {owner_name}",
+        "alignment": "Bonded",
+        "armor_class": ac,
+        "hp_max": hp_max,
+        "hp_current": hp_curr,
+        "hp_temp": hp_temp,
+        "speed": speed,
+        "proficiency_bonus": pb,
+        "passive_perception": passive_perception,
+        "initiative_modifier": dex_mod,
+        "stats": stats,
+        "saving_throws": saving_throws,
+        "weapons": weapons,
+        "features_traits": traits,
+        "languages": [f"Senses: {', '.join(senses)}"] if senses else [],
+        "tool_proficiencies": [],
+        "equipment": [],
+        "spells": {},
+        "dnd_edition": edition,
+        "backstory": notes,
+        "_allies_summary": allies_summary,
+        "_is_companion_sheet": True,
+    }
+
+
+def export_companion_to_pdf(
+    owner_char: dict,
+    source: dict,
+    template_path: str,
+    *,
+    is_wild_shape: bool = False,
+) -> bytes | None:
+    """Exports an individual Companion or active Wild Shape sheet using the shared 5e PDF template."""
+    companion_sheet = build_companion_pdf_data(owner_char, source, is_wild_shape=is_wild_shape)
+    return export_character_to_pdf(companion_sheet, template_path)

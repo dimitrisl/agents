@@ -177,6 +177,8 @@ def build_party_update_payload(
         "hit_dice_used": char_doc.get("hit_dice_used"),
         "spell_slots": char_doc.get("spell_slots"),
         "class_resources": char_doc.get("class_resources"),
+        "companions": char_doc.get("companions", []),
+        "wild_shape": char_doc.get("wild_shape"),
         "total_weight_lb": char_doc.get("total_weight_lb"),
         "carrying_capacity_lb": char_doc.get("carrying_capacity_lb"),
         "encumbrance_status": char_doc.get("encumbrance_status"),

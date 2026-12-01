@@ -378,3 +378,47 @@ async def get_class_choices(
 ):
     repo = get_rules_repo()
     return repo.get_class_choices(edition)
+
+
+@router.get("/wild-shape/beasts", response_model=List[Dict[str, Any]])
+async def get_wild_shape_beasts(
+    edition: str = Depends(parse_edition),
+    druid_level: int = Query(2, ge=1, le=20),
+    subclass: Optional[str] = Query(None),
+    current_user: dict = Depends(get_current_user),
+):
+    from backend.services.companion_service import get_eligible_wild_shape_beasts
+
+    repo = get_rules_repo()
+    char_stub = {
+        "dnd_edition": edition,
+        "char_class": "Druid",
+        "char_level": druid_level,
+        "subclass": subclass or "",
+        "classes": [{"class_name": "Druid", "level": druid_level, "subclass": subclass}],
+    }
+    return get_eligible_wild_shape_beasts(char_stub, repo=repo, edition=edition)
+
+
+@router.get("/companions/templates", response_model=List[Dict[str, Any]])
+async def get_companion_templates(
+    edition: str = Depends(parse_edition),
+    char_class: str = Query("Ranger"),
+    subclass: Optional[str] = Query(None),
+    char_level: int = Query(3, ge=1, le=20),
+    wis: int = Query(14, ge=1, le=30),
+    intel: int = Query(14, ge=1, le=30),
+    cha: int = Query(14, ge=1, le=30),
+    current_user: dict = Depends(get_current_user),
+):
+    from backend.services.companion_service import get_available_companion_templates
+
+    char_stub = {
+        "dnd_edition": edition,
+        "char_class": char_class,
+        "subclass": subclass or "",
+        "char_level": char_level,
+        "classes": [{"class_name": char_class, "level": char_level, "subclass": subclass}],
+        "stats": {"STR": 10, "DEX": 14, "CON": 14, "INT": intel, "WIS": wis, "CHA": cha},
+    }
+    return get_available_companion_templates(char_stub, edition=edition)
