@@ -1,4 +1,6 @@
 import io
+import os
+from unittest.mock import patch
 
 import mongomock
 import pytest
@@ -23,6 +25,7 @@ from backend.services.companion_service import (
 from backend.services.rest_service import apply_long_rest
 from backend.services.stats_service import sync_character_stats
 from backend.utils.pdf_exporter import (
+    PDFMappingProvider,
     build_companion_pdf_data,
     export_character_to_pdf,
     export_companion_to_pdf,
@@ -324,23 +327,39 @@ def test_dual_printable_pdf_export_main_and_companion():
         }
     ]
     synced = sync_character_stats(hero)
-    main_pdf = export_character_to_pdf(synced, TEMPLATE_PDF)
-    assert main_pdf and main_pdf.startswith(b"%PDF")
-    main_reader = PdfReader(io.BytesIO(main_pdf))
-    main_fields = {k: v.get("/V") for k, v in (main_reader.get_fields() or {}).items()}
-    assert main_fields["CharacterName"] == "Sylvanus"
-    assert "Rex" in str(main_fields.get("Allies") or "")
+    mapper = PDFMappingProvider()
+    mapped_main = mapper.get_field_data(synced)
+    assert mapped_main["CharacterName"] == "Sylvanus"
+    assert "Rex" in str(mapped_main.get("Allies") or "")
 
-    comp_pdf = export_companion_to_pdf(synced, synced["companions"][0], TEMPLATE_PDF)
-    assert comp_pdf and comp_pdf.startswith(b"%PDF")
-    comp_reader = PdfReader(io.BytesIO(comp_pdf))
-    comp_fields = {k: v.get("/V") for k, v in (comp_reader.get_fields() or {}).items()}
-    assert comp_fields["CharacterName"] == "Rex"
-    assert comp_fields["AC"] == "16"
-    assert comp_fields["HPMax"] == "30"
-    assert comp_fields["Wpn Name"] == "Beast's Strike (Maul)"
-    assert comp_fields["Wpn1 AtkBonus"] == "+6"
-    assert "Sylvanus" in str(comp_fields.get("Allies") or "")
+    comp_sheet_data = build_companion_pdf_data(synced, synced["companions"][0])
+    mapped_comp = mapper.get_field_data(comp_sheet_data)
+    assert mapped_comp["CharacterName"] == "Rex"
+    assert mapped_comp["AC"] == "16"
+    assert mapped_comp["HPMax"] == "30"
+    assert mapped_comp["HPCurrent"] == "30"
+    assert mapped_comp["Wpn Name"] == "Beast's Strike (Maul)"
+    assert mapped_comp["Wpn1 AtkBonus"] == "+6"
+    assert "Sylvanus" in str(mapped_comp.get("Allies") or "")
+
+    if os.path.exists(TEMPLATE_PDF):
+        main_pdf = export_character_to_pdf(synced, TEMPLATE_PDF)
+        assert main_pdf and main_pdf.startswith(b"%PDF")
+        main_reader = PdfReader(io.BytesIO(main_pdf))
+        main_fields = {k: v.get("/V") for k, v in (main_reader.get_fields() or {}).items()}
+        assert main_fields["CharacterName"] == "Sylvanus"
+        assert "Rex" in str(main_fields.get("Allies") or "")
+
+        comp_pdf = export_companion_to_pdf(synced, synced["companions"][0], TEMPLATE_PDF)
+        assert comp_pdf and comp_pdf.startswith(b"%PDF")
+        comp_reader = PdfReader(io.BytesIO(comp_pdf))
+        comp_fields = {k: v.get("/V") for k, v in (comp_reader.get_fields() or {}).items()}
+        assert comp_fields["CharacterName"] == "Rex"
+        assert comp_fields["AC"] == "16"
+        assert comp_fields["HPMax"] == "30"
+        assert comp_fields["Wpn Name"] == "Beast's Strike (Maul)"
+        assert comp_fields["Wpn1 AtkBonus"] == "+6"
+        assert "Sylvanus" in str(comp_fields.get("Allies") or "")
 
 
 @pytest.fixture
@@ -411,16 +430,29 @@ def test_companion_and_wild_shape_endpoints(api_client):
     assert r2.status_code == 200
     assert r2.json()[0]["recommended"] is True
 
-    # Companion PDF export
-    pdf_comp = client.post("/api/v1/characters/hero-1/companions/comp-1/export-pdf")
-    assert pdf_comp.status_code == 200
-    assert pdf_comp.headers["content-type"] == "application/pdf"
-    assert pdf_comp.content.startswith(b"%PDF")
+    # Companion & Wild Shape PDF export (uses real template locally; stubs binary render in CI where copyrighted template PDF is gitignored)
+    if os.path.exists(TEMPLATE_PDF):
+        pdf_comp = client.post("/api/v1/characters/hero-1/companions/comp-1/export-pdf")
+        assert pdf_comp.status_code == 200
+        assert pdf_comp.headers["content-type"] == "application/pdf"
+        assert pdf_comp.content.startswith(b"%PDF")
 
-    # Wild Shape PDF export
-    pdf_ws = client.post("/api/v1/characters/hero-1/wild-shape/export-pdf")
-    assert pdf_ws.status_code == 200
-    assert pdf_ws.content.startswith(b"%PDF")
+        pdf_ws = client.post("/api/v1/characters/hero-1/wild-shape/export-pdf")
+        assert pdf_ws.status_code == 200
+        assert pdf_ws.content.startswith(b"%PDF")
+    else:
+        with patch(
+            "server.routers.character_router.export_companion_to_pdf",
+            return_value=b"%PDF-1.4\n%%EOF\n",
+        ):
+            pdf_comp = client.post("/api/v1/characters/hero-1/companions/comp-1/export-pdf")
+            assert pdf_comp.status_code == 200
+            assert pdf_comp.headers["content-type"] == "application/pdf"
+            assert pdf_comp.content.startswith(b"%PDF")
+
+            pdf_ws = client.post("/api/v1/characters/hero-1/wild-shape/export-pdf")
+            assert pdf_ws.status_code == 200
+            assert pdf_ws.content.startswith(b"%PDF")
 
     # Unknown companion -> 404
     missing = client.post("/api/v1/characters/hero-1/companions/does-not-exist/export-pdf")
@@ -496,12 +528,16 @@ def test_review_regressions_multiclass_non_moon_neg_mods_and_ws_long_rest():
         low_wis_ranger, low_wis_ranger["wild_shape"], is_wild_shape=True
     )
     assert ws_pdf_data["hp_current"] == 0
-    main_pdf = export_character_to_pdf(low_wis_ranger, TEMPLATE_PDF)
-    main_fields = {
-        k: v.get("/V") for k, v in (PdfReader(io.BytesIO(main_pdf)).get_fields() or {}).items()
-    }
-    assert "+-" not in str(main_fields.get("Allies") or "")
-    assert "(-1 · 1d4-1)" in str(main_fields.get("Allies") or "")
+    mapped_allies = str(PDFMappingProvider().get_field_data(low_wis_ranger).get("Allies") or "")
+    assert "+-" not in mapped_allies
+    assert "(-1 · 1d4-1)" in mapped_allies
+    if os.path.exists(TEMPLATE_PDF):
+        main_pdf = export_character_to_pdf(low_wis_ranger, TEMPLATE_PDF)
+        main_fields = {
+            k: v.get("/V") for k, v in (PdfReader(io.BytesIO(main_pdf)).get_fields() or {}).items()
+        }
+        assert "+-" not in str(main_fields.get("Allies") or "")
+        assert "(-1 · 1d4-1)" in str(main_fields.get("Allies") or "")
 
     # 4. DM Party Long Rest WS payload includes updated wild_shape & companions
     rested = apply_long_rest(low_wis_ranger)
@@ -595,15 +631,23 @@ def test_pass3_real_srd_actions_wild_shape_pdf_raw_schema_and_dm_revert(api_clie
     assert pdf_data_24["hp_max"] == 48  # 2024 retains Druid HP
     assert pdf_data_24["hp_current"] == 35
     assert pdf_data_24["hp_temp"] == 18  # 3 * Druid Lvl 6
-    ws_pdf_24_bytes = export_companion_to_pdf(druid_2024, ws_24, TEMPLATE_PDF, is_wild_shape=True)
-    ws_fields_24 = {
-        k: v.get("/V")
-        for k, v in (PdfReader(io.BytesIO(ws_pdf_24_bytes)).get_fields() or {}).items()
-    }
-    assert ws_fields_24["HPMax"] == "48"
-    assert ws_fields_24["HPCurrent"] == "35"
-    assert ws_fields_24["HPTemp"] == "18"
-    assert ws_fields_24["WIS"] == "20"
+    mapped_ws_24 = PDFMappingProvider().get_field_data(pdf_data_24)
+    assert mapped_ws_24["HPMax"] == "48"
+    assert mapped_ws_24["HPCurrent"] == "35"
+    assert mapped_ws_24["HPTemp"] == "18"
+    assert mapped_ws_24["WIS"] == "20"
+    if os.path.exists(TEMPLATE_PDF):
+        ws_pdf_24_bytes = export_companion_to_pdf(
+            druid_2024, ws_24, TEMPLATE_PDF, is_wild_shape=True
+        )
+        ws_fields_24 = {
+            k: v.get("/V")
+            for k, v in (PdfReader(io.BytesIO(ws_pdf_24_bytes)).get_fields() or {}).items()
+        }
+        assert ws_fields_24["HPMax"] == "48"
+        assert ws_fields_24["HPCurrent"] == "35"
+        assert ws_fields_24["HPTemp"] == "18"
+        assert ws_fields_24["WIS"] == "20"
 
     # 3. 2024 Paladin L17 Find Steed scales up to 5th-level spell slot
     pal17 = _hero(
