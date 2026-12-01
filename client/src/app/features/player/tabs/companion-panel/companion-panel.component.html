@@ -1,0 +1,683 @@
+<div class="flex flex-col gap-4" data-testid="companion-panel">
+  <!-- DRUID WILD SHAPE TRACKER (Shown for Druids L2+ or when active) -->
+  @if (isDruidHero) {
+    <section
+      class="rounded-xl border p-4 transition-colors"
+      [ngClass]="
+        activeWildShape
+          ? 'border-accent/45 bg-panel'
+          : 'border-hairline bg-panel'
+      "
+      aria-label="Wild Shape Tracker"
+      data-testid="wild-shape-section"
+    >
+      @if (activeWildShape; as ws) {
+        <div class="flex flex-col gap-3">
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <div class="flex min-w-0 flex-wrap items-center gap-2">
+              <forge-badge tone="accent" size="sm">Active Wild Shape</forge-badge>
+              <h3 class="truncate font-display text-title font-bold text-ink">
+                {{ ws.beast_name }}
+              </h3>
+              @if (ws.cr) {
+                <forge-badge tone="muted" size="sm">CR {{ ws.cr }}</forge-badge>
+              }
+              <forge-badge tone="muted" size="sm">{{ ws.edition_mode }} Rules</forge-badge>
+            </div>
+            <div class="flex shrink-0 items-center gap-2">
+              <button
+                forgeButton
+                variant="secondary"
+                size="sm"
+                type="button"
+                [loading]="exportingPdfKey === 'wild-shape'"
+                (click)="exportWildShapePdf.emit()"
+                aria-label="Export Wild Shape Printable PDF"
+                data-testid="wild-shape-export-pdf-btn"
+              >
+                🖨️ PDF
+              </button>
+              <button
+                forgeButton
+                variant="secondary"
+                tone="danger"
+                size="sm"
+                type="button"
+                (click)="onRevertWildShape()"
+                data-testid="wild-shape-revert-btn"
+              >
+                Revert Form
+              </button>
+            </div>
+          </div>
+
+          <!-- Beast Vitals Strip (borderless inner bg-tile split by hairline dividers) -->
+          <div class="grid grid-cols-[minmax(0,0.75fr)_minmax(0,1.5fr)_minmax(0,0.95fr)] divide-x divide-hairline overflow-hidden rounded-xl bg-tile">
+            <div class="flex min-w-0 flex-col items-center justify-center px-2 py-2 text-center">
+              <span class="text-micro font-semibold uppercase text-muted">Beast AC</span>
+              <span class="text-metric font-bold tabular-nums text-accent">{{ ws.beast_ac }}</span>
+            </div>
+            <div class="flex min-w-0 flex-col items-center justify-center px-2 py-2 text-center">
+              <span class="text-micro font-semibold uppercase text-muted">
+                {{ ws.edition_mode === '2024' ? 'Hero Temp HP' : 'Beast HP' }}
+              </span>
+              @if (ws.edition_mode === '2024') {
+                <span class="text-metric font-bold tabular-nums text-emerald">
+                  +{{ char.hp_temp || 0 }}
+                </span>
+              } @else {
+                <div class="flex items-center gap-1">
+                  <button
+                    forgeButton
+                    variant="ghost"
+                    iconOnly
+                    size="sm"
+                    type="button"
+                    aria-label="Damage Beast HP"
+                    (click)="adjustWildShapeHp(-1)"
+                  >
+                    <forge-icon name="minus" size="xs" />
+                  </button>
+                  <span class="text-body font-bold tabular-nums text-ink">
+                    {{ ws.beast_hp_current }}/{{ ws.beast_hp_max }}
+                  </span>
+                  <button
+                    forgeButton
+                    variant="ghost"
+                    iconOnly
+                    size="sm"
+                    type="button"
+                    aria-label="Heal Beast HP"
+                    (click)="adjustWildShapeHp(1)"
+                  >
+                    <forge-icon name="plus" size="xs" />
+                  </button>
+                </div>
+              }
+            </div>
+            <div class="flex min-w-0 flex-col items-center justify-center px-2 py-2 text-center">
+              <span class="text-micro font-semibold uppercase text-muted">Speed</span>
+              <span class="w-full truncate text-label font-bold text-ink">{{ ws.beast_speed }}</span>
+            </div>
+          </div>
+
+          <!-- Quick Wild Shape Damage Input + Separate Attack & Damage Roll Controls -->
+          <div class="flex flex-wrap items-center justify-between gap-3">
+            <div class="flex flex-wrap items-center gap-2">
+              @for (atk of ws.attacks; track $index) {
+                @if (isAttackAction(atk)) {
+                  <div class="inline-flex items-center">
+                    <button
+                      forgeButton
+                      variant="secondary"
+                      size="sm"
+                      type="button"
+                      [attach]="hasDamageFormula(atk) ? 'start' : undefined"
+                      (click)="triggerRoll(ws.beast_name, atk, 'attack')"
+                      [title]="atk.notes || ''"
+                    >
+                      🎲 {{ atk.name }} {{ formatSigned(atk.attack_bonus) }}
+                    </button>
+                    @if (hasDamageFormula(atk)) {
+                      <button
+                        forgeButton
+                        variant="secondary"
+                        size="sm"
+                        type="button"
+                        attach="end"
+                        (click)="triggerRoll(ws.beast_name, atk, 'damage')"
+                        [attr.aria-label]="'Roll ' + atk.name + ' damage (' + atk.damage + ')'"
+                      >
+                        💥 {{ atk.damage }}
+                      </button>
+                    }
+                  </div>
+                } @else {
+                  <button
+                    forgeButton
+                    variant="secondary"
+                    size="sm"
+                    type="button"
+                    (click)="triggerRoll(ws.beast_name, atk, 'effect')"
+                    [title]="atk.notes || ''"
+                  >
+                    ✨ {{ atk.name }}{{ hasDamageFormula(atk) ? ' (' + atk.damage + ')' : '' }}
+                  </button>
+                }
+              }
+            </div>
+            <div class="flex items-center gap-2">
+              <input
+                forgeInput
+                dense
+                type="number"
+                min="1"
+                class="w-16 text-center tabular-nums"
+                [(ngModel)]="wildShapeDamageInput"
+                aria-label="Incoming Wild Shape damage"
+              />
+              <button
+                forgeButton
+                variant="secondary"
+                tone="danger"
+                size="sm"
+                type="button"
+                (click)="submitWildShapeDamage()"
+                data-testid="wild-shape-damage-btn"
+              >
+                Take Dmg
+              </button>
+            </div>
+          </div>
+        </div>
+      } @else {
+        <div class="flex flex-wrap items-center justify-between gap-3">
+          <div class="min-w-0 flex-1">
+            <div class="flex flex-wrap items-center gap-2">
+              <span class="text-micro font-semibold uppercase text-accent">Druid Wild Shape</span>
+              <forge-badge tone="muted" size="sm">Max CR {{ maxWildShapeCrLabel }}</forge-badge>
+              @if (wildShapeUsesMax > 0) {
+                <forge-badge tone="muted" size="sm">
+                  Uses: {{ wildShapeUsesRemaining }}/{{ wildShapeUsesMax }}
+                </forge-badge>
+              }
+            </div>
+            <p class="mt-1 text-label text-muted">
+              @if (is2024) {
+                2024 Rules: Retains Druid HP and gains {{ isMoon ? '3× Druid Level' : 'Druid Level' }} Temp HP{{ isMoon ? ' (Moon AC 13 + WIS)' : '' }}.
+              } @else {
+                2014 Rules: Separate Beast HP pool with automatic revert &amp; excess damage carryover.
+              }
+            </p>
+          </div>
+          <button
+            forgeButton
+            variant="secondary"
+            tone="accent"
+            size="sm"
+            type="button"
+            (click)="openWildShapePicker()"
+            data-testid="wild-shape-transform-btn"
+          >
+            🐻 Transform
+          </button>
+        </div>
+      }
+    </section>
+  }
+
+  <!-- COMPANIONS & SUMMONS SECTION (Available to every character) -->
+  <section
+    class="rounded-xl border border-hairline bg-panel p-4"
+    aria-label="Companions and Summons"
+    data-testid="companions-section"
+  >
+    <div class="flex flex-wrap items-center justify-between gap-2">
+      <button
+        type="button"
+        class="flex min-w-0 items-center gap-2 rounded-lg text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 focus-visible:ring-offset-deep"
+        [attr.aria-expanded]="sectionExpanded()"
+        aria-controls="companions-list-body"
+        (click)="sectionExpanded.set(!sectionExpanded())"
+      >
+        <forge-icon
+          name="chevron-down"
+          size="sm"
+          class="text-muted transition-transform duration-150"
+          [class.-rotate-90]="!sectionExpanded()"
+        />
+        <h3 class="font-display text-title font-bold text-ink">
+          🐾 Companions &amp; Summons
+        </h3>
+        <forge-badge tone="muted" size="sm">{{ companions.length }}</forge-badge>
+      </button>
+
+      <button
+        forgeButton
+        variant="secondary"
+        tone="accent"
+        size="sm"
+        type="button"
+        (click)="openAddCompanionModal()"
+        data-testid="add-companion-btn"
+      >
+        <forge-icon name="plus" size="xs" /> Add Companion
+      </button>
+    </div>
+
+    @if (sectionExpanded()) {
+      <div id="companions-list-body" class="mt-3">
+        @if (companions.length === 0) {
+          <forge-empty-state
+            icon="🐾"
+            title="No companions yet"
+            description="Add a class companion (Primal Companion, Steel Defender, Eldritch Cannon, Familiar, Steed) or any Bestiary / custom ally."
+          />
+        } @else {
+          <div class="grid grid-cols-1 gap-3 lg:grid-cols-2">
+            @for (comp of companions; track comp.id) {
+              <article
+                class="flex min-w-0 flex-col gap-3 rounded-xl bg-tile p-3"
+                [class.opacity-60]="!comp.is_active"
+                [attr.data-testid]="'companion-card-' + comp.id"
+              >
+                <div class="flex items-start justify-between gap-2">
+                  <div class="min-w-0 flex-1">
+                    <div class="flex flex-wrap items-center gap-2">
+                      <h4 class="truncate font-display text-body font-bold text-ink">
+                        {{ comp.name }}
+                      </h4>
+                      @if (!comp.is_active) {
+                        <forge-badge tone="muted" size="sm">Dismissed</forge-badge>
+                      }
+                    </div>
+                    <div class="mt-1 flex flex-wrap items-center gap-2">
+                      <forge-badge [tone]="comp.auto_scale ? 'success' : 'muted'" size="sm">
+                        {{ kindLabel(comp) }}
+                      </forge-badge>
+                      <span class="text-micro uppercase text-muted">{{ comp.creature_type }}</span>
+                    </div>
+                  </div>
+
+                  <div class="flex shrink-0 items-center gap-1">
+                    <button
+                      forgeButton
+                      variant="secondary"
+                      size="sm"
+                      type="button"
+                      [loading]="exportingPdfKey === 'companion:' + comp.id"
+                      (click)="exportCompanionPdf.emit(comp)"
+                      [attr.aria-label]="'Export printable PDF for ' + comp.name"
+                      [attr.data-testid]="'companion-pdf-btn-' + comp.id"
+                    >
+                      🖨️ PDF
+                    </button>
+                    <button
+                      forgeButton
+                      variant="ghost"
+                      iconOnly
+                      size="sm"
+                      type="button"
+                      (click)="openEditCompanion(comp)"
+                      [attr.aria-label]="'Edit ' + comp.name"
+                    >
+                      ✎
+                    </button>
+                    <button
+                      forgeButton
+                      variant="danger"
+                      iconOnly
+                      size="sm"
+                      type="button"
+                      (click)="requestDeleteCompanion(comp)"
+                      [attr.aria-label]="'Remove ' + comp.name"
+                      [attr.data-testid]="'companion-delete-btn-' + comp.id"
+                    >
+                      <forge-icon name="close" size="sm" />
+                    </button>
+                  </div>
+                </div>
+
+                <!-- Companion Stat Tile Group (flat hairline dividers within bg-tile per §1.3) -->
+                <div class="grid grid-cols-[minmax(0,0.7fr)_minmax(0,1.5fr)_minmax(0,1fr)] divide-x divide-hairline border-y border-hairline">
+                  <div class="flex min-w-0 flex-col items-center justify-center px-2 py-2 text-center">
+                    <span class="text-micro font-semibold uppercase text-muted">AC</span>
+                    <span class="text-body font-bold tabular-nums text-accent">{{ comp.ac }}</span>
+                  </div>
+                  <div class="flex min-w-0 flex-col items-center justify-center px-2 py-2 text-center">
+                    <span class="text-micro font-semibold uppercase text-muted">HP</span>
+                    <div class="flex items-center gap-1">
+                      <button
+                        forgeButton
+                        variant="ghost"
+                        iconOnly
+                        size="sm"
+                        type="button"
+                        (click)="adjustCompanionHp(comp, -1)"
+                        [attr.aria-label]="'Damage ' + comp.name"
+                      >
+                        <forge-icon name="minus" size="xs" />
+                      </button>
+                      <span class="text-label font-bold tabular-nums text-ink">
+                        {{ comp.hp_current }}/{{ comp.hp_max }}
+                      </span>
+                      <button
+                        forgeButton
+                        variant="ghost"
+                        iconOnly
+                        size="sm"
+                        type="button"
+                        (click)="adjustCompanionHp(comp, 1)"
+                        [attr.aria-label]="'Heal ' + comp.name"
+                      >
+                        <forge-icon name="plus" size="xs" />
+                      </button>
+                    </div>
+                  </div>
+                  <div class="flex min-w-0 flex-col items-center justify-center px-2 py-2 text-center">
+                    <span class="text-micro font-semibold uppercase text-muted">Speed</span>
+                    <span class="w-full truncate text-label font-semibold text-ink">{{ comp.speed }}</span>
+                  </div>
+                </div>
+
+                <!-- Attacks & Actions (split Attack / Damage buttons so toasts never collide) -->
+                @if (comp.attacks.length > 0) {
+                  <div class="flex flex-wrap gap-2">
+                    @for (atk of comp.attacks; track $index) {
+                      @if (isAttackAction(atk)) {
+                        <div class="inline-flex items-center">
+                          <button
+                            forgeButton
+                            variant="secondary"
+                            size="sm"
+                            type="button"
+                            [attach]="hasDamageFormula(atk) ? 'start' : undefined"
+                            (click)="triggerRoll(comp.name, atk, 'attack')"
+                            [title]="atk.notes || ''"
+                          >
+                            🎲 {{ atk.name }} {{ formatSigned(atk.attack_bonus) }}
+                          </button>
+                          @if (hasDamageFormula(atk)) {
+                            <button
+                              forgeButton
+                              variant="secondary"
+                              size="sm"
+                              type="button"
+                              attach="end"
+                              (click)="triggerRoll(comp.name, atk, 'damage')"
+                              [attr.aria-label]="'Roll ' + comp.name + ' ' + atk.name + ' damage (' + atk.damage + ')'"
+                            >
+                              💥 {{ atk.damage }}
+                            </button>
+                          }
+                        </div>
+                      } @else {
+                        <button
+                          forgeButton
+                          variant="secondary"
+                          size="sm"
+                          type="button"
+                          (click)="triggerRoll(comp.name, atk, 'effect')"
+                          [title]="atk.notes || ''"
+                        >
+                          ✨ {{ atk.name }}{{ hasDamageFormula(atk) ? ' (' + atk.damage + ')' : '' }}
+                        </button>
+                      }
+                    }
+                  </div>
+                }
+
+                <!-- Traits & Active Toggle -->
+                <div class="flex flex-wrap items-center justify-between gap-2 border-t border-hairline pt-2">
+                  <div class="flex min-w-0 flex-1 flex-wrap gap-1">
+                    @for (tr of comp.traits; track $index) {
+                      <forge-badge tone="muted" size="sm" [title]="tr.description">{{ tr.name }}</forge-badge>
+                    }
+                  </div>
+                  <button
+                    forgeButton
+                    variant="ghost"
+                    size="sm"
+                    type="button"
+                    (click)="toggleCompanionActive(comp)"
+                  >
+                    {{ comp.is_active ? 'Dismiss' : 'Summon' }}
+                  </button>
+                </div>
+              </article>
+            }
+          </div>
+        }
+      </div>
+    }
+  </section>
+
+  <!-- WILD SHAPE BEAST PICKER MODAL -->
+  <forge-modal
+    [open]="showWildShapeModal()"
+    [sheetOnMobile]="true"
+    title="Choose Wild Shape Form"
+    (closed)="showWildShapeModal.set(false)"
+  >
+    <div class="flex flex-col gap-3">
+      <div class="flex flex-wrap items-center gap-2 text-label text-muted">
+        <forge-badge tone="muted" size="sm">Max CR {{ maxWildShapeCrLabel }}</forge-badge>
+        <forge-badge [tone]="canSwim ? 'success' : 'muted'" size="sm">
+          Swim: {{ canSwim ? 'Unlocked' : 'Locked (L4)' }}
+        </forge-badge>
+        <forge-badge [tone]="canFly ? 'success' : 'muted'" size="sm">
+          Fly: {{ canFly ? 'Unlocked' : 'Locked (L8)' }}
+        </forge-badge>
+      </div>
+
+      @if (wildShapeUsesMax > 0 && wildShapeUsesRemaining === 0) {
+        <p
+          class="rounded-lg border border-hairline bg-tile px-3 py-2 text-label text-muted"
+          role="status"
+          data-testid="wild-shape-zero-uses-notice"
+        >
+          0 uses remaining — transforming now will not consume a Wild Shape use.
+        </p>
+      }
+
+      <input
+        forgeInput
+        type="text"
+        placeholder="Search beast by name or CR..."
+        [(ngModel)]="beastSearch"
+      />
+
+      @if (beastsLoading) {
+        <div class="flex items-center justify-center py-6">
+          <forge-spinner label="Loading eligible SRD beasts..." />
+        </div>
+      } @else if (filteredWildShapeBeasts.length === 0) {
+        <forge-empty-state
+          icon="🐾"
+          title="No eligible beasts found"
+          description="Try clearing the search filter or leveling up your Druid."
+        />
+      } @else {
+        <div class="flex max-h-80 flex-col gap-2 overflow-y-auto pr-1">
+          @for (beast of filteredWildShapeBeasts; track beast.id || beast.name) {
+            <button
+              type="button"
+              class="flex w-full items-center justify-between gap-3 rounded-xl bg-tile p-3 text-left transition-colors hover:bg-surface-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 focus-visible:ring-offset-deep"
+              (click)="selectWildShapeBeast(beast)"
+            >
+              <div class="min-w-0 flex-1">
+                <div class="flex items-center gap-2">
+                  <span class="font-display text-body font-bold text-ink">{{ beast.name }}</span>
+                  <forge-badge tone="muted" size="sm">CR {{ beast.cr || '0' }}</forge-badge>
+                </div>
+                <p class="truncate text-label text-muted">
+                  AC {{ beast.ac }} · HP {{ beast.max_hp || beast.hp }} · {{ beast.speed }}
+                </p>
+              </div>
+              <span class="shrink-0 text-label font-semibold text-accent">Transform →</span>
+            </button>
+          }
+        </div>
+      }
+    </div>
+  </forge-modal>
+
+  <!-- ADD / EDIT COMPANION MODAL -->
+  <forge-modal
+    [open]="showAddModal()"
+    [sheetOnMobile]="true"
+    [title]="editingCompanionId() ? 'Edit Companion' : 'Add Companion or Summon'"
+    (closed)="showAddModal.set(false)"
+  >
+    <div class="flex flex-col gap-4">
+      @if (!editingCompanionId()) {
+        <forge-tabs
+          variant="underline"
+          instanceId="add-companion-tabs"
+          [tabs]="addModeTabs"
+          [activeId]="addMode()"
+          (activeIdChange)="onAddTabChange($event)"
+        />
+      }
+
+      @if (addMode() === 'templates' && !editingCompanionId()) {
+        <div class="flex max-h-80 flex-col gap-2 overflow-y-auto pr-1">
+          @for (tpl of templates; track tpl.template_id || tpl.name) {
+            <button
+              type="button"
+              class="flex w-full items-center justify-between gap-3 rounded-xl bg-tile p-3 text-left transition-colors hover:bg-surface-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 focus-visible:ring-offset-deep"
+              (click)="addFromTemplate(tpl)"
+            >
+              <div class="min-w-0 flex-1">
+                <div class="flex flex-wrap items-center gap-2">
+                  <span class="font-display text-body font-bold text-ink">{{ tpl.name }}</span>
+                  @if (tpl.recommended) {
+                    <forge-badge tone="success" size="sm">Recommended</forge-badge>
+                  }
+                  @if (tpl.auto_scale) {
+                    <forge-badge tone="accent" size="sm">Auto-Scaled</forge-badge>
+                  }
+                </div>
+                <p class="truncate text-label text-muted">
+                  {{ tpl.creature_type }} · AC {{ tpl.ac }} · HP {{ tpl.hp_max }} · {{ tpl.speed }}
+                </p>
+              </div>
+              <span class="shrink-0 text-label font-semibold text-accent">+ Add</span>
+            </button>
+          }
+        </div>
+      } @else if (addMode() === 'bestiary' && !editingCompanionId()) {
+        <div class="flex flex-col gap-2">
+          <input
+            forgeInput
+            type="text"
+            placeholder="Search SRD creatures (e.g., Wolf, Owl, Mastiff)..."
+            [(ngModel)]="bestiarySearch"
+          />
+          @if (bestiaryLoading) {
+            <div class="flex items-center justify-center py-6">
+              <forge-spinner label="Loading SRD Bestiary creatures..." />
+            </div>
+          } @else if (filteredBestiaryCreatures.length === 0) {
+            <forge-empty-state
+              icon="📖"
+              title="No matching creatures"
+              description="Try another creature name, type, or CR."
+            />
+          } @else {
+            <div class="flex max-h-72 flex-col gap-2 overflow-y-auto pr-1">
+              @for (beast of filteredBestiaryCreatures; track beast.id || beast.name) {
+                <button
+                  type="button"
+                  class="flex w-full items-center justify-between gap-3 rounded-xl bg-tile p-3 text-left transition-colors hover:bg-surface-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 focus-visible:ring-offset-deep"
+                  (click)="addFromBestiary(beast)"
+                >
+                  <div class="min-w-0 flex-1">
+                    <div class="flex items-center gap-2">
+                      <span class="font-display text-body font-bold text-ink">{{ beast.name }}</span>
+                      <forge-badge tone="muted" size="sm">CR {{ beast.cr || '0' }}</forge-badge>
+                    </div>
+                    <p class="truncate text-label text-muted">
+                      {{ beast.type || 'Beast' }} · AC {{ beast.ac }} · HP {{ beast.max_hp || beast.hp }} · {{ beast.speed }}
+                    </p>
+                  </div>
+                  <span class="shrink-0 text-label font-semibold text-accent">+ Add</span>
+                </button>
+              }
+            </div>
+          }
+        </div>
+      } @else {
+        @if (editingCompanionId() && editingHasTemplate()) {
+          <div class="flex items-center justify-between gap-3 rounded-xl bg-tile p-3">
+            <div class="min-w-0 flex-1">
+              <p class="text-label font-semibold text-ink">Auto-scale with hero level</p>
+              <p class="text-label text-muted">
+                Turn off Auto-Scale to customize AC, HP, Speed, or Attacks manually.
+              </p>
+            </div>
+            <forge-toggle
+              [checked]="draftAutoScale"
+              (checkedChange)="draftAutoScale = $event"
+              ariaLabel="Toggle companion auto-scaling"
+            />
+          </div>
+        }
+
+        <div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
+          <label class="flex flex-col gap-1 sm:col-span-2">
+            <span class="text-label font-semibold text-muted">Name</span>
+            <input forgeInput dense type="text" [(ngModel)]="draftName" placeholder="e.g., Shadow Hound" />
+          </label>
+          <label class="flex flex-col gap-1">
+            <span class="text-label font-semibold text-muted">Role / Kind</span>
+            <select forgeSelect dense [(ngModel)]="draftKind" [disabled]="draftAutoScale">
+              @for (opt of kindOptions; track opt.value) {
+                <option [value]="opt.value">{{ opt.label }}</option>
+              }
+            </select>
+          </label>
+          <label class="flex flex-col gap-1">
+            <span class="text-label font-semibold text-muted">Creature Type</span>
+            <input forgeInput dense type="text" [(ngModel)]="draftCreatureType" [disabled]="draftAutoScale" placeholder="Beast / Construct / Fey" />
+          </label>
+          <label class="flex flex-col gap-1">
+            <span class="text-label font-semibold text-muted">AC</span>
+            <input forgeInput dense type="number" min="1" max="35" [(ngModel)]="draftAc" [disabled]="draftAutoScale" />
+          </label>
+          <label class="flex flex-col gap-1">
+            <span class="text-label font-semibold text-muted">Max HP</span>
+            <input forgeInput dense type="number" min="1" [(ngModel)]="draftHpMax" [disabled]="draftAutoScale" />
+          </label>
+          <label class="flex flex-col gap-1 sm:col-span-2">
+            <span class="text-label font-semibold text-muted">Speed</span>
+            <input forgeInput dense type="text" [(ngModel)]="draftSpeed" [disabled]="draftAutoScale" placeholder="30 ft., fly 60 ft." />
+          </label>
+          <label class="flex flex-col gap-1">
+            <span class="text-label font-semibold text-muted">Primary Attack</span>
+            <input forgeInput dense type="text" [(ngModel)]="draftAttackName" [disabled]="draftAutoScale" />
+          </label>
+          <label class="flex flex-col gap-1">
+            <span class="text-label font-semibold text-muted">Action Type</span>
+            <select forgeSelect dense [(ngModel)]="draftAttackKind" [disabled]="draftAutoScale">
+              @for (opt of attackKindOptions; track opt.value) {
+                <option [value]="opt.value">{{ opt.label }}</option>
+              }
+            </select>
+          </label>
+          <label class="flex flex-col gap-1">
+            <span class="text-label font-semibold text-muted">To Hit (+)</span>
+            <input
+              forgeInput
+              dense
+              type="number"
+              [(ngModel)]="draftAttackBonus"
+              [disabled]="draftAutoScale || draftAttackKind !== 'attack'"
+            />
+          </label>
+          <label class="flex flex-col gap-1">
+            <span class="text-label font-semibold text-muted">Damage Dice</span>
+            <input forgeInput dense type="text" [(ngModel)]="draftAttackDamage" [disabled]="draftAutoScale" placeholder="1d8+3" />
+          </label>
+          <label class="flex flex-col gap-1 sm:col-span-2">
+            <span class="text-label font-semibold text-muted">Damage Type</span>
+            <input forgeInput dense type="text" [(ngModel)]="draftAttackType" [disabled]="draftAutoScale" placeholder="slashing" />
+          </label>
+          <label class="flex flex-col gap-1 sm:col-span-2">
+            <span class="text-label font-semibold text-muted">Notes</span>
+            <textarea forgeTextarea rows="2" [(ngModel)]="draftNotes"></textarea>
+          </label>
+        </div>
+
+        <div class="flex justify-end gap-2 pt-2">
+          <button forgeButton variant="ghost" size="sm" type="button" (click)="showAddModal.set(false)">
+            Cancel
+          </button>
+          <button forgeButton variant="secondary" tone="accent" size="sm" type="button" (click)="saveCustomCompanion()">
+            {{ editingCompanionId() ? 'Save Changes' : 'Add Companion' }}
+          </button>
+        </div>
+      }
+    </div>
+  </forge-modal>
+</div>

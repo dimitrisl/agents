@@ -3716,6 +3716,10 @@ def sync_character_stats(
         preserve_existing_on_miss=(homebrew_content is None),
     )
 
+    from backend.services.companion_service import sync_character_companions
+
+    sync_character_companions(char_data)
+
     if effective_exh >= 6:
         # Both 2014 & 2024 RAW: Exhaustion Level 6 = Death unless bypassed by the DM.
         char_data["speed"] = 0

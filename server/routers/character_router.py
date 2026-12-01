@@ -52,7 +52,7 @@ from backend.utils.image_utils import (
 )
 from backend.utils.import_utils import FoundryImportError, import_vtt_character
 from backend.utils.path_safety import safe_path
-from backend.utils.pdf_exporter import export_character_to_pdf
+from backend.utils.pdf_exporter import export_character_to_pdf, export_companion_to_pdf
 from backend.utils.pdf_importer import (
     PDFPageLimitExceededError,
     extract_text_and_fields_from_pdf,
@@ -1065,21 +1065,36 @@ async def delete_character(
     return {"success": True, "message": f"Character {char_id} deleted."}
 
 
-@router.post("/{char_id}/export-pdf", response_class=StreamingResponse)
-async def export_pdf(
+async def _load_synced_owned_character_for_pdf(
     char_id: str,
-    current_user: dict = Depends(get_current_user),
-    db: AsyncIOMotorDatabase = Depends(get_database),
-):
+    current_user: dict,
+    db: AsyncIOMotorDatabase,
+) -> dict:
     doc = await db["characters"].find_one({"char_id": char_id, "owner_id": current_user["id"]})
     if not doc:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Character not found")
     doc.pop("_id", None)
     char_dict = CharacterSchema.model_validate(doc, strict=False).model_dump()
     homebrew_items = await _get_homebrew_for_character(db, char_dict.get("active_campaign"))
-    char_dict = await run_in_threadpool(
+    return await run_in_threadpool(
         partial(process_character_update, char_dict, homebrew_content=homebrew_items)
     )
+
+
+def _safe_pdf_filename(raw: str, suffix: str) -> str:
+    slug = re.sub(r"[^a-z0-9_]+", "_", str(raw or "sheet").strip().lower()).strip("_") or "sheet"
+    return f"{slug}_{suffix}.pdf"
+
+
+@router.post("/{char_id}/export-pdf", response_class=StreamingResponse)
+@limiter.limit("20/minute")
+async def export_pdf(
+    request: Request,
+    char_id: str,
+    current_user: dict = Depends(get_current_user),
+    db: AsyncIOMotorDatabase = Depends(get_database),
+):
+    char_dict = await _load_synced_owned_character_for_pdf(char_id, current_user, db)
 
     pdf_bytes = await run_in_threadpool(
         export_character_to_pdf,
@@ -1092,11 +1107,91 @@ async def export_pdf(
             detail="Failed to generate character PDF",
         )
 
-    char_name_clean = char_dict.get("char_name", "hero").replace(" ", "_").lower()
+    filename = _safe_pdf_filename(char_dict.get("char_name", "hero"), "sheet")
     return StreamingResponse(
         io.BytesIO(pdf_bytes),
         media_type="application/pdf",
-        headers={"Content-Disposition": f"attachment; filename={char_name_clean}_sheet.pdf"},
+        headers={"Content-Disposition": f"attachment; filename={filename}"},
+    )
+
+
+@router.post("/{char_id}/companions/{companion_id}/export-pdf", response_class=StreamingResponse)
+@limiter.limit("20/minute")
+async def export_companion_pdf(
+    request: Request,
+    char_id: str,
+    companion_id: str,
+    current_user: dict = Depends(get_current_user),
+    db: AsyncIOMotorDatabase = Depends(get_database),
+):
+    char_dict = await _load_synced_owned_character_for_pdf(char_id, current_user, db)
+    companions = char_dict.get("companions") or []
+    companion = next(
+        (c for c in companions if isinstance(c, dict) and str(c.get("id") or "") == companion_id),
+        None,
+    )
+    if not companion:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Companion not found")
+
+    pdf_bytes = await run_in_threadpool(
+        partial(
+            export_companion_to_pdf,
+            char_dict,
+            companion,
+            "data/pdf_mappings/5E_CharacterSheet_Fillable.pdf",
+            is_wild_shape=False,
+        )
+    )
+    if not pdf_bytes:
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail="Failed to generate companion PDF",
+        )
+
+    filename = _safe_pdf_filename(companion.get("name", "companion"), "companion_sheet")
+    return StreamingResponse(
+        io.BytesIO(pdf_bytes),
+        media_type="application/pdf",
+        headers={"Content-Disposition": f"attachment; filename={filename}"},
+    )
+
+
+@router.post("/{char_id}/wild-shape/export-pdf", response_class=StreamingResponse)
+@limiter.limit("20/minute")
+async def export_wild_shape_pdf(
+    request: Request,
+    char_id: str,
+    current_user: dict = Depends(get_current_user),
+    db: AsyncIOMotorDatabase = Depends(get_database),
+):
+    char_dict = await _load_synced_owned_character_for_pdf(char_id, current_user, db)
+    ws = char_dict.get("wild_shape")
+    if not isinstance(ws, dict) or not ws.get("active"):
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="No active Wild Shape form on this character",
+        )
+
+    pdf_bytes = await run_in_threadpool(
+        partial(
+            export_companion_to_pdf,
+            char_dict,
+            ws,
+            "data/pdf_mappings/5E_CharacterSheet_Fillable.pdf",
+            is_wild_shape=True,
+        )
+    )
+    if not pdf_bytes:
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail="Failed to generate Wild Shape PDF",
+        )
+
+    filename = _safe_pdf_filename(ws.get("beast_name", "wild_shape"), "wild_shape_sheet")
+    return StreamingResponse(
+        io.BytesIO(pdf_bytes),
+        media_type="application/pdf",
+        headers={"Content-Disposition": f"attachment; filename={filename}"},
     )
 
 

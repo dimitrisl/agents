@@ -657,6 +657,11 @@
           [compactMobile]="true"
           [rollMode]="rollMode"
           [encounterState]="encounterState"
+          [beastsLoading]="beastsLoading()"
+          [bestiaryLoading]="bestiaryLoading()"
+          [exportingPdfKey]="exportingPdfKey()"
+          [wildShapeBeasts]="wildShapeBeasts()"
+          [bestiaryCreatures]="bestiaryCreatures()"
           (addWeapon)="addWeapon()"
           (deleteWeapon)="deleteWeapon($event)"
           (toggleEquipped)="toggleEquipped($event)"
@@ -668,6 +673,14 @@
           (saveImmediate)="saveCurrentChar()"
           (updateHeroStatus)="onUpdateHeroStatus($event)"
           (combatAction)="onCombatAction($event)"
+          (requestWildShapeBeasts)="loadWildShapeBeasts()"
+          (requestBestiaryCreatures)="loadBestiaryCreatures()"
+          (charPatch)="onCompanionCharPatch($event)"
+          (charPatchDebounced)="onCompanionCharPatchDebounced($event)"
+          (deleteCompanion)="onDeleteCompanion($event)"
+          (applyHeroDamage)="applyDamage($event)"
+          (exportCompanionPdf)="onExportCompanionPdf($event)"
+          (exportWildShapePdf)="onExportWildShapePdf()"
         ></app-combat-panel>
       </div>
 
@@ -1159,6 +1172,11 @@
                 [editMode]="editMode()"
                 [rollMode]="rollMode"
                 [encounterState]="encounterState"
+                [beastsLoading]="beastsLoading()"
+                [bestiaryLoading]="bestiaryLoading()"
+                [exportingPdfKey]="exportingPdfKey()"
+                [wildShapeBeasts]="wildShapeBeasts()"
+                [bestiaryCreatures]="bestiaryCreatures()"
                 (addWeapon)="addWeapon()"
                 (deleteWeapon)="deleteWeapon($event)"
                 (toggleEquipped)="toggleEquipped($event)"
@@ -1168,6 +1186,14 @@
                 (useConsumable)="onUseConsumable($event)"
                 (save)="queueCharSave()"
                 (updateHeroStatus)="onUpdateHeroStatus($event)"
+                (requestWildShapeBeasts)="loadWildShapeBeasts()"
+                (requestBestiaryCreatures)="loadBestiaryCreatures()"
+                (charPatch)="onCompanionCharPatch($event)"
+                (charPatchDebounced)="onCompanionCharPatchDebounced($event)"
+                (deleteCompanion)="onDeleteCompanion($event)"
+                (applyHeroDamage)="applyDamage($event)"
+                (exportCompanionPdf)="onExportCompanionPdf($event)"
+                (exportWildShapePdf)="onExportWildShapePdf()"
               ></app-combat-panel>
 
               <app-spells-panel

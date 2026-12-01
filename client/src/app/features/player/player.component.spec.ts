@@ -2935,4 +2935,165 @@ describe('PlayerComponent — Campaign Locks, Rests, Exhaustion 6 Death & Athas 
     http.match(() => true).forEach((r) => r.flush({ whispers: [], roll_requests: [], roll_logs: [] }));
     fixture.destroy();
   });
+
+  it('persists companion patches via activeCharacter, confirms companion deletion, and syncs DM Long Rest wild_shape/companions over WS (#263)', async () => {
+    const messages$ = new Subject<WsMessage>();
+    const opened$ = new Subject<string>();
+
+    TestBed.configureTestingModule({
+      imports: [PlayerComponent],
+      providers: [
+        provideHttpClient(),
+        provideHttpClientTesting(),
+        provideRouter([]),
+        {
+          provide: WebSocketService,
+          useValue: {
+            messages$,
+            opened$,
+            vttState: signal(null),
+            connect: jest.fn(),
+            disconnect: jest.fn(),
+            sendMessage: () => true,
+          },
+        },
+      ],
+    });
+
+    const http = TestBed.inject(HttpTestingController);
+    const charState = TestBed.inject(CharacterStateService);
+    const confirmDialog = TestBed.inject(ForgeConfirmService);
+
+    const druidHero: CharacterSchema = {
+      ...HERO,
+      char_id: 'druid-263',
+      char_name: 'Sylvanus',
+      char_class: 'Druid',
+      subclass: 'Circle of the Moon',
+      char_level: 6,
+      classes: [{ class_name: 'Druid', level: 6, subclass: 'Circle of the Moon' }],
+      dnd_edition: '2024 Revision (5.5e)',
+      active_campaign: 'Obsidian Vault',
+      companions: [],
+      wild_shape: null,
+    } as CharacterSchema;
+
+    charState.activeCharacter.set(druidHero);
+    charState.characters.set([druidHero]);
+
+    const fixture = TestBed.createComponent(PlayerComponent);
+    const comp = fixture.componentInstance;
+    fixture.detectChanges();
+    TestBed.flushEffects();
+    http.match((r) => r.url.includes('/messages')).forEach((r) =>
+      r.flush({ whispers: [], roll_requests: [], roll_logs: [] })
+    );
+
+    // 1. onCompanionCharPatch updates activeCharacter BEFORE PUT /characters/{id}
+    const owl = {
+      id: 'owl-263',
+      name: 'Archimedes',
+      kind: 'familiar' as const,
+      creature_type: 'Fey',
+      ac: 11,
+      hp_current: 1,
+      hp_max: 1,
+      speed: '5 ft., fly 60 ft.',
+      stats: { STR: 3, DEX: 13, CON: 8, INT: 2, WIS: 12, CHA: 7 },
+      attacks: [{ name: 'Claws', kind: 'attack' as const, attack_bonus: 0, damage: '1', damage_type: 'slashing' }],
+      traits: [],
+      is_active: true,
+    };
+    comp.onCompanionCharPatch({ companions: [owl] });
+    expect(charState.activeCharacter()?.companions?.length).toBe(1);
+    const putReq = http.expectOne((r) => r.method === 'PUT' && r.url.endsWith('/characters/druid-263'));
+    expect(putReq.request.body.companions?.[0]?.name).toBe('Archimedes');
+    putReq.flush({ ...putReq.request.body, version: 2 });
+
+    // 2. onDeleteCompanion asks ForgeConfirmService before deleting
+    const askSpy = jest.spyOn(confirmDialog, 'ask').mockResolvedValueOnce(false);
+    await comp.onDeleteCompanion(owl);
+    expect(askSpy).toHaveBeenCalledTimes(1);
+    expect(charState.activeCharacter()?.companions?.length).toBe(1);
+
+    askSpy.mockResolvedValueOnce(true);
+    await comp.onDeleteCompanion(owl);
+    expect(charState.activeCharacter()?.companions?.length).toBe(0);
+    const delPut = http.expectOne((r) => r.method === 'PUT' && r.url.endsWith('/characters/druid-263'));
+    expect(delPut.request.body.companions).toEqual([]);
+    delPut.flush({ ...delPut.request.body, version: 3 });
+
+    // 3. DM Long Rest party_update merges wild_shape & companions cleanly
+    messages$.next({
+      type: 'party_update',
+      payload: {
+        char_id: 'druid-263',
+        source: 'dm',
+        action: 'long_rest',
+        hp_current: 45,
+        hp_max: 45,
+        wild_shape: { active: false, beast_name: 'Brown Bear', beast_ac: 16, beast_hp_current: 34, beast_hp_max: 34, beast_speed: '40 ft.', beast_stats: { STR: 19, DEX: 10, CON: 16, INT: 2, WIS: 13, CHA: 7 }, attacks: [], traits: [], edition_mode: '2024' },
+        companions: [{ ...owl, hp_current: 1 }],
+        version: 4,
+      },
+    } as any);
+    expect(charState.activeCharacter()?.wild_shape?.active).toBe(false);
+    expect(charState.activeCharacter()?.companions?.[0]?.hp_current).toBe(1);
+
+    // 4. Switching heroes during async delete confirmation never overwrites the new hero's companions
+    let resolveConfirm!: (ok: boolean) => void;
+    askSpy.mockImplementationOnce(
+      () => new Promise<boolean>((resolve) => { resolveConfirm = resolve; })
+    );
+    const otherCompanion = { ...owl, id: 'other-comp', name: 'Fang' };
+    const otherHero = { ...HERO, char_id: 'other-263', char_name: 'Kael', companions: [otherCompanion] } as CharacterSchema;
+    const pendingDelete = comp.onDeleteCompanion(owl);
+    charState.activeCharacter.set(otherHero);
+    fixture.detectChanges();
+    TestBed.flushEffects();
+    resolveConfirm(true);
+    await pendingDelete;
+    expect(charState.activeCharacter()?.char_id).toBe('other-263');
+    expect(charState.activeCharacter()?.companions?.map((c) => c.id)).toEqual(['other-comp']);
+
+    // 5. In-flight Wild Shape beast response from previous hero is ignored after hero switch
+    charState.activeCharacter.set(druidHero);
+    fixture.detectChanges();
+    TestBed.flushEffects();
+    comp.loadWildShapeBeasts();
+    const staleBeastReq = http.expectOne((r) => r.url.includes('/rules/wild-shape/beasts'));
+    charState.activeCharacter.set(otherHero);
+    fixture.detectChanges();
+    TestBed.flushEffects();
+    staleBeastReq.flush([{ id: 'srd_wolf_2024', name: 'Wolf', cr: '1/4', cr_numeric: 0.25, ac: 13, hp: 11 }]);
+    expect(comp.wildShapeBeasts()).toEqual([]);
+
+    // 6. 2014 Wild Shape exact lethal beast hit (0 excess) displays intact-hero revert copy
+    const toastSpy = jest.spyOn(TestBed.inject(RollToastService), 'showMessage');
+    charState.activeCharacter.set({
+      ...druidHero,
+      dnd_edition: '2014 Edition',
+      hp_current: 30,
+      hp_max: 30,
+      wild_shape: {
+        active: true,
+        beast_name: 'Wolf',
+        beast_ac: 13,
+        beast_hp_current: 11,
+        beast_hp_max: 11,
+        beast_speed: '40 ft.',
+        beast_stats: { STR: 12, DEX: 15, CON: 12, INT: 3, WIS: 12, CHA: 6 },
+        attacks: [],
+        traits: [],
+        edition_mode: '2014',
+      },
+    } as CharacterSchema);
+    comp.applyDamage(11);
+    expect(toastSpy).toHaveBeenCalledWith(
+      '🐻 WILD SHAPE REVERTED',
+      'Beast form dropped to 0 HP — reverted to normal form.'
+    );
+
+    fixture.destroy();
+  });
 });

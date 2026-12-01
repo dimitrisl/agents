@@ -995,5 +995,44 @@ describe('CombatPanelComponent', () => {
       expect(plate.resolved_weight_lb).toBeUndefined();
       expect(component.itemTotalWeightLb(plate)).toBe(5);
     });
+
+    it('rolls companion attack (+0 Cat Claws included) and damage separately without overwriting the attack toast (#263)', () => {
+      const rollToast = TestBed.inject(RollToastService);
+      const showRollSpy = jest.spyOn(rollToast, 'showRoll');
+      const showMsgSpy = jest.spyOn(rollToast, 'showMessage');
+
+      const catClaws = {
+        name: 'Claws',
+        kind: 'attack' as const,
+        attack_bonus: 0,
+        damage: '1',
+        damage_type: 'slashing',
+      };
+
+      component.onRollCompanionAttack({ sourceName: 'Cat', attack: catClaws, mode: 'attack' });
+      expect(showRollSpy).toHaveBeenCalledTimes(1);
+      expect(showRollSpy.mock.calls[0][0].rollType).toBe('attack');
+      expect(showRollSpy.mock.calls[0][0].title).toContain('CAT · CLAWS ATTACK');
+
+      showRollSpy.mockClear();
+      component.onRollCompanionAttack({ sourceName: 'Cat', attack: catClaws, mode: 'damage' });
+      expect(showRollSpy).toHaveBeenCalledTimes(1);
+      expect(showRollSpy.mock.calls[0][0].rollType).toBe('damage');
+      expect(showRollSpy.mock.calls[0][0].title).toContain('CAT · CLAWS DAMAGE');
+
+      component.onRollCompanionAttack({
+        sourceName: 'Owl',
+        attack: {
+          name: 'Help Action',
+          kind: 'utility',
+          attack_bonus: 5,
+          damage: '0',
+          damage_type: 'utility',
+          notes: 'Grants Advantage.',
+        },
+        mode: 'effect',
+      });
+      expect(showMsgSpy).toHaveBeenCalledWith('🐾 OWL · HELP ACTION', 'Grants Advantage.');
+    });
   });
 });

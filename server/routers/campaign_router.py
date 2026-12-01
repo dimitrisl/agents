@@ -753,6 +753,8 @@ _SYNCED_CHAR_FIELDS = (
     "derived_damage_resistances",
     "derived_damage_immunities",
     "save_advantages",
+    "companions",
+    "wild_shape",
 )
 
 
@@ -923,6 +925,14 @@ async def update_party_member_state(
             updates["hp_current"] = new_hp
             if old_hp == 0 and new_hp > 0:
                 updates["death_saves"] = {"successes": 0, "failures": 0}
+
+        active_ws = effective_char.get("wild_shape")
+        if (
+            isinstance(active_ws, dict)
+            and active_ws.get("active")
+            and (is_deceased_by_exhaustion(effective_char) or updates.get("hp_current") == 0)
+        ):
+            updates["wild_shape"] = {**active_ws, "active": False}
 
         updated_doc = await _cas_apply_char_update(db["characters"], current_char, name, updates)
 

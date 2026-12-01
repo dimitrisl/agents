@@ -169,6 +169,67 @@ export interface ClassEntry {
   subclass?: string;
 }
 
+export type CompanionKind =
+  | 'beast_form'
+  | 'familiar'
+  | 'primal_companion'
+  | 'steel_defender'
+  | 'eldritch_cannon'
+  | 'drake_companion'
+  | 'steed'
+  | 'summon'
+  | 'custom';
+
+export interface CompanionAttack {
+  name: string;
+  kind?: 'attack' | 'save' | 'utility';
+  attack_bonus: number;
+  damage: string;
+  damage_type?: string;
+  notes?: string;
+}
+
+export interface Companion {
+  id: string;
+  name: string;
+  kind: CompanionKind;
+  template_id?: string | null;
+  auto_scale?: boolean;
+  creature_type: string;
+  size?: string;
+  cr?: string | null;
+  ac: number;
+  hp_current: number;
+  hp_max: number;
+  hp_temp?: number;
+  speed: string;
+  stats: StatBlock;
+  saving_throws?: string[];
+  senses?: string[];
+  attacks: CompanionAttack[];
+  traits: FeatureTrait[];
+  is_active: boolean;
+  notes?: string;
+  recommended?: boolean;
+}
+
+export interface WildShapeState {
+  active: boolean;
+  beast_id?: string | null;
+  beast_name: string;
+  cr?: string | null;
+  beast_ac: number;
+  beast_hp_current: number;
+  beast_hp_max: number;
+  beast_speed: string;
+  beast_stats: StatBlock;
+  beast_senses?: string[];
+  attacks: CompanionAttack[];
+  traits: FeatureTrait[];
+  temp_hp_granted?: number;
+  edition_mode: '2014' | '2024';
+}
+
 export interface CharacterSchema {
   char_id?: string;
   owner_id?: string;
@@ -252,6 +313,8 @@ export interface CharacterSchema {
   dm_hp_bonus_applied?: number;
   currency?: CurrencyBlock;
   class_resources?: ClassResource[];
+  companions?: Companion[];
+  wild_shape?: WildShapeState | null;
   total_weight_lb?: number;
   carrying_capacity_lb?: number;
   encumbrance_status?: EncumbranceStatus;

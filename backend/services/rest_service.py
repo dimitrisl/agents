@@ -425,6 +425,24 @@ def apply_long_rest(
     updated["class_resources"] = _recharge_long_rest_resources(updated.get("class_resources"))
     updated["dm_long_rest_unlocked"] = False
 
+    ws = updated.get("wild_shape")
+    if isinstance(ws, dict) and ws.get("active"):
+        ws["active"] = False
+        ws["beast_hp_current"] = ws.get("beast_hp_max", ws.get("beast_hp_current", 1))
+        updated["wild_shape"] = ws
+
+    companions = updated.get("companions")
+    if isinstance(companions, list):
+        restored_companions = []
+        for comp in companions:
+            if isinstance(comp, dict):
+                c_copy = copy.deepcopy(comp)
+                if c_copy.get("is_active", True):
+                    c_copy["hp_current"] = max(1, int(c_copy.get("hp_max") or 1))
+                    c_copy["hp_temp"] = 0
+                restored_companions.append(c_copy)
+        updated["companions"] = restored_companions
+
     if not updated.get("stats"):
         if (not is_2024) and updated["exhaustion_level"] < 4 and updated.get("base_hp_max"):
             updated["hp_max"] = updated["base_hp_max"]

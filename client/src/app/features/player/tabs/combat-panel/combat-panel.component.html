@@ -240,6 +240,25 @@
             No weapons equipped yet.
           </p>
         }
+
+        <app-companion-panel
+          [char]="char"
+          [compactMobile]="true"
+          [beastsLoading]="beastsLoading"
+          [bestiaryLoading]="bestiaryLoading"
+          [exportingPdfKey]="exportingPdfKey"
+          [wildShapeBeasts]="wildShapeBeasts"
+          [bestiaryCreatures]="bestiaryCreatures"
+          (requestBeasts)="requestWildShapeBeasts.emit()"
+          (requestBestiary)="requestBestiaryCreatures.emit()"
+          (charPatch)="charPatch.emit($event)"
+          (charPatchDebounced)="charPatchDebounced.emit($event)"
+          (deleteCompanion)="deleteCompanion.emit($event)"
+          (rollCompanionAttack)="onRollCompanionAttack($event)"
+          (applyHeroDamage)="applyHeroDamage.emit($event)"
+          (exportCompanionPdf)="exportCompanionPdf.emit($event)"
+          (exportWildShapePdf)="exportWildShapePdf.emit()"
+        ></app-companion-panel>
       </div>
     }
 
@@ -2578,6 +2597,26 @@
       </div>
     </div>
   </section>
+
+  <!-- WILD SHAPE & COMPANIONS / SUMMONS (#263) -->
+  <app-companion-panel
+    [char]="char"
+    [compactMobile]="false"
+    [beastsLoading]="beastsLoading"
+    [bestiaryLoading]="bestiaryLoading"
+    [exportingPdfKey]="exportingPdfKey"
+    [wildShapeBeasts]="wildShapeBeasts"
+    [bestiaryCreatures]="bestiaryCreatures"
+    (requestBeasts)="requestWildShapeBeasts.emit()"
+    (requestBestiary)="requestBestiaryCreatures.emit()"
+    (charPatch)="charPatch.emit($event)"
+    (charPatchDebounced)="charPatchDebounced.emit($event)"
+    (deleteCompanion)="deleteCompanion.emit($event)"
+    (rollCompanionAttack)="onRollCompanionAttack($event)"
+    (applyHeroDamage)="applyHeroDamage.emit($event)"
+    (exportCompanionPdf)="exportCompanionPdf.emit($event)"
+    (exportWildShapePdf)="exportWildShapePdf.emit()"
+  ></app-companion-panel>
 
   <!-- CURRENCY & COIN WALLET (#174) -->
   <section

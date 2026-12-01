@@ -5765,5 +5765,1261 @@
     "origin": "official",
     "is_public": true,
     "edition": "2024"
+  },
+  {
+    "id": "srd_hawk_2024",
+    "name": "Hawk",
+    "size": "Tiny",
+    "type": "Beast",
+    "alignment": "Unaligned",
+    "cr": "0",
+    "cr_numeric": 0.0,
+    "ac": 13,
+    "hp": 1,
+    "max_hp": 1,
+    "speed": "10 ft., fly 60 ft.",
+    "stats": {
+      "str": 5,
+      "dex": 16,
+      "con": 8,
+      "int": 2,
+      "wis": 14,
+      "cha": 6
+    },
+    "senses": "Passive Perception 14",
+    "languages": "None",
+    "description": "A keen-eyed diurnal bird of prey.",
+    "traits": [
+      {
+        "name": "Keen Sight",
+        "description": "The hawk has advantage on Wisdom (Perception) checks that rely on sight."
+      }
+    ],
+    "actions": [
+      {
+        "name": "Talons",
+        "attack_bonus": 5,
+        "damage_dice": "1",
+        "damage_type": "slashing",
+        "description": "Melee Weapon Attack: +5 to hit, reach 5 ft., one target. Hit: 1 slashing damage."
+      }
+    ],
+    "origin": "official",
+    "is_public": true,
+    "edition": "2024",
+    "bonus_actions": [],
+    "reactions": [],
+    "legendary_actions": [],
+    "damage_resistances": [],
+    "damage_immunities": [],
+    "condition_immunities": []
+  },
+  {
+    "id": "srd_spider_2024",
+    "name": "Spider",
+    "size": "Tiny",
+    "type": "Beast",
+    "alignment": "Unaligned",
+    "cr": "0",
+    "cr_numeric": 0.0,
+    "ac": 12,
+    "hp": 1,
+    "max_hp": 1,
+    "speed": "20 ft., climb 20 ft.",
+    "stats": {
+      "str": 2,
+      "dex": 14,
+      "con": 8,
+      "int": 1,
+      "wis": 10,
+      "cha": 2
+    },
+    "senses": "Darkvision 30 ft., Passive Perception 10",
+    "languages": "None",
+    "description": "A tiny arachnid capable of scaling walls and ceilings.",
+    "traits": [
+      {
+        "name": "Spider Climb",
+        "description": "The spider can climb difficult surfaces, including upside down on ceilings, without needing to make an ability check."
+      },
+      {
+        "name": "Web Walker",
+        "description": "The spider ignores movement restrictions caused by webbing."
+      }
+    ],
+    "actions": [
+      {
+        "name": "Bite",
+        "attack_bonus": 4,
+        "damage_dice": "1",
+        "damage_type": "piercing",
+        "description": "Melee Weapon Attack: +4 to hit, reach 5 ft., one creature. Hit: 1 piercing damage plus 1d4 poison damage."
+      }
+    ],
+    "origin": "official",
+    "is_public": true,
+    "edition": "2024",
+    "bonus_actions": [],
+    "reactions": [],
+    "legendary_actions": [],
+    "damage_resistances": [],
+    "damage_immunities": [],
+    "condition_immunities": []
+  },
+  {
+    "id": "srd_poisonous_snake_2024",
+    "name": "Poisonous Snake",
+    "size": "Tiny",
+    "type": "Beast",
+    "alignment": "Unaligned",
+    "cr": "1/8",
+    "cr_numeric": 0.125,
+    "ac": 13,
+    "hp": 2,
+    "max_hp": 2,
+    "speed": "30 ft., swim 30 ft.",
+    "stats": {
+      "str": 2,
+      "dex": 16,
+      "con": 11,
+      "int": 1,
+      "wis": 10,
+      "cha": 3
+    },
+    "senses": "Blindsight 10 ft., Passive Perception 10",
+    "languages": "None",
+    "description": "A swift venomous serpent equally agile on land and in water.",
+    "traits": [],
+    "actions": [
+      {
+        "name": "Bite",
+        "attack_bonus": 5,
+        "damage_dice": "1",
+        "damage_type": "piercing",
+        "description": "Melee Weapon Attack: +5 to hit, reach 5 ft., one target. Hit: 1 piercing damage plus 2d4 poison damage (CON DC 10 half)."
+      }
+    ],
+    "origin": "official",
+    "is_public": true,
+    "edition": "2024",
+    "bonus_actions": [],
+    "reactions": [],
+    "legendary_actions": [],
+    "damage_resistances": [],
+    "damage_immunities": [],
+    "condition_immunities": []
+  },
+  {
+    "id": "srd_mastiff_2024",
+    "name": "Mastiff",
+    "size": "Medium",
+    "type": "Beast",
+    "alignment": "Unaligned",
+    "cr": "1/8",
+    "cr_numeric": 0.125,
+    "ac": 12,
+    "hp": 5,
+    "max_hp": 5,
+    "speed": "40 ft.",
+    "stats": {
+      "str": 13,
+      "dex": 14,
+      "con": 12,
+      "int": 3,
+      "wis": 12,
+      "cha": 7
+    },
+    "senses": "Passive Perception 13",
+    "languages": "None",
+    "description": "A loyal hound prized as a guard or mount for Small riders.",
+    "traits": [
+      {
+        "name": "Keen Hearing and Smell",
+        "description": "The mastiff has advantage on Wisdom (Perception) checks that rely on hearing or smell."
+      }
+    ],
+    "actions": [
+      {
+        "name": "Bite",
+        "attack_bonus": 3,
+        "damage_dice": "1d6+1",
+        "damage_type": "piercing",
+        "description": "Melee Weapon Attack: +3 to hit, reach 5 ft., one target. Hit: 4 (1d6 + 1) piercing damage; target may be knocked Prone (STR DC 11)."
+      }
+    ],
+    "origin": "official",
+    "is_public": true,
+    "edition": "2024",
+    "bonus_actions": [],
+    "reactions": [],
+    "legendary_actions": [],
+    "damage_resistances": [],
+    "damage_immunities": [],
+    "condition_immunities": []
+  },
+  {
+    "id": "srd_boar_2024",
+    "name": "Boar",
+    "size": "Medium",
+    "type": "Beast",
+    "alignment": "Unaligned",
+    "cr": "1/4",
+    "cr_numeric": 0.25,
+    "ac": 11,
+    "hp": 11,
+    "max_hp": 11,
+    "speed": "40 ft.",
+    "stats": {
+      "str": 13,
+      "dex": 11,
+      "con": 12,
+      "int": 2,
+      "wis": 9,
+      "cha": 5
+    },
+    "senses": "Passive Perception 9",
+    "languages": "None",
+    "description": "A belligerent wild tusked swine.",
+    "traits": [
+      {
+        "name": "Charge",
+        "description": "If the boar moves at least 20 ft. straight toward a target and hits with a tusk attack on the same turn, the target takes an extra 1d6 slashing damage."
+      },
+      {
+        "name": "Relentless",
+        "description": "Once per rest, if damage of 7 or less reduces the boar to 0 HP, it drops to 1 HP instead."
+      }
+    ],
+    "actions": [
+      {
+        "name": "Tusk",
+        "attack_bonus": 3,
+        "damage_dice": "1d6+1",
+        "damage_type": "slashing",
+        "description": "Melee Weapon Attack: +3 to hit, reach 5 ft., one target. Hit: 4 (1d6 + 1) slashing damage."
+      }
+    ],
+    "origin": "official",
+    "is_public": true,
+    "edition": "2024",
+    "bonus_actions": [],
+    "reactions": [],
+    "legendary_actions": [],
+    "damage_resistances": [],
+    "damage_immunities": [],
+    "condition_immunities": []
+  },
+  {
+    "id": "srd_panther_2024",
+    "name": "Panther",
+    "size": "Medium",
+    "type": "Beast",
+    "alignment": "Unaligned",
+    "cr": "1/4",
+    "cr_numeric": 0.25,
+    "ac": 12,
+    "hp": 13,
+    "max_hp": 13,
+    "speed": "50 ft., climb 40 ft.",
+    "stats": {
+      "str": 14,
+      "dex": 15,
+      "con": 10,
+      "int": 3,
+      "wis": 14,
+      "cha": 7
+    },
+    "senses": "Passive Perception 14",
+    "languages": "None",
+    "description": "A stealthy forest predator with powerful leaping pounces.",
+    "traits": [
+      {
+        "name": "Keen Smell",
+        "description": "The panther has advantage on Wisdom (Perception) checks that rely on smell."
+      },
+      {
+        "name": "Pounce",
+        "description": "If the panther moves at least 20 ft. straight toward a creature and hits with a claw attack, the target must succeed on a DC 12 STR save or be knocked Prone."
+      }
+    ],
+    "actions": [
+      {
+        "name": "Bite",
+        "attack_bonus": 4,
+        "damage_dice": "1d6+2",
+        "damage_type": "piercing",
+        "description": "Melee Weapon Attack: +4 to hit, reach 5 ft., one target. Hit: 5 (1d6 + 2) piercing damage."
+      },
+      {
+        "name": "Claw",
+        "attack_bonus": 4,
+        "damage_dice": "1d4+2",
+        "damage_type": "slashing",
+        "description": "Melee Weapon Attack: +4 to hit, reach 5 ft., one target. Hit: 4 (1d4 + 2) slashing damage."
+      }
+    ],
+    "origin": "official",
+    "is_public": true,
+    "edition": "2024",
+    "bonus_actions": [],
+    "reactions": [],
+    "legendary_actions": [],
+    "damage_resistances": [],
+    "damage_immunities": [],
+    "condition_immunities": []
+  },
+  {
+    "id": "srd_giant_badger_2024",
+    "name": "Giant Badger",
+    "size": "Medium",
+    "type": "Beast",
+    "alignment": "Unaligned",
+    "cr": "1/4",
+    "cr_numeric": 0.25,
+    "ac": 10,
+    "hp": 13,
+    "max_hp": 13,
+    "speed": "30 ft., burrow 10 ft.",
+    "stats": {
+      "str": 13,
+      "dex": 10,
+      "con": 15,
+      "int": 2,
+      "wis": 12,
+      "cha": 5
+    },
+    "senses": "Darkvision 30 ft., Passive Perception 11",
+    "languages": "None",
+    "description": "A tenacious burrowing beast with twin claw strikes.",
+    "traits": [
+      {
+        "name": "Keen Smell",
+        "description": "The badger has advantage on Wisdom (Perception) checks that rely on smell."
+      }
+    ],
+    "actions": [
+      {
+        "name": "Bite",
+        "attack_bonus": 3,
+        "damage_dice": "1d6+1",
+        "damage_type": "piercing",
+        "description": "Melee Weapon Attack: +3 to hit, reach 5 ft., one target. Hit: 4 (1d6 + 1) piercing damage."
+      },
+      {
+        "name": "Claws",
+        "attack_bonus": 3,
+        "damage_dice": "2d4+1",
+        "damage_type": "slashing",
+        "description": "Melee Weapon Attack: +3 to hit, reach 5 ft., one target. Hit: 6 (2d4 + 1) slashing damage."
+      }
+    ],
+    "origin": "official",
+    "is_public": true,
+    "edition": "2024",
+    "bonus_actions": [],
+    "reactions": [],
+    "legendary_actions": [],
+    "damage_resistances": [],
+    "damage_immunities": [],
+    "condition_immunities": []
+  },
+  {
+    "id": "srd_constrictor_snake_2024",
+    "name": "Constrictor Snake",
+    "size": "Large",
+    "type": "Beast",
+    "alignment": "Unaligned",
+    "cr": "1/4",
+    "cr_numeric": 0.25,
+    "ac": 12,
+    "hp": 13,
+    "max_hp": 13,
+    "speed": "30 ft., swim 30 ft.",
+    "stats": {
+      "str": 15,
+      "dex": 14,
+      "con": 12,
+      "int": 1,
+      "wis": 10,
+      "cha": 3
+    },
+    "senses": "Blindsight 10 ft., Passive Perception 10",
+    "languages": "None",
+    "description": "A heavy serpent that coils around and restrains prey.",
+    "traits": [],
+    "actions": [
+      {
+        "name": "Bite",
+        "attack_bonus": 4,
+        "damage_dice": "1d6+2",
+        "damage_type": "piercing",
+        "description": "Melee Weapon Attack: +4 to hit, reach 5 ft., one creature. Hit: 5 (1d6 + 2) piercing damage."
+      },
+      {
+        "name": "Constrict",
+        "attack_bonus": 4,
+        "damage_dice": "1d8+2",
+        "damage_type": "bludgeoning",
+        "description": "Melee Weapon Attack: +4 to hit, reach 5 ft., one creature. Hit: 6 (1d8 + 2) bludgeoning damage, and the target is Grappled (escape DC 14) and Restrained."
+      }
+    ],
+    "origin": "official",
+    "is_public": true,
+    "edition": "2024",
+    "bonus_actions": [],
+    "reactions": [],
+    "legendary_actions": [],
+    "damage_resistances": [],
+    "damage_immunities": [],
+    "condition_immunities": []
+  },
+  {
+    "id": "srd_riding_horse_2024",
+    "name": "Riding Horse",
+    "size": "Large",
+    "type": "Beast",
+    "alignment": "Unaligned",
+    "cr": "1/4",
+    "cr_numeric": 0.25,
+    "ac": 10,
+    "hp": 13,
+    "max_hp": 13,
+    "speed": "60 ft.",
+    "stats": {
+      "str": 16,
+      "dex": 10,
+      "con": 12,
+      "int": 2,
+      "wis": 11,
+      "cha": 7
+    },
+    "senses": "Passive Perception 10",
+    "languages": "None",
+    "description": "A swift domesticated steed bred for long-distance travel.",
+    "traits": [],
+    "actions": [
+      {
+        "name": "Hooves",
+        "attack_bonus": 5,
+        "damage_dice": "2d4+3",
+        "damage_type": "bludgeoning",
+        "description": "Melee Weapon Attack: +5 to hit, reach 5 ft., one target. Hit: 8 (2d4 + 3) bludgeoning damage."
+      }
+    ],
+    "origin": "official",
+    "is_public": true,
+    "edition": "2024",
+    "bonus_actions": [],
+    "reactions": [],
+    "legendary_actions": [],
+    "damage_resistances": [],
+    "damage_immunities": [],
+    "condition_immunities": []
+  },
+  {
+    "id": "srd_crocodile_2024",
+    "name": "Crocodile",
+    "size": "Large",
+    "type": "Beast",
+    "alignment": "Unaligned",
+    "cr": "1/2",
+    "cr_numeric": 0.5,
+    "ac": 12,
+    "hp": 19,
+    "max_hp": 19,
+    "speed": "20 ft., swim 30 ft.",
+    "stats": {
+      "str": 15,
+      "dex": 10,
+      "con": 13,
+      "int": 2,
+      "wis": 10,
+      "cha": 5
+    },
+    "senses": "Passive Perception 10",
+    "languages": "None",
+    "description": "An amphibious ambush predator with crushing jaws.",
+    "traits": [
+      {
+        "name": "Hold Breath",
+        "description": "The crocodile can hold its breath for 15 minutes."
+      }
+    ],
+    "actions": [
+      {
+        "name": "Bite",
+        "attack_bonus": 4,
+        "damage_dice": "1d10+2",
+        "damage_type": "piercing",
+        "description": "Melee Weapon Attack: +4 to hit, reach 5 ft., one creature. Hit: 7 (1d10 + 2) piercing damage, and the target is Grappled (escape DC 12)."
+      }
+    ],
+    "origin": "official",
+    "is_public": true,
+    "edition": "2024",
+    "bonus_actions": [],
+    "reactions": [],
+    "legendary_actions": [],
+    "damage_resistances": [],
+    "damage_immunities": [],
+    "condition_immunities": []
+  },
+  {
+    "id": "srd_reef_shark_2024",
+    "name": "Reef Shark",
+    "size": "Medium",
+    "type": "Beast",
+    "alignment": "Unaligned",
+    "cr": "1/2",
+    "cr_numeric": 0.5,
+    "ac": 12,
+    "hp": 22,
+    "max_hp": 22,
+    "speed": "0 ft., swim 40 ft.",
+    "stats": {
+      "str": 14,
+      "dex": 13,
+      "con": 13,
+      "int": 1,
+      "wis": 10,
+      "cha": 4
+    },
+    "senses": "Blindsight 30 ft., Passive Perception 12",
+    "languages": "None",
+    "description": "An agile coastal predator guided by scent and Pack Tactics.",
+    "traits": [
+      {
+        "name": "Pack Tactics",
+        "description": "The shark has advantage on an attack roll against a creature if at least one of the shark's allies is within 5 ft."
+      },
+      {
+        "name": "Water Breathing",
+        "description": "The shark can breathe only underwater."
+      }
+    ],
+    "actions": [
+      {
+        "name": "Bite",
+        "attack_bonus": 4,
+        "damage_dice": "1d8+2",
+        "damage_type": "piercing",
+        "description": "Melee Weapon Attack: +4 to hit, reach 5 ft., one target. Hit: 6 (1d8 + 2) piercing damage."
+      }
+    ],
+    "origin": "official",
+    "is_public": true,
+    "edition": "2024",
+    "bonus_actions": [],
+    "reactions": [],
+    "legendary_actions": [],
+    "damage_resistances": [],
+    "damage_immunities": [],
+    "condition_immunities": []
+  },
+  {
+    "id": "srd_warhorse_2024",
+    "name": "Warhorse",
+    "size": "Large",
+    "type": "Beast",
+    "alignment": "Unaligned",
+    "cr": "1/2",
+    "cr_numeric": 0.5,
+    "ac": 11,
+    "hp": 19,
+    "max_hp": 19,
+    "speed": "60 ft.",
+    "stats": {
+      "str": 18,
+      "dex": 12,
+      "con": 13,
+      "int": 2,
+      "wis": 12,
+      "cha": 7
+    },
+    "senses": "Passive Perception 11",
+    "languages": "None",
+    "description": "A heavy charger trained for mounted combat.",
+    "traits": [
+      {
+        "name": "Trampling Charge",
+        "description": "If the horse moves at least 20 ft. straight toward a creature and hits with hooves, the target must make a DC 14 STR save or be knocked Prone."
+      }
+    ],
+    "actions": [
+      {
+        "name": "Hooves",
+        "attack_bonus": 6,
+        "damage_dice": "2d4+4",
+        "damage_type": "bludgeoning",
+        "description": "Melee Weapon Attack: +6 to hit, reach 5 ft., one target. Hit: 9 (2d4 + 4) bludgeoning damage."
+      }
+    ],
+    "origin": "official",
+    "is_public": true,
+    "edition": "2024",
+    "bonus_actions": [],
+    "reactions": [],
+    "legendary_actions": [],
+    "damage_resistances": [],
+    "damage_immunities": [],
+    "condition_immunities": []
+  },
+  {
+    "id": "srd_black_bear_2024",
+    "name": "Black Bear",
+    "size": "Medium",
+    "type": "Beast",
+    "alignment": "Unaligned",
+    "cr": "1/2",
+    "cr_numeric": 0.5,
+    "ac": 11,
+    "hp": 19,
+    "max_hp": 19,
+    "speed": "40 ft., climb 30 ft.",
+    "stats": {
+      "str": 15,
+      "dex": 10,
+      "con": 14,
+      "int": 2,
+      "wis": 12,
+      "cha": 7
+    },
+    "senses": "Passive Perception 13",
+    "languages": "None",
+    "description": "A nimble forest bear capable of climbing trees and attacking twice.",
+    "traits": [
+      {
+        "name": "Keen Smell",
+        "description": "The bear has advantage on Wisdom (Perception) checks that rely on smell."
+      }
+    ],
+    "actions": [
+      {
+        "name": "Bite",
+        "attack_bonus": 4,
+        "damage_dice": "1d6+2",
+        "damage_type": "piercing",
+        "description": "Melee Weapon Attack: +4 to hit, reach 5 ft., one target. Hit: 5 (1d6 + 2) piercing damage."
+      },
+      {
+        "name": "Claws",
+        "attack_bonus": 4,
+        "damage_dice": "2d4+2",
+        "damage_type": "slashing",
+        "description": "Melee Weapon Attack: +4 to hit, reach 5 ft., one target. Hit: 7 (2d4 + 2) slashing damage."
+      }
+    ],
+    "origin": "official",
+    "is_public": true,
+    "edition": "2024",
+    "bonus_actions": [],
+    "reactions": [],
+    "legendary_actions": [],
+    "damage_resistances": [],
+    "damage_immunities": [],
+    "condition_immunities": []
+  },
+  {
+    "id": "srd_dire_wolf_2024",
+    "name": "Dire Wolf",
+    "size": "Large",
+    "type": "Beast",
+    "alignment": "Unaligned",
+    "cr": "1",
+    "cr_numeric": 1.0,
+    "ac": 14,
+    "hp": 37,
+    "max_hp": 37,
+    "speed": "50 ft.",
+    "stats": {
+      "str": 17,
+      "dex": 15,
+      "con": 15,
+      "int": 3,
+      "wis": 12,
+      "cha": 7
+    },
+    "senses": "Passive Perception 13",
+    "languages": "None",
+    "description": "A massive apex wolf prized by Moon Druids for Pack Tactics and knockdown bites.",
+    "traits": [
+      {
+        "name": "Keen Hearing and Smell",
+        "description": "The wolf has advantage on Wisdom (Perception) checks that rely on hearing or smell."
+      },
+      {
+        "name": "Pack Tactics",
+        "description": "The wolf has advantage on an attack roll against a creature if at least one of the wolf's allies is within 5 ft. and isn't incapacitated."
+      }
+    ],
+    "actions": [
+      {
+        "name": "Bite",
+        "attack_bonus": 5,
+        "damage_dice": "2d6+3",
+        "damage_type": "piercing",
+        "description": "Melee Weapon Attack: +5 to hit, reach 5 ft., one target. Hit: 10 (2d6 + 3) piercing damage; target must succeed on a DC 13 STR save or be knocked Prone."
+      }
+    ],
+    "origin": "official",
+    "is_public": true,
+    "edition": "2024",
+    "bonus_actions": [],
+    "reactions": [],
+    "legendary_actions": [],
+    "damage_resistances": [],
+    "damage_immunities": [],
+    "condition_immunities": []
+  },
+  {
+    "id": "srd_giant_eagle_2024",
+    "name": "Giant Eagle",
+    "size": "Large",
+    "type": "Beast",
+    "alignment": "Unaligned",
+    "cr": "1",
+    "cr_numeric": 1.0,
+    "ac": 13,
+    "hp": 26,
+    "max_hp": 26,
+    "speed": "10 ft., fly 80 ft.",
+    "stats": {
+      "str": 16,
+      "dex": 17,
+      "con": 13,
+      "int": 8,
+      "wis": 14,
+      "cha": 10
+    },
+    "senses": "Passive Perception 14",
+    "languages": "None",
+    "description": "A noble, high-altitude flyer capable of carrying riders swiftly.",
+    "traits": [
+      {
+        "name": "Keen Sight",
+        "description": "The eagle has advantage on Wisdom (Perception) checks that rely on sight."
+      }
+    ],
+    "actions": [
+      {
+        "name": "Beak",
+        "attack_bonus": 5,
+        "damage_dice": "1d6+3",
+        "damage_type": "piercing",
+        "description": "Melee Weapon Attack: +5 to hit, reach 5 ft., one target. Hit: 6 (1d6 + 3) piercing damage."
+      },
+      {
+        "name": "Talons",
+        "attack_bonus": 5,
+        "damage_dice": "2d6+3",
+        "damage_type": "slashing",
+        "description": "Melee Weapon Attack: +5 to hit, reach 5 ft., one target. Hit: 10 (2d6 + 3) slashing damage."
+      }
+    ],
+    "origin": "official",
+    "is_public": true,
+    "edition": "2024",
+    "bonus_actions": [],
+    "reactions": [],
+    "legendary_actions": [],
+    "damage_resistances": [],
+    "damage_immunities": [],
+    "condition_immunities": []
+  },
+  {
+    "id": "srd_giant_spider_2024",
+    "name": "Giant Spider",
+    "size": "Large",
+    "type": "Beast",
+    "alignment": "Unaligned",
+    "cr": "1",
+    "cr_numeric": 1.0,
+    "ac": 14,
+    "hp": 26,
+    "max_hp": 26,
+    "speed": "30 ft., climb 30 ft.",
+    "stats": {
+      "str": 14,
+      "dex": 16,
+      "con": 12,
+      "int": 2,
+      "wis": 11,
+      "cha": 4
+    },
+    "senses": "Blindsight 10 ft., Darkvision 60 ft., Passive Perception 10",
+    "languages": "None",
+    "description": "A horse-sized arachnid that ambushes prey with restraining webs and venomous bites.",
+    "traits": [
+      {
+        "name": "Spider Climb",
+        "description": "The spider can climb difficult surfaces, including upside down on ceilings, without needing to make an ability check."
+      },
+      {
+        "name": "Web Sense & Web Walker",
+        "description": "Senses exact location of creatures touching its web and ignores web movement restrictions."
+      }
+    ],
+    "actions": [
+      {
+        "name": "Bite",
+        "attack_bonus": 5,
+        "damage_dice": "1d8+3",
+        "damage_type": "piercing",
+        "description": "Melee Weapon Attack: +5 to hit, reach 5 ft., one creature. Hit: 7 (1d8 + 3) piercing damage plus 2d8 poison damage (CON DC 11 half)."
+      },
+      {
+        "name": "Web (Recharge 5-6)",
+        "attack_bonus": 5,
+        "damage_dice": "0",
+        "damage_type": "restrained",
+        "description": "Ranged Weapon Attack: +5 to hit, range 30/60 ft. Target is Restrained by webbing (STR DC 12 to escape)."
+      }
+    ],
+    "origin": "official",
+    "is_public": true,
+    "edition": "2024",
+    "bonus_actions": [],
+    "reactions": [],
+    "legendary_actions": [],
+    "damage_resistances": [],
+    "damage_immunities": [],
+    "condition_immunities": []
+  },
+  {
+    "id": "srd_giant_octopus_2024",
+    "name": "Giant Octopus",
+    "size": "Large",
+    "type": "Beast",
+    "alignment": "Unaligned",
+    "cr": "1",
+    "cr_numeric": 1.0,
+    "ac": 11,
+    "hp": 52,
+    "max_hp": 52,
+    "speed": "10 ft., swim 60 ft.",
+    "stats": {
+      "str": 17,
+      "dex": 13,
+      "con": 13,
+      "int": 4,
+      "wis": 10,
+      "cha": 4
+    },
+    "senses": "Darkvision 60 ft., Passive Perception 14",
+    "languages": "None",
+    "description": "An aquatic cephalopod with 15-foot grappling tentacles and ink cloud escape.",
+    "traits": [
+      {
+        "name": "Hold Breath",
+        "description": "While out of water, the octopus can hold its breath for 1 hour."
+      },
+      {
+        "name": "Water Breathing",
+        "description": "The octopus can breathe only underwater."
+      }
+    ],
+    "actions": [
+      {
+        "name": "Tentacles",
+        "attack_bonus": 5,
+        "damage_dice": "2d6+3",
+        "damage_type": "bludgeoning",
+        "description": "Melee Weapon Attack: +5 to hit, reach 15 ft., one target. Hit: 10 (2d6 + 3) bludgeoning damage and target is Grappled (escape DC 16) and Restrained."
+      }
+    ],
+    "origin": "official",
+    "is_public": true,
+    "edition": "2024",
+    "bonus_actions": [],
+    "reactions": [],
+    "legendary_actions": [],
+    "damage_resistances": [],
+    "damage_immunities": [],
+    "condition_immunities": []
+  },
+  {
+    "id": "srd_tiger_2024",
+    "name": "Tiger",
+    "size": "Large",
+    "type": "Beast",
+    "alignment": "Unaligned",
+    "cr": "1",
+    "cr_numeric": 1.0,
+    "ac": 12,
+    "hp": 37,
+    "max_hp": 37,
+    "speed": "40 ft.",
+    "stats": {
+      "str": 17,
+      "dex": 15,
+      "con": 14,
+      "int": 3,
+      "wis": 12,
+      "cha": 8
+    },
+    "senses": "Darkvision 60 ft., Passive Perception 13",
+    "languages": "None",
+    "description": "A powerful striped big cat built for explosive pounces.",
+    "traits": [
+      {
+        "name": "Keen Smell",
+        "description": "The tiger has advantage on Wisdom (Perception) checks that rely on smell."
+      },
+      {
+        "name": "Pounce",
+        "description": "If the tiger moves at least 20 ft. straight toward a creature and hits with a claw attack, target must pass DC 13 STR save or be knocked Prone."
+      }
+    ],
+    "actions": [
+      {
+        "name": "Bite",
+        "attack_bonus": 5,
+        "damage_dice": "1d10+3",
+        "damage_type": "piercing",
+        "description": "Melee Weapon Attack: +5 to hit, reach 5 ft., one target. Hit: 8 (1d10 + 3) piercing damage."
+      },
+      {
+        "name": "Claw",
+        "attack_bonus": 5,
+        "damage_dice": "1d8+3",
+        "damage_type": "slashing",
+        "description": "Melee Weapon Attack: +5 to hit, reach 5 ft., one target. Hit: 7 (1d8 + 3) slashing damage."
+      }
+    ],
+    "origin": "official",
+    "is_public": true,
+    "edition": "2024",
+    "bonus_actions": [],
+    "reactions": [],
+    "legendary_actions": [],
+    "damage_resistances": [],
+    "damage_immunities": [],
+    "condition_immunities": []
+  },
+  {
+    "id": "srd_polar_bear_2024",
+    "name": "Polar Bear",
+    "size": "Large",
+    "type": "Beast",
+    "alignment": "Unaligned",
+    "cr": "2",
+    "cr_numeric": 2.0,
+    "ac": 12,
+    "hp": 42,
+    "max_hp": 42,
+    "speed": "40 ft., swim 30 ft.",
+    "stats": {
+      "str": 20,
+      "dex": 10,
+      "con": 16,
+      "int": 2,
+      "wis": 13,
+      "cha": 7
+    },
+    "senses": "Passive Perception 13",
+    "languages": "None",
+    "description": "An arctic apex bear with formidable strength and aquatic endurance.",
+    "traits": [
+      {
+        "name": "Keen Smell",
+        "description": "The bear has advantage on Wisdom (Perception) checks that rely on smell."
+      }
+    ],
+    "actions": [
+      {
+        "name": "Bite",
+        "attack_bonus": 7,
+        "damage_dice": "1d8+5",
+        "damage_type": "piercing",
+        "description": "Melee Weapon Attack: +7 to hit, reach 5 ft., one target. Hit: 9 (1d8 + 5) piercing damage."
+      },
+      {
+        "name": "Claws",
+        "attack_bonus": 7,
+        "damage_dice": "2d6+5",
+        "damage_type": "slashing",
+        "description": "Melee Weapon Attack: +7 to hit, reach 5 ft., one target. Hit: 12 (2d6 + 5) slashing damage."
+      }
+    ],
+    "origin": "official",
+    "is_public": true,
+    "edition": "2024",
+    "bonus_actions": [],
+    "reactions": [],
+    "legendary_actions": [],
+    "damage_resistances": [],
+    "damage_immunities": [],
+    "condition_immunities": []
+  },
+  {
+    "id": "srd_giant_boar_2024",
+    "name": "Giant Boar",
+    "size": "Large",
+    "type": "Beast",
+    "alignment": "Unaligned",
+    "cr": "2",
+    "cr_numeric": 2.0,
+    "ac": 12,
+    "hp": 42,
+    "max_hp": 42,
+    "speed": "40 ft.",
+    "stats": {
+      "str": 17,
+      "dex": 10,
+      "con": 16,
+      "int": 2,
+      "wis": 7,
+      "cha": 5
+    },
+    "senses": "Passive Perception 8",
+    "languages": "None",
+    "description": "A massive tusked terror with relentless fortitude.",
+    "traits": [
+      {
+        "name": "Charge",
+        "description": "Moving 20 ft. straight into a tusk hit deals an extra 2d6 slashing damage and may knock the target Prone (DC 13 STR)."
+      },
+      {
+        "name": "Relentless",
+        "description": "Once per rest, if damage of 10 or less drops the boar to 0 HP, it drops to 1 HP instead."
+      }
+    ],
+    "actions": [
+      {
+        "name": "Tusk",
+        "attack_bonus": 5,
+        "damage_dice": "2d6+3",
+        "damage_type": "slashing",
+        "description": "Melee Weapon Attack: +5 to hit, reach 5 ft., one target. Hit: 10 (2d6 + 3) slashing damage."
+      }
+    ],
+    "origin": "official",
+    "is_public": true,
+    "edition": "2024",
+    "bonus_actions": [],
+    "reactions": [],
+    "legendary_actions": [],
+    "damage_resistances": [],
+    "damage_immunities": [],
+    "condition_immunities": []
+  },
+  {
+    "id": "srd_saber_toothed_tiger_2024",
+    "name": "Saber-Toothed Tiger",
+    "size": "Large",
+    "type": "Beast",
+    "alignment": "Unaligned",
+    "cr": "2",
+    "cr_numeric": 2.0,
+    "ac": 12,
+    "hp": 52,
+    "max_hp": 52,
+    "speed": "40 ft.",
+    "stats": {
+      "str": 18,
+      "dex": 14,
+      "con": 15,
+      "int": 3,
+      "wis": 12,
+      "cha": 8
+    },
+    "senses": "Passive Perception 13",
+    "languages": "None",
+    "description": "A prehistoric predator with lethal elongated fangs.",
+    "traits": [
+      {
+        "name": "Keen Smell",
+        "description": "The tiger has advantage on Wisdom (Perception) checks that rely on smell."
+      },
+      {
+        "name": "Pounce",
+        "description": "Moving 20 ft. straight into a claw hit forces a DC 14 STR save or Prone plus a bonus Bite."
+      }
+    ],
+    "actions": [
+      {
+        "name": "Bite",
+        "attack_bonus": 6,
+        "damage_dice": "1d10+4",
+        "damage_type": "piercing",
+        "description": "Melee Weapon Attack: +6 to hit, reach 5 ft., one target. Hit: 9 (1d10 + 4) piercing damage."
+      },
+      {
+        "name": "Claw",
+        "attack_bonus": 6,
+        "damage_dice": "2d6+4",
+        "damage_type": "slashing",
+        "description": "Melee Weapon Attack: +6 to hit, reach 5 ft., one target. Hit: 11 (2d6 + 4) slashing damage."
+      }
+    ],
+    "origin": "official",
+    "is_public": true,
+    "edition": "2024",
+    "bonus_actions": [],
+    "reactions": [],
+    "legendary_actions": [],
+    "damage_resistances": [],
+    "damage_immunities": [],
+    "condition_immunities": []
+  },
+  {
+    "id": "srd_giant_scorpion_2024",
+    "name": "Giant Scorpion",
+    "size": "Large",
+    "type": "Beast",
+    "alignment": "Unaligned",
+    "cr": "3",
+    "cr_numeric": 3.0,
+    "ac": 15,
+    "hp": 52,
+    "max_hp": 52,
+    "speed": "40 ft.",
+    "stats": {
+      "str": 15,
+      "dex": 13,
+      "con": 15,
+      "int": 1,
+      "wis": 9,
+      "cha": 3
+    },
+    "senses": "Blindsight 60 ft., Passive Perception 9",
+    "languages": "None",
+    "description": "An armored desert arachnid with twin pincers and a venomous stinger.",
+    "traits": [],
+    "actions": [
+      {
+        "name": "Claw",
+        "attack_bonus": 4,
+        "damage_dice": "1d8+2",
+        "damage_type": "bludgeoning",
+        "description": "Melee Weapon Attack: +4 to hit, reach 5 ft., one target. Hit: 6 (1d8 + 2) bludgeoning damage and target is Grappled (escape DC 12)."
+      },
+      {
+        "name": "Sting",
+        "attack_bonus": 4,
+        "damage_dice": "1d10+2",
+        "damage_type": "piercing",
+        "description": "Melee Weapon Attack: +4 to hit, reach 5 ft., one creature. Hit: 7 (1d10 + 2) piercing damage plus 4d10 poison damage (CON DC 12 half)."
+      }
+    ],
+    "origin": "official",
+    "is_public": true,
+    "edition": "2024",
+    "bonus_actions": [],
+    "reactions": [],
+    "legendary_actions": [],
+    "damage_resistances": [],
+    "damage_immunities": [],
+    "condition_immunities": []
+  },
+  {
+    "id": "srd_giant_elk_2024",
+    "name": "Giant Elk",
+    "size": "Huge",
+    "type": "Beast",
+    "alignment": "Unaligned",
+    "cr": "2",
+    "cr_numeric": 2.0,
+    "ac": 14,
+    "hp": 42,
+    "max_hp": 42,
+    "speed": "60 ft.",
+    "stats": {
+      "str": 19,
+      "dex": 16,
+      "con": 14,
+      "int": 7,
+      "wis": 14,
+      "cha": 10
+    },
+    "senses": "Passive Perception 14",
+    "languages": "None",
+    "description": "A majestic towering stag capable of devastating charges.",
+    "traits": [
+      {
+        "name": "Charge",
+        "description": "Moving 20 ft. straight into a Ram hit deals an extra 2d6 damage and forces a DC 14 STR save or Prone."
+      }
+    ],
+    "actions": [
+      {
+        "name": "Ram",
+        "attack_bonus": 6,
+        "damage_dice": "2d6+4",
+        "damage_type": "bludgeoning",
+        "description": "Melee Weapon Attack: +6 to hit, reach 10 ft., one target. Hit: 11 (2d6 + 4) bludgeoning damage."
+      },
+      {
+        "name": "Hooves",
+        "attack_bonus": 6,
+        "damage_dice": "4d8+4",
+        "damage_type": "bludgeoning",
+        "description": "Melee Weapon Attack: +6 to hit, reach 5 ft., one prone creature. Hit: 22 (4d8 + 4) bludgeoning damage."
+      }
+    ],
+    "origin": "official",
+    "is_public": true,
+    "edition": "2024",
+    "bonus_actions": [],
+    "reactions": [],
+    "legendary_actions": [],
+    "damage_resistances": [],
+    "damage_immunities": [],
+    "condition_immunities": []
+  },
+  {
+    "id": "srd_mammoth_2024",
+    "name": "Mammoth",
+    "size": "Huge",
+    "type": "Beast",
+    "alignment": "Unaligned",
+    "cr": "6",
+    "cr_numeric": 6.0,
+    "ac": 13,
+    "hp": 126,
+    "max_hp": 126,
+    "speed": "40 ft.",
+    "stats": {
+      "str": 24,
+      "dex": 9,
+      "con": 21,
+      "int": 3,
+      "wis": 11,
+      "cha": 6
+    },
+    "senses": "Passive Perception 10",
+    "languages": "None",
+    "description": "A colossal woolly pachyderm unlocked by high-level Circle of the Moon Druids.",
+    "traits": [
+      {
+        "name": "Trampling Charge",
+        "description": "Moving 20 ft. straight into a Gore hit forces a DC 18 STR save or Prone, enabling a bonus Stomp."
+      }
+    ],
+    "actions": [
+      {
+        "name": "Gore",
+        "attack_bonus": 10,
+        "damage_dice": "4d8+7",
+        "damage_type": "piercing",
+        "description": "Melee Weapon Attack: +10 to hit, reach 10 ft., one target. Hit: 25 (4d8 + 7) piercing damage."
+      },
+      {
+        "name": "Stomp",
+        "attack_bonus": 10,
+        "damage_dice": "4d10+7",
+        "damage_type": "bludgeoning",
+        "description": "Melee Weapon Attack: +10 to hit, reach 5 ft., one prone creature. Hit: 29 (4d10 + 7) bludgeoning damage."
+      }
+    ],
+    "origin": "official",
+    "is_public": true,
+    "edition": "2024",
+    "bonus_actions": [],
+    "reactions": [],
+    "legendary_actions": [],
+    "damage_resistances": [],
+    "damage_immunities": [],
+    "condition_immunities": []
   }
 ]
