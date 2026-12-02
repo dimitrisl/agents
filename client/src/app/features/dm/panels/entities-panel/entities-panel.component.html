@@ -20,7 +20,12 @@
           (click)="selectEntity(ent)"
           class="min-w-0 flex-1 cursor-pointer rounded p-1 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
         >
-          <div class="font-semibold text-ink truncate">{{ ent.name }}</div>
+          <div class="flex items-center gap-1.5">
+            <span class="font-semibold text-ink truncate">{{ ent.name }}</span>
+            <span class="text-micro" [title]="ent.is_revealed ? 'Visible to Party' : 'Hidden from Party'">
+              {{ ent.is_revealed ? '👁️' : '🔒' }}
+            </span>
+          </div>
           <div class="text-micro text-muted uppercase">{{ ent.type }}</div>
         </button>
         @if (canAddToInitiative(ent)) {
@@ -56,7 +61,19 @@
           class="bg-transparent text-2xl font-bold text-ink border-b border-dashed border-hairline focus:border-accent outline-none w-2/3"
           placeholder="Entity Name"
         />
-        <div class="flex gap-2">
+        <div class="flex flex-wrap gap-2">
+          @if (selectedEntity.id) {
+            <button
+              forgeButton
+              variant="secondary"
+              [tone]="selectedEntity.is_revealed ? 'accent' : undefined"
+              type="button"
+              [loading]="togglingRevealId === selectedEntity.id"
+              (click)="toggleEntityReveal(selectedEntity)"
+            >
+              {{ selectedEntity.is_revealed ? '👁️ Revealed to Party' : '🔒 Reveal to Party' }}
+            </button>
+          }
           @if (canAddToInitiative(selectedEntity)) {
             <button
               forgeButton

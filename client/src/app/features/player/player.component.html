@@ -743,7 +743,8 @@
       >
         <!-- Sub-Pill Switcher -->
         <div
-          class="grid grid-cols-2 rounded-full border border-hairline bg-panel p-1"
+          class="grid rounded-full border border-hairline bg-panel p-1"
+          [ngClass]="char.active_campaign ? 'grid-cols-3' : 'grid-cols-2'"
           role="tablist"
           aria-label="Table sections"
           data-testid="mobile-table-subtabs"
@@ -754,29 +755,46 @@
             [attr.aria-selected]="mobileTableSubTab() === 'chat'"
             data-testid="mobile-table-subtab-chat"
             (click)="selectMobileTableSubTab('chat')"
-            class="flex min-h-9 items-center justify-center gap-1.5 rounded-full px-3 text-label transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+            class="flex min-h-9 items-center justify-center gap-1.5 rounded-full px-2.5 text-label transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
             [ngClass]="
               mobileTableSubTab() === 'chat'
                 ? 'bg-tile font-semibold text-ink ring-1 ring-inset ring-hairline-hover'
                 : 'text-muted hover:text-ink'
             "
           >
-            <span>💬 Chat &amp; Feed</span>
+            <span>💬 Chat</span>
           </button>
+          @if (char.active_campaign) {
+            <button
+              type="button"
+              role="tab"
+              [attr.aria-selected]="mobileTableSubTab() === 'chronicle'"
+              data-testid="mobile-table-subtab-chronicle"
+              (click)="selectMobileTableSubTab('chronicle')"
+              class="flex min-h-9 items-center justify-center gap-1.5 rounded-full px-2.5 text-label transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+              [ngClass]="
+                mobileTableSubTab() === 'chronicle'
+                  ? 'bg-tile font-semibold text-ink ring-1 ring-inset ring-hairline-hover'
+                  : 'text-muted hover:text-ink'
+              "
+            >
+              <span>📜 Chronicle</span>
+            </button>
+          }
           <button
             type="button"
             role="tab"
             [attr.aria-selected]="mobileTableSubTab() === 'lore'"
             data-testid="mobile-table-subtab-lore"
             (click)="selectMobileTableSubTab('lore')"
-            class="flex min-h-9 items-center justify-center gap-1.5 rounded-full px-3 text-label transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+            class="flex min-h-9 items-center justify-center gap-1.5 rounded-full px-2.5 text-label transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
             [ngClass]="
               mobileTableSubTab() === 'lore'
                 ? 'bg-tile font-semibold text-ink ring-1 ring-inset ring-hairline-hover'
                 : 'text-muted hover:text-ink'
             "
           >
-            <span>📖 Lore &amp; Notes</span>
+            <span>📖 Notes</span>
           </button>
         </div>
 
@@ -1062,7 +1080,33 @@
           }
         }
 
-        <!-- SUB-TAB 2: COMPACT LORE & ROLEPLAY NOTES -->
+        <!-- SUB-TAB 2: PARTY ADVENTURE CHRONICLE (#277) -->
+        @if (mobileTableSubTab() === 'chronicle' && char.active_campaign) {
+          <app-party-chronicle-panel
+            [campaignName]="char.active_campaign"
+            [heroId]="char.char_id || null"
+            [heroName]="char.char_name"
+            [currentUserId]="auth.currentUser()?.id || ''"
+            [compactMobile]="true"
+            [sessions]="chronicleService.sessions()"
+            [entities]="chronicleService.entities()"
+            [quests]="chronicleService.quests()"
+            [notes]="chronicleService.notes()"
+            [loading]="
+              chronicleService.sessionsLoading() ||
+              chronicleService.entitiesLoading() ||
+              chronicleService.questsLoading() ||
+              chronicleService.notesLoading()
+            "
+            [busyKeys]="chronicleBusyKeys()"
+            [saveSuccessSeq]="chronicleSaveSuccessSeq()"
+            (createNote)="onPlayerCreateChronicleNote($event)"
+            (updateNote)="onPlayerUpdateChronicleNote($event)"
+            (deleteNote)="onPlayerDeleteChronicleNote($event)"
+          ></app-party-chronicle-panel>
+        }
+
+        <!-- SUB-TAB 3: COMPACT LORE & ROLEPLAY NOTES -->
         @if (mobileTableSubTab() === 'lore') {
           <app-roleplay-panel
             [char]="char"
@@ -1116,7 +1160,7 @@
             <div class="flex flex-col gap-3 border-b border-hairline p-4 2xl:flex-row 2xl:items-center 2xl:justify-between">
               <app-character-tabs
                 class="min-w-0 flex-1"
-                [tabs]="sheetTabs"
+                [tabs]="activeSheetTabs()"
                 [activeId]="sheetSubTab()"
                 (activeIdChange)="selectSheetSubTab($event)"
               ></app-character-tabs>
@@ -1242,6 +1286,33 @@
                 [editMode]="editMode()"
                 (save)="saveCurrentChar()"
               ></app-roleplay-panel>
+
+              @if (sheetSubTab() === 'chronicle' && char.active_campaign) {
+                <app-party-chronicle-panel
+                  role="tabpanel"
+                  [attr.aria-labelledby]="'player-tabs-tab-' + sheetSubTab()"
+                  [campaignName]="char.active_campaign"
+                  [heroId]="char.char_id || null"
+                  [heroName]="char.char_name"
+                  [currentUserId]="auth.currentUser()?.id || ''"
+                  [compactMobile]="false"
+                  [sessions]="chronicleService.sessions()"
+                  [entities]="chronicleService.entities()"
+                  [quests]="chronicleService.quests()"
+                  [notes]="chronicleService.notes()"
+                  [loading]="
+                    chronicleService.sessionsLoading() ||
+                    chronicleService.entitiesLoading() ||
+                    chronicleService.questsLoading() ||
+                    chronicleService.notesLoading()
+                  "
+                  [busyKeys]="chronicleBusyKeys()"
+                  [saveSuccessSeq]="chronicleSaveSuccessSeq()"
+                  (createNote)="onPlayerCreateChronicleNote($event)"
+                  (updateNote)="onPlayerUpdateChronicleNote($event)"
+                  (deleteNote)="onPlayerDeleteChronicleNote($event)"
+                ></app-party-chronicle-panel>
+              }
             </div>
 
             <app-action-dock

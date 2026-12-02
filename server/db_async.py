@@ -217,6 +217,35 @@ INDEX_DEFINITIONS = [
         ],
         {"name": "idx_campaign_loot_containers_campaign_revealed_created"},
     ),
+    # Party Adventure Chronicle & Quest Log (#277)
+    (
+        "campaign_quests",
+        [("quest_id", pymongo.ASCENDING)],
+        {"unique": True, "name": "uniq_campaign_quests_quest_id"},
+    ),
+    (
+        "campaign_quests",
+        [
+            ("campaign_name", pymongo.ASCENDING),
+            ("is_revealed", pymongo.ASCENDING),
+            ("status", pymongo.ASCENDING),
+        ],
+        {"name": "idx_campaign_quests_campaign_revealed_status"},
+    ),
+    (
+        "campaign_chronicle_notes",
+        [("note_id", pymongo.ASCENDING)],
+        {"unique": True, "name": "uniq_campaign_chronicle_notes_note_id"},
+    ),
+    (
+        "campaign_chronicle_notes",
+        [
+            ("campaign_name", pymongo.ASCENDING),
+            ("pinned", pymongo.DESCENDING),
+            ("created_at", pymongo.DESCENDING),
+        ],
+        {"name": "idx_campaign_chronicle_notes_campaign_pinned_created"},
+    ),
 ]
 
 

@@ -153,6 +153,13 @@ import { HeroSwitcherComponent } from './hero-switcher/hero-switcher.component';
 import { CharacterOverviewCardComponent } from './character-overview-card/character-overview-card.component';
 import { HitPointsControlComponent } from './hit-points-control/hit-points-control.component';
 import { MobileHeroViewComponent } from './mobile-hero-view/mobile-hero-view.component';
+import { PartyChroniclePanelComponent } from './tabs/party-chronicle-panel/party-chronicle-panel.component';
+import { ChronicleService } from '../../core/services/chronicle.service';
+import { AuthService } from '../../core/services/auth.service';
+import type {
+  ChronicleNoteCreateRequest,
+  ChronicleNoteUpdateRequest,
+} from '../../core/models/chronicle.model';
 import { CharacterTabsComponent } from './character-tabs/character-tabs.component';
 import { RollModeSelectorComponent } from './roll-mode-selector/roll-mode-selector.component';
 import { SkillsPanelComponent } from './tabs/skills-panel/skills-panel.component';
@@ -235,6 +242,7 @@ interface RollTarget {
     VttGridComponent,
     QuickDiceDrawerComponent,
     ScenePopupModalComponent,
+    PartyChroniclePanelComponent,
   ],
   templateUrl: './player.component.html',
   styleUrl: './player.component.css',
@@ -243,7 +251,7 @@ export class PlayerComponent implements OnInit, OnDestroy, AfterViewChecked {
   private readonly destroyRef = inject(DestroyRef);
   @ViewChildren('whisperFeed') private whisperFeeds?: QueryList<ElementRef<HTMLElement>>;
 
-  sheetSubTab = signal<'skills' | 'combat' | 'spells' | 'roleplay'>('skills');
+  sheetSubTab = signal<'skills' | 'combat' | 'spells' | 'roleplay' | 'chronicle'>('skills');
 
   readonly sheetTabs: ForgeTab[] = [
     { id: 'skills', label: '📜 Skills & Checks' },
@@ -252,9 +260,26 @@ export class PlayerComponent implements OnInit, OnDestroy, AfterViewChecked {
     { id: 'roleplay', label: '📖 Lore & Roleplay' },
   ];
 
+  readonly activeSheetTabs = computed<ForgeTab[]>(() => {
+    const inCampaign = !!this.charState.activeCharacter()?.active_campaign;
+    return inCampaign
+      ? [...this.sheetTabs, { id: 'chronicle', label: '📜 Chronicle' }]
+      : this.sheetTabs;
+  });
+
   selectSheetSubTab(tabId: string): void {
-    if (tabId === 'skills' || tabId === 'combat' || tabId === 'spells' || tabId === 'roleplay') {
+    if (
+      tabId === 'skills' ||
+      tabId === 'combat' ||
+      tabId === 'spells' ||
+      tabId === 'roleplay' ||
+      tabId === 'chronicle'
+    ) {
       this.sheetSubTab.set(tabId);
+      if (tabId === 'chronicle') {
+        const camp = this.charState.activeCharacter()?.active_campaign;
+        if (camp) this.ensurePlayerChronicleLoaded(camp);
+      }
     }
   }
 
@@ -269,7 +294,7 @@ export class PlayerComponent implements OnInit, OnDestroy, AfterViewChecked {
   });
   mobileActiveTab = signal<'hero' | 'combat' | 'skills' | 'spells' | 'table'>('hero');
   mobileHeroSubTab = signal<'abilities' | 'senses'>('abilities');
-  mobileTableSubTab = signal<'chat' | 'lore'>('chat');
+  mobileTableSubTab = signal<'chat' | 'chronicle' | 'lore'>('chat');
   mobileTableFeedFilter = signal<'all' | 'whispers' | 'rolls'>('all');
   showMobileQuickWhispers = signal(false);
   latestUnreadWhisper = signal<Whisper | null>(null);
@@ -307,8 +332,13 @@ export class PlayerComponent implements OnInit, OnDestroy, AfterViewChecked {
   bestiaryLoading = signal(false);
   exportingPdfKey = signal<string | null>(null);
   readonly campaignLootService = inject(CampaignLootService);
+  readonly chronicleService = inject(ChronicleService);
+  readonly auth = inject(AuthService);
   partyLootBusyKey = signal<string | null>(null);
   partyLootSaveSuccessSeq = signal(0);
+  chronicleBusyKeys = signal<ReadonlySet<string>>(new Set());
+  chronicleSaveSuccessSeq = signal(0);
+  private loadedPlayerChronicleCampaign: string | null = null;
   private recentLocalClaim: { charId: string; at: number } | null = null;
   private wildShapeReqSeq = 0;
   private bestiaryReqSeq = 0;
@@ -713,6 +743,9 @@ export class PlayerComponent implements OnInit, OnDestroy, AfterViewChecked {
         this.recentLocalClaim = null;
         this.editMode.set(false);
         this.mobileTableSubTab.set(char?.active_campaign ? 'chat' : 'lore');
+        if (!char?.active_campaign && this.sheetSubTab() === 'chronicle') {
+          this.sheetSubTab.set('roleplay');
+        }
       }
       prevCharKey = charKey;
     });
@@ -734,9 +767,20 @@ export class PlayerComponent implements OnInit, OnDestroy, AfterViewChecked {
           character: char.char_name,
         });
         this.loadCampaignLootForPlayer(char.active_campaign);
+        if (this.loadedPlayerChronicleCampaign !== char.active_campaign) {
+          this.loadedPlayerChronicleCampaign = null;
+          this.chronicleBusyKeys.set(new Set());
+          this.chronicleService.reset(char.active_campaign);
+          if (this.sheetSubTab() === 'chronicle' || this.mobileTableSubTab() === 'chronicle') {
+            this.ensurePlayerChronicleLoaded(char.active_campaign, true);
+          }
+        }
       } else {
         this.wsService.disconnect();
         this.campaignLootService.reset(null);
+        this.loadedPlayerChronicleCampaign = null;
+        this.chronicleBusyKeys.set(new Set());
+        this.chronicleService.reset(null);
         this.whisperHistory = [];
         this.rollRequestHistory = [];
         this.rollLogHistory = [];
@@ -820,6 +864,11 @@ export class PlayerComponent implements OnInit, OnDestroy, AfterViewChecked {
         this.loadActiveEncounter(campaignName);
         if (isCatchUp) {
           this.refreshCampaignLootForPlayer(campaignName);
+          if (this.sheetSubTab() === 'chronicle' || this.mobileTableSubTab() === 'chronicle') {
+            this.ensurePlayerChronicleLoaded(campaignName, true);
+          } else if (this.loadedPlayerChronicleCampaign === campaignName) {
+            this.loadedPlayerChronicleCampaign = null;
+          }
         }
       }
     });
@@ -1036,6 +1085,14 @@ export class PlayerComponent implements OnInit, OnDestroy, AfterViewChecked {
           this.activeScenePopup.set(null);
           this.cdr.markForCheck();
         }
+      } else if (msg.type === 'chronicle_update') {
+        const payload = msg['payload'];
+        if (
+          char.active_campaign &&
+          (!payload?.campaign_name || payload.campaign_name === char.active_campaign)
+        ) {
+          this.refreshPlayerChronicleSection(char.active_campaign, payload?.section);
+        }
       }
     });
   }
@@ -1053,6 +1110,7 @@ export class PlayerComponent implements OnInit, OnDestroy, AfterViewChecked {
     this.clearPromptCountdown();
     this.closePdfPreview();
     this.campaignLootService.reset(null);
+    this.chronicleService.reset(null);
   }
 
   /**
@@ -3318,10 +3376,13 @@ export class PlayerComponent implements OnInit, OnDestroy, AfterViewChecked {
     }
   }
 
-  selectMobileTableSubTab(subTab: 'chat' | 'lore'): void {
+  selectMobileTableSubTab(subTab: 'chat' | 'chronicle' | 'lore'): void {
     this.mobileTableSubTab.set(subTab);
     if (subTab === 'chat') {
       this.clearMobileUnreadWhispers();
+    } else if (subTab === 'chronicle') {
+      const camp = this.charState.activeCharacter()?.active_campaign;
+      if (camp) this.ensurePlayerChronicleLoaded(camp);
     }
   }
 
@@ -4794,6 +4855,115 @@ export class PlayerComponent implements OnInit, OnDestroy, AfterViewChecked {
             return;
           }
           this.rollToast.showMessage('📡 STILL OFFLINE', 'Could not reach the server. Staying in offline read/dice mode.');
+        },
+      });
+  }
+
+  // ==========================================
+  // Party Adventure Chronicle & Quest Log (#277)
+  // ==========================================
+  private setChronicleBusy(key: string, busy: boolean): void {
+    const next = new Set(this.chronicleBusyKeys());
+    if (busy) next.add(key);
+    else next.delete(key);
+    this.chronicleBusyKeys.set(next);
+  }
+
+  ensurePlayerChronicleLoaded(campaignName: string, force = false): void {
+    if (!campaignName) return;
+    if (!force && this.loadedPlayerChronicleCampaign === campaignName) return;
+    this.loadedPlayerChronicleCampaign = campaignName;
+    this.chronicleService.loadSessions(campaignName).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({ error: () => {} });
+    this.chronicleService.loadEntities(campaignName).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({ error: () => {} });
+    this.chronicleService.loadQuests(campaignName).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({ error: () => {} });
+    this.chronicleService.loadNotes(campaignName).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({ error: () => {} });
+  }
+
+  private refreshPlayerChronicleSection(campaignName: string, section?: string): void {
+    if (this.loadedPlayerChronicleCampaign !== campaignName) return;
+    if (!section || section === 'sessions') {
+      this.chronicleService.loadSessions(campaignName).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({ error: () => {} });
+    }
+    if (!section || section === 'entities') {
+      this.chronicleService.loadEntities(campaignName).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({ error: () => {} });
+    }
+    if (!section || section === 'quests') {
+      this.chronicleService.loadQuests(campaignName).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({ error: () => {} });
+    }
+    if (!section || section === 'notes') {
+      this.chronicleService.loadNotes(campaignName).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({ error: () => {} });
+    }
+  }
+
+  onPlayerCreateChronicleNote(payload: ChronicleNoteCreateRequest): void {
+    const camp = this.charState.activeCharacter()?.active_campaign;
+    if (!camp || this.chronicleBusyKeys().has('save-note')) return;
+    this.setChronicleBusy('save-note', true);
+    this.chronicleService
+      .createNote(camp, payload)
+      .pipe(
+        finalize(() => this.setChronicleBusy('save-note', false)),
+        takeUntilDestroyed(this.destroyRef)
+      )
+      .subscribe({
+        next: (n) => {
+          if (this.charState.activeCharacter()?.active_campaign !== camp) return;
+          this.chronicleSaveSuccessSeq.update((s) => s + 1);
+          this.rollToast.showMessage('📝 NOTE POSTED', `Shared "${n.title}" with the party.`);
+        },
+        error: () => {
+          this.rollToast.showMessage('⚠️ NOTE FAILED', 'Could not post shared party note.');
+        },
+      });
+  }
+
+  onPlayerUpdateChronicleNote(event: { noteId: string; payload: ChronicleNoteUpdateRequest }): void {
+    const camp = this.charState.activeCharacter()?.active_campaign;
+    if (!camp || this.chronicleBusyKeys().has('save-note')) return;
+    this.setChronicleBusy('save-note', true);
+    this.chronicleService
+      .updateNote(camp, event.noteId, event.payload)
+      .pipe(
+        finalize(() => this.setChronicleBusy('save-note', false)),
+        takeUntilDestroyed(this.destroyRef)
+      )
+      .subscribe({
+        next: (n) => {
+          if (this.charState.activeCharacter()?.active_campaign !== camp) return;
+          this.chronicleSaveSuccessSeq.update((s) => s + 1);
+          this.rollToast.showMessage('📝 NOTE UPDATED', `Updated "${n.title}".`);
+        },
+        error: () => {
+          this.rollToast.showMessage('⚠️ UPDATE FAILED', 'Could not update party note.');
+        },
+      });
+  }
+
+  async onPlayerDeleteChronicleNote(noteId: string): Promise<void> {
+    const camp = this.charState.activeCharacter()?.active_campaign;
+    if (!camp) return;
+    const ok = await this.confirmDialog.ask({
+      title: 'Delete Party Note?',
+      message: 'Remove your note from the shared party journal?',
+      confirmLabel: 'Delete',
+      tone: 'danger',
+    });
+    if (!ok || this.charState.activeCharacter()?.active_campaign !== camp) return;
+    const key = `del-note:${noteId}`;
+    this.setChronicleBusy(key, true);
+    this.chronicleService
+      .deleteNote(camp, noteId)
+      .pipe(
+        finalize(() => this.setChronicleBusy(key, false)),
+        takeUntilDestroyed(this.destroyRef)
+      )
+      .subscribe({
+        next: () => {
+          if (this.charState.activeCharacter()?.active_campaign !== camp) return;
+          this.rollToast.showMessage('🗑️ NOTE DELETED', 'Removed note from party journal.');
+        },
+        error: () => {
+          this.rollToast.showMessage('⚠️ DELETE FAILED', 'Could not delete party note.');
         },
       });
   }

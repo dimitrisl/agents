@@ -17,6 +17,8 @@ Phyrexian Forge uses **MongoDB Atlas** accessed asynchronously via **Motor** (`A
 | `campaign_encounter_presets` | `preset_id`, `campaign_name`, `name`, `combatants` (with optional `loot_currency`/`loot_items`), `updated_at` | Reusable DM Encounter Library presets with optional pre-seeded monster corpse loot (`#276`). |
 | `campaign_party_treasuries` | `campaign_name`, `currency`, `items`, `allow_player_withdraw`, `ledger` | Campaign-scoped Shared Party Treasury coin pool, unclaimed item stash, and audit ledger (`#276`). |
 | `campaign_loot_containers` | `container_id`, `campaign_name`, `name`, `kind`, `combatant_id`, `is_revealed`, `is_locked`, `dm_notes`, `currency`, `items`, `version` | Corpse, chest, and stash loot containers with strict player redaction, optimistic `version` CAS & atomic claims (`#276`). |
+| `campaign_quests` | `quest_id`, `campaign_name`, `title`, `status`, `summary`, `giver`, `location`, `objectives`, `is_revealed`, `dm_notes` | Campaign quest/milestone log curated by DM with strict player redaction of hidden quests and `dm_notes` (`#277`). |
+| `campaign_chronicle_notes` | `note_id`, `campaign_name`, `title`, `content`, `category`, `pinned`, `author_user_id`, `author_char_id`, `created_at` | Collaborative shared party journal entries with verified hero attribution, author-scoped edit/delete & DM pinning (`#277`). |
 | `campaign_members` | `campaign_id`, `user_id`, `role` (`dm`\|`player`), `character_id`, `character_ids`, `joined_at` | Campaign membership, permissions, and multi-character enrollment per user. |
 | `campaign_entities` | `campaign_name`, `name`, `type`, `content`, `tags`, `created_at` | NPCs, locations, factions, and lore cards. |
 | `session_logs` | `campaign_name`, `session_number`, `title`, `summary`, `real_world_date` | Chronological session recaps and journal. |
@@ -84,6 +86,12 @@ INDEX_DEFINITIONS = [
     ("campaign_party_treasuries", [("campaign_name", 1)], {"unique": True, "name": "uniq_campaign_party_treasuries_campaign_name"}),
     ("campaign_loot_containers", [("container_id", 1)], {"unique": True, "name": "uniq_campaign_loot_containers_container_id"}),
     ("campaign_loot_containers", [("campaign_name", 1), ("is_revealed", 1), ("created_at", -1)], {"name": "idx_campaign_loot_containers_campaign_revealed_created"}),
+
+    # Party Adventure Chronicle & Quest Log (#277)
+    ("campaign_quests", [("quest_id", 1)], {"unique": True, "name": "uniq_campaign_quests_quest_id"}),
+    ("campaign_quests", [("campaign_name", 1), ("is_revealed", 1), ("status", 1)], {"name": "idx_campaign_quests_campaign_revealed_status"}),
+    ("campaign_chronicle_notes", [("note_id", 1)], {"unique": True, "name": "uniq_campaign_chronicle_notes_note_id"}),
+    ("campaign_chronicle_notes", [("campaign_name", 1), ("pinned", -1), ("created_at", -1)], {"name": "idx_campaign_chronicle_notes_campaign_pinned_created"}),
 ]
 ```
 

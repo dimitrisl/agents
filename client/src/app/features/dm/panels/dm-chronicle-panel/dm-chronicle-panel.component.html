@@ -1,0 +1,633 @@
+<div class="flex flex-col gap-4 p-4" data-testid="dm-chronicle-panel">
+  <!-- Section Switcher & Search -->
+  <div class="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
+    <div
+      class="inline-flex flex-wrap items-center gap-1 rounded-xl border border-hairline bg-panel p-1"
+      role="group"
+      aria-label="Chronicle sections"
+    >
+      <button
+        type="button"
+        [attr.aria-pressed]="activeSection === 'quests'"
+        (click)="activeSection = 'quests'"
+        class="min-h-9 rounded-lg px-3 text-label transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+        [ngClass]="activeSection === 'quests' ? 'bg-tile font-semibold text-ink' : 'text-muted hover:text-ink'"
+        data-testid="dm-chronicle-tab-quests"
+      >
+        🧭 Quests ({{ activeQuestCount }}/{{ quests.length }})
+      </button>
+      <button
+        type="button"
+        [attr.aria-pressed]="activeSection === 'recaps'"
+        (click)="activeSection = 'recaps'"
+        class="min-h-9 rounded-lg px-3 text-label transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+        [ngClass]="activeSection === 'recaps' ? 'bg-tile font-semibold text-ink' : 'text-muted hover:text-ink'"
+        data-testid="dm-chronicle-tab-recaps"
+      >
+        📖 Recaps ({{ revealedSessionCount }}/{{ sessions.length }})
+      </button>
+      <button
+        type="button"
+        [attr.aria-pressed]="activeSection === 'lore'"
+        (click)="activeSection = 'lore'"
+        class="min-h-9 rounded-lg px-3 text-label transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+        [ngClass]="activeSection === 'lore' ? 'bg-tile font-semibold text-ink' : 'text-muted hover:text-ink'"
+        data-testid="dm-chronicle-tab-lore"
+      >
+        🏰 Lore ({{ revealedEntityCount }}/{{ entities.length }})
+      </button>
+      <button
+        type="button"
+        [attr.aria-pressed]="activeSection === 'notes'"
+        (click)="activeSection = 'notes'"
+        class="min-h-9 rounded-lg px-3 text-label transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+        [ngClass]="activeSection === 'notes' ? 'bg-tile font-semibold text-ink' : 'text-muted hover:text-ink'"
+        data-testid="dm-chronicle-tab-notes"
+      >
+        📝 Party Notes ({{ notes.length }})
+      </button>
+    </div>
+
+    <div class="flex flex-wrap items-center gap-2">
+      <input
+        forgeInput
+        type="search"
+        [(ngModel)]="searchQuery"
+        placeholder="Filter chronicle..."
+        aria-label="Filter chronicle"
+        class="w-full sm:w-56"
+      />
+      @if (activeSection === 'quests') {
+        <button forgeButton variant="primary" size="sm" type="button" (click)="openCreateQuest()" data-testid="dm-new-quest-btn">
+          + New Quest
+        </button>
+      } @else if (activeSection === 'recaps') {
+        <button forgeButton variant="primary" size="sm" type="button" (click)="openCreateSession()" data-testid="dm-new-recap-btn">
+          + Manual Recap
+        </button>
+      } @else if (activeSection === 'notes') {
+        <button forgeButton variant="primary" size="sm" type="button" (click)="openCreateNote()" data-testid="dm-new-note-btn">
+          + Add Note
+        </button>
+      }
+    </div>
+  </div>
+
+  <!-- QUESTS SECTION -->
+  @if (activeSection === 'quests') {
+    <div class="flex flex-wrap items-center gap-2">
+      @for (st of ['all', 'active', 'completed', 'failed']; track st) {
+        <button
+          forgeButton
+          variant="secondary"
+          [tone]="questStatusFilter === st ? 'accent' : undefined"
+          size="sm"
+          type="button"
+          [attr.aria-pressed]="questStatusFilter === st"
+          (click)="questStatusFilter = $any(st)"
+        >
+          {{ st === 'all' ? 'All' : (st | titlecase) }}
+        </button>
+      }
+    </div>
+
+    @if (loading && filteredQuests.length === 0) {
+      <div class="flex flex-col gap-3" aria-busy="true">
+        <forge-skeleton shape="block" class="h-24" />
+        <forge-skeleton shape="block" class="h-24" />
+      </div>
+    } @else if (filteredQuests.length === 0) {
+      <forge-empty-state
+        icon="🧭"
+        title="No Quests Yet"
+        description="Track active objectives, rumors, and milestones here. Toggle Reveal to publish a quest to the Party Chronicle."
+      ></forge-empty-state>
+    } @else {
+      <div class="grid grid-cols-1 gap-3 lg:grid-cols-2">
+        @for (quest of filteredQuests; track quest.quest_id) {
+          <article class="flex flex-col gap-3 rounded-xl border border-hairline bg-panel p-4">
+            <div class="flex items-start justify-between gap-2">
+              <div class="min-w-0 flex-1">
+                <div class="flex flex-wrap items-center gap-2">
+                  <h3 class="truncate font-display text-title text-ink">{{ quest.title }}</h3>
+                  <forge-badge [tone]="questStatusTone(quest.status)" size="sm">{{ quest.status | titlecase }}</forge-badge>
+                  <forge-badge [tone]="quest.is_revealed ? 'success' : 'muted'" size="sm">
+                    {{ quest.is_revealed ? '👁️ Revealed' : '🔒 DM Hidden' }}
+                  </forge-badge>
+                </div>
+                @if (quest.giver || quest.location) {
+                  <p class="mt-1 text-micro text-muted">
+                    @if (quest.giver) { <span>Patron: {{ quest.giver }}</span> }
+                    @if (quest.giver && quest.location) { <span> · </span> }
+                    @if (quest.location) { <span>Location: {{ quest.location }}</span> }
+                  </p>
+                }
+              </div>
+
+              <div class="flex shrink-0 items-center gap-1">
+                <button
+                  forgeButton
+                  variant="secondary"
+                  size="sm"
+                  type="button"
+                  [loading]="isBusy('quest:' + quest.quest_id)"
+                  (click)="onToggleQuestReveal(quest)"
+                >
+                  {{ quest.is_revealed ? 'Hide' : 'Reveal' }}
+                </button>
+                <button
+                  forgeButton
+                  variant="ghost"
+                  size="sm"
+                  type="button"
+                  (click)="openEditQuest(quest)"
+                  [attr.aria-label]="'Edit quest ' + quest.title"
+                >
+                  ✎
+                </button>
+                <button
+                  forgeButton
+                  variant="secondary"
+                  tone="danger"
+                  size="sm"
+                  type="button"
+                  [loading]="isBusy('del-quest:' + quest.quest_id)"
+                  (click)="deleteQuest.emit(quest.quest_id)"
+                  [attr.aria-label]="'Delete quest ' + quest.title"
+                >
+                  🗑️
+                </button>
+              </div>
+            </div>
+
+            @if (quest.summary) {
+              <p class="whitespace-pre-wrap text-body text-ink">{{ quest.summary }}</p>
+            }
+
+            @if (quest.objectives && quest.objectives.length > 0) {
+              <ul class="flex flex-col gap-1.5 rounded-lg bg-tile p-3">
+                @for (obj of quest.objectives; track obj.id) {
+                  <li class="flex items-start gap-2 text-label">
+                    <input
+                      type="checkbox"
+                      [checked]="obj.completed"
+                      (change)="onToggleQuestObjective(quest, obj.id)"
+                      [attr.aria-label]="obj.text"
+                      class="mt-0.5 h-4 w-4 accent-accent"
+                    />
+                    <span [ngClass]="obj.completed ? 'line-through text-muted' : 'text-ink'">{{ obj.text }}</span>
+                  </li>
+                }
+              </ul>
+            }
+
+            @if (quest.dm_notes) {
+              <div class="rounded-lg bg-tile px-3 py-2 text-micro text-muted">
+                <span class="font-semibold uppercase text-accent">🔒 DM Notes:</span> {{ quest.dm_notes }}
+              </div>
+            }
+
+            <div class="flex flex-wrap items-center gap-2 border-t border-hairline pt-2">
+              <span class="text-micro uppercase text-muted">Status:</span>
+              @for (st of ['active', 'completed', 'failed']; track st) {
+                <button
+                  forgeButton
+                  variant="secondary"
+                  [tone]="quest.status === st ? 'accent' : undefined"
+                  size="sm"
+                  type="button"
+                  [attr.aria-pressed]="quest.status === st"
+                  (click)="onQuickQuestStatus(quest, $any(st))"
+                >
+                  {{ st | titlecase }}
+                </button>
+              }
+            </div>
+          </article>
+        }
+      </div>
+    }
+  }
+
+  <!-- SESSION RECAPS SECTION -->
+  @if (activeSection === 'recaps') {
+    @if (loading && filteredSessions.length === 0) {
+      <div class="flex flex-col gap-3" aria-busy="true">
+        <forge-skeleton shape="block" class="h-24" />
+        <forge-skeleton shape="block" class="h-24" />
+      </div>
+    } @else if (filteredSessions.length === 0) {
+      <forge-empty-state
+        icon="📖"
+        title="No Session Recaps Yet"
+        description="Write a manual session recap here, or process audio/text notes in Plot Architect & Session Logs."
+      ></forge-empty-state>
+    } @else {
+      <div class="flex flex-col gap-3">
+        @for (session of filteredSessions; track session.id || session.session_number) {
+          <article class="flex flex-col gap-3 rounded-xl border border-hairline bg-panel p-4">
+            <div class="flex flex-wrap items-start justify-between gap-2">
+              <div class="min-w-0 flex-1">
+                <div class="flex flex-wrap items-center gap-2">
+                  <forge-badge tone="accent" size="sm">Session {{ session.session_number }}</forge-badge>
+                  <h3 class="font-display text-title text-ink">{{ session.title }}</h3>
+                  <forge-badge [tone]="session.is_revealed ? 'success' : 'muted'" size="sm">
+                    {{ session.is_revealed ? '👁️ Published' : '🔒 DM Draft' }}
+                  </forge-badge>
+                </div>
+                <p class="mt-1 text-micro text-muted">
+                  @if (session.in_game_date) { <span>In-Game: {{ session.in_game_date }}</span> }
+                  @if (session.in_game_date && session.created_at) { <span> · </span> }
+                  @if (session.created_at) { <span>{{ session.created_at | date: 'mediumDate' }}</span> }
+                </p>
+              </div>
+              <div class="flex shrink-0 items-center gap-1">
+                <button
+                  forgeButton
+                  variant="secondary"
+                  size="sm"
+                  type="button"
+                  [loading]="isBusy('session:' + session.id)"
+                  (click)="onToggleSessionReveal(session)"
+                >
+                  {{ session.is_revealed ? 'Hide from Party' : '👁️ Reveal to Party' }}
+                </button>
+                <button
+                  forgeButton
+                  variant="ghost"
+                  size="sm"
+                  type="button"
+                  (click)="openEditSession(session)"
+                  [attr.aria-label]="'Edit session ' + session.title"
+                >
+                  ✎
+                </button>
+                <button
+                  forgeButton
+                  variant="secondary"
+                  tone="danger"
+                  size="sm"
+                  type="button"
+                  [loading]="isBusy('del-session:' + session.id)"
+                  (click)="session.id && deleteSession.emit(session.id)"
+                  [attr.aria-label]="'Delete session ' + session.title"
+                >
+                  🗑️
+                </button>
+              </div>
+            </div>
+
+            <p class="whitespace-pre-wrap text-body text-ink">{{ session.summary }}</p>
+
+            @if (session.highlights && session.highlights.length > 0) {
+              <ul class="list-disc space-y-1 pl-5 text-label text-muted">
+                @for (h of session.highlights; track $index) {
+                  <li>{{ h }}</li>
+                }
+              </ul>
+            }
+          </article>
+        }
+      </div>
+    }
+  }
+
+  <!-- REVEALED LORE SECTION -->
+  @if (activeSection === 'lore') {
+    <div class="flex flex-wrap items-center gap-2">
+      @for (f of ['all', 'revealed', 'hidden']; track f) {
+        <button
+          forgeButton
+          variant="secondary"
+          [tone]="loreFilter === f ? 'accent' : undefined"
+          size="sm"
+          type="button"
+          [attr.aria-pressed]="loreFilter === f"
+          (click)="loreFilter = $any(f)"
+        >
+          {{ f === 'all' ? 'All Lore' : (f | titlecase) }}
+        </button>
+      }
+    </div>
+
+    @if (loading && filteredEntities.length === 0) {
+      <div class="flex flex-col gap-3" aria-busy="true">
+        <forge-skeleton shape="block" class="h-20" />
+        <forge-skeleton shape="block" class="h-20" />
+      </div>
+    } @else if (filteredEntities.length === 0) {
+      <forge-empty-state
+        icon="🏰"
+        title="No World Lore Entities"
+        description="Create NPCs, Locations, Factions, or Lore in World Entities Vault, then reveal them here when the party discovers them."
+      ></forge-empty-state>
+    } @else {
+      <div class="grid grid-cols-1 gap-3 md:grid-cols-2">
+        @for (ent of filteredEntities; track ent.id || ent.name) {
+          <article class="flex items-start justify-between gap-3 rounded-xl border border-hairline bg-panel p-3">
+            <div class="min-w-0 flex-1">
+              <div class="flex flex-wrap items-center gap-2">
+                <h3 class="truncate font-semibold text-ink">{{ ent.name }}</h3>
+                <forge-badge tone="muted" size="sm">{{ ent.type | uppercase }}</forge-badge>
+                <forge-badge [tone]="ent.is_revealed ? 'success' : 'muted'" size="sm">
+                  {{ ent.is_revealed ? '👁️ Revealed' : '🔒 Hidden' }}
+                </forge-badge>
+              </div>
+              <p class="mt-1 line-clamp-2 text-label text-muted">{{ ent.content }}</p>
+            </div>
+            @if (ent.id) {
+              <button
+                forgeButton
+                variant="secondary"
+                size="sm"
+                type="button"
+                class="shrink-0"
+                [loading]="isBusy('entity:' + ent.id)"
+                (click)="toggleEntityReveal.emit({ entityId: ent.id!, isRevealed: !ent.is_revealed })"
+              >
+                {{ ent.is_revealed ? 'Hide' : 'Reveal' }}
+              </button>
+            }
+          </article>
+        }
+      </div>
+    }
+  }
+
+  <!-- SHARED PARTY NOTES SECTION -->
+  @if (activeSection === 'notes') {
+    @if (loading && filteredNotes.length === 0) {
+      <div class="flex flex-col gap-3" aria-busy="true">
+        <forge-skeleton shape="block" class="h-24" />
+        <forge-skeleton shape="block" class="h-24" />
+      </div>
+    } @else if (filteredNotes.length === 0) {
+      <forge-empty-state
+        icon="📝"
+        title="No Shared Party Notes Yet"
+        description="Players and the DM can post shared leads, theories, quotes, and reminders here."
+      ></forge-empty-state>
+    } @else {
+      <div class="grid grid-cols-1 gap-3 lg:grid-cols-2">
+        @for (note of filteredNotes; track note.note_id) {
+          <article class="flex flex-col gap-2 rounded-xl border border-hairline bg-panel p-4">
+            <div class="flex items-start justify-between gap-2">
+              <div class="min-w-0 flex-1">
+                <div class="flex flex-wrap items-center gap-2">
+                  @if (note.pinned) {
+                    <forge-badge tone="accent" size="sm">📌 Pinned</forge-badge>
+                  }
+                  <forge-badge tone="muted" size="sm">{{ noteCategoryLabel(note.category) }}</forge-badge>
+                  <h3 class="truncate font-semibold text-ink">{{ note.title }}</h3>
+                </div>
+                <p class="mt-1 text-micro text-muted">
+                  By {{ note.author_char_name || note.author_username }}
+                  @if (note.created_at) { · {{ note.created_at | date: 'shortDate' }} }
+                </p>
+              </div>
+              <div class="flex shrink-0 items-center gap-1">
+                <button
+                  forgeButton
+                  variant="ghost"
+                  size="sm"
+                  type="button"
+                  [loading]="isBusy('pin-note:' + note.note_id)"
+                  (click)="onToggleNotePin(note)"
+                  [attr.aria-label]="note.pinned ? 'Unpin note' : 'Pin note'"
+                  title="Pin / Unpin"
+                >
+                  📌
+                </button>
+                <button
+                  forgeButton
+                  variant="ghost"
+                  size="sm"
+                  type="button"
+                  (click)="openEditNote(note)"
+                  [attr.aria-label]="'Edit note ' + note.title"
+                >
+                  ✎
+                </button>
+                <button
+                  forgeButton
+                  variant="secondary"
+                  tone="danger"
+                  size="sm"
+                  type="button"
+                  [loading]="isBusy('del-note:' + note.note_id)"
+                  (click)="deleteNote.emit(note.note_id)"
+                  [attr.aria-label]="'Delete note ' + note.title"
+                >
+                  🗑️
+                </button>
+              </div>
+            </div>
+            <p class="whitespace-pre-wrap text-body text-ink">{{ note.content }}</p>
+          </article>
+        }
+      </div>
+    }
+  }
+</div>
+
+<!-- QUEST EDITOR MODAL -->
+<forge-modal
+  [open]="showQuestModal"
+  (openChange)="showQuestModal = $event"
+  [title]="editingQuestId ? 'Edit Quest' : 'New Campaign Quest'"
+  maxWidth="560px"
+>
+  <div class="flex flex-col gap-3">
+    <div class="flex flex-col gap-1">
+      <label for="dm-quest-title" class="text-micro font-semibold uppercase text-muted">Title</label>
+      <input id="dm-quest-title" forgeInput type="text" [(ngModel)]="questTitle" placeholder="e.g. Recover the Sunblade" />
+    </div>
+
+    <div class="grid grid-cols-1 gap-3 sm:grid-cols-3">
+      <div class="flex flex-col gap-1">
+        <label for="dm-quest-status" class="text-micro font-semibold uppercase text-muted">Status</label>
+        <select id="dm-quest-status" forgeSelect [(ngModel)]="questStatus">
+          <option value="active">Active</option>
+          <option value="completed">Completed</option>
+          <option value="failed">Failed</option>
+        </select>
+      </div>
+      <div class="flex flex-col gap-1">
+        <label for="dm-quest-giver" class="text-micro font-semibold uppercase text-muted">Quest Giver</label>
+        <input id="dm-quest-giver" forgeInput type="text" [(ngModel)]="questGiver" placeholder="Patron / NPC" />
+      </div>
+      <div class="flex flex-col gap-1">
+        <label for="dm-quest-location" class="text-micro font-semibold uppercase text-muted">Location</label>
+        <input id="dm-quest-location" forgeInput type="text" [(ngModel)]="questLocation" placeholder="Region / Town" />
+      </div>
+    </div>
+
+    <div class="flex flex-col gap-1">
+      <label for="dm-quest-summary" class="text-micro font-semibold uppercase text-muted">Player-Facing Summary</label>
+      <textarea id="dm-quest-summary" forgeTextarea rows="3" [(ngModel)]="questSummary" placeholder="What the party knows..."></textarea>
+    </div>
+
+    <div class="flex flex-col gap-2">
+      <span class="text-micro font-semibold uppercase text-muted">Objectives</span>
+      <div class="flex gap-2">
+        <input
+          forgeInput
+          type="text"
+          [(ngModel)]="draftObjectiveText"
+          (keydown.enter)="addDraftObjective()"
+          placeholder="Add an objective..."
+          class="flex-1"
+        />
+        <button forgeButton variant="secondary" size="sm" type="button" (click)="addDraftObjective()">Add</button>
+      </div>
+      @for (obj of questObjectives; track obj.id; let idx = $index) {
+        <div class="flex items-center justify-between gap-2 rounded-lg bg-tile px-3 py-1.5 text-label">
+          <label class="flex flex-1 items-center gap-2">
+            <input type="checkbox" [checked]="obj.completed" (change)="toggleDraftObjective(idx)" class="accent-accent" />
+            <span [ngClass]="obj.completed ? 'line-through text-muted' : 'text-ink'">{{ obj.text }}</span>
+          </label>
+          <button
+            forgeButton
+            variant="ghost"
+            size="sm"
+            iconOnly
+            type="button"
+            aria-label="Remove objective"
+            (click)="removeObjective(idx)"
+          >
+            <forge-icon name="close" size="xs" />
+          </button>
+        </div>
+      }
+    </div>
+
+    <div class="flex flex-col gap-1">
+      <label for="dm-quest-notes" class="text-micro font-semibold uppercase text-accent">🔒 Private DM Notes (Hidden from Players)</label>
+      <textarea id="dm-quest-notes" forgeTextarea rows="2" [(ngModel)]="questDmNotes" placeholder="Twists, DCs, hidden rewards..."></textarea>
+    </div>
+
+    <label class="flex items-center gap-2 text-label text-ink">
+      <input type="checkbox" [(ngModel)]="questIsRevealed" class="h-4 w-4 accent-accent" />
+      <span>👁️ Reveal to Party Chronicle immediately</span>
+    </label>
+
+    <div class="flex justify-end gap-2 pt-2">
+      <button forgeButton variant="ghost" type="button" (click)="showQuestModal = false">Cancel</button>
+      <button
+        forgeButton
+        variant="primary"
+        type="button"
+        [disabled]="!questTitle.trim()"
+        [loading]="isBusy('save-quest')"
+        (click)="submitQuest()"
+      >
+        {{ editingQuestId ? 'Save Quest' : 'Create Quest' }}
+      </button>
+    </div>
+  </div>
+</forge-modal>
+
+<!-- SESSION RECAP MODAL -->
+<forge-modal
+  [open]="showSessionModal"
+  (openChange)="showSessionModal = $event"
+  [title]="editingSessionId ? 'Edit Session Recap' : 'New Manual Session Recap'"
+  maxWidth="560px"
+>
+  <div class="flex flex-col gap-3">
+    <div class="grid grid-cols-1 gap-3 sm:grid-cols-3">
+      <div class="flex flex-col gap-1">
+        <label for="dm-session-num" class="text-micro font-semibold uppercase text-muted">Session #</label>
+        <input id="dm-session-num" forgeInput type="number" min="1" [(ngModel)]="sessionNumber" />
+      </div>
+      <div class="flex flex-col gap-1 sm:col-span-2">
+        <label for="dm-session-date" class="text-micro font-semibold uppercase text-muted">In-Game Date (Optional)</label>
+        <input id="dm-session-date" forgeInput type="text" [(ngModel)]="sessionInGameDate" placeholder="e.g. 14 Ches, 1492 DR" />
+      </div>
+    </div>
+
+    <div class="flex flex-col gap-1">
+      <label for="dm-session-title" class="text-micro font-semibold uppercase text-muted">Title</label>
+      <input id="dm-session-title" forgeInput type="text" [(ngModel)]="sessionTitle" placeholder="e.g. Ambush at the Old Mill" />
+    </div>
+
+    <div class="flex flex-col gap-1">
+      <label for="dm-session-summary" class="text-micro font-semibold uppercase text-muted">Recap Summary</label>
+      <textarea id="dm-session-summary" forgeTextarea rows="5" [(ngModel)]="sessionSummary" placeholder="What happened this session..."></textarea>
+    </div>
+
+    <div class="flex flex-col gap-1">
+      <label for="dm-session-highlights" class="text-micro font-semibold uppercase text-muted">Key Highlights (one per line)</label>
+      <textarea id="dm-session-highlights" forgeTextarea rows="3" [(ngModel)]="sessionHighlightsText" placeholder="Defeated the goblin ambush&#10;Found the sealed letter"></textarea>
+    </div>
+
+    <label class="flex items-center gap-2 text-label text-ink">
+      <input type="checkbox" [(ngModel)]="sessionIsRevealed" class="h-4 w-4 accent-accent" />
+      <span>👁️ Publish to Party Chronicle</span>
+    </label>
+
+    <div class="flex justify-end gap-2 pt-2">
+      <button forgeButton variant="ghost" type="button" (click)="showSessionModal = false">Cancel</button>
+      <button
+        forgeButton
+        variant="primary"
+        type="button"
+        [disabled]="!sessionTitle.trim()"
+        [loading]="isBusy('save-session')"
+        (click)="submitSession()"
+      >
+        {{ editingSessionId ? 'Save Recap' : 'Create Recap' }}
+      </button>
+    </div>
+  </div>
+</forge-modal>
+
+<!-- NOTE MODAL -->
+<forge-modal
+  [open]="showNoteModal"
+  (openChange)="showNoteModal = $event"
+  [title]="editingNoteId ? 'Edit Chronicle Note' : 'Add Shared Note'"
+  maxWidth="520px"
+>
+  <div class="flex flex-col gap-3">
+    <div class="grid grid-cols-1 gap-3 sm:grid-cols-3">
+      <div class="flex flex-col gap-1 sm:col-span-2">
+        <label for="dm-note-title" class="text-micro font-semibold uppercase text-muted">Title</label>
+        <input id="dm-note-title" forgeInput type="text" [(ngModel)]="noteTitle" placeholder="Note headline" />
+      </div>
+      <div class="flex flex-col gap-1">
+        <label for="dm-note-category" class="text-micro font-semibold uppercase text-muted">Category</label>
+        <select id="dm-note-category" forgeSelect [(ngModel)]="noteCategory">
+          <option value="note">Note</option>
+          <option value="lead">Lead</option>
+          <option value="theory">Theory</option>
+          <option value="quote">Quote</option>
+        </select>
+      </div>
+    </div>
+
+    <div class="flex flex-col gap-1">
+      <label for="dm-note-content" class="text-micro font-semibold uppercase text-muted">Content</label>
+      <textarea id="dm-note-content" forgeTextarea rows="4" [(ngModel)]="noteContent" placeholder="Write shared party notes..."></textarea>
+    </div>
+
+    <label class="flex items-center gap-2 text-label text-ink">
+      <input type="checkbox" [(ngModel)]="notePinned" class="h-4 w-4 accent-accent" />
+      <span>📌 Pin to top of Party Notes</span>
+    </label>
+
+    <div class="flex justify-end gap-2 pt-2">
+      <button forgeButton variant="ghost" type="button" (click)="showNoteModal = false">Cancel</button>
+      <button
+        forgeButton
+        variant="primary"
+        type="button"
+        [disabled]="!noteTitle.trim() || !noteContent.trim()"
+        [loading]="isBusy('save-note')"
+        (click)="submitNote()"
+      >
+        {{ editingNoteId ? 'Save Note' : 'Post Note' }}
+      </button>
+    </div>
+  </div>
+</forge-modal>

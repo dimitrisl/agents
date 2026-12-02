@@ -1,9 +1,14 @@
 import { Component, EventEmitter, Input, OnChanges, OnInit, Output, SimpleChanges } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
-import { ForgeButtonDirective, ForgeSelectDirective, ForgeTextareaDirective } from '../../../../shared/ui';
+import {
+  ForgeButtonDirective,
+  ForgeSelectDirective,
+  ForgeTextareaDirective,
+} from '../../../../shared/ui';
 import { CampaignEntity } from '../../../../core/models/campaign-entity.model';
 import { CampaignEntityService } from '../../../../core/services/campaign-entity.service';
+import { ChronicleService } from '../../../../core/services/chronicle.service';
 import { AssetService } from '../../../../core/services/asset.service';
 import { RollToastService } from '../../../../core/services/roll-toast.service';
 import { PasteGoModalComponent } from '../../modals/paste-go-modal/paste-go-modal.component';
@@ -11,7 +16,14 @@ import { PasteGoModalComponent } from '../../modals/paste-go-modal/paste-go-moda
 @Component({
   selector: 'app-entities-panel',
   standalone: true,
-  imports: [CommonModule, FormsModule, ForgeButtonDirective, ForgeSelectDirective, ForgeTextareaDirective, PasteGoModalComponent],
+  imports: [
+    CommonModule,
+    FormsModule,
+    ForgeButtonDirective,
+    ForgeSelectDirective,
+    ForgeTextareaDirective,
+    PasteGoModalComponent,
+  ],
   templateUrl: './entities-panel.component.html',
 })
 export class EntitiesPanelComponent implements OnInit, OnChanges {
@@ -30,6 +42,7 @@ export class EntitiesPanelComponent implements OnInit, OnChanges {
   // Image Upload
   selectedImage: File | null = null;
   isUploadingImage = false;
+  togglingRevealId: string | null = null;
 
   // New entity template
   newEntity: CampaignEntity = {
@@ -42,6 +55,7 @@ export class EntitiesPanelComponent implements OnInit, OnChanges {
 
   constructor(
     private entityService: CampaignEntityService,
+    private chronicleService: ChronicleService,
     private assetService: AssetService,
     private rollToast: RollToastService
   ) {}
@@ -166,5 +180,32 @@ export class EntitiesPanelComponent implements OnInit, OnChanges {
     this.isPasteModalOpen = false;
     this.selectedEntity = entity;
     this.isEditing = true;
+  }
+
+  toggleEntityReveal(entity: CampaignEntity, event?: Event): void {
+    event?.stopPropagation();
+    if (!entity.id || this.togglingRevealId) return;
+    const nextRevealed = !entity.is_revealed;
+    this.togglingRevealId = entity.id;
+    this.chronicleService.toggleEntityReveal(this.campaignName, entity.id, nextRevealed).subscribe({
+      next: (updated) => {
+        this.togglingRevealId = null;
+        this.entities = this.entities.map((e) => (e.id === updated.id ? updated : e));
+        if (this.selectedEntity && this.selectedEntity.id === updated.id) {
+          this.selectedEntity = { ...this.selectedEntity, is_revealed: updated.is_revealed };
+        }
+        this.rollToast.showMessage(
+          nextRevealed ? '👁️ REVEALED' : '🔒 HIDDEN',
+          nextRevealed
+            ? `${updated.name} is now visible in the Party Chronicle.`
+            : `${updated.name} is hidden from players.`
+        );
+      },
+      error: (err) => {
+        console.error('Failed to toggle entity reveal', err);
+        this.togglingRevealId = null;
+        this.rollToast.showMessage('⚠️ UPDATE FAILED', 'Could not update entity visibility.');
+      },
+    });
   }
 }

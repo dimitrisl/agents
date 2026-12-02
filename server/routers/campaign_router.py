@@ -2600,7 +2600,14 @@ async def get_campaign_entities(
     entities = await cursor.to_list(length=None)
 
     if member.get("role") != "dm":
-        entities = [e for e in entities if e.get("is_revealed", False)]
+        from backend.services.chronicle_service import redact_entity_for_player
+
+        entities = [
+            redact_entity_for_player({**e, "id": str(e.get("_id", ""))})
+            for e in entities
+            if e.get("is_revealed", False)
+        ]
+        return entities
 
     # Map _id to id
     for ent in entities:

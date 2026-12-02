@@ -108,6 +108,8 @@ async def delete_campaign_cascade(
         db["campaign_party_treasuries"].delete_many({"campaign_name": campaign_name})
     )
     await _maybe_await(db["campaign_loot_containers"].delete_many({"campaign_name": campaign_name}))
+    await _maybe_await(db["campaign_quests"].delete_many({"campaign_name": campaign_name}))
+    await _maybe_await(db["campaign_chronicle_notes"].delete_many({"campaign_name": campaign_name}))
 
     # 5. Delete campaign document
     await _maybe_await(db["campaigns"].delete_one({"campaign_name": campaign_name}))

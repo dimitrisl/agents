@@ -1,7 +1,14 @@
 import { Component, Input, OnChanges, OnInit, SimpleChanges } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
-import { ForgeButtonDirective, ForgeInputDirective, ForgeTextareaDirective } from '../../../../shared/ui';
+import {
+  ForgeBadgeComponent,
+  ForgeButtonDirective,
+  ForgeConfirmService,
+  ForgeInputDirective,
+  ForgeModalComponent,
+  ForgeTextareaDirective,
+} from '../../../../shared/ui';
 import { SessionService } from '../../../../core/services/session.service';
 import { SessionLog, SessionPrep } from '../../../../core/models/session.model';
 import { CampaignPlotService } from '../../../../core/services/campaign-plot.service';
@@ -11,7 +18,15 @@ import { RollToastService } from '../../../../core/services/roll-toast.service';
 @Component({
   selector: 'app-prep-panel',
   standalone: true,
-  imports: [CommonModule, FormsModule, ForgeButtonDirective, ForgeInputDirective, ForgeTextareaDirective],
+  imports: [
+    CommonModule,
+    FormsModule,
+    ForgeBadgeComponent,
+    ForgeButtonDirective,
+    ForgeInputDirective,
+    ForgeModalComponent,
+    ForgeTextareaDirective,
+  ],
   templateUrl: './prep-panel.component.html',
 })
 export class PrepPanelComponent implements OnInit, OnChanges {
@@ -33,10 +48,23 @@ export class PrepPanelComponent implements OnInit, OnChanges {
   journeyGraph: import('../../../../core/models/session.model').JourneyGraph | null = null;
   isGeneratingJourney = false;
 
+  // Session recap editor modal (#277)
+  showRecapModal = false;
+  editingSessionId: string | null = null;
+  recapSessionNumber = 1;
+  recapTitle = '';
+  recapInGameDate = '';
+  recapSummary = '';
+  recapHighlightsText = '';
+  recapIsRevealed = false;
+  isSavingRecap = false;
+  togglingSessionId: string | null = null;
+
   constructor(
     private sessionService: SessionService,
     private plotService: CampaignPlotService,
-    private rollToast: RollToastService
+    private rollToast: RollToastService,
+    private confirmDialog: ForgeConfirmService
   ) {}
 
   ngOnInit(): void {
@@ -199,6 +227,110 @@ export class PrepPanelComponent implements OnInit, OnChanges {
         this.isGeneratingJourney = false;
         this.rollToast.showMessage('⚠️ JOURNEY FAILED', 'Failed to generate journey graph.');
       }
+    });
+  }
+
+  openManualRecapModal(): void {
+    this.editingSessionId = null;
+    this.recapSessionNumber = this.newSessionNumber;
+    this.recapTitle = '';
+    this.recapInGameDate = '';
+    this.recapSummary = '';
+    this.recapHighlightsText = '';
+    this.recapIsRevealed = true;
+    this.showRecapModal = true;
+  }
+
+  openEditSessionModal(session: SessionLog): void {
+    if (!session.id) return;
+    this.editingSessionId = session.id;
+    this.recapSessionNumber = session.session_number;
+    this.recapTitle = session.title;
+    this.recapInGameDate = session.in_game_date || '';
+    this.recapSummary = session.summary || '';
+    this.recapHighlightsText = (session.highlights || []).join('\n');
+    this.recapIsRevealed = !!session.is_revealed;
+    this.showRecapModal = true;
+  }
+
+  saveRecapModal(): void {
+    const title = this.recapTitle.trim();
+    if (!title || this.isSavingRecap) return;
+    const highlights = this.recapHighlightsText
+      .split('\n')
+      .map((l) => l.trim())
+      .filter((l) => l.length > 0);
+    const payload = {
+      session_number: Math.max(1, Math.floor(Number(this.recapSessionNumber) || 1)),
+      title,
+      summary: this.recapSummary.trim(),
+      highlights,
+      in_game_date: this.recapInGameDate.trim() || null,
+      is_revealed: this.recapIsRevealed,
+    };
+    this.isSavingRecap = true;
+    const req$ = this.editingSessionId
+      ? this.sessionService.updateSession(this.campaignName, this.editingSessionId, payload)
+      : this.sessionService.createSession(this.campaignName, payload);
+
+    req$.subscribe({
+      next: () => {
+        this.isSavingRecap = false;
+        this.showRecapModal = false;
+        this.loadSessions();
+        this.rollToast.showMessage('📜 RECAP SAVED', 'Session recap saved to chronicle.');
+      },
+      error: (err) => {
+        console.error('Failed to save session recap', err);
+        this.isSavingRecap = false;
+        this.rollToast.showMessage('⚠️ SAVE FAILED', 'Failed to save session recap.');
+      },
+    });
+  }
+
+  toggleSessionReveal(session: SessionLog): void {
+    if (!session.id || this.togglingSessionId) return;
+    const nextRevealed = !session.is_revealed;
+    this.togglingSessionId = session.id;
+    this.sessionService
+      .updateSession(this.campaignName, session.id, { is_revealed: nextRevealed })
+      .subscribe({
+        next: (updated) => {
+          this.togglingSessionId = null;
+          this.sessions = this.sessions.map((s) => (s.id === updated.id ? updated : s));
+          this.rollToast.showMessage(
+            nextRevealed ? '👁️ PUBLISHED' : '🔒 HIDDEN',
+            nextRevealed
+              ? `Session ${updated.session_number} is now visible in the Party Chronicle.`
+              : `Session ${updated.session_number} is hidden from players.`
+          );
+        },
+        error: (err) => {
+          console.error('Failed to toggle session reveal', err);
+          this.togglingSessionId = null;
+          this.rollToast.showMessage('⚠️ UPDATE FAILED', 'Could not update session visibility.');
+        },
+      });
+  }
+
+  async deleteSessionLog(session: SessionLog): Promise<void> {
+    if (!session.id) return;
+    const ok = await this.confirmDialog.ask({
+      title: 'Delete Session Recap?',
+      message: `Permanently delete Session ${session.session_number}: "${session.title}"?`,
+      confirmLabel: 'Delete',
+      tone: 'danger',
+    });
+    if (!ok) return;
+    this.sessionService.deleteSession(this.campaignName, session.id).subscribe({
+      next: () => {
+        this.sessions = this.sessions.filter((s) => s.id !== session.id);
+        this.rollToast.showMessage('🗑️ DELETED', 'Session recap deleted.');
+      },
+      error: (err) => {
+        console.error('Failed to delete session', err);
+        this.rollToast.showMessage('⚠️ DELETE FAILED', 'Failed to delete session recap.');
+      },
     });
   }
 }
