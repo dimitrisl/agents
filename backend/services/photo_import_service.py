@@ -136,6 +136,27 @@ def _resolve_edition(
     )
 
 
+_MAX_LIST_ITEMS = 100
+_MAX_NAME_LEN = 120
+_MAX_TEXT_LEN = 2000
+_MAX_BACKSTORY_LEN = 8000
+
+
+def _cap_str(value: Any, limit: int) -> str:
+    return str(value or "").strip()[:limit]
+
+
+def _cap_list(value: Any, label: str, warnings: List[str]) -> List[Any]:
+    if not isinstance(value, list):
+        return []
+    if len(value) > _MAX_LIST_ITEMS:
+        warnings.append(
+            f"Too many {label} entries detected ({len(value)}); kept the first {_MAX_LIST_ITEMS}."
+        )
+        return value[:_MAX_LIST_ITEMS]
+    return value
+
+
 def _match_rule_name(candidate: str, catalog_names: List[str]) -> Optional[str]:
     cleaned = (candidate or "").strip().lower()
     if not cleaned:
@@ -164,7 +185,11 @@ def extract_character_from_photo_files(
 
         prompt = PHOTO_SHEET_OCR_PROMPT
         if preferred_edition and preferred_edition.strip():
-            prompt += f"\n\nHint: The player indicated this sheet uses {preferred_edition.strip()}."
+            pref = preferred_edition.strip()
+            if "2024" in pref or "5.5" in pref:
+                prompt += "\n\nHint: The player indicated this sheet uses 2024 Revision (5.5e)."
+            elif "2014" in pref or "5e" in pref.lower():
+                prompt += "\n\nHint: The player indicated this sheet uses 2014 Edition."
 
         raw = provider.generate_json_from_files(file_ids=file_ids, prompt=prompt, temperature=0.1)
     finally:
@@ -352,7 +377,7 @@ def normalize_photo_extraction(
 
     # Weapons & Equipment
     weapons: List[Dict[str, Any]] = []
-    for w in raw.get("weapons") or []:
+    for w in _cap_list(raw.get("weapons"), "weapons", warnings):
         if not isinstance(w, dict):
             continue
         wname = str(w.get("name") or "").strip()
@@ -370,7 +395,7 @@ def normalize_photo_extraction(
         )
 
     equipment: List[Dict[str, Any]] = []
-    for item in raw.get("equipment") or []:
+    for item in _cap_list(raw.get("equipment"), "equipment", warnings):
         if isinstance(item, str) and item.strip():
             equipment.append({"name": item.strip(), "quantity": 1, "equipped": False})
         elif isinstance(item, dict):
@@ -390,34 +415,54 @@ def normalize_photo_extraction(
             )
 
     # Spells, Skills, Saves, Features
-    spells = [str(s).strip() for s in (raw.get("spells") or []) if isinstance(s, str) and s.strip()]
-    skills = [str(s).strip() for s in (raw.get("skills") or []) if isinstance(s, str) and s.strip()]
-    expertise = [
-        str(s).strip()
-        for s in (raw.get("expertise_skills") or [])
+    spells = [
+        _cap_str(s, _MAX_NAME_LEN)
+        for s in _cap_list(raw.get("spells"), "spells", warnings)
         if isinstance(s, str) and s.strip()
     ]
+    skills = [
+        _cap_str(s, _MAX_NAME_LEN)
+        for s in _cap_list(raw.get("skills"), "skills", warnings)
+        if isinstance(s, str) and s.strip()
+    ]
+    expertise = [
+        _cap_str(s, _MAX_NAME_LEN)
+        for s in _cap_list(raw.get("expertise_skills"), "expertise", warnings)
+        if isinstance(s, str) and s.strip()
+    ]
+    known_spell_names = {
+        str(n).strip().lower() for n in _known_spell_names(repo, edition) if str(n).strip()
+    }
+    if known_spell_names:
+        unmatched = [s for s in spells if s.lower() not in known_spell_names]
+        if unmatched:
+            shown = ", ".join(unmatched[:5]) + ("…" if len(unmatched) > 5 else "")
+            warnings.append(
+                f"{len(unmatched)} spell(s) not found in {edition} SRD catalog; kept as-is: {shown}"
+            )
     saving_throws = [
         str(s).strip().upper()[:3]
         for s in (raw.get("saving_throws") or [])
         if isinstance(s, str) and str(s).strip().upper()[:3] in _STAT_KEYS
     ]
     languages = [
-        str(x).strip() for x in (raw.get("languages") or []) if isinstance(x, str) and x.strip()
+        _cap_str(x, _MAX_NAME_LEN)
+        for x in _cap_list(raw.get("languages"), "languages", warnings)
+        if isinstance(x, str) and x.strip()
     ] or ["Common"]
     tool_profs = [
-        str(x).strip()
-        for x in (raw.get("tool_proficiencies") or [])
+        _cap_str(x, _MAX_NAME_LEN)
+        for x in _cap_list(raw.get("tool_proficiencies"), "tool proficiencies", warnings)
         if isinstance(x, str) and x.strip()
     ]
 
     features_traits: List[Dict[str, Any]] = []
-    for ft in raw.get("features_traits") or []:
+    for ft in _cap_list(raw.get("features_traits"), "features", warnings):
         if isinstance(ft, dict) and str(ft.get("name") or "").strip():
             features_traits.append(
                 {
-                    "name": str(ft["name"]).strip(),
-                    "description": str(ft.get("description") or "").strip(),
+                    "name": _cap_str(ft["name"], _MAX_NAME_LEN),
+                    "description": _cap_str(ft.get("description"), _MAX_TEXT_LEN),
                 }
             )
 
@@ -446,14 +491,27 @@ def normalize_photo_extraction(
         "equipment": equipment,
         "spells": spells,
         "features_traits": features_traits,
-        "personality_traits": str(raw.get("personality_traits") or "").strip(),
-        "ideals": str(raw.get("ideals") or "").strip(),
-        "bonds": str(raw.get("bonds") or "").strip(),
-        "flaws": str(raw.get("flaws") or "").strip(),
-        "backstory": str(raw.get("backstory") or "").strip(),
+        "personality_traits": _cap_str(raw.get("personality_traits"), _MAX_TEXT_LEN),
+        "ideals": _cap_str(raw.get("ideals"), _MAX_TEXT_LEN),
+        "bonds": _cap_str(raw.get("bonds"), _MAX_TEXT_LEN),
+        "flaws": _cap_str(raw.get("flaws"), _MAX_TEXT_LEN),
+        "backstory": _cap_str(raw.get("backstory"), _MAX_BACKSTORY_LEN),
     }
 
     return char_dict, warnings, handwritten_ac
+
+
+def _known_spell_names(repo: Any, edition: str) -> List[str]:
+    """Best-effort spell catalog lookup; returns [] when the repo exposes none."""
+    for attr in ("get_all_spells",):
+        fn = getattr(repo, attr, None)
+        if callable(fn):
+            try:
+                names = fn(edition)
+                return [n if isinstance(n, str) else str(n.get("name", "")) for n in names]
+            except Exception:
+                return []
+    return []
 
 
 def save_temp_photo_file(raw_bytes: bytes, ext: str) -> str:

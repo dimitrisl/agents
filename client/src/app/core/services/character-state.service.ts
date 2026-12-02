@@ -742,25 +742,32 @@ export class CharacterStateService {
   private readOfflineOutbox(): OfflineMutationEntry[] {
     const ownerId = this.readCurrentUserId();
     if (!ownerId) return [];
+    return this.readRawOfflineOutbox().filter((e) => e.ownerId === ownerId);
+  }
+
+  /** All outbox entries across every account on this browser (never filtered). */
+  private readRawOfflineOutbox(): OfflineMutationEntry[] {
     try {
       const raw = localStorage.getItem(OFFLINE_OUTBOX_KEY);
       if (!raw) return [];
       const parsed = JSON.parse(raw);
       if (!Array.isArray(parsed)) return [];
-      return parsed.filter(
-        (e: any) => e && typeof e.char_id === 'string' && e.ownerId === ownerId
-      );
+      return parsed.filter((e: any) => e && typeof e.char_id === 'string');
     } catch {
       return [];
     }
   }
 
+  /** Replaces only the current owner's entries; other accounts' pending edits are preserved. */
   private storeOfflineOutbox(entries: OfflineMutationEntry[]): void {
+    const ownerId = this.readCurrentUserId();
     try {
-      if (entries.length === 0) {
+      const others = this.readRawOfflineOutbox().filter((e) => e.ownerId !== ownerId);
+      const merged = [...others, ...entries.filter((e) => e.ownerId === ownerId)];
+      if (merged.length === 0) {
         localStorage.removeItem(OFFLINE_OUTBOX_KEY);
       } else {
-        localStorage.setItem(OFFLINE_OUTBOX_KEY, JSON.stringify(entries));
+        localStorage.setItem(OFFLINE_OUTBOX_KEY, JSON.stringify(merged));
       }
     } catch {
       // Non-fatal storage error.

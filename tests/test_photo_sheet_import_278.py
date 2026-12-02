@@ -213,3 +213,23 @@ def test_import_photo_extensionless_png_blob_succeeds(client_env):
     assert body["skill_expertise"] == ["Stealth"]
     # DEX 18 (+4) + Expertise (2 * PB 3 = +6) = +10
     assert body["skills"]["Stealth"] == 10
+
+
+def test_normalize_photo_extraction_caps_oversized_lists_and_text():
+    from backend.services.photo_import_service import normalize_photo_extraction
+
+    raw = {
+        "char_name": "Capped",
+        "dnd_edition": "2024 Revision (5.5e)",
+        "classes": [{"class_name": "Fighter", "level": 1}],
+        "spells": [f"Spell {i}" for i in range(500)],
+        "languages": ["Common"] * 300,
+        "backstory": "x" * 50000,
+        "ideals": "y" * 10000,
+    }
+    char_dict, warnings, _ = normalize_photo_extraction(raw)
+    assert len(char_dict["spells"]) == 100
+    assert len(char_dict["languages"]) == 100
+    assert len(char_dict["backstory"]) == 8000
+    assert len(char_dict["ideals"]) == 2000
+    assert any("Too many spells" in w for w in warnings)

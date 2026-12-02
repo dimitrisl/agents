@@ -65,6 +65,26 @@ describe('CharacterStateService — Offline Mutation Outbox & 409 Reconciliation
     expect(localStorage.getItem('phyrexian_forge_offline_outbox')).toBeNull();
   });
 
+  it('preserves another account\'s pending outbox entries when this owner writes', () => {
+    const other = {
+      char_id: 'other-hero',
+      char_name: 'Other',
+      ownerId: 'user-2',
+      baseVersion: 1,
+      queuedAt: new Date().toISOString(),
+      patch: { hp_current: 3 },
+    };
+    localStorage.setItem('phyrexian_forge_offline_outbox', JSON.stringify([other]));
+
+    expect(service.queueOfflineMutation({ ...HERO_V1, hp_current: 11 }, 3)).toBe('queued');
+    expect(service.pendingOfflineCount()).toBe(1);
+
+    const stored = JSON.parse(localStorage.getItem('phyrexian_forge_offline_outbox') || '[]');
+    expect(stored.length).toBe(2);
+    expect(stored.some((e: any) => e.ownerId === 'user-2' && e.char_id === 'other-hero')).toBe(true);
+    expect(stored.some((e: any) => e.ownerId === 'user-1' && e.char_id === 'hero-1')).toBe(true);
+  });
+
   it('returns unsupported without queuing when only non-allowlisted fields change offline', () => {
     const equipmentEdited: any = {
       ...HERO_V1,
