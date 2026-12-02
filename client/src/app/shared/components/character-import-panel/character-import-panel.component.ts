@@ -3,8 +3,10 @@ import {
   Component,
   EventEmitter,
   Input,
+  OnChanges,
   OnDestroy,
   Output,
+  SimpleChanges,
 } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import type { ImportSource, PhotoImportPayload } from '../../../core/services/character-import.service';
@@ -45,12 +47,14 @@ const MAX_SHEET_PHOTOS = 4;
   changeDetection: ChangeDetectionStrategy.OnPush,
   host: { class: 'block' },
 })
-export class CharacterImportPanelComponent implements OnDestroy {
+export class CharacterImportPanelComponent implements OnChanges, OnDestroy {
   @Input() busy = false;
   @Input() error: string | null = null;
   @Input() warnings: string[] = [];
   /** Label of the button shown under warnings (e.g. "Open hero" or "Dismiss"). */
   @Input() warningsActionLabel = 'Dismiss';
+  /** Incremented by the host when an import completes or modal closes to clear queued photos. */
+  @Input() resetSeq = 0;
 
   @Output() pdfSelected = new EventEmitter<File>();
   @Output() photosSubmitted = new EventEmitter<PhotoImportPayload>();
@@ -73,8 +77,29 @@ export class CharacterImportPanelComponent implements OnDestroy {
     { id: 'foundry', label: '🎲 Foundry VTT' },
   ];
 
+  private static readonly ALLOWED_PHOTO_MIMES = new Set(['image/png', 'image/jpeg', 'image/jpg', 'image/webp']);
+  private static readonly ALLOWED_PHOTO_EXT = /\.(png|jpe?g|webp)$/i;
+  private lastResetSeq = 0;
+
+  ngOnChanges(changes: SimpleChanges): void {
+    if (changes['resetSeq']) {
+      if (changes['resetSeq'].firstChange) {
+        this.lastResetSeq = this.resetSeq;
+      } else if (this.resetSeq !== this.lastResetSeq) {
+        this.lastResetSeq = this.resetSeq;
+        this.clearPhotos();
+      }
+    }
+  }
+
   ngOnDestroy(): void {
     this.revokeAllPreviews();
+  }
+
+  clearPhotos(): void {
+    this.revokeAllPreviews();
+    this.photoQueue = [];
+    this.photoLimitNotice = null;
   }
 
   setSource(id: string): void {
@@ -98,14 +123,27 @@ export class CharacterImportPanelComponent implements OnDestroy {
     if (!picked.length) return;
 
     this.photoLimitNotice = null;
+    const validFiles = picked.filter((f) => {
+      const mimeOk = f.type ? CharacterImportPanelComponent.ALLOWED_PHOTO_MIMES.has(f.type.toLowerCase()) : false;
+      const extOk = CharacterImportPanelComponent.ALLOWED_PHOTO_EXT.test(f.name || '');
+      return mimeOk || extOk;
+    });
+    const rejectedCount = picked.length - validFiles.length;
+    if (validFiles.length === 0) {
+      this.photoLimitNotice = 'Unsupported image format. Please use PNG, JPG, or WEBP photos.';
+      return;
+    }
+
     const remaining = this.maxPhotos - this.photoQueue.length;
     if (remaining <= 0) {
       this.photoLimitNotice = `Maximum ${this.maxPhotos} pages per import.`;
       return;
     }
 
-    const accepted = picked.slice(0, remaining);
-    if (picked.length > remaining) {
+    const accepted = validFiles.slice(0, remaining);
+    if (rejectedCount > 0) {
+      this.photoLimitNotice = `Skipped ${rejectedCount} unsupported file(s) (PNG, JPG, and WEBP only).`;
+    } else if (validFiles.length > remaining) {
       this.photoLimitNotice = `Only the first ${remaining} photo(s) were added (max ${this.maxPhotos} pages).`;
     }
 

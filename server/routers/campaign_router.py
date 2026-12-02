@@ -2636,6 +2636,11 @@ async def create_campaign_entity(
     result = await db["campaign_entities"].insert_one(entity_dict)
     entity_dict["id"] = str(result.inserted_id)
 
+    from backend.services.chronicle_service import broadcast_chronicle_update
+
+    await broadcast_chronicle_update(
+        name, "entities", "created", dm_only=not bool(entity_dict.get("is_revealed", False))
+    )
     return entity_dict
 
 
@@ -2661,16 +2666,28 @@ async def update_campaign_entity(
         exclude={"id", "campaign_name", "created_at"}, exclude_unset=True
     )
 
-    result = await db["campaign_entities"].update_one(
-        {"_id": obj_id, "campaign_name": name}, {"$set": update_data}
+    from pymongo import ReturnDocument as _ReturnDocument
+
+    before_doc = await db["campaign_entities"].find_one_and_update(
+        {"_id": obj_id, "campaign_name": name},
+        {"$set": update_data},
+        return_document=_ReturnDocument.BEFORE,
     )
 
-    if result.matched_count == 0:
+    if not before_doc:
         raise HTTPException(status_code=404, detail="Entity not found")
 
-    updated_doc = await db["campaign_entities"].find_one({"_id": obj_id})
+    updated_doc = dict(before_doc)
+    updated_doc.update(update_data)
     updated_doc["id"] = str(updated_doc.pop("_id"))
 
+    from backend.services.chronicle_service import broadcast_chronicle_update
+
+    was_rev = bool(before_doc.get("is_revealed", False))
+    now_rev = bool(updated_doc.get("is_revealed", False))
+    await broadcast_chronicle_update(
+        name, "entities", "updated", dm_only=(not was_rev and not now_rev)
+    )
     return updated_doc
 
 
@@ -2691,10 +2708,17 @@ async def delete_campaign_entity(
     except InvalidId:
         raise HTTPException(status_code=400, detail="Invalid entity ID")
 
-    result = await db["campaign_entities"].delete_one({"_id": obj_id, "campaign_name": name})
-    if result.deleted_count == 0:
+    deleted_doc = await db["campaign_entities"].find_one_and_delete(
+        {"_id": obj_id, "campaign_name": name}
+    )
+    if not deleted_doc:
         raise HTTPException(status_code=404, detail="Entity not found")
 
+    from backend.services.chronicle_service import broadcast_chronicle_update
+
+    await broadcast_chronicle_update(
+        name, "entities", "deleted", dm_only=not bool(deleted_doc.get("is_revealed", False))
+    )
     return {"success": True, "message": "Entity deleted successfully"}
 
 

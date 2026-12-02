@@ -1,6 +1,6 @@
 import { DestroyRef, Injectable, computed, effect, inject, signal } from '@angular/core';
 import { HttpClient } from '@angular/common/http';
-import { Observable, catchError, concatMap, from, map, of, shareReplay, switchMap, tap, toArray } from 'rxjs';
+import { Observable, catchError, concatMap, finalize, from, map, of, shareReplay, switchMap, tap, toArray } from 'rxjs';
 import { CharacterSchema } from '../models/character.model';
 import { abilityModifier, passivePerceptionOf, proficiencyBonus } from '../rules';
 import { environment } from '../../../environments/environment';
@@ -46,6 +46,8 @@ export interface OfflineConflictState {
 export interface OfflineFlushResult {
   flushed: number;
   conflict: OfflineConflictState | null;
+  failed: number;
+  discarded: number;
 }
 
 interface VaultSnapshot {
@@ -101,6 +103,7 @@ export class CharacterStateService {
   // their own response instead of triggering another round trip.
   private loaded = false;
   private inFlight$: Observable<any> | null = null;
+  private flushInFlight$: Observable<OfflineFlushResult> | null = null;
 
   /**
    * 'idle' until the first fetch starts. Lets pages tell "still loading" and
@@ -178,13 +181,28 @@ export class CharacterStateService {
   /**
    * Returns the vault, fetching it only the first time. Concurrent callers share
    * the same in-flight request, so navigating between features costs nothing.
+   * When pending offline mutations exist and the browser is online, replays them
+   * BEFORE fetching server state so cold-start/F5 reloads never overwrite offline edits.
    */
   ensureLoaded(): Observable<any> {
     if (this.loaded) {
       return of(this.characters());
     }
     if (!this.inFlight$) {
-      this.inFlight$ = this.loadCharacters().pipe(shareReplay(1));
+      const pending = this.readOfflineOutbox();
+      this.pendingOfflineMutations.set(pending);
+      const stream$ =
+        pending.length > 0 && this.isOnline()
+          ? this.flushOfflineOutbox().pipe(
+              switchMap((res) => (res.conflict ? of(this.characters()) : this.loadCharacters()))
+            )
+          : this.loadCharacters();
+      this.inFlight$ = stream$.pipe(
+        finalize(() => {
+          this.inFlight$ = null;
+        }),
+        shareReplay(1)
+      );
     }
     return this.inFlight$;
   }
@@ -450,6 +468,7 @@ export class CharacterStateService {
       // Ignore storage errors.
     }
     this.inFlight$ = null;
+    this.flushInFlight$ = null;
     this.characters.set([]);
     this.activeCharacter.set(null);
   }
@@ -486,10 +505,15 @@ export class CharacterStateService {
     this.storeOfflineOutbox(next);
     this.pendingOfflineMutations.set(next);
 
-    // Keep cached vault snapshot updated so offline refresh retains edits
-    this.upsertCharacter(char);
+    // Apply ONLY the safe patch onto the cached character so clean replay & 409 resolution stay identical
+    const baseCached =
+      this.characters().find((c) => c.char_id === char.char_id) ||
+      this.readVaultSnapshot()?.characters.find((c) => c.char_id === char.char_id) ||
+      char;
+    const safeUpdated: CharacterSchema = { ...baseCached, ...patch };
+    this.upsertCharacter(safeUpdated);
     if (this.activeCharacter()?.char_id === char.char_id) {
-      this.activeCharacter.set(char);
+      this.activeCharacter.set(safeUpdated);
     }
     this.storeVaultSnapshot(this.characters(), this.unreadableCharacters());
     return true;
@@ -512,72 +536,118 @@ export class CharacterStateService {
   }
 
   flushOfflineOutbox(): Observable<OfflineFlushResult> {
+    if (this.flushInFlight$) {
+      return this.flushInFlight$;
+    }
+
     const queue = this.readOfflineOutbox();
     this.pendingOfflineMutations.set(queue);
     if (queue.length === 0) {
-      return of({ flushed: 0, conflict: null });
+      return of({ flushed: 0, conflict: null, failed: 0, discarded: 0 });
     }
 
     let flushed = 0;
+    let failed = 0;
+    let discarded = 0;
     let conflict: OfflineConflictState | null = null;
     let aborted = false;
 
-    return from(queue).pipe(
+    const snapshotChars = this.readVaultSnapshot()?.characters || [];
+
+    this.flushInFlight$ = from(queue).pipe(
       concatMap((entry) => {
         if (aborted || conflict) return of(null);
-        const localBase =
+
+        const cachedBase =
           this.characters().find((c) => c.char_id === entry.char_id) ||
-          (this.activeCharacter()?.char_id === entry.char_id ? this.activeCharacter() : null);
-        if (!localBase) {
-          this.discardOfflineMutation(entry.char_id);
-          return of(null);
-        }
-        const payload: CharacterSchema = {
-          ...localBase,
-          ...entry.patch,
-          version: entry.baseVersion,
-        };
-        return this.http.put<CharacterSchema>(`${this.API_URL}/${entry.char_id}`, payload).pipe(
-          tap((saved) => {
-            flushed += 1;
-            this.discardOfflineMutation(entry.char_id);
-            this.upsertCharacter(saved);
-            if (this.activeCharacter()?.char_id === saved.char_id) {
-              this.activeCharacter.set(saved);
-            }
-          }),
-          catchError((err) => {
-            if (err?.status === 409) {
-              return this.http.get<CharacterSchema>(`${this.API_URL}/${entry.char_id}`).pipe(
-                tap((serverChar) => {
-                  conflict = {
-                    char_id: entry.char_id,
-                    char_name: entry.char_name,
-                    localEntry: entry,
-                    serverChar,
-                  };
-                  this.activeSyncConflict.set(conflict);
-                }),
-                catchError(() => {
+          (this.activeCharacter()?.char_id === entry.char_id ? this.activeCharacter() : null) ||
+          snapshotChars.find((c) => c.char_id === entry.char_id) ||
+          null;
+
+        const base$: Observable<CharacterSchema | null> = cachedBase
+          ? of(cachedBase)
+          : this.http.get<CharacterSchema>(`${this.API_URL}/${entry.char_id}`).pipe(
+              catchError((err) => {
+                if (err?.status === 404) {
+                  this.discardOfflineMutation(entry.char_id);
+                  discarded += 1;
+                } else if (err?.status === 401 || err?.status === 403) {
+                  this.clearOfflineOutbox();
                   aborted = true;
-                  return of(null);
-                })
-              );
-            }
-            if (err?.status === 401 || err?.status === 403) {
-              this.clearOfflineOutbox();
-              aborted = true;
-            } else if (err?.status === 0) {
-              this.isOnline.set(false);
-              aborted = true;
-            }
-            return of(null);
+                } else {
+                  if (err?.status === 0) this.isOnline.set(false);
+                  failed += 1;
+                  aborted = true;
+                }
+                return of(null);
+              })
+            );
+
+        return base$.pipe(
+          switchMap((localBase) => {
+            if (!localBase) return of(null);
+            const payload: CharacterSchema = {
+              ...localBase,
+              ...entry.patch,
+              version: entry.baseVersion,
+            };
+            return this.http.put<CharacterSchema>(`${this.API_URL}/${entry.char_id}`, payload).pipe(
+              tap((saved) => {
+                flushed += 1;
+                this.discardOfflineMutation(entry.char_id);
+                this.upsertCharacter(saved);
+                if (this.activeCharacter()?.char_id === saved.char_id) {
+                  this.activeCharacter.set(saved);
+                }
+              }),
+              catchError((err) => {
+                if (err?.status === 409) {
+                  return this.http.get<CharacterSchema>(`${this.API_URL}/${entry.char_id}`).pipe(
+                    tap((serverChar) => {
+                      conflict = {
+                        char_id: entry.char_id,
+                        char_name: entry.char_name,
+                        localEntry: entry,
+                        serverChar,
+                      };
+                      this.activeSyncConflict.set(conflict);
+                    }),
+                    catchError(() => {
+                      failed += 1;
+                      aborted = true;
+                      return of(null);
+                    })
+                  );
+                }
+                if (err?.status === 404) {
+                  this.discardOfflineMutation(entry.char_id);
+                  discarded += 1;
+                } else if (err?.status === 401 || err?.status === 403) {
+                  this.clearOfflineOutbox();
+                  aborted = true;
+                } else if (err?.status === 0) {
+                  this.isOnline.set(false);
+                  failed += 1;
+                  aborted = true;
+                } else {
+                  failed += 1;
+                  aborted = true;
+                }
+                return of(null);
+              })
+            );
           })
         );
       }),
       toArray(),
-      map(() => ({ flushed, conflict }))
+      map(() => ({ flushed, conflict, failed, discarded })),
+      finalize(() => {
+        this.flushInFlight$ = null;
+      }),
+      shareReplay(1)
     );
+
+    return this.flushInFlight$;
   }
 
   resolveSyncConflict(choice: 'local' | 'server'): Observable<CharacterSchema | null> {

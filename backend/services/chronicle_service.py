@@ -256,14 +256,8 @@ async def update_quest(
     if not before:
         raise ChronicleServiceError(404, "Quest not found.")
 
-    after = await db["campaign_quests"].find_one(
-        {"quest_id": quest_id, "campaign_name": campaign_name}
-    )
-    if not after:
-        merged = dict(before)
-        merged.update(updates)
-        after = merged
-
+    after = dict(before)
+    after.update(updates)
     after.pop("_id", None)
     was_revealed = bool(before.get("is_revealed", False))
     now_revealed = bool(after.get("is_revealed", False))
@@ -434,11 +428,8 @@ async def set_entity_reveal(
     if not before:
         raise ChronicleServiceError(404, "Entity not found.")
 
-    after = await db["campaign_entities"].find_one({"_id": obj_id, "campaign_name": campaign_name})
-    if not after:
-        after = dict(before)
-        after["is_revealed"] = bool(is_revealed)
-
+    after = dict(before)
+    after["is_revealed"] = bool(is_revealed)
     after["id"] = str(after.pop("_id"))
     was_revealed = bool(before.get("is_revealed", False))
     now_revealed = bool(after.get("is_revealed", False))

@@ -72,9 +72,49 @@ describe('CharacterStateService — Offline Mutation Outbox & 409 Reconciliation
     expect(put.request.body.version).toBe(3);
     put.flush({ ...HERO_V1, hp_current: 24, version: 4 });
 
-    expect(result).toEqual({ flushed: 1, conflict: null });
+    expect(result).toEqual({ flushed: 1, conflict: null, failed: 0, discarded: 0 });
     expect(service.pendingOfflineCount()).toBe(0);
     expect(service.activeCharacter()?.version).toBe(4);
+  });
+
+  it('replays pending outbox from vault_snapshot on cold-start ensureLoaded() and deduplicates concurrent flushes', () => {
+    service.queueOfflineMutation({ ...HERO_V1, hp_current: 19 }, 3);
+    // Simulate cold start (empty in-memory characters(), snapshot + outbox in localStorage)
+    service.characters.set([]);
+    service.activeCharacter.set(null);
+
+    let r1: any;
+    let r2: any;
+    service.flushOfflineOutbox().subscribe((r) => (r1 = r));
+    service.flushOfflineOutbox().subscribe((r) => (r2 = r));
+
+    // Only ONE PUT is issued despite two concurrent calls (prevents self-inflicted 409)
+    const put = http.expectOne((r) => r.method === 'PUT' && r.url.endsWith('/characters/hero-1'));
+    expect(put.request.body.hp_current).toBe(19);
+    put.flush({ ...HERO_V1, hp_current: 19, version: 4 });
+
+    expect(r1).toEqual({ flushed: 1, conflict: null, failed: 0, discarded: 0 });
+    expect(r2).toEqual({ flushed: 1, conflict: null, failed: 0, discarded: 0 });
+    expect(service.pendingOfflineCount()).toBe(0);
+  });
+
+  it('discards deleted hero on 404 and reports failed count on 500', () => {
+    service.queueOfflineMutation({ ...HERO_V1, hp_current: 15 }, 3);
+    let res500: any;
+    service.flushOfflineOutbox().subscribe((r) => (res500 = r));
+    http
+      .expectOne((r) => r.method === 'PUT' && r.url.endsWith('/characters/hero-1'))
+      .flush({ detail: 'Server Error' }, { status: 500, statusText: 'Server Error' });
+    expect(res500.failed).toBe(1);
+    expect(service.pendingOfflineCount()).toBe(1);
+
+    let res404: any;
+    service.flushOfflineOutbox().subscribe((r) => (res404 = r));
+    http
+      .expectOne((r) => r.method === 'PUT' && r.url.endsWith('/characters/hero-1'))
+      .flush({ detail: 'Not found' }, { status: 404, statusText: 'Not Found' });
+    expect(res404.discarded).toBe(1);
+    expect(service.pendingOfflineCount()).toBe(0);
   });
 
   it('detects 409 Conflict, exposes server state, and supports Keep Local & Accept Server', () => {

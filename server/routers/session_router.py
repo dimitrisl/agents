@@ -140,11 +140,8 @@ async def update_session(
     if not before:
         raise HTTPException(status_code=404, detail="Session log not found.")
 
-    after = await db.session_logs.find_one({"_id": obj_id, "campaign_name": name})
-    if not after:
-        after = dict(before)
-        after.update(updates)
-
+    after = dict(before)
+    after.update(updates)
     after["id"] = str(after.pop("_id"))
     was_revealed = bool(before.get("is_revealed", False))
     now_revealed = bool(after.get("is_revealed", False))
@@ -250,6 +247,7 @@ async def process_audio_session(
         result = await db.session_logs.insert_one(session_log.model_dump(exclude={"id"}))
         session_log.id = str(result.inserted_id)
 
+        await broadcast_chronicle_update(name, "sessions", "created", dm_only=True)
         return session_log
 
     except HTTPException:
@@ -311,6 +309,7 @@ async def process_text_session(
         result = await db.session_logs.insert_one(session_log.model_dump(exclude={"id"}))
         session_log.id = str(result.inserted_id)
 
+        await broadcast_chronicle_update(name, "sessions", "created", dm_only=True)
         return session_log
 
     except HTTPException:

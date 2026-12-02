@@ -2007,6 +2007,14 @@ class SessionUpdateRequest(BaseModel):
             return None
         return [item.strip()[:300] for item in v if isinstance(item, str) and item.strip()]
 
+    @model_validator(mode="after")
+    def reject_null_non_nullable_fields(self) -> "SessionUpdateRequest":
+        non_nullable = ("session_number", "title", "summary", "highlights", "is_revealed")
+        for field_name in non_nullable:
+            if field_name in self.model_fields_set and getattr(self, field_name) is None:
+                raise ValueError(f"Field '{field_name}' cannot be null.")
+        return self
+
 
 class EntityRevealUpdateRequest(BaseModel):
     """DM toggle to publish or hide a campaign entity from the Party Chronicle."""
@@ -2084,6 +2092,14 @@ class QuestUpdateRequest(BaseModel):
             raise ValueError("Quest title cannot be blank.")
         return cleaned
 
+    @model_validator(mode="after")
+    def reject_null_non_nullable_fields(self) -> "QuestUpdateRequest":
+        non_nullable = ("title", "status", "summary", "objectives", "is_revealed")
+        for field_name in non_nullable:
+            if field_name in self.model_fields_set and getattr(self, field_name) is None:
+                raise ValueError(f"Field '{field_name}' cannot be null.")
+        return self
+
 
 class ChronicleNoteSchema(BaseModel):
     """Collaborative shared party journal entry with author attribution and DM pinning."""
@@ -2133,3 +2149,11 @@ class ChronicleNoteUpdateRequest(BaseModel):
         if not cleaned:
             raise ValueError("Field cannot be blank.")
         return cleaned
+
+    @model_validator(mode="after")
+    def reject_null_non_nullable_fields(self) -> "ChronicleNoteUpdateRequest":
+        non_nullable = ("title", "content", "category", "pinned")
+        for field_name in non_nullable:
+            if field_name in self.model_fields_set and getattr(self, field_name) is None:
+                raise ValueError(f"Field '{field_name}' cannot be null.")
+        return self

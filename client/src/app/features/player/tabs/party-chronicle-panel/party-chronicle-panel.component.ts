@@ -14,6 +14,7 @@ import {
   ForgeButtonDirective,
   ForgeEmptyStateComponent,
   ForgeInputDirective,
+  ForgeMarkdownComponent,
   ForgeModalComponent,
   ForgeSelectDirective,
   ForgeSkeletonComponent,
@@ -42,6 +43,7 @@ export type PlayerChronicleSection = 'recaps' | 'quests' | 'lore' | 'notes';
     ForgeButtonDirective,
     ForgeEmptyStateComponent,
     ForgeInputDirective,
+    ForgeMarkdownComponent,
     ForgeModalComponent,
     ForgeSelectDirective,
     ForgeSkeletonComponent,
@@ -59,6 +61,7 @@ export class PartyChroniclePanelComponent implements OnChanges {
 
   @Input() sessions: SessionLog[] = [];
   @Input() entities: CampaignEntity[] = [];
+  @Input() resolvedEntityImages: Record<string, string> = {};
   @Input() quests: CampaignQuest[] = [];
   @Input() notes: ChronicleNote[] = [];
   @Input() loading = false;
@@ -174,6 +177,17 @@ export class PartyChroniclePanelComponent implements OnChanges {
         n.content.toLowerCase().includes(q) ||
         (n.author_char_name || n.author_username || '').toLowerCase().includes(q)
     );
+  }
+
+  entityDisplayImage(ent: CampaignEntity): string | null {
+    if (ent.id && this.resolvedEntityImages[ent.id]) {
+      return this.resolvedEntityImages[ent.id];
+    }
+    const raw = (ent.image_url || '').trim();
+    if (!raw || raw.includes('/assets/')) {
+      return null;
+    }
+    return raw;
   }
 
   questStatusTone(status: QuestStatus): 'accent' | 'success' | 'danger' | 'muted' {

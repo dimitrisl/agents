@@ -225,8 +225,8 @@
               </button>
               <button
                 forgeButton
-                variant="secondary"
-                tone="danger"
+                variant="danger"
+                iconOnly
                 size="sm"
                 type="button"
                 (click)="deleteSessionLog(session)"
@@ -242,7 +242,7 @@
             }
             <span>{{ session.created_at | date }}</span>
           </div>
-          <p class="text-body text-ink whitespace-pre-wrap">{{ session.summary }}</p>
+          <forge-markdown [content]="session.summary" />
 
           @if (session.highlights && session.highlights.length > 0) {
             <ul class="list-disc pl-5 text-label text-muted space-y-1">

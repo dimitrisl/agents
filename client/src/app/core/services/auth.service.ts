@@ -104,6 +104,8 @@ export class AuthService {
     this.authStatus.set('anonymous');
     if (prevUserId) {
       this.charState.reset();
+      this.campaignLootService?.reset(null);
+      this.chronicleService?.reset(null);
     }
     this.clearOfflineServiceWorkerDataCaches();
     return this.http.post<AuthResponse>(`${this.API_URL}/discord/exchange`, { code }).pipe(
@@ -120,6 +122,8 @@ export class AuthService {
     const nextUserId = res.user?.id ?? null;
     if (prevUserId && prevUserId !== nextUserId) {
       this.charState.reset();
+      this.campaignLootService?.reset(null);
+      this.chronicleService?.reset(null);
       this.clearOfflineServiceWorkerDataCaches();
     }
     this.sessionGeneration++;

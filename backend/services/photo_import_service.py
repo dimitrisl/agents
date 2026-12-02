@@ -158,14 +158,27 @@ def extract_character_from_photo_files(
     """
     provider = get_llm_provider()
     file_ids: List[str] = []
-    for path in saved_paths:
-        file_ids.append(provider.upload_file(path))
+    try:
+        for path in saved_paths:
+            file_ids.append(provider.upload_file(path))
 
-    prompt = PHOTO_SHEET_OCR_PROMPT
-    if preferred_edition and preferred_edition.strip():
-        prompt += f"\n\nHint: The player indicated this sheet uses {preferred_edition.strip()}."
+        prompt = PHOTO_SHEET_OCR_PROMPT
+        if preferred_edition and preferred_edition.strip():
+            prompt += f"\n\nHint: The player indicated this sheet uses {preferred_edition.strip()}."
 
-    raw = provider.generate_json_from_files(file_ids=file_ids, prompt=prompt, temperature=0.1)
+        raw = provider.generate_json_from_files(file_ids=file_ids, prompt=prompt, temperature=0.1)
+    finally:
+        # Best-effort cleanup of remote uploaded files (e.g. Gemini Files API)
+        gemini_client = getattr(getattr(provider, "gemini", provider), "client", None)
+        files_api = getattr(gemini_client, "files", None)
+        delete_fn = getattr(files_api, "delete", None)
+        if callable(delete_fn):
+            for fid in file_ids:
+                try:
+                    delete_fn(name=fid)
+                except Exception:
+                    pass
+
     if not isinstance(raw, dict):
         raise PhotoImportError(
             422,
@@ -244,6 +257,21 @@ def normalize_photo_extraction(
         sub = str(raw.get("subclass") or "").strip() or None
         normalized_classes = [{"class_name": matched_primary, "level": lvl, "subclass": sub}]
 
+    raw_total = sum(c["level"] for c in normalized_classes)
+    if raw_total > 20:
+        warnings.append(
+            f"Combined multiclass levels ({raw_total}) exceeded 20 and were capped to 20."
+        )
+        remaining = 20
+        trimmed: List[Dict[str, Any]] = []
+        for c in normalized_classes:
+            if remaining <= 0:
+                break
+            take = min(c["level"], remaining)
+            trimmed.append({**c, "level": take})
+            remaining -= take
+        normalized_classes = trimmed
+
     total_level = max(1, min(20, sum(c["level"] for c in normalized_classes)))
     primary_class = normalized_classes[0]["class_name"]
     primary_subclass = normalized_classes[0].get("subclass")
@@ -271,7 +299,11 @@ def normalize_photo_extraction(
     stats: Dict[str, int] = {}
     missing_stats: List[str] = []
     for k in _STAT_KEYS:
-        val = raw_stats.get(k) or raw_stats.get(k.lower())
+        val = raw_stats[k] if k in raw_stats else raw_stats.get(k.lower())
+        if val is None or val == "":
+            stats[k] = 10
+            missing_stats.append(k)
+            continue
         try:
             parsed = int(val)
             if 1 <= parsed <= 30:
@@ -405,8 +437,8 @@ def normalize_photo_extraction(
         "armor_class": handwritten_ac or 10,
         "speed": speed,
         "saving_throws": saving_throws,
-        "skills": skills,
-        "expertise_skills": expertise,
+        "skill_proficiencies": skills,
+        "skill_expertise": expertise,
         "languages": languages,
         "tool_proficiencies": tool_profs,
         "currency": currency,

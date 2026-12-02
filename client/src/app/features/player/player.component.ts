@@ -160,6 +160,7 @@ import { MobileHeroViewComponent } from './mobile-hero-view/mobile-hero-view.com
 import { PartyChroniclePanelComponent } from './tabs/party-chronicle-panel/party-chronicle-panel.component';
 import { ChronicleService } from '../../core/services/chronicle.service';
 import { AuthService } from '../../core/services/auth.service';
+import { AssetService } from '../../core/services/asset.service';
 import type {
   ChronicleNoteCreateRequest,
   ChronicleNoteUpdateRequest,
@@ -338,10 +339,16 @@ export class PlayerComponent implements OnInit, OnDestroy, AfterViewChecked {
   readonly campaignLootService = inject(CampaignLootService);
   readonly chronicleService = inject(ChronicleService);
   readonly auth = inject(AuthService);
+  private readonly assetService = inject(AssetService);
   partyLootBusyKey = signal<string | null>(null);
   partyLootSaveSuccessSeq = signal(0);
   chronicleBusyKeys = signal<ReadonlySet<string>>(new Set());
   chronicleSaveSuccessSeq = signal(0);
+  resolvedChronicleEntityImages = signal<Record<string, string>>({});
+  importResetSeq = signal(0);
+  showSyncConflictModal = signal(false);
+  private chronicleEntityObjectUrls: string[] = [];
+  private chronicleEntityImgSubs: Subscription[] = [];
   private loadedPlayerChronicleCampaign: string | null = null;
   private recentLocalClaim: { charId: string; at: number } | null = null;
   private wildShapeReqSeq = 0;
@@ -764,6 +771,12 @@ export class PlayerComponent implements OnInit, OnDestroy, AfterViewChecked {
       prevCharKey = charKey;
     });
 
+    effect(() => {
+      if (this.charState.activeSyncConflict()) {
+        this.showSyncConflictModal.set(true);
+      }
+    });
+
     const wsConnectionKey = computed(() => {
       const char = this.charState.activeCharacter();
       return char && char.active_campaign
@@ -785,6 +798,7 @@ export class PlayerComponent implements OnInit, OnDestroy, AfterViewChecked {
           this.loadedPlayerChronicleCampaign = null;
           this.chronicleBusyKeys.set(new Set());
           this.chronicleService.reset(char.active_campaign);
+          this.clearResolvedChronicleEntityImages();
           if (this.sheetSubTab() === 'chronicle' || this.mobileTableSubTab() === 'chronicle') {
             this.ensurePlayerChronicleLoaded(char.active_campaign, true);
           }
@@ -795,6 +809,7 @@ export class PlayerComponent implements OnInit, OnDestroy, AfterViewChecked {
         this.loadedPlayerChronicleCampaign = null;
         this.chronicleBusyKeys.set(new Set());
         this.chronicleService.reset(null);
+        this.clearResolvedChronicleEntityImages();
         this.whisperHistory = [];
         this.rollRequestHistory = [];
         this.rollLogHistory = [];
@@ -1125,6 +1140,7 @@ export class PlayerComponent implements OnInit, OnDestroy, AfterViewChecked {
     this.closePdfPreview();
     this.campaignLootService.reset(null);
     this.chronicleService.reset(null);
+    this.clearResolvedChronicleEntityImages();
   }
 
   /**
@@ -3140,6 +3156,7 @@ export class PlayerComponent implements OnInit, OnDestroy, AfterViewChecked {
 
   closeImportModal(): void {
     this.showImportModal.set(false);
+    this.importResetSeq.update((n) => n + 1);
   }
 
   onImportPdf(file: File): void {
@@ -3166,6 +3183,7 @@ export class PlayerComponent implements OnInit, OnDestroy, AfterViewChecked {
 
     request.pipe(finalize(() => this.isImporting.set(false)), takeUntilDestroyed(this.destroyRef)).subscribe({
       next: (res) => {
+        this.importResetSeq.update((n) => n + 1);
         if (res.warnings && res.warnings.length > 0) {
           this.importWarnings.set(res.warnings);
         } else {
@@ -4854,18 +4872,20 @@ export class PlayerComponent implements OnInit, OnDestroy, AfterViewChecked {
   resolvingSyncConflict = signal(false);
 
   syncOfflineVault(): void {
+    if (this.charState.activeSyncConflict()) {
+      this.showSyncConflictModal.set(true);
+      return;
+    }
     if (this.isSyncingVault()) return;
     this.isSyncingVault.set(true);
     this.charState
       .flushOfflineOutbox()
       .pipe(
         switchMap((flushRes) => {
-          if (flushRes.conflict) {
-            return of({ conflict: flushRes.conflict, flushed: flushRes.flushed });
+          if (flushRes.conflict || flushRes.failed > 0) {
+            return of(flushRes);
           }
-          return this.charState.loadCharacters().pipe(
-            map(() => ({ conflict: null, flushed: flushRes.flushed }))
-          );
+          return this.charState.loadCharacters().pipe(map(() => flushRes));
         }),
         finalize(() => this.isSyncingVault.set(false)),
         takeUntilDestroyed(this.destroyRef)
@@ -4873,12 +4893,21 @@ export class PlayerComponent implements OnInit, OnDestroy, AfterViewChecked {
       .subscribe({
         next: (res) => {
           if (res.conflict) {
+            this.showSyncConflictModal.set(true);
             this.rollToast.showMessage(
               '⚠️ SYNC CONFLICT',
               `Resolve offline conflict for ${res.conflict.char_name} before finishing sync.`
             );
+          } else if (res.failed > 0) {
+            this.rollToast.showMessage(
+              '⚠️ SYNC INCOMPLETE',
+              'Some queued offline changes could not be uploaded yet. They remain saved locally — try again.'
+            );
           } else {
-            const extra = res.flushed > 0 ? ` Synced ${res.flushed} queued offline change(s).` : '';
+            const parts: string[] = [];
+            if (res.flushed > 0) parts.push(`Synced ${res.flushed} queued offline change(s).`);
+            if (res.discarded > 0) parts.push(`Dropped ${res.discarded} removed hero edit(s).`);
+            const extra = parts.length > 0 ? ` ${parts.join(' ')}` : '';
             this.rollToast.showMessage('📡 VAULT SYNCED', `Reconnected and refreshed your character vault.${extra}`);
           }
         },
@@ -4895,6 +4924,30 @@ export class PlayerComponent implements OnInit, OnDestroy, AfterViewChecked {
       });
   }
 
+  describeConflictPatch(patch: Partial<CharacterSchema>): string[] {
+    const items: string[] = [];
+    if (patch.hp_current !== undefined) items.push(`HP: ${patch.hp_current}`);
+    if (patch.hp_temp !== undefined) items.push(`Temp HP: +${patch.hp_temp}`);
+    if (patch.death_saves !== undefined) {
+      items.push(
+        `Death Saves: ${patch.death_saves.successes ?? 0}✓ / ${patch.death_saves.failures ?? 0}✕`
+      );
+    }
+    if (patch.spell_slots !== undefined) items.push('Spell Slots modified');
+    if (patch.class_resources !== undefined) items.push('Class Resources modified');
+    if (
+      patch.personality_traits !== undefined ||
+      patch.ideals !== undefined ||
+      patch.bonds !== undefined ||
+      patch.flaws !== undefined ||
+      patch.backstory !== undefined ||
+      (patch as any).notes !== undefined
+    ) {
+      items.push('Notes / Roleplay text modified');
+    }
+    return items.length > 0 ? items : ['Sheet resource updates'];
+  }
+
   onResolveSyncConflict(choice: 'local' | 'server'): void {
     if (this.resolvingSyncConflict()) return;
     this.resolvingSyncConflict.set(true);
@@ -4906,6 +4959,7 @@ export class PlayerComponent implements OnInit, OnDestroy, AfterViewChecked {
       )
       .subscribe({
         next: (resolved) => {
+          this.showSyncConflictModal.set(false);
           if (resolved) {
             this.rememberVersion(resolved);
             this.rollToast.showMessage(
@@ -4928,6 +4982,40 @@ export class PlayerComponent implements OnInit, OnDestroy, AfterViewChecked {
       });
   }
 
+  private clearResolvedChronicleEntityImages(): void {
+    for (const sub of this.chronicleEntityImgSubs) sub.unsubscribe();
+    this.chronicleEntityImgSubs = [];
+    if (typeof URL !== 'undefined' && typeof URL.revokeObjectURL === 'function') {
+      for (const u of this.chronicleEntityObjectUrls) URL.revokeObjectURL(u);
+    }
+    this.chronicleEntityObjectUrls = [];
+    this.resolvedChronicleEntityImages.set({});
+  }
+
+  private resolveChronicleEntityImages(entities: ReadonlyArray<{ id?: string; image_url?: string }>): void {
+    this.clearResolvedChronicleEntityImages();
+    for (const ent of entities) {
+      const id = ent.id;
+      const raw = (ent.image_url || '').trim();
+      if (!id || !raw) continue;
+      if (!this.assetService.isProtectedCampaignAssetUrl(raw)) {
+        this.resolvedChronicleEntityImages.update((map) => ({ ...map, [id]: raw }));
+        continue;
+      }
+      const sub = this.assetService
+        .resolveDisplayImage(raw)
+        .pipe(takeUntilDestroyed(this.destroyRef))
+        .subscribe({
+          next: (res) => {
+            if (res.isObjectUrl) this.chronicleEntityObjectUrls.push(res.src);
+            this.resolvedChronicleEntityImages.update((map) => ({ ...map, [id]: res.src }));
+          },
+          error: () => {},
+        });
+      this.chronicleEntityImgSubs.push(sub);
+    }
+  }
+
   // ==========================================
   // Party Adventure Chronicle & Quest Log (#277)
   // ==========================================
@@ -4943,7 +5031,13 @@ export class PlayerComponent implements OnInit, OnDestroy, AfterViewChecked {
     if (!force && this.loadedPlayerChronicleCampaign === campaignName) return;
     this.loadedPlayerChronicleCampaign = campaignName;
     this.chronicleService.loadSessions(campaignName).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({ error: () => {} });
-    this.chronicleService.loadEntities(campaignName).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({ error: () => {} });
+    this.chronicleService
+      .loadEntities(campaignName)
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe({
+        next: (ents) => this.resolveChronicleEntityImages(ents),
+        error: () => {},
+      });
     this.chronicleService.loadQuests(campaignName).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({ error: () => {} });
     this.chronicleService.loadNotes(campaignName).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({ error: () => {} });
   }
@@ -4954,7 +5048,13 @@ export class PlayerComponent implements OnInit, OnDestroy, AfterViewChecked {
       this.chronicleService.loadSessions(campaignName).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({ error: () => {} });
     }
     if (!section || section === 'entities') {
-      this.chronicleService.loadEntities(campaignName).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({ error: () => {} });
+      this.chronicleService
+      .loadEntities(campaignName)
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe({
+        next: (ents) => this.resolveChronicleEntityImages(ents),
+        error: () => {},
+      });
     }
     if (!section || section === 'quests') {
       this.chronicleService.loadQuests(campaignName).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({ error: () => {} });

@@ -4061,6 +4061,7 @@ export class DmComponent implements OnInit, OnDestroy {
     const camp = this.campaignName;
     if (!camp) return;
     const key = `quest:${event.questId}`;
+    if (this.chronicleBusyKeys.has(key)) return;
     this.setChronicleBusy(key, true);
     this.setChronicleBusy('save-quest', true);
     this.chronicleService
@@ -4142,6 +4143,7 @@ export class DmComponent implements OnInit, OnDestroy {
     const camp = this.campaignName;
     if (!camp) return;
     const key = `session:${event.sessionId}`;
+    if (this.chronicleBusyKeys.has(key)) return;
     this.setChronicleBusy(key, true);
     this.setChronicleBusy('save-session', true);
     this.chronicleService
@@ -4249,6 +4251,7 @@ export class DmComponent implements OnInit, OnDestroy {
     const camp = this.campaignName;
     if (!camp) return;
     const key = `pin-note:${event.noteId}`;
+    if (this.chronicleBusyKeys.has(key)) return;
     this.setChronicleBusy(key, true);
     this.setChronicleBusy('save-note', true);
     this.chronicleService

@@ -100,7 +100,7 @@
               </span>
             </div>
 
-            <p class="whitespace-pre-wrap text-body text-ink">{{ session.summary }}</p>
+            <forge-markdown [content]="session.summary" />
 
             @if (session.highlights && session.highlights.length > 0) {
               <div class="rounded-lg bg-tile px-3 py-2">
@@ -233,9 +233,9 @@
         @for (ent of filteredEntities; track ent.id || ent.name) {
           <article class="flex flex-col gap-2 rounded-xl border border-hairline bg-panel p-4">
             <div class="flex items-start gap-3">
-              @if (ent.image_url) {
+              @if (entityDisplayImage(ent); as imgSrc) {
                 <img
-                  [src]="ent.image_url"
+                  [src]="imgSrc"
                   [alt]="ent.name"
                   class="h-12 w-12 shrink-0 rounded-lg border border-hairline object-cover"
                 />
@@ -254,7 +254,7 @@
                 }
               </div>
             </div>
-            <p class="whitespace-pre-wrap text-body text-ink">{{ ent.content }}</p>
+            <forge-markdown [content]="ent.content" />
           </article>
         }
       </div>
@@ -310,8 +310,8 @@
                   </button>
                   <button
                     forgeButton
-                    variant="secondary"
-                    tone="danger"
+                    variant="danger"
+                    iconOnly
                     size="sm"
                     type="button"
                     [loading]="isBusy('del-note:' + note.note_id)"

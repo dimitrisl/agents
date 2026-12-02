@@ -580,3 +580,74 @@ def test_invalid_object_id_returns_400(env):
         ).status_code
         == 404
     )
+
+
+def test_patch_explicit_null_on_non_nullable_fields_returns_422_and_preserves_docs(env):
+    client, _, set_user = env
+
+    # Create a note as Player A, then attempt PATCH with explicit null title/content
+    set_user(PLAYER_A)
+    note_id = client.post(
+        f"/api/v1/campaigns/{CAMPAIGN}/chronicle/notes",
+        json={"title": "Valid Note", "content": "Real body"},
+    ).json()["note_id"]
+
+    assert (
+        client.patch(
+            f"/api/v1/campaigns/{CAMPAIGN}/chronicle/notes/{note_id}",
+            json={"title": None},
+        ).status_code
+        == 422
+    )
+    assert (
+        client.patch(
+            f"/api/v1/campaigns/{CAMPAIGN}/chronicle/notes/{note_id}",
+            json={"content": None, "pinned": None},
+        ).status_code
+        == 422
+    )
+    # GET /notes must still succeed with intact data
+    notes = client.get(f"/api/v1/campaigns/{CAMPAIGN}/chronicle/notes")
+    assert notes.status_code == 200
+    assert notes.json()[0]["title"] == "Valid Note"
+
+    # Quest & Session PATCH reject explicit null on non-nullable fields while allowing nullable fields
+    set_user(DM_USER)
+    quest_id = client.post(
+        f"/api/v1/campaigns/{CAMPAIGN}/chronicle/quests",
+        json={"title": "Valid Quest", "giver": "Ismark"},
+    ).json()["quest_id"]
+    assert (
+        client.patch(
+            f"/api/v1/campaigns/{CAMPAIGN}/chronicle/quests/{quest_id}",
+            json={"status": None},
+        ).status_code
+        == 422
+    )
+    # Nullable field `giver: null` is still allowed
+    assert (
+        client.patch(
+            f"/api/v1/campaigns/{CAMPAIGN}/chronicle/quests/{quest_id}",
+            json={"giver": None},
+        ).status_code
+        == 200
+    )
+
+    sess_id = client.post(
+        f"/api/v1/campaigns/{CAMPAIGN}/sessions",
+        json={"session_number": 4, "title": "Valid Session", "in_game_date": "1 Mirtul"},
+    ).json()["id"]
+    assert (
+        client.patch(
+            f"/api/v1/campaigns/{CAMPAIGN}/sessions/{sess_id}",
+            json={"title": None},
+        ).status_code
+        == 422
+    )
+    assert (
+        client.patch(
+            f"/api/v1/campaigns/{CAMPAIGN}/sessions/{sess_id}",
+            json={"in_game_date": None},
+        ).status_code
+        == 200
+    )

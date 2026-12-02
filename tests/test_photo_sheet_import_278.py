@@ -95,6 +95,7 @@ def test_import_photo_multi_page_success_and_deterministic_ac_warning(client_env
         "speed": 25,
         "saving_throws": ["STR", "CON"],
         "skills": ["Athletics", "Intimidation"],
+        "expertise_skills": ["Athletics"],
         "weapons": [{"name": "Longsword", "damage": "1d8", "damage_type": "Slashing"}],
         "equipment": [{"name": "Chain Mail", "quantity": 1, "equipped": True}],
         "extraction_warnings": ["Speed box was slightly smudged"],
@@ -119,6 +120,11 @@ def test_import_photo_multi_page_success_and_deterministic_ac_warning(client_env
     assert body["char_class"] == "Fighter"
     assert body["char_level"] == 3
     assert body["armor_class"] == 16  # Deterministically recalculated from Chain Mail
+    assert "Athletics" in body["skill_proficiencies"]
+    assert "Intimidation" in body["skill_proficiencies"]
+    assert "Athletics" in body["skill_expertise"]
+    # STR 16 (+3) + Expertise (2 * PB 2 = +4) = +7
+    assert body["skills"]["Athletics"] == 7
     assert any("Speed box was slightly smudged" in w for w in body["warnings"])
     assert any(
         "Recalculated Armor Class from 19 (handwritten) to 16" in w for w in body["warnings"]
@@ -176,3 +182,34 @@ def test_import_photo_unparseable_ai_returns_422_and_cleans_temp_file(client_env
     uploaded_paths = [call.args[0] for call in mock_provider.upload_file.call_args_list]
     assert len(uploaded_paths) == 1
     assert not os.path.exists(uploaded_paths[0])
+
+
+def test_import_photo_extensionless_png_blob_succeeds(client_env):
+    client, _ = client_env
+    mock_provider = MagicMock()
+    mock_provider.upload_file.return_value = "files/blob-png"
+    mock_provider.generate_json_from_files.return_value = {
+        "char_name": "Blob Hero",
+        "dnd_edition": "2024 Revision (5.5e)",
+        "race": "Human",
+        "char_class": "Rogue",
+        "char_level": 5,
+        "stats": {"STR": 10, "DEX": 18, "CON": 12, "INT": 12, "WIS": 14, "CHA": 10},
+        "hp_max": 33,
+        "skills": ["Stealth", "Perception"],
+        "expertise_skills": ["Stealth"],
+    }
+
+    with patch(
+        "backend.services.photo_import_service.get_llm_provider", return_value=mock_provider
+    ):
+        res = client.post(
+            "/api/v1/characters/import-photo",
+            files=[("files", ("blob", VALID_PNG, "image/png"))],
+        )
+
+    assert res.status_code == 200, res.text
+    body = res.json()
+    assert body["skill_expertise"] == ["Stealth"]
+    # DEX 18 (+4) + Expertise (2 * PB 3 = +6) = +10
+    assert body["skills"]["Stealth"] == 10

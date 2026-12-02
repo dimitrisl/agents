@@ -147,8 +147,8 @@
                 </button>
                 <button
                   forgeButton
-                  variant="secondary"
-                  tone="danger"
+                  variant="danger"
+                  iconOnly
                   size="sm"
                   type="button"
                   [loading]="isBusy('del-quest:' + quest.quest_id)"
@@ -171,6 +171,7 @@
                     <input
                       type="checkbox"
                       [checked]="obj.completed"
+                      [disabled]="isBusy('quest:' + quest.quest_id)"
                       (change)="onToggleQuestObjective(quest, obj.id)"
                       [attr.aria-label]="obj.text"
                       class="mt-0.5 h-4 w-4 accent-accent"
@@ -196,6 +197,7 @@
                   [tone]="quest.status === st ? 'accent' : undefined"
                   size="sm"
                   type="button"
+                  [disabled]="isBusy('quest:' + quest.quest_id)"
                   [attr.aria-pressed]="quest.status === st"
                   (click)="onQuickQuestStatus(quest, $any(st))"
                 >
@@ -264,8 +266,8 @@
                 </button>
                 <button
                   forgeButton
-                  variant="secondary"
-                  tone="danger"
+                  variant="danger"
+                  iconOnly
                   size="sm"
                   type="button"
                   [loading]="isBusy('del-session:' + session.id)"
@@ -277,7 +279,7 @@
               </div>
             </div>
 
-            <p class="whitespace-pre-wrap text-body text-ink">{{ session.summary }}</p>
+            <forge-markdown [content]="session.summary" />
 
             @if (session.highlights && session.highlights.length > 0) {
               <ul class="list-disc space-y-1 pl-5 text-label text-muted">
@@ -410,8 +412,8 @@
                 </button>
                 <button
                   forgeButton
-                  variant="secondary"
-                  tone="danger"
+                  variant="danger"
+                  iconOnly
                   size="sm"
                   type="button"
                   [loading]="isBusy('del-note:' + note.note_id)"

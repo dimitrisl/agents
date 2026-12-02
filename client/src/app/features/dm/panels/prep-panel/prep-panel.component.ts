@@ -6,6 +6,7 @@ import {
   ForgeButtonDirective,
   ForgeConfirmService,
   ForgeInputDirective,
+  ForgeMarkdownComponent,
   ForgeModalComponent,
   ForgeTextareaDirective,
 } from '../../../../shared/ui';
@@ -24,6 +25,7 @@ import { RollToastService } from '../../../../core/services/roll-toast.service';
     ForgeBadgeComponent,
     ForgeButtonDirective,
     ForgeInputDirective,
+    ForgeMarkdownComponent,
     ForgeModalComponent,
     ForgeTextareaDirective,
   ],
@@ -314,20 +316,23 @@ export class PrepPanelComponent implements OnInit, OnChanges {
   }
 
   async deleteSessionLog(session: SessionLog): Promise<void> {
-    if (!session.id) return;
+    const camp = this.campaignName;
+    if (!session.id || !camp) return;
     const ok = await this.confirmDialog.ask({
       title: 'Delete Session Recap?',
       message: `Permanently delete Session ${session.session_number}: "${session.title}"?`,
       confirmLabel: 'Delete',
       tone: 'danger',
     });
-    if (!ok) return;
-    this.sessionService.deleteSession(this.campaignName, session.id).subscribe({
+    if (!ok || this.campaignName !== camp) return;
+    this.sessionService.deleteSession(camp, session.id).subscribe({
       next: () => {
+        if (this.campaignName !== camp) return;
         this.sessions = this.sessions.filter((s) => s.id !== session.id);
         this.rollToast.showMessage('🗑️ DELETED', 'Session recap deleted.');
       },
       error: (err) => {
+        if (this.campaignName !== camp) return;
         console.error('Failed to delete session', err);
         this.rollToast.showMessage('⚠️ DELETE FAILED', 'Failed to delete session recap.');
       },

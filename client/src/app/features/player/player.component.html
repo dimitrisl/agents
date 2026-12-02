@@ -162,25 +162,40 @@
           }
         </span>
       </div>
-      <button
-        forgeButton
-        variant="secondary"
-        size="sm"
-        type="button"
-        data-testid="sync-offline-vault-btn"
-        [loading]="isSyncingVault()"
-        (click)="syncOfflineVault()"
-      >
-        🔄 Sync Vault
-      </button>
+      <div class="flex flex-wrap items-center gap-2">
+        @if (charState.activeSyncConflict()) {
+          <button
+            forgeButton
+            variant="primary"
+            size="sm"
+            type="button"
+            data-testid="open-sync-conflict-btn"
+            (click)="showSyncConflictModal.set(true)"
+          >
+            ⚠️ Resolve Conflict
+          </button>
+        }
+        <button
+          forgeButton
+          variant="secondary"
+          size="sm"
+          type="button"
+          data-testid="sync-offline-vault-btn"
+          [loading]="isSyncingVault()"
+          (click)="syncOfflineVault()"
+        >
+          🔄 Sync Vault
+        </button>
+      </div>
     </div>
   }
 
   <!-- 409 OFFLINE SYNC CONFLICT RECONCILIATION MODAL (#282) -->
   @if (charState.activeSyncConflict(); as conflict) {
     <forge-modal
-      [open]="true"
+      [open]="showSyncConflictModal()"
       [sheetOnMobile]="true"
+      (openChange)="showSyncConflictModal.set($event)"
       [title]="'⚠️ Sync Conflict — ' + conflict.char_name"
       maxWidth="540px"
     >
@@ -192,12 +207,11 @@
         <div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
           <div class="flex flex-col gap-1.5 rounded-xl bg-tile p-3">
             <span class="text-micro font-semibold uppercase text-accent">Your Offline Edits</span>
-            <p class="text-label text-ink">
-              HP: <strong>{{ conflict.localEntry.patch.hp_current ?? conflict.serverChar.hp_current }}</strong>
-              @if (conflict.localEntry.patch.hp_temp !== undefined) {
-                <span> (+{{ conflict.localEntry.patch.hp_temp }} Temp)</span>
+            <ul class="list-disc space-y-0.5 pl-4 text-label text-ink">
+              @for (item of describeConflictPatch(conflict.localEntry.patch); track $index) {
+                <li>{{ item }}</li>
               }
-            </p>
+            </ul>
             <p class="text-micro text-muted">Queued: {{ conflict.localEntry.queuedAt | date: 'shortTime' }}</p>
           </div>
           <div class="flex flex-col gap-1.5 rounded-xl bg-tile p-3">
@@ -208,6 +222,11 @@
                 <span> (+{{ conflict.serverChar.hp_temp }} Temp)</span>
               }
             </p>
+            @if (conflict.serverChar.death_saves) {
+              <p class="text-micro text-muted">
+                Death Saves: {{ conflict.serverChar.death_saves.successes }}✓ / {{ conflict.serverChar.death_saves.failures }}✕
+              </p>
+            }
             <p class="text-micro text-muted">Server version: v{{ conflict.serverChar.version ?? 1 }}</p>
           </div>
         </div>
@@ -1162,6 +1181,7 @@
             [compactMobile]="true"
             [sessions]="chronicleService.sessions()"
             [entities]="chronicleService.entities()"
+            [resolvedEntityImages]="resolvedChronicleEntityImages()"
             [quests]="chronicleService.quests()"
             [notes]="chronicleService.notes()"
             [loading]="
@@ -2264,6 +2284,7 @@
       [busy]="isImporting()"
       [error]="importError()"
       [warnings]="importWarnings()"
+      [resetSeq]="importResetSeq()"
       (pdfSelected)="onImportPdf($event)"
       (photosSubmitted)="onImportPhotos($event)"
       (dndBeyondSubmitted)="onImportDndBeyond($event)"

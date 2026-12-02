@@ -1422,8 +1422,8 @@ async def import_photo_sheet(
     total_bytes = 0
     try:
         for idx, upload in enumerate(files):
-            fname = upload.filename or f"sheet_page_{idx + 1}.jpg"
-            ext = resolve_photo_extension(fname, upload.content_type)
+            ext = resolve_photo_extension(upload.filename, upload.content_type)
+            fname = (upload.filename or "").strip() or f"sheet_page_{idx + 1}{ext}"
             buf = bytearray()
             while chunk := await upload.read(1024 * 1024):
                 buf.extend(chunk)
@@ -1440,7 +1440,8 @@ async def import_photo_sheet(
                     )
             raw_bytes = bytes(buf)
             validate_photo_bytes(raw_bytes, ext, fname)
-            temp_paths.append(save_temp_photo_file(raw_bytes, ext))
+            saved_path = await run_in_threadpool(save_temp_photo_file, raw_bytes, ext)
+            temp_paths.append(saved_path)
 
         char_dict, warnings, handwritten_ac = await run_in_threadpool(
             extract_character_from_photo_files,
