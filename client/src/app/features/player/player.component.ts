@@ -20,7 +20,7 @@ import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { HttpClient, HttpErrorResponse } from '@angular/common/http';
 import { ActivatedRoute, Router } from '@angular/router';
-import { EMPTY, Observable, Subject, Subscription, catchError, concatMap, debounceTime, defer, filter, finalize, map, merge, switchMap, tap } from 'rxjs';
+import { EMPTY, Observable, Subject, Subscription, catchError, concatMap, debounceTime, defer, filter, finalize, map, merge, of, switchMap, tap } from 'rxjs';
 import { isReportedGlobally } from '../../core/interceptors/error.interceptor';
 import { resolvePortraitUrl } from '../../core/utils/portrait';
 import {
@@ -488,6 +488,16 @@ export class PlayerComponent implements OnInit, OnDestroy, AfterViewChecked {
               }
             }),
             catchError((err) => {
+              if (!this.charState.isOnline() || err?.status === 0) {
+                const queued = this.charState.queueOfflineMutation(char, this.knownVersion(char));
+                if (queued) {
+                  this.rollToast.showMessage(
+                    '📡 SAVED OFFLINE',
+                    `Queued changes for ${char.char_name} — will sync automatically when reconnected.`
+                  );
+                  return EMPTY;
+                }
+              }
               if (isImmediate) {
                 if (err?.status === 404) {
                   this.createInVault(char, showToast, '💾 SHEET SAVED');
@@ -4841,18 +4851,36 @@ export class PlayerComponent implements OnInit, OnDestroy, AfterViewChecked {
     return formatModifier(abilityModifier(val));
   }
 
+  resolvingSyncConflict = signal(false);
+
   syncOfflineVault(): void {
     if (this.isSyncingVault()) return;
     this.isSyncingVault.set(true);
     this.charState
-      .loadCharacters()
+      .flushOfflineOutbox()
       .pipe(
+        switchMap((flushRes) => {
+          if (flushRes.conflict) {
+            return of({ conflict: flushRes.conflict, flushed: flushRes.flushed });
+          }
+          return this.charState.loadCharacters().pipe(
+            map(() => ({ conflict: null, flushed: flushRes.flushed }))
+          );
+        }),
         finalize(() => this.isSyncingVault.set(false)),
         takeUntilDestroyed(this.destroyRef)
       )
       .subscribe({
-        next: () => {
-          this.rollToast.showMessage('📡 VAULT SYNCED', 'Reconnected and refreshed your character vault.');
+        next: (res) => {
+          if (res.conflict) {
+            this.rollToast.showMessage(
+              '⚠️ SYNC CONFLICT',
+              `Resolve offline conflict for ${res.conflict.char_name} before finishing sync.`
+            );
+          } else {
+            const extra = res.flushed > 0 ? ` Synced ${res.flushed} queued offline change(s).` : '';
+            this.rollToast.showMessage('📡 VAULT SYNCED', `Reconnected and refreshed your character vault.${extra}`);
+          }
         },
         error: (err) => {
           if (
@@ -4863,6 +4891,39 @@ export class PlayerComponent implements OnInit, OnDestroy, AfterViewChecked {
             return;
           }
           this.rollToast.showMessage('📡 STILL OFFLINE', 'Could not reach the server. Staying in offline read/dice mode.');
+        },
+      });
+  }
+
+  onResolveSyncConflict(choice: 'local' | 'server'): void {
+    if (this.resolvingSyncConflict()) return;
+    this.resolvingSyncConflict.set(true);
+    this.charState
+      .resolveSyncConflict(choice)
+      .pipe(
+        finalize(() => this.resolvingSyncConflict.set(false)),
+        takeUntilDestroyed(this.destroyRef)
+      )
+      .subscribe({
+        next: (resolved) => {
+          if (resolved) {
+            this.rememberVersion(resolved);
+            this.rollToast.showMessage(
+              '✅ CONFLICT RESOLVED',
+              choice === 'local'
+                ? `Kept your offline changes for ${resolved.char_name}.`
+                : `Accepted latest server state for ${resolved.char_name}.`
+            );
+          }
+          if (this.charState.pendingOfflineCount() > 0) {
+            this.syncOfflineVault();
+          }
+        },
+        error: () => {
+          this.rollToast.showMessage(
+            '⚠️ RESOLUTION FAILED',
+            'Could not apply conflict resolution. Try syncing again.'
+          );
         },
       });
   }

@@ -129,28 +129,38 @@
     </div>
   </div>
 
-  @if (charState.isOfflineCached() || !charState.isOnline()) {
+  @if (charState.isOfflineCached() || !charState.isOnline() || charState.pendingOfflineCount() > 0) {
     <div
       class="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-gold/40 bg-gold/10 px-4 py-2 text-label text-gold"
       role="status"
       data-testid="offline-cache-banner"
     >
       <div class="flex min-w-0 flex-col gap-1">
-        @if (charState.isOfflineCached() || charState.characters().length > 0) {
-          <span class="font-semibold">
-            📡 Offline Read/Dice Mode — Viewing locally cached vault while offline.
-          </span>
-          <span class="text-micro text-muted">
+        <div class="flex flex-wrap items-center gap-2">
+          @if (charState.isOfflineCached() || charState.characters().length > 0) {
+            <span class="font-semibold">
+              📡 {{ !charState.isOnline() || charState.isOfflineCached() ? 'Offline Read/Dice Mode — Changes are queued locally.' : 'Pending Offline Sync' }}
+            </span>
+          } @else {
+            <span class="font-semibold">
+              📡 Offline — Waiting for network connection.
+            </span>
+          }
+          @if (charState.pendingOfflineCount() > 0) {
+            <forge-badge tone="accent" size="sm" data-testid="pending-offline-badge">
+              Pending Offline Changes: {{ charState.pendingOfflineCount() }}
+            </forge-badge>
+          }
+        </div>
+        <span class="text-micro text-muted">
+          @if (charState.pendingOfflineCount() > 0) {
+            Your offline HP, spell slots, resources &amp; notes will replay automatically when reconnected.
+          } @else if (charState.isOfflineCached() || charState.characters().length > 0) {
             Saved hero stats &amp; local dice rolls work offline; cloud sync resumes automatically on reconnect.
-          </span>
-        } @else {
-          <span class="font-semibold">
-            📡 Offline — Waiting for network connection.
-          </span>
-          <span class="text-micro text-muted">
+          } @else {
             No cached heroes are stored on this device yet; reconnect and sync to load your vault.
-          </span>
-        }
+          }
+        </span>
       </div>
       <button
         forgeButton
@@ -164,6 +174,68 @@
         🔄 Sync Vault
       </button>
     </div>
+  }
+
+  <!-- 409 OFFLINE SYNC CONFLICT RECONCILIATION MODAL (#282) -->
+  @if (charState.activeSyncConflict(); as conflict) {
+    <forge-modal
+      [open]="true"
+      [sheetOnMobile]="true"
+      [title]="'⚠️ Sync Conflict — ' + conflict.char_name"
+      maxWidth="540px"
+    >
+      <div class="flex flex-col gap-4" data-testid="sync-conflict-modal">
+        <p class="text-body text-muted">
+          This character was updated on the server (e.g. by your DM or another device) while you were offline. Choose which version to keep:
+        </p>
+
+        <div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
+          <div class="flex flex-col gap-1.5 rounded-xl bg-tile p-3">
+            <span class="text-micro font-semibold uppercase text-accent">Your Offline Edits</span>
+            <p class="text-label text-ink">
+              HP: <strong>{{ conflict.localEntry.patch.hp_current ?? conflict.serverChar.hp_current }}</strong>
+              @if (conflict.localEntry.patch.hp_temp !== undefined) {
+                <span> (+{{ conflict.localEntry.patch.hp_temp }} Temp)</span>
+              }
+            </p>
+            <p class="text-micro text-muted">Queued: {{ conflict.localEntry.queuedAt | date: 'shortTime' }}</p>
+          </div>
+          <div class="flex flex-col gap-1.5 rounded-xl bg-tile p-3">
+            <span class="text-micro font-semibold uppercase text-emerald">Latest Server State</span>
+            <p class="text-label text-ink">
+              HP: <strong>{{ conflict.serverChar.hp_current ?? conflict.serverChar.hp_max }}</strong>
+              @if (conflict.serverChar.hp_temp) {
+                <span> (+{{ conflict.serverChar.hp_temp }} Temp)</span>
+              }
+            </p>
+            <p class="text-micro text-muted">Server version: v{{ conflict.serverChar.version ?? 1 }}</p>
+          </div>
+        </div>
+
+        <div class="flex flex-wrap justify-end gap-2 pt-2">
+          <button
+            forgeButton
+            variant="secondary"
+            type="button"
+            [loading]="resolvingSyncConflict()"
+            (click)="onResolveSyncConflict('server')"
+            data-testid="conflict-accept-server-btn"
+          >
+            Accept Server State
+          </button>
+          <button
+            forgeButton
+            variant="primary"
+            type="button"
+            [loading]="resolvingSyncConflict()"
+            (click)="onResolveSyncConflict('local')"
+            data-testid="conflict-keep-local-btn"
+          >
+            Keep Local Values
+          </button>
+        </div>
+      </div>
+    </forge-modal>
   }
 
   <ng-container *ngIf="charState.activeCharacter() as char; else emptyState">
