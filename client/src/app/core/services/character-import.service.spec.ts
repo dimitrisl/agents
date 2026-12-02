@@ -58,4 +58,20 @@ describe('CharacterImportService', () => {
     expect(result.char_id).toBe('new-uuid');
     expect(charState.activeCharacter()?.char_id).toBe('new-uuid');
   });
+
+  it('uploads multiple sheet photos with optional edition to /characters/import-photo', () => {
+    const f1 = new File(['png'], 'front.png', { type: 'image/png' });
+    const f2 = new File(['jpg'], 'back.jpg', { type: 'image/jpeg' });
+    service.importPhotos([f1, f2], '2024 Revision (5.5e)').subscribe();
+
+    const post = http.expectOne((r) => r.method === 'POST' && r.url.endsWith('/characters/import-photo'));
+    expect(post.request.body instanceof FormData).toBe(true);
+    const body = post.request.body as FormData;
+    expect(body.getAll('files').length).toBe(2);
+    expect(body.get('edition')).toBe('2024 Revision (5.5e)');
+    post.flush(IMPORTED);
+
+    http.expectOne((r) => r.url.endsWith('/characters')).flush({ characters: [EXISTING, IMPORTED] });
+    expect(charState.activeCharacter()?.char_id).toBe('new-uuid');
+  });
 });

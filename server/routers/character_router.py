@@ -13,6 +13,7 @@ from fastapi import (
     APIRouter,
     Depends,
     File,
+    Form,
     HTTPException,
     Request,
     UploadFile,
@@ -1383,3 +1384,92 @@ async def import_foundry(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
             detail=f"An error occurred while importing Foundry character: {str(exc)}",
         )
+
+
+@router.post("/import-photo", response_model=ImportCharacterResponse)
+@limiter.limit("5/minute")
+async def import_photo_sheet(
+    request: Request,
+    files: List[UploadFile] = File(...),
+    edition: Optional[str] = Form(default=None),
+    current_user: dict = Depends(get_current_user),
+    db: AsyncIOMotorDatabase = Depends(get_database),
+):
+    """Import a Player Paper Character Sheet from 1-4 photos/scans via multimodal Vision OCR (#278)."""
+    from backend.services.photo_import_service import (
+        MAX_PHOTO_IMPORT_COUNT,
+        MAX_PHOTO_IMPORT_FILE_BYTES,
+        MAX_PHOTO_IMPORT_TOTAL_BYTES,
+        PhotoImportError,
+        extract_character_from_photo_files,
+        resolve_photo_extension,
+        save_temp_photo_file,
+        validate_photo_bytes,
+    )
+
+    if not files or len(files) == 0:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Please upload at least 1 character sheet photo.",
+        )
+    if len(files) > MAX_PHOTO_IMPORT_COUNT:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=f"You can upload at most {MAX_PHOTO_IMPORT_COUNT} photos per import.",
+        )
+
+    temp_paths: List[str] = []
+    total_bytes = 0
+    try:
+        for idx, upload in enumerate(files):
+            fname = upload.filename or f"sheet_page_{idx + 1}.jpg"
+            ext = resolve_photo_extension(fname, upload.content_type)
+            buf = bytearray()
+            while chunk := await upload.read(1024 * 1024):
+                buf.extend(chunk)
+                total_bytes += len(chunk)
+                if len(buf) > MAX_PHOTO_IMPORT_FILE_BYTES:
+                    mb = MAX_PHOTO_IMPORT_FILE_BYTES // (1024 * 1024)
+                    raise PhotoImportError(
+                        413, f"Image '{fname}' exceeds the {mb} MB per-file limit."
+                    )
+                if total_bytes > MAX_PHOTO_IMPORT_TOTAL_BYTES:
+                    mb = MAX_PHOTO_IMPORT_TOTAL_BYTES // (1024 * 1024)
+                    raise PhotoImportError(
+                        413, f"Combined photo upload exceeds the {mb} MB total limit."
+                    )
+            raw_bytes = bytes(buf)
+            validate_photo_bytes(raw_bytes, ext, fname)
+            temp_paths.append(save_temp_photo_file(raw_bytes, ext))
+
+        char_dict, warnings, handwritten_ac = await run_in_threadpool(
+            extract_character_from_photo_files,
+            temp_paths,
+            edition,
+        )
+        saved_char = await CharacterImportService.finalize_and_save_imported_character(
+            char_dict, current_user["id"], db, sync_stats=True
+        )
+        if handwritten_ac is not None and saved_char.armor_class != handwritten_ac:
+            warnings.append(
+                f"Recalculated Armor Class from {handwritten_ac} (handwritten) to "
+                f"{saved_char.armor_class} based on equipped armor & DEX — verify on your sheet."
+            )
+        return ImportCharacterResponse(**saved_char.model_dump(), warnings=warnings)
+    except PhotoImportError as exc:
+        raise HTTPException(status_code=exc.status_code, detail=exc.detail)
+    except HTTPException:
+        raise
+    except Exception as exc:
+        logger.error("Failed to import paper character sheet photo: %s", exc, exc_info=True)
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail="An error occurred while scanning your character sheet photos.",
+        )
+    finally:
+        for path in temp_paths:
+            if os.path.exists(path):
+                try:
+                    os.remove(path)
+                except OSError:
+                    pass

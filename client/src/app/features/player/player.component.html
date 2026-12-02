@@ -2193,6 +2193,7 @@
       [error]="importError()"
       [warnings]="importWarnings()"
       (pdfSelected)="onImportPdf($event)"
+      (photosSubmitted)="onImportPhotos($event)"
       (dndBeyondSubmitted)="onImportDndBeyond($event)"
       (foundrySelected)="onImportFoundry($event)"
       (warningsAcknowledged)="closeImportModal()"

@@ -5,7 +5,7 @@
     variant="underline"
     [tabs]="tabs"
     [activeId]="source"
-    [mobileColumns]="3"
+    [mobileColumns]="2"
     (activeIdChange)="setSource($event)"
   ></forge-tabs>
 
@@ -27,6 +27,149 @@
           </button>
           @if (busy) {
             <span class="text-label text-muted">Reading the sheet: stats, weapons, equipment, spells…</span>
+          }
+        </div>
+      </div>
+    }
+    @case ('photo') {
+      <div class="flex flex-col gap-3" role="tabpanel" data-testid="photo-import-tabpanel">
+        <p class="text-body text-muted">
+          Snap or upload 1–{{ maxPhotos }} photos of your handwritten or printed paper character sheet (PNG, JPG, WEBP · max 8MB each).
+        </p>
+
+        <div class="flex flex-wrap items-center gap-2">
+          <input
+            #photoCameraInput
+            type="file"
+            accept="image/*"
+            capture="environment"
+            class="hidden"
+            (change)="onPhotosSelected($event)"
+          />
+          <input
+            #photoGalleryInput
+            type="file"
+            accept="image/png,image/jpeg,image/webp"
+            multiple
+            class="hidden"
+            (change)="onPhotosSelected($event)"
+          />
+          <button
+            forgeButton
+            variant="secondary"
+            tone="accent"
+            size="sm"
+            type="button"
+            [disabled]="busy || photoQueue.length >= maxPhotos"
+            (click)="photoCameraInput.click()"
+            data-testid="photo-camera-btn"
+          >
+            📷 Take Photo
+          </button>
+          <button
+            forgeButton
+            variant="secondary"
+            size="sm"
+            type="button"
+            [disabled]="busy || photoQueue.length >= maxPhotos"
+            (click)="photoGalleryInput.click()"
+            data-testid="photo-upload-btn"
+          >
+            🖼️ Choose Files ({{ photoQueue.length }}/{{ maxPhotos }})
+          </button>
+
+          <select
+            forgeSelect
+            [(ngModel)]="photoEdition"
+            [disabled]="busy"
+            aria-label="Character sheet D&D edition"
+            class="w-full sm:w-48"
+          >
+            <option value="">Edition: Auto-detect</option>
+            <option value="2014 Edition">2014 Edition (5e)</option>
+            <option value="2024 Revision (5.5e)">2024 Revision (5.5e)</option>
+          </select>
+        </div>
+
+        @if (photoLimitNotice) {
+          <p class="text-micro text-accent">{{ photoLimitNotice }}</p>
+        }
+
+        @if (photoQueue.length > 0) {
+          <div class="grid grid-cols-2 gap-3 sm:grid-cols-4" data-testid="photo-preview-grid">
+            @for (item of photoQueue; track item.id; let idx = $index) {
+              <div class="flex flex-col gap-1.5 rounded-xl border border-hairline bg-panel p-2">
+                @if (item.previewUrl) {
+                  <img
+                    [src]="item.previewUrl"
+                    [alt]="'Sheet page ' + (idx + 1)"
+                    class="h-24 w-full rounded-lg object-cover bg-obsidian"
+                  />
+                } @else {
+                  <div class="flex h-24 w-full items-center justify-center rounded-lg bg-obsidian text-micro text-muted">
+                    Page {{ idx + 1 }}
+                  </div>
+                }
+                <div class="flex items-center justify-between gap-1">
+                  <span class="truncate text-micro font-semibold text-ink">Page {{ idx + 1 }}</span>
+                  <div class="flex items-center gap-0.5">
+                    <button
+                      forgeButton
+                      variant="ghost"
+                      size="sm"
+                      iconOnly
+                      type="button"
+                      [disabled]="busy || idx === 0"
+                      [attr.aria-label]="'Move page ' + (idx + 1) + ' left'"
+                      (click)="movePhoto(idx, -1)"
+                    >
+                      ←
+                    </button>
+                    <button
+                      forgeButton
+                      variant="ghost"
+                      size="sm"
+                      iconOnly
+                      type="button"
+                      [disabled]="busy || idx === photoQueue.length - 1"
+                      [attr.aria-label]="'Move page ' + (idx + 1) + ' right'"
+                      (click)="movePhoto(idx, 1)"
+                    >
+                      →
+                    </button>
+                    <button
+                      forgeButton
+                      variant="ghost"
+                      size="sm"
+                      iconOnly
+                      type="button"
+                      [disabled]="busy"
+                      [attr.aria-label]="'Remove page ' + (idx + 1)"
+                      (click)="removePhoto(idx)"
+                    >
+                      <forge-icon name="close" size="xs" />
+                    </button>
+                  </div>
+                </div>
+              </div>
+            }
+          </div>
+        }
+
+        <div class="flex flex-wrap items-center gap-3 pt-1">
+          <button
+            forgeButton
+            variant="primary"
+            type="button"
+            [disabled]="photoQueue.length === 0"
+            [loading]="busy"
+            (click)="submitPhotos()"
+            data-testid="photo-submit-btn"
+          >
+            {{ busy ? 'Scanning Paper Sheet…' : 'Scan & Import Hero' }}
+          </button>
+          @if (busy) {
+            <span class="text-label text-muted">Reading handwriting, verifying rules &amp; syncing derived stats…</span>
           }
         </div>
       </div>

@@ -34,6 +34,7 @@ tests/
 ├── test_companions_and_wild_shape_263.py # Ticket #263 Druid Wild Shape eligibility (2014 vs 2024 CR/Swim/Fly), 2014 beast HP excess carryover vs 2024 Moon Temp HP & AC, auto-scaled class companion templates, Long Rest reset/healing, and dual printable PDF export via PdfReader & IDOR checks
 ├── test_dm_toolkit_loot_presets_276.py # Ticket #276 Saved Encounter Presets (2014 & 2024 CRUD/RBAC/load + hidden corpse loot spawn), Shared Party Treasury deposit/withdraw/claim/policy & /loot/distribute to_treasury, Corpse/Container strict player redaction & locking, atomic double-claim race protection (409 Conflict), and campaign cascade cleanup
 ├── test_party_chronicle_277.py       # Ticket #277 Session manual CRUD/reveal & unrevealed extracted_entities/audio_file_id redaction, Entity reveal toggle & WS dm_only isolation, Quest CRUD/redaction/RBAC, Shared Party Notes author/DM moderation & char_id IDOR guards, and campaign cascade cleanup
+├── test_photo_sheet_import_278.py    # Ticket #278 Multi-page paper character sheet photo import (2014 & 2024 mocked Vision OCR, deterministic AC recalculation warnings, magic-byte/count/size guards, and temp file cleanup)
 ├── test_mechanics*.py                # AC math, spell slots, saving throws, and conditions
 ├── test_dnd_rules_audit_fixes*.py    # 2014 vs. 2024 rule audit verifications
 ├── test_audit_critical_p0_p1_fixes.py # Regression suite for 17 code review & security audit fixes

@@ -40,4 +40,26 @@ describe('CharacterImportPanelComponent', () => {
   it('tells the player the import becomes a new hero', () => {
     expect(fixture.nativeElement.textContent).toContain('new hero');
   });
+
+  it('queues up to 4 sheet photos, supports reorder, and emits photosSubmitted', () => {
+    const submitted: any[] = [];
+    component.photosSubmitted.subscribe((p) => submitted.push(p));
+
+    const f1 = new File(['a'], 'page1.png', { type: 'image/png' });
+    const f2 = new File(['b'], 'page2.jpg', { type: 'image/jpeg' });
+    const input = { files: [f1, f2], value: 'fake' } as unknown as HTMLInputElement;
+
+    component.onPhotosSelected({ target: input } as unknown as Event);
+    expect(component.photoQueue.length).toBe(2);
+    expect(input.value).toBe('');
+
+    component.movePhoto(0, 1);
+    expect(component.photoQueue.map((q) => q.file.name)).toEqual(['page2.jpg', 'page1.png']);
+
+    component.photoEdition = '2024 Revision (5.5e)';
+    component.submitPhotos();
+    expect(submitted).toEqual([
+      { files: [f2, f1], edition: '2024 Revision (5.5e)' },
+    ]);
+  });
 });

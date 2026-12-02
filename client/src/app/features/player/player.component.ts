@@ -23,7 +23,11 @@ import { ActivatedRoute, Router } from '@angular/router';
 import { EMPTY, Observable, Subject, Subscription, catchError, concatMap, debounceTime, defer, filter, finalize, map, merge, switchMap, tap } from 'rxjs';
 import { isReportedGlobally } from '../../core/interceptors/error.interceptor';
 import { resolvePortraitUrl } from '../../core/utils/portrait';
-import { CharacterImportService, ImportedCharacter } from '../../core/services/character-import.service';
+import {
+  CharacterImportService,
+  ImportedCharacter,
+  PhotoImportPayload,
+} from '../../core/services/character-import.service';
 import { CharacterImportPanelComponent } from '../../shared/components/character-import-panel/character-import-panel.component';
 import { CharacterStateService } from '../../core/services/character-state.service';
 import { CampaignLootService } from '../../core/services/campaign-loot.service';
@@ -3130,6 +3134,10 @@ export class PlayerComponent implements OnInit, OnDestroy, AfterViewChecked {
 
   onImportPdf(file: File): void {
     this.runImport(this.importer.importPdf(file), '');
+  }
+
+  onImportPhotos(payload: PhotoImportPayload): void {
+    this.runImport(this.importer.importPhotos(payload.files, payload.edition), 'Paper Photo');
   }
 
   onImportDndBeyond(urlOrId: string): void {
