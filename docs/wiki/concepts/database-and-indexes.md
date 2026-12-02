@@ -14,6 +14,9 @@ Phyrexian Forge uses **MongoDB Atlas** accessed asynchronously via **Motor** (`A
 | `characters` | `char_id`, `owner_id`, `char_name`, `char_class`, `char_level`, `stats`, `version`, `active_campaign` | Full character sheet documents. |
 | `campaigns` | `campaign_name`, `owner_id`, `edition`, `invite_code`, `party`, `vtt_state` | Campaign metadata, party roster, and VTT grid state. |
 | `campaign_story_scenes` | `scene_id`, `campaign_name`, `title`, `dm_notes`, `order`, `cards` | DM-only prepared narrative Story Scenes and ordered Visual Handout cards (`#288`). |
+| `campaign_encounter_presets` | `preset_id`, `campaign_name`, `name`, `combatants` (with optional `loot_currency`/`loot_items`), `updated_at` | Reusable DM Encounter Library presets with optional pre-seeded monster corpse loot (`#276`). |
+| `campaign_party_treasuries` | `campaign_name`, `currency`, `items`, `allow_player_withdraw`, `ledger` | Campaign-scoped Shared Party Treasury coin pool, unclaimed item stash, and audit ledger (`#276`). |
+| `campaign_loot_containers` | `container_id`, `campaign_name`, `name`, `kind`, `combatant_id`, `is_revealed`, `is_locked`, `dm_notes`, `currency`, `items`, `version` | Corpse, chest, and stash loot containers with strict player redaction, optimistic `version` CAS & atomic claims (`#276`). |
 | `campaign_members` | `campaign_id`, `user_id`, `role` (`dm`\|`player`), `character_id`, `character_ids`, `joined_at` | Campaign membership, permissions, and multi-character enrollment per user. |
 | `campaign_entities` | `campaign_name`, `name`, `type`, `content`, `tags`, `created_at` | NPCs, locations, factions, and lore cards. |
 | `session_logs` | `campaign_name`, `session_number`, `title`, `summary`, `real_world_date` | Chronological session recaps and journal. |
@@ -74,6 +77,13 @@ INDEX_DEFINITIONS = [
     ("official_monsters", [("id", 1)], {"unique": True, "name": "uniq_official_monsters_id"}),
     ("official_monsters", [("edition", 1), ("cr_numeric", 1), ("name", 1)], {"name": "idx_official_monsters_edition_cr_name"}),
     ("official_monsters", [("edition", 1), ("type", 1)], {"name": "idx_official_monsters_edition_type"}),
+
+    # DM Campaign Toolkit: Encounter Presets, Party Treasury & Corpse/Container Loot (#276)
+    ("campaign_encounter_presets", [("preset_id", 1)], {"unique": True, "name": "uniq_campaign_encounter_presets_preset_id"}),
+    ("campaign_encounter_presets", [("campaign_name", 1), ("updated_at", -1)], {"name": "idx_campaign_encounter_presets_campaign_updated"}),
+    ("campaign_party_treasuries", [("campaign_name", 1)], {"unique": True, "name": "uniq_campaign_party_treasuries_campaign_name"}),
+    ("campaign_loot_containers", [("container_id", 1)], {"unique": True, "name": "uniq_campaign_loot_containers_container_id"}),
+    ("campaign_loot_containers", [("campaign_name", 1), ("is_revealed", 1), ("created_at", -1)], {"name": "idx_campaign_loot_containers_campaign_revealed_created"}),
 ]
 ```
 
@@ -95,3 +105,6 @@ INDEX_DEFINITIONS = [
 
 4. **Atomic Positional Updates for VTT:**
    - Token moves in `vtt_service.py` use positional operator `vtt_state.tokens.$.x` rather than blind document replacement.
+
+5. **Atomic Loot Claim & Treasury Transfers (`#276`):**
+   - [`campaign_loot_service.py`](../../../backend/services/campaign_loot_service.py) uses atomic `find_one_and_update(..., return_document=ReturnDocument.BEFORE)` with `$pull` on `items.item_id` (and `$gte` coin filters with `$inc: {-amt}`) for both Shared Party Treasury claims/withdrawals and Corpse/Chest container claims, guaranteeing zero duplicate claims under concurrent player requests (`HTTP 409 Conflict` on losers) and rolling back the pull if character crediting fails.

@@ -187,6 +187,36 @@ INDEX_DEFINITIONS = [
         [("edition", pymongo.ASCENDING), ("type", pymongo.ASCENDING)],
         {"name": "idx_official_monsters_edition_type"},
     ),
+    # DM Campaign Toolkit: Saved Encounter Presets, Party Treasury & Corpse/Container Loot (#276)
+    (
+        "campaign_encounter_presets",
+        [("preset_id", pymongo.ASCENDING)],
+        {"unique": True, "name": "uniq_campaign_encounter_presets_preset_id"},
+    ),
+    (
+        "campaign_encounter_presets",
+        [("campaign_name", pymongo.ASCENDING), ("updated_at", pymongo.DESCENDING)],
+        {"name": "idx_campaign_encounter_presets_campaign_updated"},
+    ),
+    (
+        "campaign_party_treasuries",
+        [("campaign_name", pymongo.ASCENDING)],
+        {"unique": True, "name": "uniq_campaign_party_treasuries_campaign_name"},
+    ),
+    (
+        "campaign_loot_containers",
+        [("container_id", pymongo.ASCENDING)],
+        {"unique": True, "name": "uniq_campaign_loot_containers_container_id"},
+    ),
+    (
+        "campaign_loot_containers",
+        [
+            ("campaign_name", pymongo.ASCENDING),
+            ("is_revealed", pymongo.ASCENDING),
+            ("created_at", pymongo.DESCENDING),
+        ],
+        {"name": "idx_campaign_loot_containers_campaign_revealed_created"},
+    ),
 ]
 
 

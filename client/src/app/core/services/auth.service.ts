@@ -1,4 +1,4 @@
-import { Injectable, signal, computed } from '@angular/core';
+import { Injectable, Optional, signal, computed } from '@angular/core';
 import { HttpClient, HttpContext, HttpErrorResponse } from '@angular/common/http';
 import { Router } from '@angular/router';
 import { Observable, shareReplay, tap } from 'rxjs';
@@ -9,6 +9,7 @@ import {
   ChangePasswordPayload,
 } from '../models/user.model';
 import { CharacterStateService } from './character-state.service';
+import { CampaignLootService } from './campaign-loot.service';
 import { SILENT_HTTP_ERRORS } from '../interceptors/error.interceptor';
 import { environment } from '../../../environments/environment';
 
@@ -43,7 +44,8 @@ export class AuthService {
   constructor(
     private http: HttpClient,
     private router: Router,
-    private charState: CharacterStateService
+    private charState: CharacterStateService,
+    @Optional() private campaignLootService?: CampaignLootService
   ) {
     const isOAuthCallback =
       typeof window !== 'undefined' &&
@@ -187,9 +189,10 @@ export class AuthService {
     this.currentUser.set(null);
     this.authStatus.set('anonymous');
     this.currentUser$ = null;
-    // The vault is cached for the whole session, so it has to be dropped here or
-    // the next user to sign in would open onto the previous one's heroes.
+    // The vault & campaign loot caches are root singletons, so both must be dropped
+    // on logout to prevent heroes or DM-only hidden corpses/notes from leaking.
     this.charState.reset();
+    this.campaignLootService?.reset(null);
     this.clearOfflineServiceWorkerDataCaches();
     this.router.navigate(['/login']);
   }

@@ -101,6 +101,13 @@ async def delete_campaign_cascade(
     await _maybe_await(db["campaign_scenes"].delete_many({"campaign_name": campaign_name}))
     await _maybe_await(db["campaign_story_scenes"].delete_many({"campaign_name": campaign_name}))
     await _maybe_await(db["campaign_scene_history"].delete_many({"campaign_name": campaign_name}))
+    await _maybe_await(
+        db["campaign_encounter_presets"].delete_many({"campaign_name": campaign_name})
+    )
+    await _maybe_await(
+        db["campaign_party_treasuries"].delete_many({"campaign_name": campaign_name})
+    )
+    await _maybe_await(db["campaign_loot_containers"].delete_many({"campaign_name": campaign_name}))
 
     # 5. Delete campaign document
     await _maybe_await(db["campaigns"].delete_one({"campaign_name": campaign_name}))
@@ -156,6 +163,8 @@ def build_party_update_payload(
         "equip_hp_bonus": char_doc.get("equip_hp_bonus"),
         "stats": char_doc.get("stats"),
         "base_stats": char_doc.get("base_stats"),
+        "currency": char_doc.get("currency"),
+        "equipment": char_doc.get("equipment"),
         "weapons": char_doc.get("weapons"),
         "conditions": char_doc.get("conditions", []),
         "damage_resistances": char_doc.get("damage_resistances", []),

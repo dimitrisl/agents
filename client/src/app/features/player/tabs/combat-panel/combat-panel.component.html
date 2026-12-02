@@ -492,6 +492,22 @@
     <!-- SUB-PILL 3: INVENTORY (Currency Bar + Attunement + Compact 1-Line Gear Rows) -->
     @if (mobileCombatSubTab() === 'inventory') {
       <div class="flex flex-col gap-3" data-testid="mobile-combat-inventory">
+        @if (char.active_campaign) {
+          <app-party-loot-panel
+            [char]="char"
+            [treasury]="partyTreasury"
+            [containers]="lootContainers"
+            [loading]="partyLootLoading"
+            [busyKey]="partyLootBusyKey"
+            [saveSuccessSeq]="partyLootSaveSuccessSeq"
+            (depositToTreasury)="depositToTreasury.emit($event)"
+            (withdrawFromTreasury)="withdrawFromTreasury.emit($event)"
+            (claimTreasuryItem)="claimTreasuryItem.emit($event)"
+            (claimContainerItem)="claimContainerItem.emit($event)"
+            (claimContainerCoins)="claimContainerCoins.emit($event)"
+          ></app-party-loot-panel>
+        }
+
         <!-- Compact Currency Bar -->
         <section aria-label="Currency">
           <div class="grid grid-cols-5 gap-1.5 rounded-xl border border-hairline bg-tile p-2">
@@ -2597,6 +2613,23 @@
       </div>
     </div>
   </section>
+
+  <!-- PARTY TREASURY & REVEALED CORPSE LOOT (#276, visible in active campaigns) -->
+  @if (char.active_campaign) {
+    <app-party-loot-panel
+      [char]="char"
+      [treasury]="partyTreasury"
+      [containers]="lootContainers"
+      [loading]="partyLootLoading"
+      [busyKey]="partyLootBusyKey"
+      [saveSuccessSeq]="partyLootSaveSuccessSeq"
+      (depositToTreasury)="depositToTreasury.emit($event)"
+      (withdrawFromTreasury)="withdrawFromTreasury.emit($event)"
+      (claimTreasuryItem)="claimTreasuryItem.emit($event)"
+      (claimContainerItem)="claimContainerItem.emit($event)"
+      (claimContainerCoins)="claimContainerCoins.emit($event)"
+    ></app-party-loot-panel>
+  }
 
   <!-- WILD SHAPE & COMPANIONS / SUMMONS (#263) -->
   <app-companion-panel

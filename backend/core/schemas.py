@@ -1707,3 +1707,240 @@ class CampaignRollResponse(SuccessResponseSchema):
     """API response returned after recording a sheet roll."""
 
     roll: CampaignRollLogSchema
+
+
+# ==============================================================================
+# DM CAMPAIGN TOOLKIT: ENCOUNTER PRESETS, PARTY TREASURY & CORPSE LOOT (#276)
+# ==============================================================================
+
+
+class LootStashItemSchema(BaseModel):
+    """Single item held inside the Shared Party Treasury or a Loot Container (corpse/chest)."""
+
+    item_id: str = Field(default_factory=lambda: str(uuid.uuid4()))
+    name: str = Field(..., min_length=1, max_length=200)
+    item_type: Literal["equipment", "weapon", "homebrew", "other"] = "equipment"
+    quantity: int = Field(default=1, ge=1, le=999)
+    description: Optional[str] = Field(default="", max_length=2000)
+    weight: Optional[float] = Field(default=None, ge=0.0, le=10000.0)
+    rarity: Optional[str] = Field(default=None, max_length=64)
+    data: Dict[str, Any] = Field(default_factory=dict)
+    added_by: Optional[str] = Field(default=None, max_length=120)
+
+    @field_validator("name")
+    @classmethod
+    def strip_item_name(cls, v: str) -> str:
+        cleaned = v.strip()
+        if not cleaned:
+            raise ValueError("Item name cannot be blank.")
+        return cleaned
+
+    @model_validator(mode="after")
+    def validate_weapon_stack_limit(self) -> "LootStashItemSchema":
+        is_weapon = (
+            self.item_type == "weapon"
+            or str((self.data or {}).get("homebrew_type") or "").lower() == "weapon"
+        )
+        if is_weapon and self.quantity > 20:
+            raise ValueError("Weapon stacks cannot exceed quantity 20 per loot entry.")
+        return self
+
+
+class TreasuryLedgerEntrySchema(BaseModel):
+    """Audit entry recording a recent Party Treasury or Loot Container transaction."""
+
+    id: str = Field(default_factory=lambda: str(uuid.uuid4()))
+    actor: str = Field(..., max_length=120)
+    action: Literal[
+        "deposit",
+        "withdraw",
+        "claim",
+        "dm_grant",
+        "dm_remove",
+        "corpse_to_treasury",
+        "policy",
+    ]
+    summary: str = Field(..., max_length=300)
+    timestamp: str
+
+
+class PartyTreasurySchema(BaseModel):
+    """Campaign-scoped shared coin pool & unclaimed item stash."""
+
+    campaign_name: str
+    currency: CurrencySchema = Field(default_factory=CurrencySchema)
+    items: List[LootStashItemSchema] = Field(default_factory=list)
+    allow_player_withdraw: bool = True
+    ledger: List[TreasuryLedgerEntrySchema] = Field(default_factory=list)
+    updated_at: Optional[str] = None
+
+
+class TreasuryPolicyUpdateRequest(BaseModel):
+    allow_player_withdraw: bool
+
+
+class TreasuryDepositRequest(BaseModel):
+    """Deposit coins and/or items into the Shared Party Treasury (DM grant or Player deposit)."""
+
+    char_id: Optional[str] = Field(default=None, max_length=120)
+    currency: Optional[CurrencySchema] = None
+    items: List[LootStashItemSchema] = Field(default_factory=list, max_length=50)
+    homebrew_item_ids: List[str] = Field(default_factory=list, max_length=50)
+    hero_equipment_index: Optional[int] = Field(default=None, ge=0)
+    hero_weapon_index: Optional[int] = Field(default=None, ge=0)
+    reason: Optional[str] = Field(default="", max_length=200)
+
+
+class TreasuryWithdrawRequest(BaseModel):
+    """Withdraw coins from the Shared Party Treasury to an owned campaign character (or DM adjustment)."""
+
+    char_id: Optional[str] = Field(default=None, max_length=120)
+    currency: CurrencySchema
+    reason: Optional[str] = Field(default="", max_length=200)
+
+
+class TreasuryItemClaimRequest(BaseModel):
+    """Atomically claim a stashed item from the Shared Party Treasury onto a campaign character."""
+
+    item_id: str = Field(..., min_length=1, max_length=120)
+    char_id: str = Field(..., min_length=1, max_length=120)
+
+
+class LootContainerSchema(BaseModel):
+    """Corpse, chest, or stash holding coins and items for a campaign."""
+
+    container_id: str = Field(default_factory=lambda: str(uuid.uuid4()))
+    campaign_name: str
+    name: str = Field(..., min_length=1, max_length=160)
+    kind: Literal["corpse", "chest", "stash"] = "corpse"
+    combatant_id: Optional[str] = Field(default=None, max_length=120)
+    combatant_name: Optional[str] = Field(default=None, max_length=160)
+    is_revealed: bool = False
+    is_locked: bool = False
+    dm_notes: str = Field(default="", max_length=1000)
+    currency: CurrencySchema = Field(default_factory=CurrencySchema)
+    items: List[LootStashItemSchema] = Field(default_factory=list)
+    version: int = 1
+    created_at: Optional[str] = None
+    updated_at: Optional[str] = None
+
+
+class LootContainerCreateRequest(BaseModel):
+    name: str = Field(..., min_length=1, max_length=160)
+    kind: Literal["corpse", "chest", "stash"] = "corpse"
+    combatant_id: Optional[str] = Field(default=None, max_length=120)
+    combatant_name: Optional[str] = Field(default=None, max_length=160)
+    is_revealed: bool = False
+    is_locked: bool = False
+    dm_notes: str = Field(default="", max_length=1000)
+    currency: CurrencySchema = Field(default_factory=CurrencySchema)
+    items: List[LootStashItemSchema] = Field(default_factory=list, max_length=100)
+
+    @field_validator("name")
+    @classmethod
+    def strip_container_name(cls, v: str) -> str:
+        cleaned = v.strip()
+        if not cleaned:
+            raise ValueError("Container name cannot be blank.")
+        return cleaned
+
+
+class LootContainerUpdateRequest(BaseModel):
+    name: Optional[str] = Field(default=None, min_length=1, max_length=160)
+    kind: Optional[Literal["corpse", "chest", "stash"]] = None
+    combatant_id: Optional[str] = Field(default=None, max_length=120)
+    combatant_name: Optional[str] = Field(default=None, max_length=160)
+    is_revealed: Optional[bool] = None
+    is_locked: Optional[bool] = None
+    dm_notes: Optional[str] = Field(default=None, max_length=1000)
+    currency: Optional[CurrencySchema] = None
+    items: Optional[List[LootStashItemSchema]] = Field(default=None, max_length=100)
+    expected_version: Optional[int] = Field(default=None, ge=1)
+
+
+class LootContainerItemClaimRequest(BaseModel):
+    item_id: str = Field(..., min_length=1, max_length=120)
+    target: Literal["character", "treasury"] = "character"
+    char_id: Optional[str] = Field(default=None, max_length=120)
+
+
+class LootContainerCurrencyClaimRequest(BaseModel):
+    target: Literal["character", "treasury"] = "character"
+    char_id: Optional[str] = Field(default=None, max_length=120)
+    currency: Optional[CurrencySchema] = None
+    take_all: bool = False
+
+
+class EncounterPresetCombatantSchema(BaseModel):
+    """Monster entry stored inside a Saved Encounter Preset, with optional pre-seeded corpse loot."""
+
+    name: str = Field(..., min_length=1, max_length=160)
+    hp: int = Field(default=10, ge=1, le=9999)
+    max_hp: int = Field(default=10, ge=1, le=9999)
+    ac: int = Field(default=12, ge=1, le=35)
+    dex: int = Field(default=10, ge=1, le=30)
+    initiative: int = Field(default=0, ge=-20, le=50)
+    cr: Optional[Union[str, float, int]] = None
+    xp: Optional[int] = None
+    size: Optional[str] = None
+    statblock: Optional[str] = None
+    portrait: Optional[str] = None
+    stats: Optional[Dict[str, Any]] = None
+    traits: List[Dict[str, Any]] = Field(default_factory=list)
+    actions: List[Dict[str, Any]] = Field(default_factory=list)
+    legendary_actions: List[Dict[str, Any]] = Field(default_factory=list)
+    loot_currency: CurrencySchema = Field(default_factory=CurrencySchema)
+    loot_items: List[LootStashItemSchema] = Field(default_factory=list, max_length=50)
+    loot_dm_notes: str = Field(default="", max_length=1000)
+
+    @model_validator(mode="after")
+    def ensure_max_hp_covers_hp(self) -> "EncounterPresetCombatantSchema":
+        if self.max_hp < self.hp:
+            self.max_hp = self.hp
+        return self
+
+
+class EncounterPresetSchema(BaseModel):
+    """Reusable DM encounter template saved per campaign."""
+
+    preset_id: str = Field(default_factory=lambda: str(uuid.uuid4()))
+    campaign_name: str
+    name: str = Field(..., min_length=1, max_length=160)
+    description: str = Field(default="", max_length=1000)
+    difficulty_hint: Optional[str] = Field(default=None, max_length=64)
+    combatants: List[EncounterPresetCombatantSchema] = Field(default_factory=list, max_length=50)
+    created_at: Optional[str] = None
+    updated_at: Optional[str] = None
+
+
+class EncounterPresetCreateRequest(BaseModel):
+    name: str = Field(..., min_length=1, max_length=160)
+    description: str = Field(default="", max_length=1000)
+    difficulty_hint: Optional[str] = Field(default=None, max_length=64)
+    combatants: List[EncounterPresetCombatantSchema] = Field(default_factory=list, max_length=50)
+
+    @field_validator("name")
+    @classmethod
+    def strip_preset_name(cls, v: str) -> str:
+        cleaned = v.strip()
+        if not cleaned:
+            raise ValueError("Preset name cannot be blank.")
+        return cleaned
+
+
+class EncounterPresetUpdateRequest(BaseModel):
+    name: Optional[str] = Field(default=None, min_length=1, max_length=160)
+    description: Optional[str] = Field(default=None, max_length=1000)
+    difficulty_hint: Optional[str] = Field(default=None, max_length=64)
+    combatants: Optional[List[EncounterPresetCombatantSchema]] = Field(default=None, max_length=50)
+
+
+class EncounterPresetLoadRequest(BaseModel):
+    mode: Literal["replace", "append"] = "replace"
+    include_party: bool = True
+
+
+class EncounterPresetLoadResponse(SuccessResponseSchema):
+    encounter: Dict[str, Any]
+    spawned_containers_count: int = 0
+    danger_indicator: Optional[str] = None

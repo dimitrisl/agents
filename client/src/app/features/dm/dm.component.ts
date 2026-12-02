@@ -92,6 +92,24 @@ import {
   StoryUploadResult,
 } from './panels/story-scenes-panel/story-scenes-panel.component';
 import { SceneCasterModalComponent } from './modals/scene-caster-modal/scene-caster-modal.component';
+import {
+  EncounterPresetsModalComponent,
+  LoadPresetEvent,
+  SavePresetSubmitEvent,
+} from './panels/encounter-presets-modal/encounter-presets-modal.component';
+import { DmLootVaultPanelComponent } from './panels/dm-loot-vault-panel/dm-loot-vault-panel.component';
+import {
+  CampaignLootService,
+  CreateContainerPayload,
+  TreasuryDepositPayload,
+  UpdateContainerPayload,
+} from '../../core/services/campaign-loot.service';
+import type {
+  EncounterPreset,
+  LootContainer,
+  LootStashItem,
+  PartyTreasury,
+} from '../../core/models/campaign-loot.model';
 
 import { VttGridComponent } from '../campaigns/vtt-grid/vtt-grid.component';
 
@@ -152,7 +170,7 @@ interface PartyStatePayload extends PartyStateChanges {
 const PARTY_STATE_DEBOUNCE_MS = 400;
 
 export type DmMasterMode = 'live' | 'prep';
-export type DmLiveTab = 'initiative' | 'vtt' | 'scenes' | 'party' | 'notes';
+export type DmLiveTab = 'initiative' | 'vtt' | 'scenes' | 'party' | 'loot' | 'notes';
 export type DmPrepTab = 'homebrew' | 'generators' | 'prep' | 'entities' | 'scenes';
 export type DmTab = DmLiveTab | DmPrepTab;
 
@@ -186,6 +204,8 @@ export type DmTab = DmLiveTab | DmPrepTab;
     DmInboxComponent,
     StoryScenesPanelComponent,
     SceneCasterModalComponent,
+    EncounterPresetsModalComponent,
+    DmLootVaultPanelComponent,
     VttGridComponent,
   ],
   templateUrl: './dm.component.html',
@@ -203,6 +223,7 @@ export class DmComponent implements OnInit, OnDestroy {
     { id: 'vtt', label: '🗺️ Tactical VTT Map' },
     { id: 'scenes', label: '🎬 Scene Caster' },
     { id: 'party', label: '🛡️ Party Status' },
+    { id: 'loot', label: '💰 Loot & Treasury' },
     { id: 'notes', label: '📓 Live Notes' },
   ];
 
@@ -289,6 +310,11 @@ export class DmComponent implements OnInit, OnDestroy {
   storySaveSuccessSeq = 0;
   private loadedStoryScenesCampaign: string | null = null;
   private loadedStoryEntitiesCampaign: string | null = null;
+  private loadedLootVaultCampaign: string | null = null;
+  private containersResolvedCampaign: string | null = null;
+  private pendingContainersReady: Array<{ camp: string; cb: () => void }> = [];
+  private loadedPresetsCampaign: string | null = null;
+  private presetBestiaryReqSeq = 0;
 
   whisperRecipient = 'All';
   whisperMessage = '';
@@ -408,6 +434,18 @@ export class DmComponent implements OnInit, OnDestroy {
   private readonly storySceneService = inject(StorySceneService);
   private readonly campaignEntityService = inject(CampaignEntityService);
   private readonly assetService = inject(AssetService);
+  readonly campaignLootService = inject(CampaignLootService);
+
+  // --- DM Campaign Toolkit (#276): Encounter Presets, Party Treasury & Corpse Loot ---
+  showEncounterPresetsModal = false;
+  savingEncounterPreset = false;
+  presetSaveSuccessSeq = 0;
+  loadingPresetId: string | null = null;
+  presetBestiaryResults: BestiaryMonster[] = [];
+  searchingPresetBestiary = false;
+  lootVaultBusyKey: string | null = null;
+  lootVaultSaveSuccessSeq = 0;
+  prefillLootCombatant: { id: string; name: string } | null = null;
 
   constructor(
     private confirmDialog: ForgeConfirmService,
@@ -433,8 +471,13 @@ export class DmComponent implements OnInit, OnDestroy {
 
     this.dmMode = mode;
     this.activeTab = mode === 'live' ? this.lastLiveTab : this.lastPrepTab;
+    if (this.activeTab !== 'loot') {
+      this.prefillLootCombatant = null;
+    }
     if (this.activeTab === 'scenes') {
       this.ensureStoryScenesLoaded();
+    } else if (this.activeTab === 'loot') {
+      this.ensureLootVaultLoaded();
     }
   }
 
@@ -445,8 +488,13 @@ export class DmComponent implements OnInit, OnDestroy {
     } else {
       this.lastPrepTab = tabId as DmPrepTab;
     }
+    if (tabId !== 'loot') {
+      this.prefillLootCombatant = null;
+    }
     if (tabId === 'scenes') {
       this.ensureStoryScenesLoaded();
+    } else if (tabId === 'loot') {
+      this.ensureLootVaultLoaded();
     }
   }
 
@@ -554,6 +602,8 @@ export class DmComponent implements OnInit, OnDestroy {
         const isCatchUp = this.campaignInitialLoad.has(campaignName);
         this.campaignInitialLoad.add(campaignName);
         this.loadCampaignMessages(campaignName, isCatchUp);
+        this.ensureLootVaultLoaded(isCatchUp);
+        this.ensurePresetsLoaded(isCatchUp);
       }
     });
 
@@ -679,6 +729,24 @@ export class DmComponent implements OnInit, OnDestroy {
           `${prefix}: ${rollLog.char_name}`,
           `${rollLog.roll_label} = ${rollLog.total} (${rollLog.formula})`
         );
+      } else if (msg.type === 'treasury_update') {
+        this.campaignLootService.applyTreasuryUpdate(payload as PartyTreasury);
+      } else if (msg.type === 'loot_containers_update') {
+        this.campaignLootService.applyContainersUpdate(
+          payload as LootContainer[],
+          msg['campaign_name'] as string | undefined
+        );
+      } else if (msg.type === 'loot_claimed') {
+        if (payload?.claimant_name && payload?.summary) {
+          const dest = payload.target === 'treasury' ? ' → Party Treasury' : '';
+          this.rollToast.showMessage(
+            '🎁 LOOT CLAIMED',
+            `${payload.claimant_name} looted ${payload.summary} from ${payload.container_name || 'container'}${dest}.`
+          );
+        }
+        if (payload?.target === 'character') {
+          this.loadParty();
+        }
       }
     });
   }
@@ -688,6 +756,7 @@ export class DmComponent implements OnInit, OnDestroy {
     if (typeof document !== 'undefined' && document.visibilityState === 'visible' && this.campaignName) {
       this.loadCampaignMessages(this.campaignName, true);
       this.restoreEncounter(this.campaignName);
+      this.ensureLootVaultLoaded(true);
     }
   }
 
@@ -707,6 +776,9 @@ export class DmComponent implements OnInit, OnDestroy {
     this.cancelEncounterSync$.complete();
 
     this.flushAllPendingPartyState(this.campaignName);
+    // Drop DM-only hidden corpses, dm_notes, and presets on route teardown so
+    // switching to /player or sharing a tabletop device cannot leak DM state.
+    this.campaignLootService.reset(null);
 
     // Unsubscribing only stops this page from listening; the socket itself stays
     // up, and the service holds exactly one. Left open, the server goes on
@@ -1053,7 +1125,24 @@ export class DmComponent implements OnInit, OnDestroy {
     this.npcResult = '';
     this.homebrewItems = [];
     this.showLootModal = false;
+    this.resetLootToolkitState(null);
     this.resetStorySceneState();
+  }
+
+  private resetLootToolkitState(campaignName: string | null): void {
+    this.showEncounterPresetsModal = false;
+    this.savingEncounterPreset = false;
+    this.loadingPresetId = null;
+    this.presetBestiaryResults = [];
+    this.searchingPresetBestiary = false;
+    this.lootVaultBusyKey = null;
+    this.prefillLootCombatant = null;
+    this.loadedLootVaultCampaign = null;
+    this.containersResolvedCampaign = null;
+    this.pendingContainersReady = [];
+    this.loadedPresetsCampaign = null;
+    this.presetBestiaryReqSeq += 1;
+    this.campaignLootService.reset(campaignName);
   }
 
   private resetStorySceneState(): void {
@@ -1120,10 +1209,13 @@ export class DmComponent implements OnInit, OnDestroy {
     this.inboxReplyRecipient = 'All';
     this.homebrewItems = [];
     this.showLootModal = false;
+    this.resetLootToolkitState(this.campaignName);
     this.resetStorySceneState();
     this.loadParty();
     if (this.activeTab === 'scenes') {
       this.ensureStoryScenesLoaded();
+    } else if (this.activeTab === 'loot') {
+      this.ensureLootVaultLoaded();
     }
 
     if (!isFirstLoad) {
@@ -3353,6 +3445,511 @@ export class DmComponent implements OnInit, OnDestroy {
           this.rollToast.showMessage(
             '⚠️ DISMISS FAILED',
             this.formatApiError(err, 'Could not dismiss player pop-ups.')
+          );
+        },
+      });
+  }
+
+  // --- DM Campaign Toolkit Handlers (#276) ---
+
+  ensurePresetsLoaded(forceRefresh = false): void {
+    const camp = this.campaignName;
+    if (!camp) return;
+    if (!forceRefresh && this.loadedPresetsCampaign === camp) return;
+    this.loadedPresetsCampaign = camp;
+    this.campaignLootService
+      .loadPresets(camp)
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe({
+        error: () => {
+          if (this.loadedPresetsCampaign === camp) {
+            this.loadedPresetsCampaign = null;
+          }
+        },
+      });
+  }
+
+  ensureLootVaultLoaded(forceRefresh = false, onContainersReady?: () => void): void {
+    const camp = this.campaignName;
+    if (!camp) return;
+    if (!forceRefresh && this.containersResolvedCampaign === camp) {
+      onContainersReady?.();
+      return;
+    }
+    if (!forceRefresh && this.loadedLootVaultCampaign === camp) {
+      if (onContainersReady) {
+        this.pendingContainersReady.push({ camp, cb: onContainersReady });
+      }
+      return;
+    }
+    this.loadedLootVaultCampaign = camp;
+    if (onContainersReady) {
+      this.pendingContainersReady.push({ camp, cb: onContainersReady });
+    }
+    this.campaignLootService
+      .loadTreasury(camp)
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe({
+        error: () => {
+          if (this.loadedLootVaultCampaign === camp) {
+            this.loadedLootVaultCampaign = null;
+          }
+        },
+      });
+    this.campaignLootService
+      .loadContainers(camp)
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe({
+        next: () => {
+          if (this.campaignName === camp) {
+            this.containersResolvedCampaign = camp;
+            const callbacks = this.pendingContainersReady.filter((entry) => entry.camp === camp);
+            this.pendingContainersReady = this.pendingContainersReady.filter(
+              (entry) => entry.camp !== camp
+            );
+            for (const entry of callbacks) {
+              entry.cb();
+            }
+          }
+        },
+        error: () => {
+          if (this.loadedLootVaultCampaign === camp) {
+            this.loadedLootVaultCampaign = null;
+            this.containersResolvedCampaign = null;
+          }
+          this.pendingContainersReady = this.pendingContainersReady.filter(
+            (entry) => entry.camp !== camp
+          );
+        },
+      });
+  }
+
+  openEncounterPresetsModal(): void {
+    this.showEncounterPresetsModal = true;
+    this.ensurePresetsLoaded(true);
+  }
+
+  onLootDistributed(res?: any): void {
+    if (res?.treasury) {
+      this.campaignLootService.applyTreasuryUpdate(res.treasury as PartyTreasury);
+    } else if (res?.to_treasury && this.campaignName) {
+      this.campaignLootService
+        .loadTreasury(this.campaignName)
+        .pipe(takeUntilDestroyed(this.destroyRef))
+        .subscribe({ error: () => {} });
+    } else {
+      this.loadParty();
+    }
+  }
+
+  onSearchPresetBestiary(query: string): void {
+    const camp = this.campaignName;
+    const reqSeq = ++this.presetBestiaryReqSeq;
+    this.searchingPresetBestiary = true;
+    const edition = this.editionShort === '2024' ? '2024' : '2014';
+    this.bestiaryService
+      .getMonsters(
+        {
+          search: query,
+          edition,
+          include_official: true,
+          include_mine: true,
+          include_community: false,
+        },
+        false
+      )
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe({
+        next: (list: BestiaryMonster[]) => {
+          if (this.campaignName !== camp || reqSeq !== this.presetBestiaryReqSeq) return;
+          this.presetBestiaryResults = list || [];
+          this.searchingPresetBestiary = false;
+        },
+        error: () => {
+          if (this.campaignName !== camp || reqSeq !== this.presetBestiaryReqSeq) return;
+          this.searchingPresetBestiary = false;
+        },
+      });
+  }
+
+  onSaveEncounterPreset(event: SavePresetSubmitEvent): void {
+    const camp = this.campaignName;
+    if (!camp || this.savingEncounterPreset) return;
+    this.savingEncounterPreset = true;
+    const req$ = event.presetId
+      ? this.campaignLootService.updatePreset(camp, event.presetId, {
+          name: event.name,
+          description: event.description,
+          difficulty_hint: event.difficulty_hint,
+          combatants: event.combatants,
+        })
+      : this.campaignLootService.createPreset(camp, {
+          name: event.name,
+          description: event.description,
+          difficulty_hint: event.difficulty_hint,
+          combatants: event.combatants,
+        });
+
+    req$.pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
+      next: (saved) => {
+        if (this.campaignName !== camp) return;
+        this.savingEncounterPreset = false;
+        this.presetSaveSuccessSeq += 1;
+        this.rollToast.showMessage('📚 PRESET SAVED', `Saved encounter preset "${saved.name}".`);
+      },
+      error: (err) => {
+        if (this.campaignName !== camp) return;
+        this.savingEncounterPreset = false;
+        this.rollToast.showMessage(
+          '⚠️ SAVE FAILED',
+          this.formatApiError(err, 'Could not save encounter preset.')
+        );
+      },
+    });
+  }
+
+  async onDeleteEncounterPreset(preset: EncounterPreset): Promise<void> {
+    const camp = this.campaignName;
+    if (!camp) return;
+    const ok = await this.confirmDialog.ask({
+      title: 'Delete Encounter Preset?',
+      message: `Remove "${preset.name}" from ${camp}?`,
+      confirmLabel: 'Delete',
+      tone: 'danger',
+    });
+    if (!ok || this.campaignName !== camp) return;
+    this.campaignLootService
+      .deletePreset(camp, preset.preset_id)
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe({
+        next: () => {
+          if (this.campaignName !== camp) return;
+          this.rollToast.showMessage('🗑️ PRESET DELETED', `Deleted "${preset.name}".`);
+        },
+        error: (err) => {
+          if (this.campaignName !== camp) return;
+          this.rollToast.showMessage(
+            '⚠️ DELETE FAILED',
+            this.formatApiError(err, 'Could not delete encounter preset.')
+          );
+        },
+      });
+  }
+
+  onLoadEncounterPreset(event: LoadPresetEvent): void {
+    const camp = this.campaignName;
+    if (!camp || this.loadingPresetId) return;
+    // Cancel any pending debounced POST /encounter sync and bump generation so an
+    // older in-flight initiative edit cannot overwrite the newly loaded preset.
+    this.encounterGeneration += 1;
+    this.cancelPendingEncounterSync();
+    this.loadingPresetId = event.preset.preset_id;
+    this.campaignLootService
+      .loadPresetIntoEncounter(camp, event.preset.preset_id, event.mode, event.includeParty)
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe({
+        next: (res) => {
+          if (this.campaignName !== camp) return;
+          this.loadingPresetId = null;
+          this.encounterGeneration += 1;
+          this.cancelPendingEncounterSync();
+          const enc = res.encounter;
+          if (enc && Array.isArray(enc.combatants)) {
+            this.combatants = this.sortCombatants(enc.combatants);
+            this.syncPartyMembersOntoCombatants();
+            this.activeCombatantId = enc.activeCombatantId ?? null;
+            this.round = typeof enc.round === 'number' ? enc.round : 0;
+            this.hasLiveEncounter = this.combatants.length > 0;
+            this.encounterDangerIndicator = res.danger_indicator || enc.danger_indicator || '';
+            this.encounterStorage.save(camp, {
+              round: this.round,
+              activeCombatantId: this.activeCombatantId,
+              combatants: this.combatants,
+            });
+          }
+          if (res.spawned_containers_count > 0) {
+            this.campaignLootService
+              .loadContainers(camp)
+              .pipe(takeUntilDestroyed(this.destroyRef))
+              .subscribe({ error: () => {} });
+          }
+          this.showEncounterPresetsModal = false;
+          const lootNote =
+            res.spawned_containers_count > 0
+              ? ` (${res.spawned_containers_count} hidden corpse loot container${res.spawned_containers_count > 1 ? 's' : ''} seeded)`
+              : '';
+          this.rollToast.showMessage(
+            '⚔️ ENCOUNTER LOADED',
+            `Loaded "${event.preset.name}" into Initiative${lootNote}.`
+          );
+        },
+        error: (err) => {
+          if (this.campaignName !== camp) return;
+          this.loadingPresetId = null;
+          this.rollToast.showMessage(
+            '⚠️ LOAD FAILED',
+            this.formatApiError(err, 'Could not load encounter preset.')
+          );
+        },
+      });
+  }
+
+  openCombatantLootPanel(combatant: InitiativeCombatant): void {
+    const camp = this.campaignName;
+    this.dmMode = 'live';
+    this.activeTab = 'loot';
+    this.lastLiveTab = 'loot';
+    this.prefillLootCombatant = null;
+    this.ensureLootVaultLoaded(false, () => {
+      if (this.campaignName === camp && this.activeTab === 'loot') {
+        this.prefillLootCombatant = { id: combatant.id, name: combatant.name };
+      }
+    });
+  }
+
+  onToggleTreasuryWithdrawPolicy(allow: boolean): void {
+    const camp = this.campaignName;
+    if (!camp) return;
+    this.campaignLootService
+      .updateTreasuryPolicy(camp, allow)
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe({
+        next: () => {
+          if (this.campaignName !== camp) return;
+          this.rollToast.showMessage(
+            '🏦 TREASURY POLICY',
+            allow ? 'Players can now withdraw & claim treasury loot.' : 'Player treasury withdrawals locked.'
+          );
+        },
+        error: (err) => {
+          if (this.campaignName !== camp) return;
+          this.rollToast.showMessage(
+            '⚠️ POLICY UPDATE FAILED',
+            this.formatApiError(err, 'Could not update treasury policy.')
+          );
+        },
+      });
+  }
+
+  onDmDepositTreasury(payload: TreasuryDepositPayload): void {
+    const camp = this.campaignName;
+    if (!camp) return;
+    const key = 'treasury-add';
+    if (this.lootVaultBusyKey === key) return;
+    this.lootVaultBusyKey = key;
+    this.campaignLootService
+      .depositTreasury(camp, payload)
+      .pipe(
+        finalize(() => {
+          if (this.lootVaultBusyKey === key) this.lootVaultBusyKey = null;
+        }),
+        takeUntilDestroyed(this.destroyRef)
+      )
+      .subscribe({
+        next: () => {
+          if (this.campaignName !== camp) return;
+          this.lootVaultSaveSuccessSeq += 1;
+          this.rollToast.showMessage('🏦 TREASURY UPDATED', 'Added loot to Party Treasury.');
+        },
+        error: (err) => {
+          if (this.campaignName !== camp) return;
+          this.rollToast.showMessage(
+            '⚠️ DEPOSIT FAILED',
+            this.formatApiError(err, 'Could not update Party Treasury.')
+          );
+        },
+      });
+  }
+
+  onDmAssignTreasuryItem(event: { itemId: string; charId: string }): void {
+    const camp = this.campaignName;
+    if (!camp) return;
+    const key = `assign:${event.itemId}`;
+    if (this.lootVaultBusyKey === key) return;
+    this.lootVaultBusyKey = key;
+    this.campaignLootService
+      .claimTreasuryItem(camp, event.itemId, event.charId)
+      .pipe(
+        finalize(() => {
+          if (this.lootVaultBusyKey === key) this.lootVaultBusyKey = null;
+        }),
+        takeUntilDestroyed(this.destroyRef)
+      )
+      .subscribe({
+        next: () => {
+          if (this.campaignName !== camp) return;
+          this.loadParty();
+          this.rollToast.showMessage('🎁 ITEM ASSIGNED', 'Assigned treasury item to hero sheet.');
+        },
+        error: (err) => {
+          if (this.campaignName !== camp) return;
+          this.rollToast.showMessage(
+            '⚠️ ASSIGN FAILED',
+            this.formatApiError(err, 'Could not assign item.')
+          );
+        },
+      });
+  }
+
+  async onDmDeleteTreasuryItem(item: LootStashItem): Promise<void> {
+    const camp = this.campaignName;
+    if (!camp) return;
+    const ok = await this.confirmDialog.ask({
+      title: 'Remove Treasury Item?',
+      message: `Remove "${item.name}" from the Shared Party Treasury?`,
+      confirmLabel: 'Remove',
+      tone: 'danger',
+    });
+    if (!ok || this.campaignName !== camp) return;
+    const key = `delete-item:${item.item_id}`;
+    if (this.lootVaultBusyKey === key) return;
+    this.lootVaultBusyKey = key;
+    this.campaignLootService
+      .deleteTreasuryItem(camp, item.item_id)
+      .pipe(
+        finalize(() => {
+          if (this.lootVaultBusyKey === key) this.lootVaultBusyKey = null;
+        }),
+        takeUntilDestroyed(this.destroyRef)
+      )
+      .subscribe({
+        next: () => {
+          if (this.campaignName !== camp) return;
+          this.rollToast.showMessage('🗑️ REMOVED', `Removed "${item.name}" from treasury.`);
+        },
+        error: (err) => {
+          if (this.campaignName !== camp) return;
+          this.rollToast.showMessage(
+            '⚠️ REMOVE FAILED',
+            this.formatApiError(err, 'Could not remove item.')
+          );
+        },
+      });
+  }
+
+  onDmCreateContainer(payload: CreateContainerPayload): void {
+    const camp = this.campaignName;
+    if (!camp) return;
+    const key = 'container-save';
+    if (this.lootVaultBusyKey === key) return;
+    this.lootVaultBusyKey = key;
+    this.campaignLootService
+      .createContainer(camp, payload)
+      .pipe(
+        finalize(() => {
+          if (this.lootVaultBusyKey === key) this.lootVaultBusyKey = null;
+        }),
+        takeUntilDestroyed(this.destroyRef)
+      )
+      .subscribe({
+        next: (created) => {
+          if (this.campaignName !== camp) return;
+          this.prefillLootCombatant = null;
+          this.lootVaultSaveSuccessSeq += 1;
+          this.rollToast.showMessage(
+            '🎁 CONTAINER CREATED',
+            `Created "${created.name}" (${created.is_revealed ? 'Revealed' : 'Hidden'}).`
+          );
+        },
+        error: (err) => {
+          if (this.campaignName !== camp) return;
+          this.rollToast.showMessage(
+            '⚠️ CREATE FAILED',
+            this.formatApiError(err, 'Could not create loot container.')
+          );
+        },
+      });
+  }
+
+  onDmUpdateContainer(event: { containerId: string; payload: UpdateContainerPayload }): void {
+    const camp = this.campaignName;
+    if (!camp) return;
+    const isModalEdit = event.payload.name !== undefined;
+    let key: string;
+    if (isModalEdit) {
+      key = 'container-save';
+    } else if (event.payload.is_revealed !== undefined) {
+      key = `reveal:${event.containerId}`;
+    } else if (event.payload.is_locked !== undefined) {
+      key = `lock:${event.containerId}`;
+    } else {
+      key = `update:${event.containerId}`;
+    }
+    if (this.lootVaultBusyKey === key) return;
+    this.lootVaultBusyKey = key;
+    this.campaignLootService
+      .updateContainer(camp, event.containerId, event.payload)
+      .pipe(
+        finalize(() => {
+          if (this.lootVaultBusyKey === key) this.lootVaultBusyKey = null;
+        }),
+        takeUntilDestroyed(this.destroyRef)
+      )
+      .subscribe({
+        next: (updated) => {
+          if (this.campaignName !== camp) return;
+          if (isModalEdit) {
+            this.prefillLootCombatant = null;
+            this.lootVaultSaveSuccessSeq += 1;
+            this.rollToast.showMessage('🎁 CONTAINER UPDATED', `Updated "${updated.name}".`);
+          } else if (event.payload.is_revealed !== undefined) {
+            this.rollToast.showMessage(
+              updated.is_revealed ? '👁️ LOOT REVEALED' : '🙈 LOOT HIDDEN',
+              updated.is_revealed
+                ? `"${updated.name}" is now visible for players to loot.`
+                : `"${updated.name}" is now hidden from players.`
+            );
+          } else {
+            this.rollToast.showMessage('🎁 CONTAINER UPDATED', `Updated "${updated.name}".`);
+          }
+        },
+        error: (err) => {
+          if (this.campaignName !== camp) return;
+          if (err?.status === 409) {
+            this.campaignLootService
+              .loadContainers(camp)
+              .pipe(takeUntilDestroyed(this.destroyRef))
+              .subscribe({ error: () => {} });
+          }
+          this.rollToast.showMessage(
+            '⚠️ UPDATE FAILED',
+            this.formatApiError(err, 'Could not update loot container.')
+          );
+        },
+      });
+  }
+
+  async onDmDeleteContainer(container: LootContainer): Promise<void> {
+    const camp = this.campaignName;
+    if (!camp) return;
+    const ok = await this.confirmDialog.ask({
+      title: 'Delete Loot Container?',
+      message: `Delete "${container.name}" and any unclaimed loot inside it?`,
+      confirmLabel: 'Delete',
+      tone: 'danger',
+    });
+    if (!ok || this.campaignName !== camp) return;
+    const key = `delete-container:${container.container_id}`;
+    if (this.lootVaultBusyKey === key) return;
+    this.lootVaultBusyKey = key;
+    this.campaignLootService
+      .deleteContainer(camp, container.container_id)
+      .pipe(
+        finalize(() => {
+          if (this.lootVaultBusyKey === key) this.lootVaultBusyKey = null;
+        }),
+        takeUntilDestroyed(this.destroyRef)
+      )
+      .subscribe({
+        next: () => {
+          if (this.campaignName !== camp) return;
+          this.rollToast.showMessage('🗑️ DELETED', `Deleted "${container.name}".`);
+        },
+        error: (err) => {
+          if (this.campaignName !== camp) return;
+          this.rollToast.showMessage(
+            '⚠️ DELETE FAILED',
+            this.formatApiError(err, 'Could not delete loot container.')
           );
         },
       });

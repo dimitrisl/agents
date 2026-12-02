@@ -7,62 +7,101 @@
   (closed)="onModalClosed()"
 >
   <div class="flex flex-col gap-4" data-testid="loot-distribute-modal">
-    <!-- 1. Recipients -->
+    <!-- 1. Destination & Recipients -->
     <section class="flex flex-col gap-2 rounded-xl bg-panel p-3" aria-label="Loot recipients">
-      <div class="flex items-center justify-between gap-2">
+      <div class="flex flex-wrap items-center justify-between gap-2">
         <div class="flex items-center gap-2">
-          <span class="text-micro font-semibold uppercase text-muted">Recipients</span>
-          <forge-badge [tone]="getSelectedIds().length > 0 ? 'accent' : 'muted'" size="sm">
-            {{ getSelectedIds().length }} / {{ targetableMembers.length }}
-          </forge-badge>
+          <span class="text-micro font-semibold uppercase text-muted">Destination</span>
+          @if (!toTreasury) {
+            <forge-badge [tone]="getSelectedIds().length > 0 ? 'accent' : 'muted'" size="sm">
+              {{ getSelectedIds().length }} / {{ targetableMembers.length }}
+            </forge-badge>
+          } @else {
+            <forge-badge tone="accent" size="sm">Party Treasury</forge-badge>
+          }
         </div>
-        <button
-          forgeButton
-          variant="ghost"
-          size="sm"
-          type="button"
-          [disabled]="targetableMembers.length === 0"
-          data-testid="loot-select-all-btn"
-          (click)="toggleSelectAll(!allSelected)"
-        >
-          {{ allSelected ? 'Deselect All' : 'Select All Party' }}
-        </button>
+        <div class="inline-flex items-center">
+          <button
+            forgeButton
+            variant="secondary"
+            size="sm"
+            attach="start"
+            type="button"
+            [tone]="!toTreasury ? 'accent' : undefined"
+            (click)="toTreasury = false"
+            data-testid="loot-dest-heroes"
+          >
+            👥 Heroes
+          </button>
+          <button
+            forgeButton
+            variant="secondary"
+            size="sm"
+            attach="end"
+            type="button"
+            [tone]="toTreasury ? 'accent' : undefined"
+            (click)="toTreasury = true"
+            data-testid="loot-dest-treasury"
+          >
+            🏦 Party Treasury
+          </button>
+        </div>
       </div>
 
-      @if (targetableMembers.length === 0) {
-        <p class="py-2 text-label text-muted">
-          No linked player character sheets in this campaign yet.
+      @if (toTreasury) {
+        <p class="rounded-lg bg-tile px-3 py-2 text-label text-muted">
+          Coins and items will be deposited directly into the campaign's Shared Party Treasury for players to claim or withdraw.
         </p>
       } @else {
-        <div class="flex max-h-36 flex-wrap gap-2 overflow-y-auto">
-          @for (member of targetableMembers; track member.char_id) {
-            <button
-              type="button"
-              role="switch"
-              [attr.aria-checked]="!!selectedCharIds[member.char_id!]"
-              [attr.data-testid]="'loot-recipient-' + member.char_id"
-              class="inline-flex min-h-9 items-center gap-2 rounded-full px-3 py-1 text-label transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 focus-visible:ring-offset-deep"
-              [ngClass]="
-                selectedCharIds[member.char_id!]
-                  ? 'bg-accent/15 font-semibold text-ink ring-1 ring-inset ring-accent'
-                  : 'bg-tile text-muted hover:text-ink'
-              "
-              (click)="toggleRecipient(member.char_id!)"
-            >
-              <span aria-hidden="true">{{ selectedCharIds[member.char_id!] ? '✓' : '○' }}</span>
-              <span class="max-w-44 truncate">{{ member.name }}</span>
-            </button>
-          }
+        <div class="flex justify-end">
+          <button
+            forgeButton
+            variant="ghost"
+            size="sm"
+            type="button"
+            [disabled]="targetableMembers.length === 0"
+            data-testid="loot-select-all-btn"
+            (click)="toggleSelectAll(!allSelected)"
+          >
+            {{ allSelected ? 'Deselect All' : 'Select All Party' }}
+          </button>
         </div>
-      }
 
-      @if (unlinkedMembers.length > 0) {
-        <div class="flex flex-wrap items-center gap-2 pt-1">
-          <span class="text-micro uppercase text-muted">Custom (no sheet):</span>
-          @for (member of unlinkedMembers; track member.name) {
-            <forge-badge tone="muted" size="sm">{{ member.name }}</forge-badge>
-          }
-        </div>
+        @if (targetableMembers.length === 0) {
+          <p class="py-2 text-label text-muted">
+            No linked player character sheets in this campaign yet.
+          </p>
+        } @else {
+          <div class="flex max-h-36 flex-wrap gap-2 overflow-y-auto">
+            @for (member of targetableMembers; track member.char_id) {
+              <button
+                type="button"
+                role="switch"
+                [attr.aria-checked]="!!selectedCharIds[member.char_id!]"
+                [attr.data-testid]="'loot-recipient-' + member.char_id"
+                class="inline-flex min-h-9 items-center gap-2 rounded-full px-3 py-1 text-label transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 focus-visible:ring-offset-deep"
+                [ngClass]="
+                  selectedCharIds[member.char_id!]
+                    ? 'bg-accent/15 font-semibold text-ink ring-1 ring-inset ring-accent'
+                    : 'bg-tile text-muted hover:text-ink'
+                "
+                (click)="toggleRecipient(member.char_id!)"
+              >
+                <span aria-hidden="true">{{ selectedCharIds[member.char_id!] ? '✓' : '○' }}</span>
+                <span class="max-w-44 truncate">{{ member.name }}</span>
+              </button>
+            }
+          </div>
+        }
+
+        @if (unlinkedMembers.length > 0) {
+          <div class="flex flex-wrap items-center gap-2 pt-1">
+            <span class="text-micro uppercase text-muted">Custom (no sheet):</span>
+            @for (member of unlinkedMembers; track member.name) {
+              <forge-badge tone="muted" size="sm">{{ member.name }}</forge-badge>
+            }
+          </div>
+        }
       }
     </section>
 
@@ -70,15 +109,17 @@
     <section class="flex flex-col gap-3 rounded-xl bg-panel p-3" aria-label="Award currency">
       <div class="flex flex-wrap items-center justify-between gap-2">
         <span class="text-micro font-semibold uppercase text-muted">Award Currency</span>
-        <div class="flex items-center gap-2">
-          <span class="text-label text-muted">Split evenly</span>
-          <forge-toggle
-            [checked]="splitCurrency"
-            (checkedChange)="splitCurrency = $event"
-            ariaLabel="Split currency evenly among selected recipients"
-            data-testid="loot-split-toggle"
-          ></forge-toggle>
-        </div>
+        @if (!toTreasury) {
+          <div class="flex items-center gap-2">
+            <span class="text-label text-muted">Split evenly</span>
+            <forge-toggle
+              [checked]="splitCurrency"
+              (checkedChange)="splitCurrency = $event"
+              ariaLabel="Split currency evenly among selected recipients"
+              data-testid="loot-split-toggle"
+            ></forge-toggle>
+          </div>
+        }
       </div>
 
       <div class="grid grid-cols-3 gap-2 sm:grid-cols-5">
@@ -303,8 +344,65 @@
         }
       }
 
+      <!-- Multi-Item Batch Queue -->
+      <div class="flex flex-wrap items-center justify-between gap-2">
+        <button
+          forgeButton
+          variant="secondary"
+          size="sm"
+          type="button"
+          [disabled]="!hasCurrentItemInput"
+          (click)="queueCurrentItem()"
+          data-testid="loot-queue-item-btn"
+        >
+          + Add Item to Batch
+        </button>
+        @if (queuedItems.length + queuedHomebrew.length > 0) {
+          <span class="text-label text-muted">
+            {{ queuedItems.length + queuedHomebrew.length }} item(s) queued
+          </span>
+        }
+      </div>
+
+      @if (queuedItems.length + queuedHomebrew.length > 0) {
+        <div class="flex flex-wrap gap-2 rounded-lg bg-tile p-2" data-testid="loot-batch-queue">
+          @for (qi of queuedItems; track $index) {
+            <span class="inline-flex items-center gap-1 rounded-md border border-hairline bg-surface pl-2 pr-0.5 py-0.5 text-label text-ink">
+              {{ (qi.quantity || 1) > 1 ? qi.quantity + '× ' : '' }}{{ qi.name }}
+              <button
+                forgeButton
+                variant="ghost"
+                iconOnly
+                size="sm"
+                type="button"
+                (click)="removeQueuedItem($index)"
+                aria-label="Remove queued item"
+              >
+                <forge-icon name="close" size="xs" />
+              </button>
+            </span>
+          }
+          @for (qh of queuedHomebrew; track $index) {
+            <span class="inline-flex items-center gap-1 rounded-md border border-accent/40 bg-accent/10 pl-2 pr-0.5 py-0.5 text-label text-accent">
+              🧪 {{ qh.name }}
+              <button
+                forgeButton
+                variant="ghost"
+                iconOnly
+                size="sm"
+                type="button"
+                (click)="removeQueuedHomebrew($index)"
+                aria-label="Remove queued homebrew item"
+              >
+                <forge-icon name="close" size="xs" />
+              </button>
+            </span>
+          }
+        </div>
+      }
+
       <div class="grid grid-cols-1 gap-2 sm:grid-cols-2">
-        <div class="min-w-0" [class.sm:col-span-2]="!(selectedPartyMembers.length > 1 && hasAnyItem)">
+        <div class="min-w-0" [class.sm:col-span-2]="toTreasury || !(selectedPartyMembers.length > 1 && hasAnyItem)">
           <label for="loot-reason" class="mb-1 block text-micro font-semibold uppercase text-muted">
             Reason / Source
           </label>
@@ -317,7 +415,7 @@
           />
         </div>
 
-        @if (selectedPartyMembers.length > 1 && hasAnyItem) {
+        @if (!toTreasury && selectedPartyMembers.length > 1 && hasAnyItem) {
           <div class="min-w-0">
             <label for="loot-item-recipient" class="mb-1 block text-micro font-semibold uppercase text-muted">
               Item Recipient
@@ -341,10 +439,12 @@
     <!-- Actions -->
     <div class="flex flex-col-reverse gap-2 border-t border-hairline pt-4 sm:flex-row sm:items-center sm:justify-between">
       <p class="text-label text-muted">
-        @if (getSelectedIds().length === 0) {
+        @if (!toTreasury && getSelectedIds().length === 0) {
           Pick at least one hero above.
         } @else if (!hasPositiveCurrency && !hasAnyItem) {
           Enter coins or select an item to award.
+        } @else if (toTreasury) {
+          Ready to deposit into Shared Party Treasury.
         } @else {
           Ready to send to {{ getSelectedIds().length }} {{ getSelectedIds().length === 1 ? 'hero' : 'heroes' }}.
         }
