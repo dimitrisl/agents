@@ -71,6 +71,7 @@ export class EntitiesPanelComponent implements OnInit, OnChanges {
       this.selectedEntity = null;
       this.isEditing = false;
       this.selectedImage = null;
+      this.togglingRevealId = null;
       this.loadEntities();
     }
   }
@@ -184,11 +185,13 @@ export class EntitiesPanelComponent implements OnInit, OnChanges {
 
   toggleEntityReveal(entity: CampaignEntity, event?: Event): void {
     event?.stopPropagation();
-    if (!entity.id || this.togglingRevealId) return;
+    const camp = this.campaignName;
+    if (!camp || !entity.id || this.togglingRevealId) return;
     const nextRevealed = !entity.is_revealed;
     this.togglingRevealId = entity.id;
-    this.chronicleService.toggleEntityReveal(this.campaignName, entity.id, nextRevealed).subscribe({
+    this.chronicleService.toggleEntityReveal(camp, entity.id, nextRevealed).subscribe({
       next: (updated) => {
+        if (this.campaignName !== camp) return;
         this.togglingRevealId = null;
         this.entities = this.entities.map((e) => (e.id === updated.id ? updated : e));
         if (this.selectedEntity && this.selectedEntity.id === updated.id) {
@@ -202,6 +205,7 @@ export class EntitiesPanelComponent implements OnInit, OnChanges {
         );
       },
       error: (err) => {
+        if (this.campaignName !== camp) return;
         console.error('Failed to toggle entity reveal', err);
         this.togglingRevealId = null;
         this.rollToast.showMessage('⚠️ UPDATE FAILED', 'Could not update entity visibility.');

@@ -5,6 +5,7 @@ import {
   ForgeBadgeComponent,
   ForgeButtonDirective,
   ForgeConfirmService,
+  ForgeIconComponent,
   ForgeInputDirective,
   ForgeMarkdownComponent,
   ForgeModalComponent,
@@ -24,6 +25,7 @@ import { RollToastService } from '../../../../core/services/roll-toast.service';
     FormsModule,
     ForgeBadgeComponent,
     ForgeButtonDirective,
+    ForgeIconComponent,
     ForgeInputDirective,
     ForgeMarkdownComponent,
     ForgeModalComponent,
@@ -83,6 +85,10 @@ export class PrepPanelComponent implements OnInit, OnChanges {
       this.dmIdeas = '';
       this.sessionTextNotes = '';
       this.selectedFile = null;
+      this.showRecapModal = false;
+      this.editingSessionId = null;
+      this.isSavingRecap = false;
+      this.togglingSessionId = null;
       this.loadSessions();
       this.loadSkeleton();
     }
@@ -256,8 +262,9 @@ export class PrepPanelComponent implements OnInit, OnChanges {
   }
 
   saveRecapModal(): void {
+    const camp = this.campaignName;
     const title = this.recapTitle.trim();
-    if (!title || this.isSavingRecap) return;
+    if (!camp || !title || this.isSavingRecap) return;
     const highlights = this.recapHighlightsText
       .split('\n')
       .map((l) => l.trim())
@@ -272,17 +279,19 @@ export class PrepPanelComponent implements OnInit, OnChanges {
     };
     this.isSavingRecap = true;
     const req$ = this.editingSessionId
-      ? this.sessionService.updateSession(this.campaignName, this.editingSessionId, payload)
-      : this.sessionService.createSession(this.campaignName, payload);
+      ? this.sessionService.updateSession(camp, this.editingSessionId, payload)
+      : this.sessionService.createSession(camp, payload);
 
     req$.subscribe({
       next: () => {
+        if (this.campaignName !== camp) return;
         this.isSavingRecap = false;
         this.showRecapModal = false;
         this.loadSessions();
         this.rollToast.showMessage('📜 RECAP SAVED', 'Session recap saved to chronicle.');
       },
       error: (err) => {
+        if (this.campaignName !== camp) return;
         console.error('Failed to save session recap', err);
         this.isSavingRecap = false;
         this.rollToast.showMessage('⚠️ SAVE FAILED', 'Failed to save session recap.');
@@ -291,13 +300,15 @@ export class PrepPanelComponent implements OnInit, OnChanges {
   }
 
   toggleSessionReveal(session: SessionLog): void {
-    if (!session.id || this.togglingSessionId) return;
+    const camp = this.campaignName;
+    if (!camp || !session.id || this.togglingSessionId) return;
     const nextRevealed = !session.is_revealed;
     this.togglingSessionId = session.id;
     this.sessionService
-      .updateSession(this.campaignName, session.id, { is_revealed: nextRevealed })
+      .updateSession(camp, session.id, { is_revealed: nextRevealed })
       .subscribe({
         next: (updated) => {
+          if (this.campaignName !== camp) return;
           this.togglingSessionId = null;
           this.sessions = this.sessions.map((s) => (s.id === updated.id ? updated : s));
           this.rollToast.showMessage(
@@ -308,6 +319,7 @@ export class PrepPanelComponent implements OnInit, OnChanges {
           );
         },
         error: (err) => {
+          if (this.campaignName !== camp) return;
           console.error('Failed to toggle session reveal', err);
           this.togglingSessionId = null;
           this.rollToast.showMessage('⚠️ UPDATE FAILED', 'Could not update session visibility.');

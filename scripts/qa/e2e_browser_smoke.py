@@ -46,28 +46,47 @@ def _authenticate_demo(api_url: str, demo_type: str) -> Tuple[str, Dict[str, Any
     return token, user
 
 
-def _ensure_smoke_character(api_url: str, token: str) -> Optional[str]:
+SMOKE_CHARACTER_EDITION = "2024 Revision (5.5e)"
+
+
+def _build_smoke_character_payload() -> Dict[str, Any]:
+    return {
+        "char_name": "Smoke Vanguard",
+        "char_class": "Fighter",
+        "char_level": 1,
+        "dnd_edition": SMOKE_CHARACTER_EDITION,
+        "race": "Human",
+        "classes": [{"class_name": "Fighter", "level": 1}],
+        "background": "Soldier",
+        "stats": {"STR": 16, "DEX": 14, "CON": 14, "INT": 10, "WIS": 12, "CHA": 8},
+    }
+
+
+def _extract_character_list(payload: Any) -> list[Dict[str, Any]]:
+    if isinstance(payload, dict):
+        chars = payload.get("characters", [])
+        return chars if isinstance(chars, list) else []
+    return payload if isinstance(payload, list) else []
+
+
+def _ensure_smoke_character(api_url: str, token: str) -> Tuple[Optional[str], str]:
     """Ensure the demo player has at least one hero so /player renders a full sheet.
 
-    Returns the created char_id if a temporary hero was seeded (for cleanup), or None.
+    Returns ``(seeded_char_id_or_none, active_edition)``.
     """
     headers = {"Authorization": f"Bearer {token}"}
     list_resp = requests.get(
         f"{api_url.rstrip('/')}/api/v1/characters", headers=headers, timeout=15
     )
-    if list_resp.status_code == 200 and isinstance(list_resp.json(), list) and list_resp.json():
-        return None
+    if list_resp.status_code == 200:
+        existing = _extract_character_list(list_resp.json())
+        if existing:
+            edition = existing[0].get("dnd_edition") or "2014 Edition"
+            return None, edition
     create_resp = requests.post(
         f"{api_url.rstrip('/')}/api/v1/characters",
         headers=headers,
-        json={
-            "char_name": "Smoke Vanguard",
-            "edition": "2024",
-            "race": "Human",
-            "classes": [{"name": "Fighter", "level": 1}],
-            "background": "Soldier",
-            "stats": {"STR": 16, "DEX": 14, "CON": 14, "INT": 10, "WIS": 12, "CHA": 8},
-        },
+        json=_build_smoke_character_payload(),
         timeout=15,
     )
     if create_resp.status_code not in (200, 201):
@@ -75,7 +94,7 @@ def _ensure_smoke_character(api_url: str, token: str) -> Optional[str]:
             f"Failed to seed smoke character: HTTP {create_resp.status_code} {create_resp.text[:200]}"
         )
     created = create_resp.json()
-    return created.get("char_id") or created.get("id")
+    return (created.get("char_id") or created.get("id")), SMOKE_CHARACTER_EDITION
 
 
 def _cleanup_smoke_character(api_url: str, token: str, char_id: Optional[str]) -> None:
@@ -91,11 +110,22 @@ def _cleanup_smoke_character(api_url: str, token: str, char_id: Optional[str]) -
         pass
 
 
-def _seed_auth_storage(page, base_url: str, token: str, user: Dict[str, Any], timeout_ms: int):
+def _seed_auth_storage(
+    page,
+    base_url: str,
+    token: str,
+    user: Dict[str, Any],
+    timeout_ms: int,
+    edition: Optional[str] = None,
+):
     page.goto(f"{base_url.rstrip('/')}/login", wait_until="domcontentloaded", timeout=timeout_ms)
     page.evaluate(
-        "([t, u]) => { localStorage.setItem('token', t); localStorage.setItem('currentUser', JSON.stringify(u)); }",
-        [token, user],
+        """([t, u, ed]) => {
+            localStorage.setItem('token', t);
+            localStorage.setItem('currentUser', JSON.stringify(u));
+            if (ed) localStorage.setItem('phyrexian_forge_active_edition', ed);
+        }""",
+        [token, user, edition],
     )
 
 
@@ -123,11 +153,12 @@ def run_smoke(base_url: str, api_url: str, timeout_ms: int = 15000) -> int:
         )
 
     seeded_char_id: Optional[str] = None
+    active_edition = SMOKE_CHARACTER_EDITION
     try:
         # 'guest' maps to role='player'; 'mitsos' maps to role='dm' in auth_router.demo_login.
         player_token, player_user = _authenticate_demo(api_url, "guest")
         dm_token, dm_user = _authenticate_demo(api_url, "mitsos")
-        seeded_char_id = _ensure_smoke_character(api_url, player_token)
+        seeded_char_id, active_edition = _ensure_smoke_character(api_url, player_token)
     except Exception as exc:
         print(f"❌ Auth/seed bootstrap failed: {exc}", file=sys.stderr)
         return 1
@@ -150,7 +181,9 @@ def run_smoke(base_url: str, api_url: str, timeout_ms: int = 15000) -> int:
             desktop_ctx = browser.new_context(viewport={"width": 1440, "height": 900})
             page = desktop_ctx.new_page()
             attach_error_listeners(page, "player-desktop")
-            _seed_auth_storage(page, base_url, player_token, player_user, timeout_ms)
+            _seed_auth_storage(
+                page, base_url, player_token, player_user, timeout_ms, edition=active_edition
+            )
             page.goto(
                 f"{base_url.rstrip('/')}/player", wait_until="networkidle", timeout=timeout_ms
             )
@@ -168,7 +201,9 @@ def run_smoke(base_url: str, api_url: str, timeout_ms: int = 15000) -> int:
             mobile_ctx = browser.new_context(viewport={"width": 390, "height": 844})
             mpage = mobile_ctx.new_page()
             attach_error_listeners(mpage, "player-mobile")
-            _seed_auth_storage(mpage, base_url, player_token, player_user, timeout_ms)
+            _seed_auth_storage(
+                mpage, base_url, player_token, player_user, timeout_ms, edition=active_edition
+            )
             mpage.goto(
                 f"{base_url.rstrip('/')}/player", wait_until="networkidle", timeout=timeout_ms
             )
@@ -186,11 +221,8 @@ def run_smoke(base_url: str, api_url: str, timeout_ms: int = 15000) -> int:
             roll_btn = dpage.get_by_role("button", name="Request Roll")
             if roll_btn.count() > 0 and roll_btn.first.is_enabled():
                 roll_btn.first.click()
-                dpage.wait_for_selector(
-                    "app-roll-request-modal [role='dialog']",
-                    state="visible",
-                    timeout=timeout_ms,
-                )
+                # <forge-modal> uses @angular/cdk/dialog, portaling [role='dialog'] to body root.
+                dpage.get_by_role("dialog").wait_for(state="visible", timeout=timeout_ms)
                 print("✓ [Desktop 1440x900] DM Workspace & Roll Request modal verified")
             else:
                 print("✓ [Desktop 1440x900] DM Workspace loaded cleanly")

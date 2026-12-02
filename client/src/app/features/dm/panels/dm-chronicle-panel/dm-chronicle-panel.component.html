@@ -138,6 +138,7 @@
                 <button
                   forgeButton
                   variant="ghost"
+                  iconOnly
                   size="sm"
                   type="button"
                   (click)="openEditQuest(quest)"
@@ -155,7 +156,7 @@
                   (click)="deleteQuest.emit(quest.quest_id)"
                   [attr.aria-label]="'Delete quest ' + quest.title"
                 >
-                  🗑️
+                  <forge-icon name="close" size="sm" />
                 </button>
               </div>
             </div>
@@ -257,6 +258,7 @@
                 <button
                   forgeButton
                   variant="ghost"
+                  iconOnly
                   size="sm"
                   type="button"
                   (click)="openEditSession(session)"
@@ -274,7 +276,7 @@
                   (click)="session.id && deleteSession.emit(session.id)"
                   [attr.aria-label]="'Delete session ' + session.title"
                 >
-                  🗑️
+                  <forge-icon name="close" size="sm" />
                 </button>
               </div>
             </div>
@@ -403,6 +405,7 @@
                 <button
                   forgeButton
                   variant="ghost"
+                  iconOnly
                   size="sm"
                   type="button"
                   (click)="openEditNote(note)"
@@ -420,7 +423,7 @@
                   (click)="deleteNote.emit(note.note_id)"
                   [attr.aria-label]="'Delete note ' + note.title"
                 >
-                  🗑️
+                  <forge-icon name="close" size="sm" />
                 </button>
               </div>
             </div>

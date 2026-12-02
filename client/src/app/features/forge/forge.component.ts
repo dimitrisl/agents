@@ -260,6 +260,8 @@ export class ForgeComponent implements OnInit, OnDestroy {
     this.router.navigate(['/player']);
   }
 
+  importResetSeq = 0;
+
   private runImport(request: Observable<ImportedCharacter>): void {
     if (this.importBusy) return;
     this.importBusy = true;
@@ -269,6 +271,7 @@ export class ForgeComponent implements OnInit, OnDestroy {
     request.subscribe({
       next: (hero) => {
         this.importBusy = false;
+        this.importResetSeq += 1;
         this.rollToast.showMessage('📥 HERO IMPORTED', `${hero.char_name || 'Your hero'} was added to your vault.`);
         if (hero.warnings?.length) {
           // Let the player read what didn't map before leaving the page.

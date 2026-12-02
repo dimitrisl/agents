@@ -216,6 +216,7 @@
               <button
                 forgeButton
                 variant="ghost"
+                iconOnly
                 size="sm"
                 type="button"
                 (click)="openEditSessionModal(session)"
@@ -232,7 +233,7 @@
                 (click)="deleteSessionLog(session)"
                 [attr.aria-label]="'Delete session ' + session.title"
               >
-                🗑️
+                <forge-icon name="close" size="sm" />
               </button>
             </div>
           </div>

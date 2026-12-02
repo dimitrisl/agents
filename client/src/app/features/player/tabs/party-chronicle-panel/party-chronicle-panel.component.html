@@ -301,6 +301,7 @@
                   <button
                     forgeButton
                     variant="ghost"
+                    iconOnly
                     size="sm"
                     type="button"
                     (click)="openEditNote(note)"
@@ -318,7 +319,7 @@
                     (click)="deleteNote.emit(note.note_id)"
                     [attr.aria-label]="'Delete note ' + note.title"
                   >
-                    🗑️
+                    <forge-icon name="close" size="sm" />
                   </button>
                 </div>
               }

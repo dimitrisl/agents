@@ -39,3 +39,23 @@ def test_schemas_has_no_service_layer_import_and_url_safety_reexported():
 
 def test_stale_combat_rules_todo_removed():
     assert not os.path.exists(os.path.join("docs", "BACKEND_COMBAT_RULES_TODO.md"))
+
+
+def test_e2e_browser_smoke_character_seed_schema_and_list_extraction():
+    from backend.core.schemas import CharacterSchema
+    from scripts.qa.e2e_browser_smoke import (
+        SMOKE_CHARACTER_EDITION,
+        _build_smoke_character_payload,
+        _extract_character_list,
+    )
+
+    payload = _build_smoke_character_payload()
+    char = CharacterSchema(**payload)
+    assert char.char_class == "Fighter"
+    assert char.char_level == 1
+    assert char.dnd_edition == SMOKE_CHARACTER_EDITION
+    assert char.classes[0].class_name == "Fighter"
+
+    assert len(_extract_character_list({"characters": [{"char_id": "1"}], "unreadable": []})) == 1
+    assert _extract_character_list({"characters": [], "unreadable": []}) == []
+    assert len(_extract_character_list([{"char_id": "2"}])) == 1

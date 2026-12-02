@@ -496,12 +496,23 @@ export class PlayerComponent implements OnInit, OnDestroy, AfterViewChecked {
             }),
             catchError((err) => {
               if (!this.charState.isOnline() || err?.status === 0) {
-                const queued = this.charState.queueOfflineMutation(char, this.knownVersion(char));
-                if (queued) {
+                const queueStatus = this.charState.queueOfflineMutation(
+                  char,
+                  this.knownVersion(char)
+                );
+                if (queueStatus === 'queued') {
                   this.rollToast.showMessage(
                     '📡 SAVED OFFLINE',
                     `Queued changes for ${char.char_name} — will sync automatically when reconnected.`
                   );
+                  return EMPTY;
+                }
+                if (queueStatus === 'unsupported') {
+                  this.rollToast.showMessage(
+                    '📡 RECONNECT TO SAVE',
+                    'Reconnect to save equipment, currency, or condition edits — offline mode queues HP, slots, resources & notes.'
+                  );
+                  if (onError) onError(err);
                   return EMPTY;
                 }
               }
@@ -4971,13 +4982,30 @@ export class PlayerComponent implements OnInit, OnDestroy, AfterViewChecked {
           }
           if (this.charState.pendingOfflineCount() > 0) {
             this.syncOfflineVault();
+          } else if (
+            this.charState.vaultStatus() !== 'loaded' ||
+            this.charState.isOfflineCached() ||
+            !this.charState.activeCharacter()
+          ) {
+            this.charState
+              .loadCharacters()
+              .pipe(takeUntilDestroyed(this.destroyRef))
+              .subscribe({ error: () => {} });
           }
         },
-        error: () => {
-          this.rollToast.showMessage(
-            '⚠️ RESOLUTION FAILED',
-            'Could not apply conflict resolution. Try syncing again.'
-          );
+        error: (err) => {
+          if (err?.status === 409) {
+            this.showSyncConflictModal.set(true);
+            this.rollToast.showMessage(
+              '⚠️ SERVER UPDATED AGAIN',
+              'The server changed while you were reviewing. Fresh server values are loaded — choose again.'
+            );
+          } else {
+            this.rollToast.showMessage(
+              '⚠️ RESOLUTION FAILED',
+              'Could not apply conflict resolution. Try syncing again.'
+            );
+          }
         },
       });
   }

@@ -1,6 +1,6 @@
 import { DestroyRef, Injectable, computed, effect, inject, signal } from '@angular/core';
 import { HttpClient } from '@angular/common/http';
-import { Observable, catchError, concatMap, finalize, from, map, of, shareReplay, switchMap, tap, toArray } from 'rxjs';
+import { Observable, catchError, concatMap, finalize, from, map, of, shareReplay, switchMap, tap, throwError, toArray } from 'rxjs';
 import { CharacterSchema } from '../models/character.model';
 import { abilityModifier, passivePerceptionOf, proficiencyBonus } from '../rules';
 import { environment } from '../../../environments/environment';
@@ -49,6 +49,8 @@ export interface OfflineFlushResult {
   failed: number;
   discarded: number;
 }
+
+export type OfflineQueueStatus = 'queued' | 'unsupported' | 'failed';
 
 interface VaultSnapshot {
   ownerId: string | null;
@@ -159,7 +161,7 @@ export class CharacterStateService {
         if (this.pendingOfflineCount() > 0) {
           this.flushOfflineOutbox()
             .pipe(
-              switchMap((res) => (res.conflict ? of(null) : this.loadCharacters()))
+              switchMap((res) => (res.conflict || res.failed > 0 ? of(null) : this.loadCharacters()))
             )
             .subscribe({ error: () => {} });
         } else if (this.isOfflineCached() || this.vaultStatus() === 'error') {
@@ -194,7 +196,21 @@ export class CharacterStateService {
       const stream$ =
         pending.length > 0 && this.isOnline()
           ? this.flushOfflineOutbox().pipe(
-              switchMap((res) => (res.conflict ? of(this.characters()) : this.loadCharacters()))
+              switchMap((res) => {
+                if (res.conflict || res.failed > 0) {
+                  if (this.vaultStatus() !== 'loaded' || this.characters().length === 0) {
+                    const hydrated = this.hydrateFromVaultSnapshot();
+                    if (!hydrated && res.conflict?.serverChar) {
+                      this.characters.set([res.conflict.serverChar]);
+                      this.activeCharacter.set(res.conflict.serverChar);
+                      this.vaultStatus.set('loaded');
+                      this.isOfflineCached.set(true);
+                    }
+                  }
+                  return of(this.characters());
+                }
+                return this.loadCharacters();
+              })
             )
           : this.loadCharacters();
       this.inFlight$ = stream$.pipe(
@@ -264,24 +280,7 @@ export class CharacterStateService {
           if (status === 0 && (typeof navigator === 'undefined' || navigator.onLine === false)) {
             this.isOnline.set(false);
           }
-          const snapshot = this.readVaultSnapshot();
-          if (snapshot && snapshot.characters.length > 0) {
-            this.vaultStatus.set('loaded');
-            this.isOfflineCached.set(true);
-            this.cachedAt.set(snapshot.savedAt || null);
-            this.unreadableCharacters.set(snapshot.unreadable || []);
-            this.characters.set(snapshot.characters);
-            const available = this.filteredCharacters();
-            const currentActive = this.activeCharacter();
-            if (currentActive && available.some((c) => c.char_id === currentActive.char_id)) {
-              const matched = available.find((c) => c.char_id === currentActive.char_id) || null;
-              this.activeCharacter.set(matched);
-            } else {
-              const fallbackPool =
-                available.length > 0 ? available : snapshot.isLegacy ? snapshot.characters : [];
-              this.activeCharacter.set(this.preferredActive(fallbackPool));
-            }
-          } else {
+          if (!this.hydrateFromVaultSnapshot()) {
             this.vaultStatus.set('error');
             this.isOfflineCached.set(false);
             this.cachedAt.set(null);
@@ -291,6 +290,29 @@ export class CharacterStateService {
         }
       })
     );
+  }
+
+  private hydrateFromVaultSnapshot(): boolean {
+    const snapshot = this.readVaultSnapshot();
+    if (!snapshot || snapshot.characters.length === 0) {
+      return false;
+    }
+    this.vaultStatus.set('loaded');
+    this.isOfflineCached.set(true);
+    this.cachedAt.set(snapshot.savedAt || null);
+    this.unreadableCharacters.set(snapshot.unreadable || []);
+    this.characters.set(snapshot.characters);
+    const available = this.filteredCharacters();
+    const currentActive = this.activeCharacter();
+    if (currentActive && available.some((c) => c.char_id === currentActive.char_id)) {
+      const matched = available.find((c) => c.char_id === currentActive.char_id) || null;
+      this.activeCharacter.set(matched);
+    } else {
+      const fallbackPool =
+        available.length > 0 ? available : snapshot.isLegacy ? snapshot.characters : [];
+      this.activeCharacter.set(this.preferredActive(fallbackPool));
+    }
+    return true;
   }
 
   /**
@@ -476,29 +498,55 @@ export class CharacterStateService {
   // ==========================================
   // Owner-Scoped Offline Mutation Outbox (#282)
   // ==========================================
-  queueOfflineMutation(char: CharacterSchema, baseVersion: number): boolean {
+  queueOfflineMutation(char: CharacterSchema, baseVersion: number): OfflineQueueStatus {
     const ownerId = this.readCurrentUserId();
-    if (!ownerId || !char?.char_id) return false;
+    if (!ownerId || !char?.char_id) return 'failed';
 
-    const patch: Partial<CharacterSchema> = {};
+    const snapshotBase =
+      this.readVaultSnapshot()?.characters.find((c) => c.char_id === char.char_id) || null;
+    const memBase = this.characters().find((c) => c.char_id === char.char_id) || null;
+    const baseCached = snapshotBase || memBase || null;
+
+    const changedPatch: Partial<CharacterSchema> = {};
     for (const field of SAFE_OFFLINE_FIELDS) {
       if (char[field] !== undefined) {
-        (patch as any)[field] = JSON.parse(JSON.stringify(char[field]));
+        const same =
+          baseCached !== null &&
+          JSON.stringify(char[field]) === JSON.stringify(baseCached[field]);
+        if (!same) {
+          (changedPatch as any)[field] = JSON.parse(JSON.stringify(char[field]));
+        }
       }
     }
     if ((char as any).notes !== undefined) {
-      (patch as any).notes = (char as any).notes;
+      const sameNotes =
+        baseCached !== null &&
+        JSON.stringify((char as any).notes) === JSON.stringify((baseCached as any).notes);
+      if (!sameNotes) {
+        (changedPatch as any).notes = (char as any).notes;
+      }
+    }
+
+    if (Object.keys(changedPatch).length === 0) {
+      if (baseCached && this.activeCharacter()?.char_id === char.char_id) {
+        this.activeCharacter.set(JSON.parse(JSON.stringify(baseCached)));
+      }
+      return 'unsupported';
     }
 
     const existingList = this.readOfflineOutbox();
     const prev = existingList.find((e) => e.char_id === char.char_id);
+    const mergedPatch: Partial<CharacterSchema> = {
+      ...(prev?.patch || {}),
+      ...changedPatch,
+    };
     const entry: OfflineMutationEntry = {
       char_id: char.char_id,
       char_name: char.char_name || 'Hero',
       ownerId,
       baseVersion: prev ? prev.baseVersion : baseVersion,
       queuedAt: new Date().toISOString(),
-      patch,
+      patch: mergedPatch,
     };
 
     const next = [...existingList.filter((e) => e.char_id !== char.char_id), entry];
@@ -506,17 +554,12 @@ export class CharacterStateService {
     this.pendingOfflineMutations.set(next);
 
     // Apply ONLY the safe patch onto the cached character so clean replay & 409 resolution stay identical
-    const baseCached =
-      this.characters().find((c) => c.char_id === char.char_id) ||
-      this.readVaultSnapshot()?.characters.find((c) => c.char_id === char.char_id) ||
-      char;
-    const safeUpdated: CharacterSchema = { ...baseCached, ...patch };
+    const safeUpdated: CharacterSchema = { ...(baseCached || char), ...changedPatch };
     this.upsertCharacter(safeUpdated);
     if (this.activeCharacter()?.char_id === char.char_id) {
       this.activeCharacter.set(safeUpdated);
     }
-    this.storeVaultSnapshot(this.characters(), this.unreadableCharacters());
-    return true;
+    return 'queued';
   }
 
   discardOfflineMutation(charId: string): void {
@@ -658,7 +701,7 @@ export class CharacterStateService {
       this.discardOfflineMutation(current.char_id);
       this.activeSyncConflict.set(null);
       this.upsertCharacter(current.serverChar);
-      if (this.activeCharacter()?.char_id === current.serverChar.char_id) {
+      if (!this.activeCharacter() || this.activeCharacter()?.char_id === current.serverChar.char_id) {
         this.activeCharacter.set(current.serverChar);
       }
       return of(current.serverChar);
@@ -674,9 +717,24 @@ export class CharacterStateService {
         this.discardOfflineMutation(current.char_id);
         this.activeSyncConflict.set(null);
         this.upsertCharacter(saved);
-        if (this.activeCharacter()?.char_id === saved.char_id) {
+        if (!this.activeCharacter() || this.activeCharacter()?.char_id === saved.char_id) {
           this.activeCharacter.set(saved);
         }
+      }),
+      catchError((err) => {
+        if (err?.status === 409) {
+          return this.http.get<CharacterSchema>(`${this.API_URL}/${current.char_id}`).pipe(
+            tap((refreshedServer) => {
+              this.activeSyncConflict.set({
+                ...current,
+                serverChar: refreshedServer,
+              });
+            }),
+            switchMap(() => throwError(() => err)),
+            catchError(() => throwError(() => err))
+          );
+        }
+        return throwError(() => err);
       })
     );
   }
@@ -714,9 +772,9 @@ export class CharacterStateService {
     if (!char?.char_id) return;
     const list = this.characters();
     const idx = list.findIndex((c) => c.char_id === char.char_id);
-    this.characters.set(
-      idx >= 0 ? list.map((c, i) => (i === idx ? char : c)) : [...list, char]
-    );
+    const nextList = idx >= 0 ? list.map((c, i) => (i === idx ? char : c)) : [...list, char];
+    this.characters.set(nextList);
+    this.storeVaultSnapshot(nextList, this.unreadableCharacters());
   }
 
   selectCharacter(id: string): boolean {

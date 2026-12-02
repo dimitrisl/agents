@@ -16,18 +16,22 @@ describe('CharacterStateService — Offline Mutation Outbox & 409 Reconciliation
     hp_max: 40,
     hp_current: 32,
     hp_temp: 0,
+    conditions: [],
+    equipment: [{ name: 'Longsword', equipped: true }],
+    currency: { gp: 25, sp: 0, cp: 0 },
     version: 3,
   };
 
   beforeEach(() => {
     localStorage.clear();
     localStorage.setItem('currentUser', JSON.stringify({ id: 'user-1', username: 'Alice' }));
+    localStorage.setItem('phyrexian_forge_active_edition', '2024 Revision (5.5e)');
     TestBed.configureTestingModule({
       providers: [CharacterStateService, provideHttpClient(), provideHttpClientTesting()],
     });
     service = TestBed.inject(CharacterStateService);
     http = TestBed.inject(HttpTestingController);
-    service.characters.set([HERO_V1]);
+    service.upsertCharacter(HERO_V1);
     service.activeCharacter.set(HERO_V1);
   });
 
@@ -36,7 +40,7 @@ describe('CharacterStateService — Offline Mutation Outbox & 409 Reconciliation
     localStorage.clear();
   });
 
-  it('queues only safe player fields scoped to ownerId and clears on reset()', () => {
+  it('queues only changed safe player fields scoped to ownerId and clears on reset()', () => {
     const edited: any = {
       ...HERO_V1,
       hp_current: 18,
@@ -45,7 +49,7 @@ describe('CharacterStateService — Offline Mutation Outbox & 409 Reconciliation
       dm_level_up_unlocked: true,
     };
 
-    expect(service.queueOfflineMutation(edited, 3)).toBe(true);
+    expect(service.queueOfflineMutation(edited, 3)).toBe('queued');
     expect(service.pendingOfflineCount()).toBe(1);
     const queued = service.pendingOfflineMutations()[0];
     expect(queued.ownerId).toBe('user-1');
@@ -61,41 +65,106 @@ describe('CharacterStateService — Offline Mutation Outbox & 409 Reconciliation
     expect(localStorage.getItem('phyrexian_forge_offline_outbox')).toBeNull();
   });
 
-  it('replays queued mutations cleanly on flushOfflineOutbox()', () => {
-    service.queueOfflineMutation({ ...HERO_V1, hp_current: 24 }, 3);
+  it('returns unsupported without queuing when only non-allowlisted fields change offline', () => {
+    const equipmentEdited: any = {
+      ...HERO_V1,
+      conditions: ['Poisoned'],
+      currency: { gp: 999, sp: 0, cp: 0 },
+    };
+    service.activeCharacter.set(equipmentEdited);
 
-    let result: any;
-    service.flushOfflineOutbox().subscribe((r) => (result = r));
-
-    const put = http.expectOne((r) => r.method === 'PUT' && r.url.endsWith('/characters/hero-1'));
-    expect(put.request.body.hp_current).toBe(24);
-    expect(put.request.body.version).toBe(3);
-    put.flush({ ...HERO_V1, hp_current: 24, version: 4 });
-
-    expect(result).toEqual({ flushed: 1, conflict: null, failed: 0, discarded: 0 });
+    expect(service.queueOfflineMutation(equipmentEdited, 3)).toBe('unsupported');
     expect(service.pendingOfflineCount()).toBe(0);
-    expect(service.activeCharacter()?.version).toBe(4);
+    // Restores the cached activeCharacter instead of leaving an unsaved ghost edit
+    expect(service.activeCharacter()?.conditions).toEqual([]);
+    expect((service.activeCharacter()?.currency as any)?.gp).toBe(25);
   });
 
-  it('replays pending outbox from vault_snapshot on cold-start ensureLoaded() and deduplicates concurrent flushes', () => {
-    service.queueOfflineMutation({ ...HERO_V1, hp_current: 19 }, 3);
-    // Simulate cold start (empty in-memory characters(), snapshot + outbox in localStorage)
-    service.characters.set([]);
-    service.activeCharacter.set(null);
+  it('replays queued mutations cleanly on flushOfflineOutbox() and deduplicates concurrent calls', () => {
+    expect(service.queueOfflineMutation({ ...HERO_V1, hp_current: 24 }, 3)).toBe('queued');
 
     let r1: any;
     let r2: any;
     service.flushOfflineOutbox().subscribe((r) => (r1 = r));
     service.flushOfflineOutbox().subscribe((r) => (r2 = r));
 
-    // Only ONE PUT is issued despite two concurrent calls (prevents self-inflicted 409)
     const put = http.expectOne((r) => r.method === 'PUT' && r.url.endsWith('/characters/hero-1'));
-    expect(put.request.body.hp_current).toBe(19);
-    put.flush({ ...HERO_V1, hp_current: 19, version: 4 });
+    expect(put.request.body.hp_current).toBe(24);
+    expect(put.request.body.version).toBe(3);
+    put.flush({ ...HERO_V1, hp_current: 24, version: 4 });
 
     expect(r1).toEqual({ flushed: 1, conflict: null, failed: 0, discarded: 0 });
     expect(r2).toEqual({ flushed: 1, conflict: null, failed: 0, discarded: 0 });
     expect(service.pendingOfflineCount()).toBe(0);
+    expect(service.activeCharacter()?.version).toBe(4);
+  });
+
+  it('cold-start ensureLoaded() replays pending outbox before GET /characters', () => {
+    service.queueOfflineMutation({ ...HERO_V1, hp_current: 19 }, 3);
+    // Simulate cold start after F5 reload (empty in-memory signals, snapshot + outbox in localStorage)
+    service.characters.set([]);
+    service.activeCharacter.set(null);
+    service.vaultStatus.set('idle');
+
+    let loadedChars: any;
+    service.ensureLoaded().subscribe((c) => (loadedChars = c));
+
+    const put = http.expectOne((r) => r.method === 'PUT' && r.url.endsWith('/characters/hero-1'));
+    expect(put.request.body.hp_current).toBe(19);
+    put.flush({ ...HERO_V1, hp_current: 19, version: 4 });
+
+    const getVault = http.expectOne((r) => r.method === 'GET' && r.url.endsWith('/characters'));
+    getVault.flush({ characters: [{ ...HERO_V1, hp_current: 19, version: 4 }], unreadable: [] });
+
+    expect(service.pendingOfflineCount()).toBe(0);
+    expect(service.vaultStatus()).toBe('loaded');
+    expect(loadedChars?.characters?.[0]?.hp_current ?? service.activeCharacter()?.hp_current).toBe(
+      19
+    );
+  });
+
+  it('cold-start ensureLoaded() hydrates from snapshot on 409 Conflict instead of trapping in idle skeleton', () => {
+    service.queueOfflineMutation({ ...HERO_V1, hp_current: 22 }, 3);
+    service.characters.set([]);
+    service.activeCharacter.set(null);
+    service.vaultStatus.set('idle');
+
+    service.ensureLoaded().subscribe();
+
+    http
+      .expectOne((r) => r.method === 'PUT' && r.url.endsWith('/characters/hero-1'))
+      .flush({ detail: 'Version conflict' }, { status: 409, statusText: 'Conflict' });
+
+    const serverHero = { ...HERO_V1, hp_current: 10, version: 5 };
+    http
+      .expectOne((r) => r.method === 'GET' && r.url.endsWith('/characters/hero-1'))
+      .flush(serverHero);
+
+    // Must NOT call GET /characters (which would overwrite queued edits) and must NOT stay in 'idle'
+    http.expectNone((r) => r.method === 'GET' && r.url.endsWith('/characters'));
+    expect(service.vaultStatus()).toBe('loaded');
+    expect(service.isOfflineCached()).toBe(true);
+    expect(service.activeCharacter()?.char_id).toBe('hero-1');
+    expect(service.activeSyncConflict()?.serverChar.hp_current).toBe(10);
+  });
+
+  it('cold-start ensureLoaded() preserves queued edits and hydrates snapshot when flush hits 500', () => {
+    service.queueOfflineMutation({ ...HERO_V1, hp_current: 17 }, 3);
+    service.characters.set([]);
+    service.activeCharacter.set(null);
+    service.vaultStatus.set('idle');
+
+    service.ensureLoaded().subscribe();
+
+    http
+      .expectOne((r) => r.method === 'PUT' && r.url.endsWith('/characters/hero-1'))
+      .flush({ detail: 'Server error' }, { status: 500, statusText: 'Server Error' });
+
+    // Must NOT overwrite queued local edits with GET /characters
+    http.expectNone((r) => r.method === 'GET' && r.url.endsWith('/characters'));
+    expect(service.pendingOfflineCount()).toBe(1);
+    expect(service.vaultStatus()).toBe('loaded');
+    expect(service.activeCharacter()?.hp_current).toBe(17);
   });
 
   it('discards deleted hero on 404 and reports failed count on 500', () => {
@@ -117,32 +186,74 @@ describe('CharacterStateService — Offline Mutation Outbox & 409 Reconciliation
     expect(service.pendingOfflineCount()).toBe(0);
   });
 
-  it('detects 409 Conflict, exposes server state, and supports Keep Local & Accept Server', () => {
+  it('handles 409 Conflict, refreshes server state on secondary 409, and supports Keep Local', () => {
     service.queueOfflineMutation({ ...HERO_V1, hp_current: 22 }, 3);
 
     let flushRes: any;
     service.flushOfflineOutbox().subscribe((r) => (flushRes = r));
 
-    const put409 = http.expectOne((r) => r.method === 'PUT' && r.url.endsWith('/characters/hero-1'));
-    put409.flush({ detail: 'Version conflict' }, { status: 409, statusText: 'Conflict' });
+    http
+      .expectOne((r) => r.method === 'PUT' && r.url.endsWith('/characters/hero-1'))
+      .flush({ detail: 'Version conflict' }, { status: 409, statusText: 'Conflict' });
 
-    const getFresh = http.expectOne((r) => r.method === 'GET' && r.url.endsWith('/characters/hero-1'));
-    const serverHero = { ...HERO_V1, hp_current: 10, version: 5 };
-    getFresh.flush(serverHero);
+    const serverHeroV5 = { ...HERO_V1, hp_current: 10, version: 5 };
+    http
+      .expectOne((r) => r.method === 'GET' && r.url.endsWith('/characters/hero-1'))
+      .flush(serverHeroV5);
 
     expect(flushRes.conflict).toBeTruthy();
-    expect(service.activeSyncConflict()?.serverChar.hp_current).toBe(10);
-    expect(service.activeSyncConflict()?.localEntry.patch.hp_current).toBe(22);
+    expect(service.activeSyncConflict()?.serverChar.version).toBe(5);
 
-    // Resolve with Keep Local Values -> retries PUT with server version (5)
+    // Secondary 409 while resolving -> refetches v6 so user isn't deadlocked
+    let errStatus: number | null = null;
+    service.resolveSyncConflict('local').subscribe({
+      error: (err) => (errStatus = err.status),
+    });
+    const firstRetry = http.expectOne((r) => r.method === 'PUT' && r.url.endsWith('/characters/hero-1'));
+    expect(firstRetry.request.body.version).toBe(5);
+    firstRetry.flush({ detail: 'Conflict again' }, { status: 409, statusText: 'Conflict' });
+
+    const serverHeroV6 = { ...HERO_V1, hp_current: 8, version: 6 };
+    http
+      .expectOne((r) => r.method === 'GET' && r.url.endsWith('/characters/hero-1'))
+      .flush(serverHeroV6);
+
+    expect(errStatus).toBe(409);
+    expect(service.activeSyncConflict()?.serverChar.version).toBe(6);
+    expect(service.activeSyncConflict()?.serverChar.hp_current).toBe(8);
+
+    // Retry Keep Local with refreshed v6 -> succeeds cleanly
     let resolved: any;
     service.resolveSyncConflict('local').subscribe((r) => (resolved = r));
-    const retryPut = http.expectOne((r) => r.method === 'PUT' && r.url.endsWith('/characters/hero-1'));
-    expect(retryPut.request.body.hp_current).toBe(22);
-    expect(retryPut.request.body.version).toBe(5);
-    retryPut.flush({ ...serverHero, hp_current: 22, version: 6 });
+    const secondRetry = http.expectOne((r) => r.method === 'PUT' && r.url.endsWith('/characters/hero-1'));
+    expect(secondRetry.request.body.hp_current).toBe(22);
+    expect(secondRetry.request.body.version).toBe(6);
+    secondRetry.flush({ ...serverHeroV6, hp_current: 22, version: 7 });
 
-    expect(resolved.version).toBe(6);
+    expect(resolved.version).toBe(7);
+    expect(service.activeSyncConflict()).toBeNull();
+    expect(service.pendingOfflineCount()).toBe(0);
+  });
+
+  it('supports Accept Server (resolveSyncConflict("server")) and clears outbox', () => {
+    service.queueOfflineMutation({ ...HERO_V1, hp_current: 22 }, 3);
+    service.flushOfflineOutbox().subscribe();
+
+    http
+      .expectOne((r) => r.method === 'PUT' && r.url.endsWith('/characters/hero-1'))
+      .flush({ detail: 'Version conflict' }, { status: 409, statusText: 'Conflict' });
+
+    const serverHero = { ...HERO_V1, hp_current: 9, version: 5 };
+    http
+      .expectOne((r) => r.method === 'GET' && r.url.endsWith('/characters/hero-1'))
+      .flush(serverHero);
+
+    let resolved: any;
+    service.resolveSyncConflict('server').subscribe((r) => (resolved = r));
+
+    expect(resolved.hp_current).toBe(9);
+    expect(resolved.version).toBe(5);
+    expect(service.activeCharacter()?.hp_current).toBe(9);
     expect(service.activeSyncConflict()).toBeNull();
     expect(service.pendingOfflineCount()).toBe(0);
   });
@@ -151,8 +262,9 @@ describe('CharacterStateService — Offline Mutation Outbox & 409 Reconciliation
     service.queueOfflineMutation({ ...HERO_V1, hp_current: 20 }, 3);
     service.flushOfflineOutbox().subscribe();
 
-    const put401 = http.expectOne((r) => r.method === 'PUT' && r.url.endsWith('/characters/hero-1'));
-    put401.flush({ detail: 'Unauthorized' }, { status: 401, statusText: 'Unauthorized' });
+    http
+      .expectOne((r) => r.method === 'PUT' && r.url.endsWith('/characters/hero-1'))
+      .flush({ detail: 'Unauthorized' }, { status: 401, statusText: 'Unauthorized' });
 
     expect(service.pendingOfflineCount()).toBe(0);
   });
