@@ -26,6 +26,16 @@ import { resolvePortraitUrl } from '../../core/utils/portrait';
 import { CharacterImportService, ImportedCharacter } from '../../core/services/character-import.service';
 import { CharacterImportPanelComponent } from '../../shared/components/character-import-panel/character-import-panel.component';
 import { CharacterStateService } from '../../core/services/character-state.service';
+import { CampaignLootService } from '../../core/services/campaign-loot.service';
+import type {
+  LootContainer,
+  LootStashItem,
+  PartyTreasury,
+} from '../../core/models/campaign-loot.model';
+import type {
+  PlayerDepositEvent,
+  PlayerWithdrawEvent,
+} from './tabs/party-loot-panel/party-loot-panel.component';
 import { HomebrewService } from '../../core/services/homebrew.service';
 import { DamagePart, DiceRoll, DiceService, RollMode } from '../../core/services/dice.service';
 import { SpellRulesService } from '../../core/services/spell-rules.service';
@@ -296,6 +306,10 @@ export class PlayerComponent implements OnInit, OnDestroy, AfterViewChecked {
   beastsLoading = signal(false);
   bestiaryLoading = signal(false);
   exportingPdfKey = signal<string | null>(null);
+  readonly campaignLootService = inject(CampaignLootService);
+  partyLootBusyKey = signal<string | null>(null);
+  partyLootSaveSuccessSeq = signal(0);
+  private recentLocalClaim: { charId: string; at: number } | null = null;
   private wildShapeReqSeq = 0;
   private bestiaryReqSeq = 0;
   editDraftChar: CharacterSchema | null = null;
@@ -695,6 +709,8 @@ export class PlayerComponent implements OnInit, OnDestroy, AfterViewChecked {
         this.shortRestNaturalRecovery = {};
         this.shortRestHarnessSlot = null;
         this.shortRestManualHp = null;
+        this.partyLootBusyKey.set(null);
+        this.recentLocalClaim = null;
         this.editMode.set(false);
         this.mobileTableSubTab.set(char?.active_campaign ? 'chat' : 'lore');
       }
@@ -717,8 +733,10 @@ export class PlayerComponent implements OnInit, OnDestroy, AfterViewChecked {
         this.wsService.connect(char.active_campaign, {
           character: char.char_name,
         });
+        this.loadCampaignLootForPlayer(char.active_campaign);
       } else {
         this.wsService.disconnect();
+        this.campaignLootService.reset(null);
         this.whisperHistory = [];
         this.rollRequestHistory = [];
         this.rollLogHistory = [];
@@ -762,6 +780,7 @@ export class PlayerComponent implements OnInit, OnDestroy, AfterViewChecked {
         this.wsService.connect(char.active_campaign, { character: char.char_name });
         this.loadCampaignMessageHistory(char.active_campaign, char, true);
         this.loadActiveEncounter(char.active_campaign);
+        this.refreshCampaignLootForPlayer(char.active_campaign);
       }
     }
   };
@@ -799,6 +818,9 @@ export class PlayerComponent implements OnInit, OnDestroy, AfterViewChecked {
         this.campaignInitialLoad.add(cacheKey);
         this.loadCampaignMessageHistory(campaignName, char, isCatchUp);
         this.loadActiveEncounter(campaignName);
+        if (isCatchUp) {
+          this.refreshCampaignLootForPlayer(campaignName);
+        }
       }
     });
 
@@ -873,7 +895,13 @@ export class PlayerComponent implements OnInit, OnDestroy, AfterViewChecked {
           return details.length ? `: ${details.join(' & ')}` : '';
         };
 
-        if (char.char_id && payload?.character_ids?.includes(char.char_id)) {
+        if (payload?.to_treasury) {
+          const summary = formatLootSummary(payload.currency, payload.items);
+          this.rollToast.showMessage(
+            '🏦 PARTY TREASURY',
+            `The DM added loot to the Shared Party Treasury${summary}!`
+          );
+        } else if (char.char_id && payload?.character_ids?.includes(char.char_id)) {
           this.charState.loadCharacters().subscribe();
           const mine = payload.per_character?.[char.char_id];
           const summary = formatLootSummary(
@@ -896,6 +924,43 @@ export class PlayerComponent implements OnInit, OnDestroy, AfterViewChecked {
               `💰 LOOT → ${sibling.char_name}`,
               `The DM awarded loot to ${sibling.char_name}${summary}!`
             );
+          }
+        }
+      } else if (msg.type === 'treasury_update') {
+        this.campaignLootService.applyTreasuryUpdate(msg['payload'] as PartyTreasury);
+      } else if (msg.type === 'loot_containers_update') {
+        this.campaignLootService.applyContainersUpdate(
+          msg['payload'] as LootContainer[],
+          msg['campaign_name'] as string | undefined
+        );
+      } else if (msg.type === 'loot_claimed') {
+        const p = msg['payload'];
+        const isOwnRecentClaim =
+          !!p?.char_id &&
+          char.char_id === p.char_id &&
+          !!this.recentLocalClaim &&
+          this.recentLocalClaim.charId === char.char_id &&
+          Date.now() - this.recentLocalClaim.at < 3000;
+        if (!isOwnRecentClaim) {
+          if (p?.claimant_name && p?.summary) {
+            const dest = p.target === 'treasury' ? ' → Party Treasury' : '';
+            this.rollToast.showMessage(
+              '🎁 LOOT CLAIMED',
+              `${p.claimant_name} looted ${p.summary} from ${p.container_name || 'container'}${dest}.`
+            );
+          }
+          if (p?.char_id && p.target === 'character') {
+            const isActiveChar = char.char_id === p.char_id;
+            const isSiblingChar =
+              !isActiveChar &&
+              !!char.active_campaign &&
+              !!this.findOtherOwnedCampaignCharacter(char.active_campaign, char, p.char_id);
+            if (isActiveChar || isSiblingChar) {
+              this.charState
+                .loadCharacters()
+                .pipe(takeUntilDestroyed(this.destroyRef))
+                .subscribe();
+            }
           }
         }
       } else if (msg.type === 'whisper') {
@@ -987,6 +1052,7 @@ export class PlayerComponent implements OnInit, OnDestroy, AfterViewChecked {
     this.openedSub?.unsubscribe();
     this.clearPromptCountdown();
     this.closePdfPreview();
+    this.campaignLootService.reset(null);
   }
 
   /**
@@ -1212,6 +1278,12 @@ export class PlayerComponent implements OnInit, OnDestroy, AfterViewChecked {
     }
     if (payload.weight_breakdown && typeof payload.weight_breakdown === 'object') {
       target.weight_breakdown = { ...payload.weight_breakdown };
+    }
+    if (payload.currency && typeof payload.currency === 'object') {
+      target.currency = { ...payload.currency };
+    }
+    if (Array.isArray(payload.equipment)) {
+      target.equipment = JSON.parse(JSON.stringify(payload.equipment));
     }
     if (typeof payload.version === 'number') target.version = payload.version;
   }
@@ -4423,6 +4495,265 @@ export class PlayerComponent implements OnInit, OnDestroy, AfterViewChecked {
       });
   }
 
+
+  // --- Player Party Treasury & Corpse Loot Handlers (#276) ---
+
+  private loadCampaignLootForPlayer(campaignName: string): void {
+    this.campaignLootService.reset(campaignName);
+    this.refreshCampaignLootForPlayer(campaignName);
+  }
+
+  private refreshCampaignLootForPlayer(campaignName: string): void {
+    this.campaignLootService
+      .loadTreasury(campaignName)
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe({ error: () => {} });
+    this.campaignLootService
+      .loadContainers(campaignName)
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe({ error: () => {} });
+  }
+
+  onPlayerDepositTreasury(event: PlayerDepositEvent): void {
+    const char = this.charState.activeCharacter();
+    if (!char?.active_campaign || !char.char_id) return;
+    const camp = char.active_campaign;
+    const charId = char.char_id;
+    const key = 'deposit';
+    if (this.partyLootBusyKey() === key) return;
+    this.partyLootBusyKey.set(key);
+    this.campaignLootService
+      .depositTreasury(camp, {
+        char_id: charId,
+        currency: event.currency,
+        hero_equipment_index: event.hero_equipment_index,
+        hero_weapon_index: event.hero_weapon_index,
+        reason: event.reason,
+      })
+      .pipe(
+        finalize(() => {
+          if (this.partyLootBusyKey() === key) this.partyLootBusyKey.set(null);
+        }),
+        takeUntilDestroyed(this.destroyRef)
+      )
+      .subscribe({
+        next: () => {
+          const active = this.charState.activeCharacter();
+          if (active?.active_campaign === camp && active.char_id === charId) {
+            this.partyLootSaveSuccessSeq.update((n) => n + 1);
+            this.rollToast.showMessage('🏦 DEPOSITED', 'Transferred loot to Shared Party Treasury.');
+          }
+          this.charState.loadCharacters().pipe(takeUntilDestroyed(this.destroyRef)).subscribe();
+        },
+        error: (err) => {
+          const active = this.charState.activeCharacter();
+          if (active?.active_campaign !== camp || active.char_id !== charId) return;
+          this.rollToast.showMessage(
+            '⚠️ DEPOSIT FAILED',
+            err?.error?.detail || 'Could not deposit into Party Treasury.'
+          );
+        },
+      });
+  }
+
+  onPlayerWithdrawTreasury(event: PlayerWithdrawEvent): void {
+    const char = this.charState.activeCharacter();
+    if (!char?.active_campaign || !char.char_id) return;
+    const camp = char.active_campaign;
+    const charId = char.char_id;
+    const key = 'withdraw';
+    if (this.partyLootBusyKey() === key) return;
+    this.partyLootBusyKey.set(key);
+    this.campaignLootService
+      .withdrawTreasury(camp, {
+        char_id: charId,
+        currency: event.currency,
+        reason: event.reason,
+      })
+      .pipe(
+        finalize(() => {
+          if (this.partyLootBusyKey() === key) this.partyLootBusyKey.set(null);
+        }),
+        takeUntilDestroyed(this.destroyRef)
+      )
+      .subscribe({
+        next: () => {
+          const active = this.charState.activeCharacter();
+          if (active?.active_campaign === camp && active.char_id === charId) {
+            this.partyLootSaveSuccessSeq.update((n) => n + 1);
+            this.rollToast.showMessage('💰 WITHDRAWN', 'Withdrew coins from Shared Party Treasury.');
+          }
+          this.charState.loadCharacters().pipe(takeUntilDestroyed(this.destroyRef)).subscribe();
+        },
+        error: (err) => {
+          const active = this.charState.activeCharacter();
+          if (active?.active_campaign !== camp || active.char_id !== charId) return;
+          this.rollToast.showMessage(
+            '⚠️ WITHDRAW FAILED',
+            err?.error?.detail || 'Could not withdraw coins from Party Treasury.'
+          );
+        },
+      });
+  }
+
+  onPlayerClaimTreasuryItem(item: LootStashItem): void {
+    const char = this.charState.activeCharacter();
+    if (!char?.active_campaign || !char.char_id) return;
+    const camp = char.active_campaign;
+    const charId = char.char_id;
+    const key = `treasury-claim:${item.item_id}`;
+    if (this.partyLootBusyKey() === key) return;
+    this.partyLootBusyKey.set(key);
+    this.recentLocalClaim = { charId, at: Date.now() };
+    this.campaignLootService
+      .claimTreasuryItem(camp, item.item_id, charId)
+      .pipe(
+        finalize(() => {
+          if (this.partyLootBusyKey() === key) this.partyLootBusyKey.set(null);
+        }),
+        takeUntilDestroyed(this.destroyRef)
+      )
+      .subscribe({
+        next: () => {
+          const active = this.charState.activeCharacter();
+          if (active?.active_campaign === camp && active.char_id === charId) {
+            this.recentLocalClaim = { charId, at: Date.now() };
+            this.rollToast.showMessage('🎁 CLAIMED', `Claimed "${item.name}" from Party Treasury.`);
+          }
+          this.charState.loadCharacters().pipe(takeUntilDestroyed(this.destroyRef)).subscribe();
+        },
+        error: (err) => {
+          const active = this.charState.activeCharacter();
+          if (active?.active_campaign !== camp || active.char_id !== charId) return;
+          this.recentLocalClaim = null;
+          if (err?.status === 409) {
+            this.campaignLootService
+              .loadTreasury(camp)
+              .pipe(takeUntilDestroyed(this.destroyRef))
+              .subscribe({ error: () => {} });
+          }
+          this.rollToast.showMessage(
+            '⚠️ CLAIM FAILED',
+            err?.error?.detail || 'Item could not be claimed.'
+          );
+        },
+      });
+  }
+
+  onPlayerClaimContainerItem(event: {
+    container: LootContainer;
+    item: LootStashItem;
+    target: 'character' | 'treasury';
+  }): void {
+    const char = this.charState.activeCharacter();
+    if (!char?.active_campaign || !char.char_id) return;
+    const camp = char.active_campaign;
+    const charId = char.char_id;
+    const key = `item:${event.container.container_id}:${event.item.item_id}:${event.target}`;
+    if (this.partyLootBusyKey() === key) return;
+    this.partyLootBusyKey.set(key);
+    this.recentLocalClaim = { charId, at: Date.now() };
+    this.campaignLootService
+      .claimContainerItem(camp, event.container.container_id, {
+        item_id: event.item.item_id,
+        target: event.target,
+        char_id: charId,
+      })
+      .pipe(
+        finalize(() => {
+          if (this.partyLootBusyKey() === key) this.partyLootBusyKey.set(null);
+        }),
+        takeUntilDestroyed(this.destroyRef)
+      )
+      .subscribe({
+        next: () => {
+          const active = this.charState.activeCharacter();
+          if (active?.active_campaign === camp && active.char_id === charId) {
+            this.recentLocalClaim = { charId, at: Date.now() };
+            const dest = event.target === 'treasury' ? ' → Party Treasury' : '';
+            this.rollToast.showMessage(
+              '🎁 LOOT CLAIMED',
+              `Looted ${event.item.name} from ${event.container.name}${dest}.`
+            );
+          }
+          if (event.target === 'character') {
+            this.charState.loadCharacters().pipe(takeUntilDestroyed(this.destroyRef)).subscribe();
+          }
+        },
+        error: (err) => {
+          const active = this.charState.activeCharacter();
+          if (active?.active_campaign !== camp || active.char_id !== charId) return;
+          this.recentLocalClaim = null;
+          if (err?.status === 409) {
+            this.campaignLootService
+              .loadContainers(camp)
+              .pipe(takeUntilDestroyed(this.destroyRef))
+              .subscribe({ error: () => {} });
+          }
+          this.rollToast.showMessage(
+            '⚠️ LOOT FAILED',
+            err?.error?.detail || 'Item was already looted.'
+          );
+        },
+      });
+  }
+
+  onPlayerClaimContainerCoins(event: {
+    container: LootContainer;
+    target: 'character' | 'treasury';
+  }): void {
+    const char = this.charState.activeCharacter();
+    if (!char?.active_campaign || !char.char_id) return;
+    const camp = char.active_campaign;
+    const charId = char.char_id;
+    const key = `coins:${event.container.container_id}:${event.target}`;
+    if (this.partyLootBusyKey() === key) return;
+    this.partyLootBusyKey.set(key);
+    this.recentLocalClaim = { charId, at: Date.now() };
+    this.campaignLootService
+      .claimContainerCurrency(camp, event.container.container_id, {
+        target: event.target,
+        char_id: charId,
+        take_all: true,
+      })
+      .pipe(
+        finalize(() => {
+          if (this.partyLootBusyKey() === key) this.partyLootBusyKey.set(null);
+        }),
+        takeUntilDestroyed(this.destroyRef)
+      )
+      .subscribe({
+        next: () => {
+          const active = this.charState.activeCharacter();
+          if (active?.active_campaign === camp && active.char_id === charId) {
+            this.recentLocalClaim = { charId, at: Date.now() };
+            const dest = event.target === 'treasury' ? ' → Party Treasury' : '';
+            this.rollToast.showMessage(
+              '💰 COINS LOOTED',
+              `Looted coins from ${event.container.name}${dest}.`
+            );
+          }
+          if (event.target === 'character') {
+            this.charState.loadCharacters().pipe(takeUntilDestroyed(this.destroyRef)).subscribe();
+          }
+        },
+        error: (err) => {
+          const active = this.charState.activeCharacter();
+          if (active?.active_campaign !== camp || active.char_id !== charId) return;
+          this.recentLocalClaim = null;
+          if (err?.status === 409) {
+            this.campaignLootService
+              .loadContainers(camp)
+              .pipe(takeUntilDestroyed(this.destroyRef))
+              .subscribe({ error: () => {} });
+          }
+          this.rollToast.showMessage(
+            '⚠️ LOOT FAILED',
+            err?.error?.detail || 'Coins were already looted.'
+          );
+        },
+      });
+  }
 
   closePdfPreview() {
     if (this.pdfPreviewBlobUrl) {

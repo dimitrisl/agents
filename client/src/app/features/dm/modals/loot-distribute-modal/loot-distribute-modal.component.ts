@@ -17,6 +17,7 @@ import { HttpClient } from '@angular/common/http';
 import {
   ForgeBadgeComponent,
   ForgeButtonDirective,
+  ForgeIconComponent,
   ForgeInputDirective,
   ForgeModalComponent,
   ForgeSelectDirective,
@@ -37,6 +38,7 @@ import { campaignUrl } from '../../../../core/config/api-urls';
     FormsModule,
     ForgeBadgeComponent,
     ForgeButtonDirective,
+    ForgeIconComponent,
     ForgeInputDirective,
     ForgeModalComponent,
     ForgeSelectDirective,
@@ -61,7 +63,7 @@ export class LootDistributeModalComponent implements OnChanges {
 
   @Output() openChange = new EventEmitter<boolean>();
   @Output() closed = new EventEmitter<void>();
-  @Output() distributed = new EventEmitter<void>();
+  @Output() distributed = new EventEmitter<any>();
   @Output() requestOfficialItems = new EventEmitter<void>();
 
   readonly coinDefs: ReadonlyArray<{ key: LootCoinKey; label: string; colorClass: string }> = [
@@ -73,6 +75,7 @@ export class LootDistributeModalComponent implements OnChanges {
   ];
 
   selectedCharIds: Record<string, boolean> = {};
+  toTreasury = false;
   pp = 0;
   gp = 0;
   ep = 0;
@@ -91,6 +94,8 @@ export class LootDistributeModalComponent implements OnChanges {
   customItemDesc = '';
   customItemQuantity = 1;
   customItemQuantityInput = '1';
+  queuedItems: any[] = [];
+  queuedHomebrew: { id: string; name: string }[] = [];
   itemRecipientId = '';
   reason = 'Quest Reward';
   isDistributing = false;
@@ -172,7 +177,7 @@ export class LootDistributeModalComponent implements OnChanges {
     );
   }
 
-  get hasAnyItem(): boolean {
+  get hasCurrentItemInput(): boolean {
     return (
       !!this.customItemName.trim() ||
       !!this.selectedHomebrewId ||
@@ -180,11 +185,91 @@ export class LootDistributeModalComponent implements OnChanges {
     );
   }
 
+  get hasAnyItem(): boolean {
+    return (
+      this.hasCurrentItemInput ||
+      this.queuedItems.length > 0 ||
+      this.queuedHomebrew.length > 0
+    );
+  }
+
   get canDistribute(): boolean {
-    return !this.isDistributing && this.getSelectedIds().length > 0 && (this.hasPositiveCurrency || this.hasAnyItem);
+    const hasDestination = this.toTreasury || this.getSelectedIds().length > 0;
+    return !this.isDistributing && hasDestination && (this.hasPositiveCurrency || this.hasAnyItem);
+  }
+
+  queueCurrentItem(): void {
+    const built = this.buildCurrentItemEntry();
+    if (built) {
+      this.queuedItems = [...this.queuedItems, built];
+      this.customItemName = '';
+      this.customItemDesc = '';
+      this.customItemQuantity = 1;
+      this.customItemQuantityInput = '1';
+      this.selectedOfficialItemName = '';
+      this.officialItemQuantity = 1;
+      this.officialItemQuantityInput = '1';
+      return;
+    }
+    if (this.selectedHomebrewId) {
+      const hb = this.availableHomebrewItems.find((h) => h._id === this.selectedHomebrewId);
+      if (hb?._id) {
+        this.queuedHomebrew = [...this.queuedHomebrew, { id: hb._id, name: hb.name }];
+      }
+      this.selectedHomebrewId = '';
+    }
+  }
+
+  removeQueuedItem(idx: number): void {
+    this.queuedItems = this.queuedItems.filter((_, i) => i !== idx);
+  }
+
+  removeQueuedHomebrew(idx: number): void {
+    this.queuedHomebrew = this.queuedHomebrew.filter((_, i) => i !== idx);
+  }
+
+  private buildCurrentItemEntry(): any | null {
+    if (this.customItemName.trim()) {
+      const customEntry: any = {
+        name: this.customItemName.trim(),
+        description: this.customItemDesc.trim(),
+        type: 'item',
+      };
+      const qty = Math.max(1, Math.floor(Number(this.customItemQuantity) || 1));
+      if (qty > 1) {
+        customEntry.quantity = qty;
+      }
+      return customEntry;
+    }
+    const officialItem = this.selectedOfficialItem;
+    if (officialItem) {
+      // Intentionally omit `ac_bonus` so backend `stats_service.py` resolves base + magic bonus
+      // (e.g. Shield +1/+2/+3) and Athas suppression authoritatively from RulesRepository by name.
+      const offEntry: any = {
+        name: officialItem.name,
+        description: officialItem.description || '',
+        type: 'item',
+      };
+      const qty = Math.max(1, Math.floor(Number(this.officialItemQuantity) || 1));
+      if (qty > 1) {
+        offEntry.quantity = qty;
+      }
+      if (officialItem.weight !== undefined && officialItem.weight !== null) {
+        offEntry.weight = officialItem.weight;
+      }
+      if (officialItem.rarity) {
+        offEntry.rarity = officialItem.rarity;
+      }
+      if (officialItem.requires_attunement) {
+        offEntry.requires_attunement = true;
+      }
+      return offEntry;
+    }
+    return null;
   }
 
   get splitPreviewText(): string {
+    if (this.toTreasury) return '';
     const divisor = this.getSelectedIds().length;
     if (!this.splitCurrency || divisor <= 1 || !this.hasPositiveCurrency) return '';
 
@@ -367,9 +452,9 @@ export class LootDistributeModalComponent implements OnChanges {
   distribute(): void {
     if (this.isDistributing) return;
 
-    const characterIds = this.getSelectedIds();
-    if (characterIds.length === 0) {
-      this.rollToast.showMessage('⚠️ NO RECIPIENTS', 'Select at least one party member to receive loot.');
+    const characterIds = this.toTreasury ? [] : this.getSelectedIds();
+    if (!this.toTreasury && characterIds.length === 0) {
+      this.rollToast.showMessage('⚠️ NO RECIPIENTS', 'Select at least one party member or Shared Party Treasury.');
       return;
     }
 
@@ -382,12 +467,19 @@ export class LootDistributeModalComponent implements OnChanges {
     };
     const hasCurrency =
       currency.pp > 0 || currency.gp > 0 || currency.ep > 0 || currency.sp > 0 || currency.cp > 0;
-    const hasCustomItem = !!this.customItemName.trim();
-    const officialItem = this.selectedOfficialItem;
-    const hasOfficialItem = !!officialItem;
-    const hasHomebrew = !!this.selectedHomebrewId;
 
-    if (!hasCurrency && !hasCustomItem && !hasOfficialItem && !hasHomebrew) {
+    const items: any[] = [...this.queuedItems];
+    const currentItem = this.buildCurrentItemEntry();
+    if (currentItem) {
+      items.push(currentItem);
+    }
+
+    const homebrewIds: string[] = this.queuedHomebrew.map((h) => h.id);
+    if (this.selectedHomebrewId) {
+      homebrewIds.push(this.selectedHomebrewId);
+    }
+
+    if (!hasCurrency && items.length === 0 && homebrewIds.length === 0) {
       this.rollToast.showMessage('⚠️ NO LOOT', 'Specify currency or an item to award.');
       return;
     }
@@ -399,57 +491,29 @@ export class LootDistributeModalComponent implements OnChanges {
 
     const payload: any = {
       character_ids: characterIds,
-      split_currency: this.splitCurrency,
+      split_currency: this.toTreasury ? false : this.splitCurrency,
       reason: this.reason.trim() || 'Loot Award',
     };
+
+    if (this.toTreasury) {
+      payload.to_treasury = true;
+    }
 
     if (hasCurrency) {
       payload.currency = currency;
     }
 
-    const items: any[] = [];
-    if (hasCustomItem) {
-      const customEntry: any = {
-        name: this.customItemName.trim(),
-        description: this.customItemDesc.trim(),
-        type: 'item',
-      };
-      const qty = Math.max(1, Math.floor(Number(this.customItemQuantity) || 1));
-      if (qty > 1) {
-        customEntry.quantity = qty;
-      }
-      items.push(customEntry);
-    }
-    if (officialItem) {
-      // Intentionally omit `ac_bonus` so backend `stats_service.py` resolves base + magic bonus
-      // (e.g. Shield +1/+2/+3) and Athas suppression authoritatively from RulesRepository by name.
-      const offEntry: any = {
-        name: officialItem.name,
-        description: officialItem.description || '',
-        type: 'item',
-      };
-      const qty = Math.max(1, Math.floor(Number(this.officialItemQuantity) || 1));
-      if (qty > 1) {
-        offEntry.quantity = qty;
-      }
-      if (officialItem.weight !== undefined && officialItem.weight !== null) {
-        offEntry.weight = officialItem.weight;
-      }
-      if (officialItem.requires_attunement) {
-        offEntry.requires_attunement = true;
-      }
-      items.push(offEntry);
-    }
     if (items.length > 0) {
       payload.items = items;
     }
 
-    if (hasHomebrew) {
-      payload.homebrew_item_ids = [this.selectedHomebrewId];
+    if (homebrewIds.length > 0) {
+      payload.homebrew_item_ids = homebrewIds;
     }
 
     if (
-      (hasCustomItem || hasOfficialItem || hasHomebrew) &&
+      !this.toTreasury &&
+      (items.length > 0 || homebrewIds.length > 0) &&
       characterIds.length > 1 &&
       this.itemRecipientId &&
       characterIds.includes(this.itemRecipientId)
@@ -469,7 +533,7 @@ export class LootDistributeModalComponent implements OnChanges {
           }
           this.rollToast.showMessage('💰 LOOT DISTRIBUTED', res.message || 'Loot awarded successfully!');
           if (this.campaignName === submittedCampaign) {
-            this.distributed.emit();
+            this.distributed.emit(res);
           }
           if (this.openSession === session && !this.didCloseForCurrentOpen) {
             this.closeModal();
@@ -511,6 +575,7 @@ export class LootDistributeModalComponent implements OnChanges {
 
   private resetForm(): void {
     this.selectedCharIds = {};
+    this.toTreasury = false;
     this.splitCurrency = false;
     this.pp = 0;
     this.gp = 0;
@@ -527,6 +592,8 @@ export class LootDistributeModalComponent implements OnChanges {
     this.officialItemSearch = '';
     this.officialItemQuantity = 1;
     this.officialItemQuantityInput = '1';
+    this.queuedItems = [];
+    this.queuedHomebrew = [];
     this.itemRecipientId = '';
     this.reason = 'Quest Reward';
   }

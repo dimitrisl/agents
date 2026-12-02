@@ -284,10 +284,14 @@
             [partyMembers]="partyMembers"
             [quickAddResults]="quickAddResults"
             [isSearching]="isSearchingBestiary"
+            [presetCount]="campaignLootService.presets().length"
+            [lootContainers]="campaignLootService.containers()"
             [(newCombatantName)]="newCombatantName"
             [(newCombatantInit)]="newCombatantInit"
             [(newCombatantHp)]="newCombatantHp"
             [(newCombatantAc)]="newCombatantAc"
+            (openPresets)="openEncounterPresetsModal()"
+            (openCombatantLoot)="openCombatantLootPanel($event)"
             (searchBestiary)="onQuickAddSearch($event)"
             (addMonster)="addMonsterToInitiative($event)"
             (importParty)="importPartyToInitiative()"
@@ -369,6 +373,31 @@
             [(campaignNotes)]="campaignNotes"
             (saveNotes)="saveCampaignNotes()"
           ></app-notes-panel>
+
+          @if (dmMode === 'live' && activeTab === 'loot') {
+            <app-dm-loot-vault-panel
+              class="block min-w-0"
+              role="tabpanel"
+              aria-labelledby="dm-tabs-live-tab-loot"
+              [campaignName]="campaignName"
+              [treasury]="campaignLootService.treasury()"
+              [containers]="campaignLootService.containers()"
+              [partyMembers]="partyMembers"
+              [loading]="campaignLootService.treasuryLoading() || campaignLootService.containersLoading()"
+              [busyKey]="lootVaultBusyKey"
+              [prefillCombatant]="prefillLootCombatant"
+              [saveSuccessSeq]="lootVaultSaveSuccessSeq"
+              (prefillConsumed)="prefillLootCombatant = null"
+              (openDistributeLoot)="openLootModal()"
+              (toggleWithdrawPolicy)="onToggleTreasuryWithdrawPolicy($event)"
+              (depositToTreasury)="onDmDepositTreasury($event)"
+              (assignTreasuryItem)="onDmAssignTreasuryItem($event)"
+              (deleteTreasuryItem)="onDmDeleteTreasuryItem($event)"
+              (createContainer)="onDmCreateContainer($event)"
+              (updateContainer)="onDmUpdateContainer($event)"
+              (deleteContainer)="onDmDeleteContainer($event)"
+            ></app-dm-loot-vault-panel>
+          }
 
           @if (dmMode === 'live' && activeTab === 'scenes') {
             <app-story-scenes-panel
@@ -562,7 +591,7 @@
     [loadingOfficialItems]="loadingOfficialLootItems"
     (openChange)="showLootModal = $event"
     (closed)="showLootModal = false"
-    (distributed)="loadParty()"
+    (distributed)="onLootDistributed($event)"
     (requestOfficialItems)="loadOfficialLootItems()"
   ></app-loot-distribute-modal>
 
@@ -590,4 +619,21 @@
     (dismissPopup)="dismissStoryPopup($event)"
     (openPrepEditor)="openStoryPrepFromCaster()"
   ></app-scene-caster-modal>
+
+  <app-encounter-presets-modal
+    [open]="showEncounterPresetsModal"
+    [presets]="campaignLootService.presets()"
+    [loading]="campaignLootService.presetsLoading()"
+    [saving]="savingEncounterPreset"
+    [saveSuccessSeq]="presetSaveSuccessSeq"
+    [loadingPresetId]="loadingPresetId"
+    [currentCombatants]="combatants"
+    [bestiaryResults]="presetBestiaryResults"
+    [searchingBestiary]="searchingPresetBestiary"
+    (closed)="showEncounterPresetsModal = false"
+    (savePreset)="onSaveEncounterPreset($event)"
+    (deletePreset)="onDeleteEncounterPreset($event)"
+    (loadPreset)="onLoadEncounterPreset($event)"
+    (searchBestiary)="onSearchPresetBestiary($event)"
+  ></app-encounter-presets-modal>
 </forge-page>

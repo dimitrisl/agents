@@ -48,6 +48,16 @@ import {
   CompanionRollRequest,
 } from '../companion-panel/companion-panel.component';
 import {
+  PartyLootPanelComponent,
+  PlayerDepositEvent,
+  PlayerWithdrawEvent,
+} from '../party-loot-panel/party-loot-panel.component';
+import type {
+  LootContainer,
+  LootStashItem,
+  PartyTreasury,
+} from '../../../../core/models/campaign-loot.model';
+import {
   calculateWeaponBreakdown,
   extractMagicBonus,
   getBracersOfArcheryBonus,
@@ -108,6 +118,7 @@ const EMPTY_PROFILE: CombatProfile = {
     ForgeSelectDirective,
     CombatDicePanelComponent,
     CompanionPanelComponent,
+    PartyLootPanelComponent,
   ],
   templateUrl: './combat-panel.component.html',
   changeDetection: ChangeDetectionStrategy.OnPush,
@@ -126,6 +137,24 @@ export class CombatPanelComponent implements OnInit, OnChanges, OnDestroy {
   @Input() exportingPdfKey: string | null = null;
   @Input() wildShapeBeasts: BeastPreset[] = [];
   @Input() bestiaryCreatures: BeastPreset[] = [];
+  @Input() partyTreasury: PartyTreasury | null = null;
+  @Input() lootContainers: LootContainer[] = [];
+  @Input() partyLootLoading = false;
+  @Input() partyLootBusyKey: string | null = null;
+  @Input() partyLootSaveSuccessSeq = 0;
+
+  @Output() depositToTreasury = new EventEmitter<PlayerDepositEvent>();
+  @Output() withdrawFromTreasury = new EventEmitter<PlayerWithdrawEvent>();
+  @Output() claimTreasuryItem = new EventEmitter<LootStashItem>();
+  @Output() claimContainerItem = new EventEmitter<{
+    container: LootContainer;
+    item: LootStashItem;
+    target: 'character' | 'treasury';
+  }>();
+  @Output() claimContainerCoins = new EventEmitter<{
+    container: LootContainer;
+    target: 'character' | 'treasury';
+  }>();
 
   @Output() addWeapon = new EventEmitter<void>();
   @Output() deleteWeapon = new EventEmitter<number>();

@@ -9,6 +9,17 @@
       </div>
 
       <div class="flex shrink-0 flex-wrap gap-2">
+        <button
+          forgeButton
+          variant="secondary"
+          tone="accent"
+          size="sm"
+          type="button"
+          (click)="openPresets.emit()"
+          data-testid="open-encounter-presets-btn"
+        >
+          📚 Presets{{ presetCount > 0 ? ' (' + presetCount + ')' : '' }}
+        </button>
         <button forgeButton variant="secondary" size="sm" type="button" (click)="importParty.emit()">
           👥 Import Party
         </button>
@@ -494,6 +505,20 @@
                     >
                       📜 Statblock
                     </button>
+                    @if (!combatant.is_player) {
+                      <button
+                        forgeButton
+                        variant="secondary"
+                        size="sm"
+                        type="button"
+                        [tone]="hasLinkedLoot(combatant) ? 'accent' : undefined"
+                        [attr.aria-label]="'Manage corpse loot for ' + combatant.name"
+                        (click)="openCombatantLoot.emit(combatant)"
+                        [attr.data-testid]="'combatant-loot-btn-' + combatant.id"
+                      >
+                        🎁 Loot
+                      </button>
+                    }
                     <button
                       forgeButton
                       variant="danger"

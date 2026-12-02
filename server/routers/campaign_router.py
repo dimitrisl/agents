@@ -202,7 +202,8 @@ class CurrencyDistributionSchema(BaseModel):
 
 
 class LootDistributionRequest(BaseModel):
-    character_ids: List[str]
+    character_ids: List[str] = Field(default_factory=list)
+    to_treasury: bool = False
     currency: Optional[CurrencyDistributionSchema] = None
     items: Optional[List[Dict[str, Any]]] = None
     homebrew_item_ids: Optional[List[str]] = None
@@ -3184,7 +3185,7 @@ async def distribute_loot(
         raise HTTPException(status_code=404, detail="Campaign not found")
 
     unique_char_ids = list(dict.fromkeys(cid for cid in (payload.character_ids or []) if cid))
-    if not unique_char_ids:
+    if not payload.to_treasury and not unique_char_ids:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail="At least one character must be selected to receive loot.",
@@ -3272,6 +3273,92 @@ async def distribute_loot(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail=f"Invalid loot item schema: {e.errors()}",
         ) from e
+
+    if payload.to_treasury:
+        from backend.services.campaign_loot_service import (
+            LootServiceError,
+            broadcast_treasury_update,
+            deposit_to_treasury,
+        )
+
+        stash_items: List[Dict[str, Any]] = []
+        for kind, model_data, raw_item in classified_items:
+            if kind not in ("weapon", "equipment"):
+                raise HTTPException(
+                    status_code=status.HTTP_400_BAD_REQUEST,
+                    detail="Only weapons and equipment items can be deposited into the Shared Party Treasury.",
+                )
+            if kind == "weapon":
+                stash_items.append(
+                    {
+                        "name": model_data.get("name", "Weapon"),
+                        "item_type": "weapon",
+                        "quantity": max(1, int(raw_item.get("quantity") or 1)),
+                        "description": raw_item.get("description") or "",
+                        "weight": model_data.get("weight")
+                        if isinstance(model_data.get("weight"), (int, float))
+                        else None,
+                        "rarity": raw_item.get("rarity"),
+                        "data": model_data,
+                    }
+                )
+            elif kind == "equipment":
+                stash_items.append(
+                    {
+                        "name": model_data.get("name", "Item"),
+                        "item_type": "homebrew" if raw_item.get("_id") else "equipment",
+                        "quantity": max(1, int(model_data.get("quantity") or 1)),
+                        "description": model_data.get("description") or "",
+                        "weight": model_data.get("weight")
+                        if isinstance(model_data.get("weight"), (int, float))
+                        else None,
+                        "rarity": raw_item.get("rarity") or model_data.get("rarity"),
+                        "data": model_data,
+                    }
+                )
+
+        try:
+            treasury = await deposit_to_treasury(
+                db,
+                name,
+                currency=raw_currency,
+                items=stash_items,
+                actor=current_user.get("username") or "DM",
+                action="dm_grant",
+                reason=payload.reason or "Loot Award",
+            )
+        except LootServiceError as exc:
+            raise HTTPException(status_code=exc.status_code, detail=exc.detail) from exc
+        await broadcast_treasury_update(name, treasury)
+
+        item_names = [it.get("name", "Unknown Item") for it in awarded_items]
+        from server.routers.websocket_router import manager
+
+        await manager.broadcast(
+            name,
+            {
+                "type": "loot_distributed",
+                "payload": {
+                    "to_treasury": True,
+                    "character_ids": [],
+                    "character_names": ["Shared Party Treasury"],
+                    "currency": raw_currency,
+                    "items": item_names,
+                    "per_character": {},
+                    "reason": payload.reason,
+                },
+            },
+        )
+        return {
+            "success": True,
+            "message": "Loot added to Shared Party Treasury.",
+            "to_treasury": True,
+            "recipients": ["Shared Party Treasury"],
+            "currency_awarded": raw_currency,
+            "items_awarded": item_names,
+            "per_character": {},
+            "treasury": treasury,
+        }
 
     # Resolve valid campaign characters first so currency split uses valid recipients
     valid_chars: List[dict] = []

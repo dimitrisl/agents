@@ -349,4 +349,30 @@ describe('LootDistributeModalComponent', () => {
     expect('ac_bonus' in req.request.body.items[0]).toBe(false);
     req.flush({ success: true, message: 'ok' });
   });
+
+  it('supports Shared Party Treasury destination and multi-item batch queue (#276)', () => {
+    component.selectedCharIds = { char_1: true, char_2: true };
+    component.splitCurrency = true;
+    component.toTreasury = true;
+    component.gp = 150;
+    expect(component.splitPreviewText).toBe('');
+    component.customItemName = 'Silver Key';
+    component.queueCurrentItem();
+    component.customItemName = 'Healing Potion';
+    component.customItemQuantity = 3;
+    expect(component.queuedItems.length).toBe(1);
+    expect(component.canDistribute).toBe(true);
+
+    component.distribute();
+    const req = http.expectOne((r) => r.url.endsWith('/campaigns/Phandelver/loot/distribute'));
+    expect(req.request.body.to_treasury).toBe(true);
+    expect(req.request.body.character_ids).toEqual([]);
+    expect(req.request.body.currency.gp).toBe(150);
+    expect(req.request.body.items.map((i: any) => i.name)).toEqual([
+      'Silver Key',
+      'Healing Potion',
+    ]);
+    expect(req.request.body.items[1].quantity).toBe(3);
+    req.flush({ success: true, message: 'ok' });
+  });
 });

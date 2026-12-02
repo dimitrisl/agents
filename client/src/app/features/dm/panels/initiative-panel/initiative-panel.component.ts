@@ -25,6 +25,7 @@ import type {
   InitiativeCombatant,
 } from '../../../../core/models/initiative.model';
 import type { BestiaryMonster } from '../../../../core/models/bestiary.model';
+import type { LootContainer } from '../../../../core/models/campaign-loot.model';
 import type { PartyMember } from '../../../../core/models/party.model';
 import { BrokenPortraitTracker } from '../../../../core/utils/portrait';
 
@@ -79,7 +80,11 @@ export class InitiativePanelComponent implements OnDestroy {
   // Quick-Add Inputs & Outputs
   @Input() quickAddResults: BestiaryMonster[] = [];
   @Input() isSearching = false;
+  @Input() presetCount = 0;
+  @Input() lootContainers: LootContainer[] = [];
 
+  @Output() openPresets = new EventEmitter<void>();
+  @Output() openCombatantLoot = new EventEmitter<InitiativeCombatant>();
   @Output() searchBestiary = new EventEmitter<{
     query: string;
     includeOfficial: boolean;
@@ -227,6 +232,11 @@ export class InitiativePanelComponent implements OnDestroy {
 
   get currentTurnName(): string {
     return this.combatants.find((c) => c.id === this.activeCombatantId)?.name || '—';
+  }
+
+  hasLinkedLoot(combatant: InitiativeCombatant): boolean {
+    if (combatant.is_player) return false;
+    return (this.lootContainers || []).some((c) => c.combatant_id === combatant.id);
   }
 
   trackCombatant(_index: number, combatant: InitiativeCombatant): string {
