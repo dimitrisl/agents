@@ -259,6 +259,20 @@
             <div class="flex min-h-20 items-center justify-center">
               <forge-spinner size="sm" tone="accent" label="Loading official D&D items" />
             </div>
+          } @else if (officialItems.length === 0) {
+            <div class="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-tile px-3 py-2 text-label text-muted">
+              <span>Official SRD item catalog is currently unavailable.</span>
+              <button
+                forgeButton
+                variant="secondary"
+                size="sm"
+                type="button"
+                (click)="requestOfficialItems.emit()"
+                data-testid="loot-official-retry-btn"
+              >
+                ↻ Retry
+              </button>
+            </div>
           } @else {
             <div class="grid grid-cols-1 gap-2 sm:grid-cols-[minmax(0,1fr)_96px]">
               <div class="min-w-0">

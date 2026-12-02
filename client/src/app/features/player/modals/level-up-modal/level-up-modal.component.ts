@@ -257,6 +257,23 @@ export class LevelUpModalComponent implements OnChanges {
     return this.selectedClassOption?.class_name || this.rawLevelUpClass;
   }
 
+  /** Spell list label for Spell Swap (Eldritch Knight & Arcane Trickster draw from the Wizard list). */
+  get spellSwapClassLabel(): string {
+    const cls = (this.levelUpClass || '').toLowerCase();
+    const sub = (
+      this.userChoices?.['subclass'] ||
+      this.characterClasses.find((c) => c.class_name.toLowerCase() === cls)?.subclass ||
+      ''
+    ).toLowerCase();
+    if (
+      (cls === 'fighter' && sub.includes('eldritch knight')) ||
+      (cls === 'rogue' && sub.includes('arcane trickster'))
+    ) {
+      return 'Wizard';
+    }
+    return this.levelUpClass;
+  }
+
   get targetClassLevel() {
     const cls = this.characterClasses.find(
       (c) => (c.class_name || '').toLowerCase() === this.levelUpClass.toLowerCase()

@@ -1394,8 +1394,9 @@
                     dense
                     type="number"
                     class="w-20 text-center"
+                    #mobSaveInput
                     [ngModel]="itemSaveBonus(item) || null"
-                    (ngModelChange)="onItemSaveChange(item, $event)"
+                    (ngModelChange)="onItemSaveChange(item, $event, mobSaveInput)"
                   />
                 </label>
                 <label class="flex items-center justify-between gap-2 text-micro font-semibold uppercase text-muted">
@@ -3001,8 +3002,9 @@
                             placeholder="0"
                             title="Saving throw bonus while equipped (e.g. 1 for Cloak of Protection)"
                             [attr.aria-label]="'Saving throw bonus of ' + row.item.name"
+                            #deskSaveInput
                             [ngModel]="itemSaveBonus(row.item) || null"
-                            (ngModelChange)="onItemSaveChange(row.item, $event)"
+                            (ngModelChange)="onItemSaveChange(row.item, $event, deskSaveInput)"
                           />
                         </label>
                         <label class="flex shrink-0 items-center gap-1.5 text-micro font-semibold uppercase text-muted">

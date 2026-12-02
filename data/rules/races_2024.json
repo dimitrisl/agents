@@ -325,21 +325,21 @@
         "lineage_spells": {
             "abyssal": {
                 "by_level": {
-                    "1": ["Poison Spray"],
+                    "1": ["Poison Spray", "Thaumaturgy"],
                     "3": ["Ray of Sickness"],
                     "5": ["Hold Person"]
                 }
             },
             "chthonic": {
                 "by_level": {
-                    "1": ["Chill Touch"],
+                    "1": ["Chill Touch", "Thaumaturgy"],
                     "3": ["False Life"],
                     "5": ["Ray of Enfeeblement"]
                 }
             },
             "infernal": {
                 "by_level": {
-                    "1": ["Fire Bolt"],
+                    "1": ["Fire Bolt", "Thaumaturgy"],
                     "3": ["Hellish Rebuke"],
                     "5": ["Darkness"]
                 }

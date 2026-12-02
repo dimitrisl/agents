@@ -1300,7 +1300,7 @@ class CampaignAssetSchema(BaseModel):
 
 
 def _validate_story_image_url(value: Optional[str]) -> str:
-    from backend.services.story_scene_service import sanitize_story_image_url
+    from backend.utils.url_safety import sanitize_story_image_url
 
     return sanitize_story_image_url(value)
 
