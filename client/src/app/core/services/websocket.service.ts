@@ -1,5 +1,12 @@
 import { Injectable, inject, signal } from '@angular/core';
-import { VTTState, VTTToken, VTTGrid } from '../models/vtt.model';
+import {
+  VTTAnnotationPoint,
+  VTTAoeTemplate,
+  VTTGrid,
+  VTTState,
+  VTTToken,
+  VTTVibePreset,
+} from '../models/vtt.model';
 import { Subject } from 'rxjs';
 import { environment } from '../../../environments/environment';
 import { AuthService } from './auth.service';
@@ -54,6 +61,7 @@ export class WebSocketService {
 
   public messages$ = new Subject<WsMessage>();
   public vttState = signal<VTTState | null>(null);
+  public activeVibePreset = signal<VTTVibePreset | null>(null);
   public readonly connectionStatus = signal<WsConnectionStatus>('disconnected');
 
   /**
@@ -141,7 +149,13 @@ export class WebSocketService {
         if (data.type === 'pong') return; // Heartbeat only, nothing to show.
 
         if (data.type === 'vtt_sync' && data.payload) {
-          this.vttState.set(data.payload as VTTState);
+          const state = data.payload as VTTState;
+          this.vttState.set(state);
+          this.activeVibePreset.set(state.vibe_preset ?? null);
+        } else if (data.type === 'vibe_shift') {
+          const preset = (data.payload?.preset as VTTVibePreset) ?? null;
+          this.activeVibePreset.set(preset);
+          this.vttState.update((s) => (s ? { ...s, vibe_preset: preset } : s));
         }
 
         this.messages$.next(data);
@@ -200,6 +214,7 @@ export class WebSocketService {
     this.currentCampaignId = null;
     this.currentIdentity = null;
     this.vttState.set(null);
+    this.activeVibePreset.set(null);
     this.connectionStatus.set('disconnected');
   }
 
@@ -347,5 +362,42 @@ export class WebSocketService {
 
   public sendVttFogHideAll(): boolean {
     return this.sendMessage({ type: 'vtt_fog_hide_all', payload: {} });
+  }
+
+  // --- VTT Tactical Upgrades (#265) ---
+  public sendVttAoeAdd(template: Partial<VTTAoeTemplate>): boolean {
+    return this.sendMessage({ type: 'vtt_aoe_add', payload: template });
+  }
+
+  public sendVttAoeRemove(id: string): boolean {
+    return this.sendMessage({ type: 'vtt_aoe_remove', payload: { id } });
+  }
+
+  public sendVttAoeClear(): boolean {
+    return this.sendMessage({ type: 'vtt_aoe_clear', payload: {} });
+  }
+
+  public sendVttAnnotationAdd(annotation: {
+    points: VTTAnnotationPoint[];
+    color: string;
+    stroke_width?: number;
+  }): boolean {
+    return this.sendMessage({ type: 'vtt_annotation_add', payload: annotation });
+  }
+
+  public sendVttAnnotationUndo(): boolean {
+    return this.sendMessage({ type: 'vtt_annotation_undo', payload: {} });
+  }
+
+  public sendVttAnnotationClear(): boolean {
+    return this.sendMessage({ type: 'vtt_annotation_clear', payload: {} });
+  }
+
+  public sendVttPing(x: number, y: number, color = '#f59e0b'): boolean {
+    return this.sendMessage({ type: 'vtt_ping', payload: { x, y, color } });
+  }
+
+  public sendVibeShift(preset: VTTVibePreset | null): boolean {
+    return this.sendMessage({ type: 'vibe_shift', payload: { preset } });
   }
 }

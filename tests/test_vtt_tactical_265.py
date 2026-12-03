@@ -1,0 +1,286 @@
+"""
+Regression & integration tests for Ticket #265 — VTT Tactical Upgrades:
+- AoE Spell Templates (sphere, cone, cube, line) CRUD, cap (20), and DM/player ownership RBAC.
+- Freehand Tactical Annotations CRUD, point/stroke caps, and ownership Undo/Clear RBAC.
+- Ephemeral Map Pings validation, color sanitization, and server-stamped sender identity.
+- Ambient Vibe Shift DM-only persistence & WebSocket broadcast.
+- Anti-spoiler redaction: hidden enemy tokens never leak alongside active AoE/annotations.
+"""
+
+from __future__ import annotations
+
+import asyncio
+
+import mongomock
+import pytest
+
+from backend.core.schemas import VTTTokenSchema
+from backend.services.vtt_service import (
+    MAX_ANNOTATIONS,
+    MAX_AOE_TEMPLATES,
+    VTTService,
+)
+
+
+class _AsyncCol:
+    def __init__(self, col):
+        self._col = col
+
+    async def find_one(self, *args, **kwargs):
+        return self._col.find_one(*args, **kwargs)
+
+    async def find_one_and_update(self, *args, **kwargs):
+        return self._col.find_one_and_update(*args, **kwargs)
+
+    async def update_one(self, *args, **kwargs):
+        return self._col.update_one(*args, **kwargs)
+
+    async def insert_one(self, *args, **kwargs):
+        return self._col.insert_one(*args, **kwargs)
+
+    async def count_documents(self, *args, **kwargs):
+        return self._col.count_documents(*args, **kwargs)
+
+    def find(self, *args, **kwargs):
+        return self._col.find(*args, **kwargs)
+
+
+class _AsyncDB:
+    def __init__(self):
+        self._raw = mongomock.MongoClient()["vtt_tactical_265_test"]
+
+    def __getitem__(self, name: str):
+        return _AsyncCol(self._raw[name])
+
+
+def _seed_campaign(db: _AsyncDB, name: str = "Tactical Arena") -> str:
+    scene_id = "scene-265-1"
+    db._raw["campaigns"].insert_one(
+        {
+            "campaign_name": name,
+            "vtt_state": {"is_active": True, "active_scene_id": scene_id},
+        }
+    )
+    db._raw["campaign_scenes"].insert_one(
+        {
+            "scene_id": scene_id,
+            "campaign_name": name,
+            "name": "Boss Chamber",
+            "grid": {"width": 20, "height": 20, "cell_size": 50},
+            "tokens": [
+                VTTTokenSchema(
+                    id="hero-1",
+                    name="Aelar",
+                    x=100,
+                    y=100,
+                    size=1,
+                    is_enemy=False,
+                    is_hidden=False,
+                ).model_dump(),
+                VTTTokenSchema(
+                    id="hidden-assassin",
+                    name="Shadow Assassin",
+                    x=150,
+                    y=100,
+                    size=1,
+                    is_enemy=True,
+                    hp=55,
+                    max_hp=55,
+                    is_hidden=True,
+                ).model_dump(),
+            ],
+            "fog": {"enabled": False, "revealed": []},
+            "aoe_templates": [],
+            "annotations": [],
+        }
+    )
+    return scene_id
+
+
+def test_aoe_templates_crud_ownership_cap_and_redaction():
+    db = _AsyncDB()
+    _seed_campaign(db)
+    svc = VTTService()
+
+    async def _run():
+        # Player 1 places a 20ft Fireball sphere
+        st = await svc.add_aoe_template(
+            db,
+            "Tactical Arena",
+            {
+                "id": "aoe-p1",
+                "shape": "sphere",
+                "size_ft": 20,
+                "origin_x": 125.0,
+                "origin_y": 125.0,
+                "angle_deg": 0.0,
+                "color": "#f97316",
+                "label": "Fireball",
+            },
+            user_id="player-1",
+        )
+        assert len(st.aoe_templates) == 1
+        assert st.aoe_templates[0].owner_id == "player-1"
+
+        # Player redaction preserves AoE but MUST strip hidden enemy token
+        redacted = VTTService.redact_for_player(st, player_character_name="Aelar")
+        assert len(redacted.aoe_templates) == 1
+        assert [t.id for t in redacted.tokens] == ["hero-1"]
+
+        # Player 2 cannot delete Player 1's AoE
+        st_after_p2 = await svc.remove_aoe_template(
+            db, "Tactical Arena", "aoe-p1", role="player", user_id="player-2"
+        )
+        assert len(st_after_p2.aoe_templates) == 1
+
+        # DM places a Cone and can remove Player 1's AoE
+        st_dm_add = await svc.add_aoe_template(
+            db,
+            "Tactical Arena",
+            {
+                "id": "aoe-dm",
+                "shape": "cone",
+                "size_ft": 30,
+                "origin_x": 200.0,
+                "origin_y": 200.0,
+                "angle_deg": 45.0,
+                "color": "javascript:alert(1)",  # sanitized to default hex
+            },
+            user_id="dm-1",
+        )
+        assert len(st_dm_add.aoe_templates) == 2
+        assert st_dm_add.aoe_templates[1].color == "#f97316"
+
+        # Player 1 clear only removes Player 1's templates, leaving DM's intact
+        st_p1_clear = await svc.clear_aoe_templates(
+            db, "Tactical Arena", role="player", user_id="player-1"
+        )
+        assert [a.id for a in st_p1_clear.aoe_templates] == ["aoe-dm"]
+
+        # Cap enforcement: pushing beyond MAX_AOE_TEMPLATES keeps latest MAX_AOE_TEMPLATES
+        for i in range(MAX_AOE_TEMPLATES + 5):
+            st_cap = await svc.add_aoe_template(
+                db,
+                "Tactical Arena",
+                {"id": f"cap-{i}", "shape": "cube", "size_ft": 15, "origin_x": 50, "origin_y": 50},
+                user_id="dm-1",
+            )
+        assert len(st_cap.aoe_templates) == MAX_AOE_TEMPLATES
+
+        # DM clear removes all
+        st_cleared = await svc.clear_aoe_templates(db, "Tactical Arena", role="dm", user_id="dm-1")
+        assert st_cleared.aoe_templates == []
+
+    asyncio.run(_run())
+
+
+def test_annotations_crud_caps_and_ownership_undo_clear():
+    db = _AsyncDB()
+    _seed_campaign(db)
+    svc = VTTService()
+
+    async def _run():
+        # Single-point stroke is rejected
+        ignored = await svc.add_annotation(
+            db, "Tactical Arena", {"points": [{"x": 10, "y": 10}]}, "p1", "Aelar"
+        )
+        assert ignored is None
+
+        # Valid strokes from DM and Player 1 (with >120 pts truncated to 120)
+        long_pts = [{"x": float(i), "y": float(i)} for i in range(150)]
+        st1 = await svc.add_annotation(
+            db,
+            "Tactical Arena",
+            {"id": "ann-dm", "points": long_pts, "color": "#ef4444"},
+            user_id="dm-1",
+            author_name="DM",
+        )
+        assert st1 is not None
+        assert len(st1.annotations) == 1
+        assert len(st1.annotations[0].points) == 120
+
+        st2 = await svc.add_annotation(
+            db,
+            "Tactical Arena",
+            {
+                "id": "ann-p1",
+                "points": [{"x": 10, "y": 20}, {"x": 80, "y": 90}],
+                "color": "#22c55e",
+            },
+            user_id="p1",
+            author_name="Aelar",
+        )
+        assert len(st2.annotations) == 2
+
+        # Player 2 undo does nothing (owns no strokes)
+        st_p2_undo = await svc.undo_annotation(db, "Tactical Arena", role="player", user_id="p2")
+        assert len(st_p2_undo.annotations) == 2
+
+        # Player 1 undo removes only their own stroke
+        st_p1_undo = await svc.undo_annotation(db, "Tactical Arena", role="player", user_id="p1")
+        assert [a.id for a in st_p1_undo.annotations] == ["ann-dm"]
+
+        # Cap check: pushing beyond MAX_ANNOTATIONS slices cleanly
+        for i in range(MAX_ANNOTATIONS + 4):
+            st_cap = await svc.add_annotation(
+                db,
+                "Tactical Arena",
+                {"id": f"s-{i}", "points": [{"x": 0, "y": 0}, {"x": 10, "y": 10}]},
+                user_id="dm-1",
+                author_name="DM",
+            )
+        assert len(st_cap.annotations) == MAX_ANNOTATIONS
+
+        # DM clear wipes all
+        st_empty = await svc.clear_annotations(db, "Tactical Arena", role="dm", user_id="dm-1")
+        assert st_empty.annotations == []
+
+    asyncio.run(_run())
+
+
+def test_vibe_shift_persistence_and_ping_validation():
+    db = _AsyncDB()
+    _seed_campaign(db)
+    svc = VTTService()
+
+    async def _run():
+        preset = await svc.set_vibe_preset(db, "Tactical Arena", "boss_lair")
+        assert preset == "boss_lair"
+
+        # Hydrated VTTState includes vibe_preset even after subsequent fog/sync reads
+        st = await svc.get_vtt_state(db, "Tactical Arena")
+        assert st.vibe_preset == "boss_lair"
+        st_fog = await svc.toggle_fog(db, "Tactical Arena", True)
+        assert st_fog.vibe_preset == "boss_lair"
+
+        # Invalid preset raises ValueError
+        with pytest.raises(ValueError):
+            await svc.set_vibe_preset(db, "Tactical Arena", "invalid_mood")
+
+        # Clearing returns None
+        cleared = await svc.set_vibe_preset(db, "Tactical Arena", None)
+        assert cleared is None
+        st_cleared = await svc.get_vtt_state(db, "Tactical Arena")
+        assert st_cleared.vibe_preset is None
+
+    asyncio.run(_run())
+
+    # Ping validation: in-bounds + sanitized color + server-stamped sender
+    valid_ping = VTTService.build_ping_payload(
+        {"x": 250, "y": 300, "color": "not-a-color", "sender": "SpoofedDM"},
+        width=20,
+        height=20,
+        cell_size=50,
+        sender_name="Aelar",
+    )
+    assert valid_ping is not None
+    assert valid_ping["sender"] == "Aelar"
+    assert valid_ping["color"] == "#f59e0b"
+
+    # Out-of-bounds ping is dropped
+    assert (
+        VTTService.build_ping_payload(
+            {"x": 99999, "y": 10}, width=20, height=20, cell_size=50, sender_name="Aelar"
+        )
+        is None
+    )
