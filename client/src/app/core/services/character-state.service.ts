@@ -1,6 +1,6 @@
 import { DestroyRef, Injectable, computed, effect, inject, signal } from '@angular/core';
 import { HttpClient } from '@angular/common/http';
-import { Observable, of, shareReplay, tap } from 'rxjs';
+import { Observable, catchError, concatMap, finalize, from, map, of, shareReplay, switchMap, tap, throwError, toArray } from 'rxjs';
 import { CharacterSchema } from '../models/character.model';
 import { abilityModifier, passivePerceptionOf, proficiencyBonus } from '../rules';
 import { environment } from '../../../environments/environment';
@@ -9,8 +9,48 @@ import { environment } from '../../../environments/environment';
 const ACTIVE_CHARACTER_KEY = 'phyrexian_forge_active_char';
 const ACTIVE_CHARACTER_SNAPSHOT_KEY = 'phyrexian_forge_active_char_snapshot';
 const VAULT_SNAPSHOT_KEY = 'phyrexian_forge_vault_snapshot';
+const OFFLINE_OUTBOX_KEY = 'phyrexian_forge_offline_outbox';
 const ACTIVE_EDITION_KEY = 'phyrexian_forge_active_edition';
 const USER_STORAGE_KEY = 'currentUser';
+
+/** Safe player-mutable fields allowed in the offline outbox (never DM-controlled fields). */
+const SAFE_OFFLINE_FIELDS: ReadonlyArray<keyof CharacterSchema> = [
+  'hp_current',
+  'hp_temp',
+  'death_saves',
+  'spell_slots',
+  'class_resources',
+  'personality_traits',
+  'ideals',
+  'bonds',
+  'flaws',
+  'backstory',
+];
+
+export interface OfflineMutationEntry {
+  char_id: string;
+  char_name: string;
+  ownerId: string;
+  baseVersion: number;
+  queuedAt: string;
+  patch: Partial<CharacterSchema>;
+}
+
+export interface OfflineConflictState {
+  char_id: string;
+  char_name: string;
+  localEntry: OfflineMutationEntry;
+  serverChar: CharacterSchema;
+}
+
+export interface OfflineFlushResult {
+  flushed: number;
+  conflict: OfflineConflictState | null;
+  failed: number;
+  discarded: number;
+}
+
+export type OfflineQueueStatus = 'queued' | 'unsupported' | 'failed';
 
 interface VaultSnapshot {
   ownerId: string | null;
@@ -65,6 +105,7 @@ export class CharacterStateService {
   // their own response instead of triggering another round trip.
   private loaded = false;
   private inFlight$: Observable<any> | null = null;
+  private flushInFlight$: Observable<OfflineFlushResult> | null = null;
 
   /**
    * 'idle' until the first fetch starts. Lets pages tell "still loading" and
@@ -76,6 +117,9 @@ export class CharacterStateService {
     typeof navigator !== 'undefined' ? navigator.onLine !== false : true
   );
   readonly cachedAt = signal<string | null>(null);
+  readonly pendingOfflineMutations = signal<OfflineMutationEntry[]>(this.readOfflineOutbox());
+  readonly pendingOfflineCount = computed(() => this.pendingOfflineMutations().length);
+  readonly activeSyncConflict = signal<OfflineConflictState | null>(null);
 
   constructor(private http: HttpClient) {
     // Remember whichever hero becomes active, however it got selected
@@ -113,7 +157,14 @@ export class CharacterStateService {
       const onOnline = () => {
         this.isOnline.set(true);
         const hasSession = Boolean(this.readCurrentUserId() || this.readStoredToken());
-        if (hasSession && (this.isOfflineCached() || this.vaultStatus() === 'error')) {
+        if (!hasSession) return;
+        if (this.pendingOfflineCount() > 0) {
+          this.flushOfflineOutbox()
+            .pipe(
+              switchMap((res) => (res.conflict || res.failed > 0 ? of(null) : this.loadCharacters()))
+            )
+            .subscribe({ error: () => {} });
+        } else if (this.isOfflineCached() || this.vaultStatus() === 'error') {
           this.loadCharacters().subscribe({ error: () => {} });
         }
       };
@@ -132,13 +183,42 @@ export class CharacterStateService {
   /**
    * Returns the vault, fetching it only the first time. Concurrent callers share
    * the same in-flight request, so navigating between features costs nothing.
+   * When pending offline mutations exist and the browser is online, replays them
+   * BEFORE fetching server state so cold-start/F5 reloads never overwrite offline edits.
    */
   ensureLoaded(): Observable<any> {
     if (this.loaded) {
       return of(this.characters());
     }
     if (!this.inFlight$) {
-      this.inFlight$ = this.loadCharacters().pipe(shareReplay(1));
+      const pending = this.readOfflineOutbox();
+      this.pendingOfflineMutations.set(pending);
+      const stream$ =
+        pending.length > 0 && this.isOnline()
+          ? this.flushOfflineOutbox().pipe(
+              switchMap((res) => {
+                if (res.conflict || res.failed > 0) {
+                  if (this.vaultStatus() !== 'loaded' || this.characters().length === 0) {
+                    const hydrated = this.hydrateFromVaultSnapshot();
+                    if (!hydrated && res.conflict?.serverChar) {
+                      this.characters.set([res.conflict.serverChar]);
+                      this.activeCharacter.set(res.conflict.serverChar);
+                      this.vaultStatus.set('loaded');
+                      this.isOfflineCached.set(true);
+                    }
+                  }
+                  return of(this.characters());
+                }
+                return this.loadCharacters();
+              })
+            )
+          : this.loadCharacters();
+      this.inFlight$ = stream$.pipe(
+        finalize(() => {
+          this.inFlight$ = null;
+        }),
+        shareReplay(1)
+      );
     }
     return this.inFlight$;
   }
@@ -192,6 +272,7 @@ export class CharacterStateService {
             this.vaultStatus.set(hasSession ? 'error' : 'idle');
             this.isOfflineCached.set(false);
             this.cachedAt.set(null);
+            this.clearOfflineOutbox();
             this.characters.set([]);
             this.activeCharacter.set(null);
             return;
@@ -199,24 +280,7 @@ export class CharacterStateService {
           if (status === 0 && (typeof navigator === 'undefined' || navigator.onLine === false)) {
             this.isOnline.set(false);
           }
-          const snapshot = this.readVaultSnapshot();
-          if (snapshot && snapshot.characters.length > 0) {
-            this.vaultStatus.set('loaded');
-            this.isOfflineCached.set(true);
-            this.cachedAt.set(snapshot.savedAt || null);
-            this.unreadableCharacters.set(snapshot.unreadable || []);
-            this.characters.set(snapshot.characters);
-            const available = this.filteredCharacters();
-            const currentActive = this.activeCharacter();
-            if (currentActive && available.some((c) => c.char_id === currentActive.char_id)) {
-              const matched = available.find((c) => c.char_id === currentActive.char_id) || null;
-              this.activeCharacter.set(matched);
-            } else {
-              const fallbackPool =
-                available.length > 0 ? available : snapshot.isLegacy ? snapshot.characters : [];
-              this.activeCharacter.set(this.preferredActive(fallbackPool));
-            }
-          } else {
+          if (!this.hydrateFromVaultSnapshot()) {
             this.vaultStatus.set('error');
             this.isOfflineCached.set(false);
             this.cachedAt.set(null);
@@ -226,6 +290,29 @@ export class CharacterStateService {
         }
       })
     );
+  }
+
+  private hydrateFromVaultSnapshot(): boolean {
+    const snapshot = this.readVaultSnapshot();
+    if (!snapshot || snapshot.characters.length === 0) {
+      return false;
+    }
+    this.vaultStatus.set('loaded');
+    this.isOfflineCached.set(true);
+    this.cachedAt.set(snapshot.savedAt || null);
+    this.unreadableCharacters.set(snapshot.unreadable || []);
+    this.characters.set(snapshot.characters);
+    const available = this.filteredCharacters();
+    const currentActive = this.activeCharacter();
+    if (currentActive && available.some((c) => c.char_id === currentActive.char_id)) {
+      const matched = available.find((c) => c.char_id === currentActive.char_id) || null;
+      this.activeCharacter.set(matched);
+    } else {
+      const fallbackPool =
+        available.length > 0 ? available : snapshot.isLegacy ? snapshot.characters : [];
+      this.activeCharacter.set(this.preferredActive(fallbackPool));
+    }
+    return true;
   }
 
   /**
@@ -395,6 +482,7 @@ export class CharacterStateService {
     this.isOfflineCached.set(false);
     this.cachedAt.set(null);
     this.clearActiveSnapshot();
+    this.clearOfflineOutbox();
     try {
       localStorage.removeItem(ACTIVE_CHARACTER_KEY);
       localStorage.removeItem(ACTIVE_EDITION_KEY);
@@ -402,8 +490,288 @@ export class CharacterStateService {
       // Ignore storage errors.
     }
     this.inFlight$ = null;
+    this.flushInFlight$ = null;
     this.characters.set([]);
     this.activeCharacter.set(null);
+  }
+
+  // ==========================================
+  // Owner-Scoped Offline Mutation Outbox (#282)
+  // ==========================================
+  queueOfflineMutation(char: CharacterSchema, baseVersion: number): OfflineQueueStatus {
+    const ownerId = this.readCurrentUserId();
+    if (!ownerId || !char?.char_id) return 'failed';
+
+    const snapshotBase =
+      this.readVaultSnapshot()?.characters.find((c) => c.char_id === char.char_id) || null;
+    const memBase = this.characters().find((c) => c.char_id === char.char_id) || null;
+    const baseCached = snapshotBase || memBase || null;
+
+    const changedPatch: Partial<CharacterSchema> = {};
+    for (const field of SAFE_OFFLINE_FIELDS) {
+      if (char[field] !== undefined) {
+        const same =
+          baseCached !== null &&
+          JSON.stringify(char[field]) === JSON.stringify(baseCached[field]);
+        if (!same) {
+          (changedPatch as any)[field] = JSON.parse(JSON.stringify(char[field]));
+        }
+      }
+    }
+    if ((char as any).notes !== undefined) {
+      const sameNotes =
+        baseCached !== null &&
+        JSON.stringify((char as any).notes) === JSON.stringify((baseCached as any).notes);
+      if (!sameNotes) {
+        (changedPatch as any).notes = (char as any).notes;
+      }
+    }
+
+    if (Object.keys(changedPatch).length === 0) {
+      if (baseCached && this.activeCharacter()?.char_id === char.char_id) {
+        this.activeCharacter.set(JSON.parse(JSON.stringify(baseCached)));
+      }
+      return 'unsupported';
+    }
+
+    const existingList = this.readOfflineOutbox();
+    const prev = existingList.find((e) => e.char_id === char.char_id);
+    const mergedPatch: Partial<CharacterSchema> = {
+      ...(prev?.patch || {}),
+      ...changedPatch,
+    };
+    const entry: OfflineMutationEntry = {
+      char_id: char.char_id,
+      char_name: char.char_name || 'Hero',
+      ownerId,
+      baseVersion: prev ? prev.baseVersion : baseVersion,
+      queuedAt: new Date().toISOString(),
+      patch: mergedPatch,
+    };
+
+    const next = [...existingList.filter((e) => e.char_id !== char.char_id), entry];
+    this.storeOfflineOutbox(next);
+    this.pendingOfflineMutations.set(next);
+
+    // Apply ONLY the safe patch onto the cached character so clean replay & 409 resolution stay identical
+    const safeUpdated: CharacterSchema = { ...(baseCached || char), ...changedPatch };
+    this.upsertCharacter(safeUpdated);
+    if (this.activeCharacter()?.char_id === char.char_id) {
+      this.activeCharacter.set(safeUpdated);
+    }
+    return 'queued';
+  }
+
+  discardOfflineMutation(charId: string): void {
+    const next = this.pendingOfflineMutations().filter((e) => e.char_id !== charId);
+    this.storeOfflineOutbox(next);
+    this.pendingOfflineMutations.set(next);
+  }
+
+  clearOfflineOutbox(): void {
+    this.pendingOfflineMutations.set([]);
+    this.activeSyncConflict.set(null);
+    try {
+      localStorage.removeItem(OFFLINE_OUTBOX_KEY);
+    } catch {
+      // Ignore storage errors.
+    }
+  }
+
+  flushOfflineOutbox(): Observable<OfflineFlushResult> {
+    if (this.flushInFlight$) {
+      return this.flushInFlight$;
+    }
+
+    const queue = this.readOfflineOutbox();
+    this.pendingOfflineMutations.set(queue);
+    if (queue.length === 0) {
+      return of({ flushed: 0, conflict: null, failed: 0, discarded: 0 });
+    }
+
+    let flushed = 0;
+    let failed = 0;
+    let discarded = 0;
+    let conflict: OfflineConflictState | null = null;
+    let aborted = false;
+
+    const snapshotChars = this.readVaultSnapshot()?.characters || [];
+
+    this.flushInFlight$ = from(queue).pipe(
+      concatMap((entry) => {
+        if (aborted || conflict) return of(null);
+
+        const cachedBase =
+          this.characters().find((c) => c.char_id === entry.char_id) ||
+          (this.activeCharacter()?.char_id === entry.char_id ? this.activeCharacter() : null) ||
+          snapshotChars.find((c) => c.char_id === entry.char_id) ||
+          null;
+
+        const base$: Observable<CharacterSchema | null> = cachedBase
+          ? of(cachedBase)
+          : this.http.get<CharacterSchema>(`${this.API_URL}/${entry.char_id}`).pipe(
+              catchError((err) => {
+                if (err?.status === 404) {
+                  this.discardOfflineMutation(entry.char_id);
+                  discarded += 1;
+                } else if (err?.status === 401 || err?.status === 403) {
+                  this.clearOfflineOutbox();
+                  aborted = true;
+                } else {
+                  if (err?.status === 0) this.isOnline.set(false);
+                  failed += 1;
+                  aborted = true;
+                }
+                return of(null);
+              })
+            );
+
+        return base$.pipe(
+          switchMap((localBase) => {
+            if (!localBase) return of(null);
+            const payload: CharacterSchema = {
+              ...localBase,
+              ...entry.patch,
+              version: entry.baseVersion,
+            };
+            return this.http.put<CharacterSchema>(`${this.API_URL}/${entry.char_id}`, payload).pipe(
+              tap((saved) => {
+                flushed += 1;
+                this.discardOfflineMutation(entry.char_id);
+                this.upsertCharacter(saved);
+                if (this.activeCharacter()?.char_id === saved.char_id) {
+                  this.activeCharacter.set(saved);
+                }
+              }),
+              catchError((err) => {
+                if (err?.status === 409) {
+                  return this.http.get<CharacterSchema>(`${this.API_URL}/${entry.char_id}`).pipe(
+                    tap((serverChar) => {
+                      conflict = {
+                        char_id: entry.char_id,
+                        char_name: entry.char_name,
+                        localEntry: entry,
+                        serverChar,
+                      };
+                      this.activeSyncConflict.set(conflict);
+                    }),
+                    catchError(() => {
+                      failed += 1;
+                      aborted = true;
+                      return of(null);
+                    })
+                  );
+                }
+                if (err?.status === 404) {
+                  this.discardOfflineMutation(entry.char_id);
+                  discarded += 1;
+                } else if (err?.status === 401 || err?.status === 403) {
+                  this.clearOfflineOutbox();
+                  aborted = true;
+                } else if (err?.status === 0) {
+                  this.isOnline.set(false);
+                  failed += 1;
+                  aborted = true;
+                } else {
+                  failed += 1;
+                  aborted = true;
+                }
+                return of(null);
+              })
+            );
+          })
+        );
+      }),
+      toArray(),
+      map(() => ({ flushed, conflict, failed, discarded })),
+      finalize(() => {
+        this.flushInFlight$ = null;
+      }),
+      shareReplay(1)
+    );
+
+    return this.flushInFlight$;
+  }
+
+  resolveSyncConflict(choice: 'local' | 'server'): Observable<CharacterSchema | null> {
+    const current = this.activeSyncConflict();
+    if (!current) return of(null);
+
+    if (choice === 'server') {
+      this.discardOfflineMutation(current.char_id);
+      this.activeSyncConflict.set(null);
+      this.upsertCharacter(current.serverChar);
+      if (!this.activeCharacter() || this.activeCharacter()?.char_id === current.serverChar.char_id) {
+        this.activeCharacter.set(current.serverChar);
+      }
+      return of(current.serverChar);
+    }
+
+    const merged: CharacterSchema = {
+      ...current.serverChar,
+      ...current.localEntry.patch,
+      version: current.serverChar.version,
+    };
+    return this.http.put<CharacterSchema>(`${this.API_URL}/${current.char_id}`, merged).pipe(
+      tap((saved) => {
+        this.discardOfflineMutation(current.char_id);
+        this.activeSyncConflict.set(null);
+        this.upsertCharacter(saved);
+        if (!this.activeCharacter() || this.activeCharacter()?.char_id === saved.char_id) {
+          this.activeCharacter.set(saved);
+        }
+      }),
+      catchError((err) => {
+        if (err?.status === 409) {
+          return this.http.get<CharacterSchema>(`${this.API_URL}/${current.char_id}`).pipe(
+            tap((refreshedServer) => {
+              this.activeSyncConflict.set({
+                ...current,
+                serverChar: refreshedServer,
+              });
+            }),
+            switchMap(() => throwError(() => err)),
+            catchError(() => throwError(() => err))
+          );
+        }
+        return throwError(() => err);
+      })
+    );
+  }
+
+  private readOfflineOutbox(): OfflineMutationEntry[] {
+    const ownerId = this.readCurrentUserId();
+    if (!ownerId) return [];
+    return this.readRawOfflineOutbox().filter((e) => e.ownerId === ownerId);
+  }
+
+  /** All outbox entries across every account on this browser (never filtered). */
+  private readRawOfflineOutbox(): OfflineMutationEntry[] {
+    try {
+      const raw = localStorage.getItem(OFFLINE_OUTBOX_KEY);
+      if (!raw) return [];
+      const parsed = JSON.parse(raw);
+      if (!Array.isArray(parsed)) return [];
+      return parsed.filter((e: any) => e && typeof e.char_id === 'string');
+    } catch {
+      return [];
+    }
+  }
+
+  /** Replaces only the current owner's entries; other accounts' pending edits are preserved. */
+  private storeOfflineOutbox(entries: OfflineMutationEntry[]): void {
+    const ownerId = this.readCurrentUserId();
+    try {
+      const others = this.readRawOfflineOutbox().filter((e) => e.ownerId !== ownerId);
+      const merged = [...others, ...entries.filter((e) => e.ownerId === ownerId)];
+      if (merged.length === 0) {
+        localStorage.removeItem(OFFLINE_OUTBOX_KEY);
+      } else {
+        localStorage.setItem(OFFLINE_OUTBOX_KEY, JSON.stringify(merged));
+      }
+    } catch {
+      // Non-fatal storage error.
+    }
   }
 
   /** Replaces a character in the local list, or appends it when it is new. */
@@ -411,9 +779,9 @@ export class CharacterStateService {
     if (!char?.char_id) return;
     const list = this.characters();
     const idx = list.findIndex((c) => c.char_id === char.char_id);
-    this.characters.set(
-      idx >= 0 ? list.map((c, i) => (i === idx ? char : c)) : [...list, char]
-    );
+    const nextList = idx >= 0 ? list.map((c, i) => (i === idx ? char : c)) : [...list, char];
+    this.characters.set(nextList);
+    this.storeVaultSnapshot(nextList, this.unreadableCharacters());
   }
 
   selectCharacter(id: string): boolean {

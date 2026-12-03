@@ -399,6 +399,37 @@
             ></app-dm-loot-vault-panel>
           }
 
+          @if (dmMode === 'live' && activeTab === 'chronicle') {
+            <app-dm-chronicle-panel
+              class="block min-w-0"
+              role="tabpanel"
+              aria-labelledby="dm-tabs-live-tab-chronicle"
+              [campaignName]="campaignName"
+              [sessions]="chronicleService.sessions()"
+              [entities]="chronicleService.entities()"
+              [quests]="chronicleService.quests()"
+              [notes]="chronicleService.notes()"
+              [loading]="
+                chronicleService.sessionsLoading() ||
+                chronicleService.entitiesLoading() ||
+                chronicleService.questsLoading() ||
+                chronicleService.notesLoading()
+              "
+              [busyKeys]="chronicleBusyKeys"
+              [saveSuccessSeq]="chronicleSaveSuccessSeq"
+              (createQuest)="onDmCreateQuest($event)"
+              (updateQuest)="onDmUpdateQuest($event)"
+              (deleteQuest)="onDmDeleteQuest($event)"
+              (createSession)="onDmCreateSession($event)"
+              (updateSession)="onDmUpdateSession($event)"
+              (deleteSession)="onDmDeleteSession($event)"
+              (toggleEntityReveal)="onDmToggleEntityReveal($event)"
+              (createNote)="onDmCreateChronicleNote($event)"
+              (updateNote)="onDmUpdateChronicleNote($event)"
+              (deleteNote)="onDmDeleteChronicleNote($event)"
+            ></app-dm-chronicle-panel>
+          }
+
           @if (dmMode === 'live' && activeTab === 'scenes') {
             <app-story-scenes-panel
               class="block min-w-0"

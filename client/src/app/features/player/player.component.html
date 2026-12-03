@@ -129,41 +129,132 @@
     </div>
   </div>
 
-  @if (charState.isOfflineCached() || !charState.isOnline()) {
+  @if (charState.isOfflineCached() || !charState.isOnline() || charState.pendingOfflineCount() > 0) {
     <div
       class="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-gold/40 bg-gold/10 px-4 py-2 text-label text-gold"
       role="status"
       data-testid="offline-cache-banner"
     >
       <div class="flex min-w-0 flex-col gap-1">
-        @if (charState.isOfflineCached() || charState.characters().length > 0) {
-          <span class="font-semibold">
-            📡 Offline Read/Dice Mode — Viewing locally cached vault while offline.
-          </span>
-          <span class="text-micro text-muted">
+        <div class="flex flex-wrap items-center gap-2">
+          @if (charState.isOfflineCached() || charState.characters().length > 0) {
+            <span class="font-semibold">
+              📡 {{ !charState.isOnline() || charState.isOfflineCached() ? 'Offline Read/Dice Mode — Changes are queued locally.' : 'Pending Offline Sync' }}
+            </span>
+          } @else {
+            <span class="font-semibold">
+              📡 Offline — Waiting for network connection.
+            </span>
+          }
+          @if (charState.pendingOfflineCount() > 0) {
+            <forge-badge tone="accent" size="sm" data-testid="pending-offline-badge">
+              Pending Offline Changes: {{ charState.pendingOfflineCount() }}
+            </forge-badge>
+          }
+        </div>
+        <span class="text-micro text-muted">
+          @if (charState.pendingOfflineCount() > 0) {
+            Your offline HP, spell slots, resources &amp; notes will replay automatically when reconnected.
+          } @else if (charState.isOfflineCached() || charState.characters().length > 0) {
             Saved hero stats &amp; local dice rolls work offline; cloud sync resumes automatically on reconnect.
-          </span>
-        } @else {
-          <span class="font-semibold">
-            📡 Offline — Waiting for network connection.
-          </span>
-          <span class="text-micro text-muted">
+          } @else {
             No cached heroes are stored on this device yet; reconnect and sync to load your vault.
-          </span>
-        }
+          }
+        </span>
       </div>
-      <button
-        forgeButton
-        variant="secondary"
-        size="sm"
-        type="button"
-        data-testid="sync-offline-vault-btn"
-        [loading]="isSyncingVault()"
-        (click)="syncOfflineVault()"
-      >
-        🔄 Sync Vault
-      </button>
+      <div class="flex flex-wrap items-center gap-2">
+        @if (charState.activeSyncConflict()) {
+          <button
+            forgeButton
+            variant="primary"
+            size="sm"
+            type="button"
+            data-testid="open-sync-conflict-btn"
+            (click)="showSyncConflictModal.set(true)"
+          >
+            ⚠️ Resolve Conflict
+          </button>
+        }
+        <button
+          forgeButton
+          variant="secondary"
+          size="sm"
+          type="button"
+          data-testid="sync-offline-vault-btn"
+          [loading]="isSyncingVault()"
+          (click)="syncOfflineVault()"
+        >
+          🔄 Sync Vault
+        </button>
+      </div>
     </div>
+  }
+
+  <!-- 409 OFFLINE SYNC CONFLICT RECONCILIATION MODAL (#282) -->
+  @if (charState.activeSyncConflict(); as conflict) {
+    <forge-modal
+      [open]="showSyncConflictModal()"
+      [sheetOnMobile]="true"
+      (openChange)="showSyncConflictModal.set($event)"
+      [title]="'⚠️ Sync Conflict — ' + conflict.char_name"
+      maxWidth="540px"
+    >
+      <div class="flex flex-col gap-4" data-testid="sync-conflict-modal">
+        <p class="text-body text-muted">
+          This character was updated on the server (e.g. by your DM or another device) while you were offline. Choose which version to keep:
+        </p>
+
+        <div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
+          <div class="flex flex-col gap-1.5 rounded-xl bg-tile p-3">
+            <span class="text-micro font-semibold uppercase text-accent">Your Offline Edits</span>
+            <ul class="list-disc space-y-0.5 pl-4 text-label text-ink">
+              @for (item of describeConflictPatch(conflict.localEntry.patch); track $index) {
+                <li>{{ item }}</li>
+              }
+            </ul>
+            <p class="text-micro text-muted">Queued: {{ conflict.localEntry.queuedAt | date: 'shortTime' }}</p>
+          </div>
+          <div class="flex flex-col gap-1.5 rounded-xl bg-tile p-3">
+            <span class="text-micro font-semibold uppercase text-emerald">Latest Server State</span>
+            <p class="text-label text-ink">
+              HP: <strong>{{ conflict.serverChar.hp_current ?? conflict.serverChar.hp_max }}</strong>
+              @if (conflict.serverChar.hp_temp) {
+                <span> (+{{ conflict.serverChar.hp_temp }} Temp)</span>
+              }
+            </p>
+            @if (conflict.serverChar.death_saves) {
+              <p class="text-micro text-muted">
+                Death Saves: {{ conflict.serverChar.death_saves.successes }}✓ / {{ conflict.serverChar.death_saves.failures }}✕
+              </p>
+            }
+            <p class="text-micro text-muted">Server version: v{{ conflict.serverChar.version ?? 1 }}</p>
+          </div>
+        </div>
+
+        <div class="flex flex-wrap justify-end gap-2 pt-2">
+          <button
+            forgeButton
+            variant="secondary"
+            type="button"
+            [loading]="resolvingSyncConflict()"
+            (click)="onResolveSyncConflict('server')"
+            data-testid="conflict-accept-server-btn"
+          >
+            Accept Server State
+          </button>
+          <button
+            forgeButton
+            variant="primary"
+            type="button"
+            [loading]="resolvingSyncConflict()"
+            (click)="onResolveSyncConflict('local')"
+            data-testid="conflict-keep-local-btn"
+          >
+            Keep Local Values
+          </button>
+        </div>
+      </div>
+    </forge-modal>
   }
 
   <ng-container *ngIf="charState.activeCharacter() as char; else emptyState">
@@ -743,7 +834,8 @@
       >
         <!-- Sub-Pill Switcher -->
         <div
-          class="grid grid-cols-2 rounded-full border border-hairline bg-panel p-1"
+          class="grid rounded-full border border-hairline bg-panel p-1"
+          [ngClass]="char.active_campaign ? 'grid-cols-3' : 'grid-cols-2'"
           role="tablist"
           aria-label="Table sections"
           data-testid="mobile-table-subtabs"
@@ -754,29 +846,46 @@
             [attr.aria-selected]="mobileTableSubTab() === 'chat'"
             data-testid="mobile-table-subtab-chat"
             (click)="selectMobileTableSubTab('chat')"
-            class="flex min-h-9 items-center justify-center gap-1.5 rounded-full px-3 text-label transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+            class="flex min-h-9 items-center justify-center gap-1.5 rounded-full px-2.5 text-label transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
             [ngClass]="
               mobileTableSubTab() === 'chat'
                 ? 'bg-tile font-semibold text-ink ring-1 ring-inset ring-hairline-hover'
                 : 'text-muted hover:text-ink'
             "
           >
-            <span>💬 Chat &amp; Feed</span>
+            <span>💬 Chat</span>
           </button>
+          @if (char.active_campaign) {
+            <button
+              type="button"
+              role="tab"
+              [attr.aria-selected]="mobileTableSubTab() === 'chronicle'"
+              data-testid="mobile-table-subtab-chronicle"
+              (click)="selectMobileTableSubTab('chronicle')"
+              class="flex min-h-9 items-center justify-center gap-1.5 rounded-full px-2.5 text-label transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+              [ngClass]="
+                mobileTableSubTab() === 'chronicle'
+                  ? 'bg-tile font-semibold text-ink ring-1 ring-inset ring-hairline-hover'
+                  : 'text-muted hover:text-ink'
+              "
+            >
+              <span>📜 Chronicle</span>
+            </button>
+          }
           <button
             type="button"
             role="tab"
             [attr.aria-selected]="mobileTableSubTab() === 'lore'"
             data-testid="mobile-table-subtab-lore"
             (click)="selectMobileTableSubTab('lore')"
-            class="flex min-h-9 items-center justify-center gap-1.5 rounded-full px-3 text-label transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+            class="flex min-h-9 items-center justify-center gap-1.5 rounded-full px-2.5 text-label transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
             [ngClass]="
               mobileTableSubTab() === 'lore'
                 ? 'bg-tile font-semibold text-ink ring-1 ring-inset ring-hairline-hover'
                 : 'text-muted hover:text-ink'
             "
           >
-            <span>📖 Lore &amp; Notes</span>
+            <span>📖 Notes</span>
           </button>
         </div>
 
@@ -1062,7 +1171,34 @@
           }
         }
 
-        <!-- SUB-TAB 2: COMPACT LORE & ROLEPLAY NOTES -->
+        <!-- SUB-TAB 2: PARTY ADVENTURE CHRONICLE (#277) -->
+        @if (mobileTableSubTab() === 'chronicle' && char.active_campaign) {
+          <app-party-chronicle-panel
+            [campaignName]="char.active_campaign"
+            [heroId]="char.char_id || null"
+            [heroName]="char.char_name"
+            [currentUserId]="auth.currentUser()?.id || ''"
+            [compactMobile]="true"
+            [sessions]="chronicleService.sessions()"
+            [entities]="chronicleService.entities()"
+            [resolvedEntityImages]="resolvedChronicleEntityImages()"
+            [quests]="chronicleService.quests()"
+            [notes]="chronicleService.notes()"
+            [loading]="
+              chronicleService.sessionsLoading() ||
+              chronicleService.entitiesLoading() ||
+              chronicleService.questsLoading() ||
+              chronicleService.notesLoading()
+            "
+            [busyKeys]="chronicleBusyKeys()"
+            [saveSuccessSeq]="chronicleSaveSuccessSeq()"
+            (createNote)="onPlayerCreateChronicleNote($event)"
+            (updateNote)="onPlayerUpdateChronicleNote($event)"
+            (deleteNote)="onPlayerDeleteChronicleNote($event)"
+          ></app-party-chronicle-panel>
+        }
+
+        <!-- SUB-TAB 3: COMPACT LORE & ROLEPLAY NOTES -->
         @if (mobileTableSubTab() === 'lore') {
           <app-roleplay-panel
             [char]="char"
@@ -1116,7 +1252,7 @@
             <div class="flex flex-col gap-3 border-b border-hairline p-4 2xl:flex-row 2xl:items-center 2xl:justify-between">
               <app-character-tabs
                 class="min-w-0 flex-1"
-                [tabs]="sheetTabs"
+                [tabs]="activeSheetTabs()"
                 [activeId]="sheetSubTab()"
                 (activeIdChange)="selectSheetSubTab($event)"
               ></app-character-tabs>
@@ -1242,6 +1378,33 @@
                 [editMode]="editMode()"
                 (save)="saveCurrentChar()"
               ></app-roleplay-panel>
+
+              @if (sheetSubTab() === 'chronicle' && char.active_campaign) {
+                <app-party-chronicle-panel
+                  role="tabpanel"
+                  [attr.aria-labelledby]="'player-tabs-tab-' + sheetSubTab()"
+                  [campaignName]="char.active_campaign"
+                  [heroId]="char.char_id || null"
+                  [heroName]="char.char_name"
+                  [currentUserId]="auth.currentUser()?.id || ''"
+                  [compactMobile]="false"
+                  [sessions]="chronicleService.sessions()"
+                  [entities]="chronicleService.entities()"
+                  [quests]="chronicleService.quests()"
+                  [notes]="chronicleService.notes()"
+                  [loading]="
+                    chronicleService.sessionsLoading() ||
+                    chronicleService.entitiesLoading() ||
+                    chronicleService.questsLoading() ||
+                    chronicleService.notesLoading()
+                  "
+                  [busyKeys]="chronicleBusyKeys()"
+                  [saveSuccessSeq]="chronicleSaveSuccessSeq()"
+                  (createNote)="onPlayerCreateChronicleNote($event)"
+                  (updateNote)="onPlayerUpdateChronicleNote($event)"
+                  (deleteNote)="onPlayerDeleteChronicleNote($event)"
+                ></app-party-chronicle-panel>
+              }
             </div>
 
             <app-action-dock
@@ -2121,7 +2284,9 @@
       [busy]="isImporting()"
       [error]="importError()"
       [warnings]="importWarnings()"
+      [resetSeq]="importResetSeq()"
       (pdfSelected)="onImportPdf($event)"
+      (photosSubmitted)="onImportPhotos($event)"
       (dndBeyondSubmitted)="onImportDndBeyond($event)"
       (foundrySelected)="onImportFoundry($event)"
       (warningsAcknowledged)="closeImportModal()"

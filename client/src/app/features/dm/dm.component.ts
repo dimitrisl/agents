@@ -98,6 +98,15 @@ import {
   SavePresetSubmitEvent,
 } from './panels/encounter-presets-modal/encounter-presets-modal.component';
 import { DmLootVaultPanelComponent } from './panels/dm-loot-vault-panel/dm-loot-vault-panel.component';
+import { DmChroniclePanelComponent } from './panels/dm-chronicle-panel/dm-chronicle-panel.component';
+import { ChronicleService } from '../../core/services/chronicle.service';
+import type {
+  ChronicleNoteCreateRequest,
+  ChronicleNoteUpdateRequest,
+  QuestCreateRequest,
+  QuestUpdateRequest,
+} from '../../core/models/chronicle.model';
+import type { SessionCreateRequest, SessionUpdateRequest } from '../../core/models/session.model';
 import {
   CampaignLootService,
   CreateContainerPayload,
@@ -170,7 +179,7 @@ interface PartyStatePayload extends PartyStateChanges {
 const PARTY_STATE_DEBOUNCE_MS = 400;
 
 export type DmMasterMode = 'live' | 'prep';
-export type DmLiveTab = 'initiative' | 'vtt' | 'scenes' | 'party' | 'loot' | 'notes';
+export type DmLiveTab = 'initiative' | 'vtt' | 'scenes' | 'party' | 'loot' | 'chronicle' | 'notes';
 export type DmPrepTab = 'homebrew' | 'generators' | 'prep' | 'entities' | 'scenes';
 export type DmTab = DmLiveTab | DmPrepTab;
 
@@ -206,6 +215,7 @@ export type DmTab = DmLiveTab | DmPrepTab;
     SceneCasterModalComponent,
     EncounterPresetsModalComponent,
     DmLootVaultPanelComponent,
+    DmChroniclePanelComponent,
     VttGridComponent,
   ],
   templateUrl: './dm.component.html',
@@ -224,6 +234,7 @@ export class DmComponent implements OnInit, OnDestroy {
     { id: 'scenes', label: '🎬 Scene Caster' },
     { id: 'party', label: '🛡️ Party Status' },
     { id: 'loot', label: '💰 Loot & Treasury' },
+    { id: 'chronicle', label: '📜 Chronicle & Quests' },
     { id: 'notes', label: '📓 Live Notes' },
   ];
 
@@ -435,6 +446,12 @@ export class DmComponent implements OnInit, OnDestroy {
   private readonly campaignEntityService = inject(CampaignEntityService);
   private readonly assetService = inject(AssetService);
   readonly campaignLootService = inject(CampaignLootService);
+  readonly chronicleService = inject(ChronicleService);
+
+  // --- Party Adventure Chronicle (#277) ---
+  chronicleBusyKeys: ReadonlySet<string> = new Set();
+  chronicleSaveSuccessSeq = 0;
+  private loadedChronicleCampaign: string | null = null;
 
   // --- DM Campaign Toolkit (#276): Encounter Presets, Party Treasury & Corpse Loot ---
   showEncounterPresetsModal = false;
@@ -478,6 +495,8 @@ export class DmComponent implements OnInit, OnDestroy {
       this.ensureStoryScenesLoaded();
     } else if (this.activeTab === 'loot') {
       this.ensureLootVaultLoaded();
+    } else if (this.activeTab === 'chronicle') {
+      this.ensureChronicleLoaded();
     }
   }
 
@@ -495,6 +514,8 @@ export class DmComponent implements OnInit, OnDestroy {
       this.ensureStoryScenesLoaded();
     } else if (tabId === 'loot') {
       this.ensureLootVaultLoaded();
+    } else if (tabId === 'chronicle') {
+      this.ensureChronicleLoaded();
     }
   }
 
@@ -604,6 +625,13 @@ export class DmComponent implements OnInit, OnDestroy {
         this.loadCampaignMessages(campaignName, isCatchUp);
         this.ensureLootVaultLoaded(isCatchUp);
         this.ensurePresetsLoaded(isCatchUp);
+        if (isCatchUp) {
+          if (this.activeTab === 'chronicle') {
+            this.ensureChronicleLoaded(true);
+          } else if (this.loadedChronicleCampaign === campaignName) {
+            this.loadedChronicleCampaign = null;
+          }
+        }
       }
     });
 
@@ -747,6 +775,10 @@ export class DmComponent implements OnInit, OnDestroy {
         if (payload?.target === 'character') {
           this.loadParty();
         }
+      } else if (msg.type === 'chronicle_update') {
+        if (this.campaignName && (!payload?.campaign_name || payload.campaign_name === this.campaignName)) {
+          this.refreshChronicleSection(payload?.section);
+        }
       }
     });
   }
@@ -757,6 +789,11 @@ export class DmComponent implements OnInit, OnDestroy {
       this.loadCampaignMessages(this.campaignName, true);
       this.restoreEncounter(this.campaignName);
       this.ensureLootVaultLoaded(true);
+      if (this.activeTab === 'chronicle') {
+        this.ensureChronicleLoaded(true);
+      } else if (this.loadedChronicleCampaign === this.campaignName) {
+        this.loadedChronicleCampaign = null;
+      }
     }
   }
 
@@ -779,6 +816,7 @@ export class DmComponent implements OnInit, OnDestroy {
     // Drop DM-only hidden corpses, dm_notes, and presets on route teardown so
     // switching to /player or sharing a tabletop device cannot leak DM state.
     this.campaignLootService.reset(null);
+    this.chronicleService.reset(null);
 
     // Unsubscribing only stops this page from listening; the socket itself stays
     // up, and the service holds exactly one. Left open, the server goes on
@@ -1143,6 +1181,9 @@ export class DmComponent implements OnInit, OnDestroy {
     this.loadedPresetsCampaign = null;
     this.presetBestiaryReqSeq += 1;
     this.campaignLootService.reset(campaignName);
+    this.chronicleBusyKeys = new Set();
+    this.loadedChronicleCampaign = null;
+    this.chronicleService.reset(campaignName);
   }
 
   private resetStorySceneState(): void {
@@ -3951,6 +3992,316 @@ export class DmComponent implements OnInit, OnDestroy {
             '⚠️ DELETE FAILED',
             this.formatApiError(err, 'Could not delete loot container.')
           );
+        },
+      });
+  }
+
+  // ==========================================
+  // Party Adventure Chronicle & Quest Log (#277)
+  // ==========================================
+  private setChronicleBusy(key: string, busy: boolean): void {
+    const next = new Set(this.chronicleBusyKeys);
+    if (busy) next.add(key);
+    else next.delete(key);
+    this.chronicleBusyKeys = next;
+  }
+
+  ensureChronicleLoaded(force = false): void {
+    const camp = this.campaignName;
+    if (!camp) return;
+    if (!force && this.loadedChronicleCampaign === camp) return;
+    this.loadedChronicleCampaign = camp;
+    this.chronicleService.loadSessions(camp).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({ error: () => {} });
+    this.chronicleService.loadEntities(camp).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({ error: () => {} });
+    this.chronicleService.loadQuests(camp).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({ error: () => {} });
+    this.chronicleService.loadNotes(camp).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({ error: () => {} });
+  }
+
+  private refreshChronicleSection(section?: string): void {
+    const camp = this.campaignName;
+    if (!camp || this.loadedChronicleCampaign !== camp) return;
+    if (!section || section === 'sessions') {
+      this.chronicleService.loadSessions(camp).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({ error: () => {} });
+    }
+    if (!section || section === 'entities') {
+      this.chronicleService.loadEntities(camp).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({ error: () => {} });
+    }
+    if (!section || section === 'quests') {
+      this.chronicleService.loadQuests(camp).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({ error: () => {} });
+    }
+    if (!section || section === 'notes') {
+      this.chronicleService.loadNotes(camp).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({ error: () => {} });
+    }
+  }
+
+  onDmCreateQuest(payload: QuestCreateRequest): void {
+    const camp = this.campaignName;
+    if (!camp || this.chronicleBusyKeys.has('save-quest')) return;
+    this.setChronicleBusy('save-quest', true);
+    this.chronicleService
+      .createQuest(camp, payload)
+      .pipe(
+        finalize(() => this.setChronicleBusy('save-quest', false)),
+        takeUntilDestroyed(this.destroyRef)
+      )
+      .subscribe({
+        next: (q) => {
+          if (this.campaignName !== camp) return;
+          this.chronicleSaveSuccessSeq += 1;
+          this.rollToast.showMessage('🧭 QUEST CREATED', `Created quest "${q.title}".`);
+        },
+        error: (err) => {
+          if (this.campaignName !== camp) return;
+          this.rollToast.showMessage('⚠️ QUEST FAILED', this.formatApiError(err, 'Could not create quest.'));
+        },
+      });
+  }
+
+  onDmUpdateQuest(event: { questId: string; payload: QuestUpdateRequest }): void {
+    const camp = this.campaignName;
+    if (!camp) return;
+    const key = `quest:${event.questId}`;
+    if (this.chronicleBusyKeys.has(key)) return;
+    this.setChronicleBusy(key, true);
+    this.setChronicleBusy('save-quest', true);
+    this.chronicleService
+      .updateQuest(camp, event.questId, event.payload)
+      .pipe(
+        finalize(() => {
+          this.setChronicleBusy(key, false);
+          this.setChronicleBusy('save-quest', false);
+        }),
+        takeUntilDestroyed(this.destroyRef)
+      )
+      .subscribe({
+        next: (q) => {
+          if (this.campaignName !== camp) return;
+          this.chronicleSaveSuccessSeq += 1;
+          this.rollToast.showMessage('🧭 QUEST UPDATED', `Updated "${q.title}".`);
+        },
+        error: (err) => {
+          if (this.campaignName !== camp) return;
+          this.rollToast.showMessage('⚠️ UPDATE FAILED', this.formatApiError(err, 'Could not update quest.'));
+        },
+      });
+  }
+
+  async onDmDeleteQuest(questId: string): Promise<void> {
+    const camp = this.campaignName;
+    if (!camp) return;
+    const ok = await this.confirmDialog.ask({
+      title: 'Delete Quest?',
+      message: 'Remove this quest from the campaign chronicle?',
+      confirmLabel: 'Delete',
+      tone: 'danger',
+    });
+    if (!ok || this.campaignName !== camp) return;
+    const key = `del-quest:${questId}`;
+    this.setChronicleBusy(key, true);
+    this.chronicleService
+      .deleteQuest(camp, questId)
+      .pipe(
+        finalize(() => this.setChronicleBusy(key, false)),
+        takeUntilDestroyed(this.destroyRef)
+      )
+      .subscribe({
+        next: () => {
+          if (this.campaignName !== camp) return;
+          this.rollToast.showMessage('🗑️ QUEST DELETED', 'Quest removed from chronicle.');
+        },
+        error: (err) => {
+          if (this.campaignName !== camp) return;
+          this.rollToast.showMessage('⚠️ DELETE FAILED', this.formatApiError(err, 'Could not delete quest.'));
+        },
+      });
+  }
+
+  onDmCreateSession(payload: SessionCreateRequest): void {
+    const camp = this.campaignName;
+    if (!camp || this.chronicleBusyKeys.has('save-session')) return;
+    this.setChronicleBusy('save-session', true);
+    this.chronicleService
+      .createSession(camp, payload)
+      .pipe(
+        finalize(() => this.setChronicleBusy('save-session', false)),
+        takeUntilDestroyed(this.destroyRef)
+      )
+      .subscribe({
+        next: (s) => {
+          if (this.campaignName !== camp) return;
+          this.chronicleSaveSuccessSeq += 1;
+          this.rollToast.showMessage('📖 RECAP SAVED', `Saved Session ${s.session_number}: ${s.title}.`);
+        },
+        error: (err) => {
+          if (this.campaignName !== camp) return;
+          this.rollToast.showMessage('⚠️ SAVE FAILED', this.formatApiError(err, 'Could not create session recap.'));
+        },
+      });
+  }
+
+  onDmUpdateSession(event: { sessionId: string; payload: SessionUpdateRequest }): void {
+    const camp = this.campaignName;
+    if (!camp) return;
+    const key = `session:${event.sessionId}`;
+    if (this.chronicleBusyKeys.has(key)) return;
+    this.setChronicleBusy(key, true);
+    this.setChronicleBusy('save-session', true);
+    this.chronicleService
+      .updateSession(camp, event.sessionId, event.payload)
+      .pipe(
+        finalize(() => {
+          this.setChronicleBusy(key, false);
+          this.setChronicleBusy('save-session', false);
+        }),
+        takeUntilDestroyed(this.destroyRef)
+      )
+      .subscribe({
+        next: (s) => {
+          if (this.campaignName !== camp) return;
+          this.chronicleSaveSuccessSeq += 1;
+          this.rollToast.showMessage('📖 RECAP UPDATED', `Updated Session ${s.session_number}.`);
+        },
+        error: (err) => {
+          if (this.campaignName !== camp) return;
+          this.rollToast.showMessage('⚠️ UPDATE FAILED', this.formatApiError(err, 'Could not update session recap.'));
+        },
+      });
+  }
+
+  async onDmDeleteSession(sessionId: string): Promise<void> {
+    const camp = this.campaignName;
+    if (!camp) return;
+    const ok = await this.confirmDialog.ask({
+      title: 'Delete Session Recap?',
+      message: 'Remove this session recap from the campaign?',
+      confirmLabel: 'Delete',
+      tone: 'danger',
+    });
+    if (!ok || this.campaignName !== camp) return;
+    const key = `del-session:${sessionId}`;
+    this.setChronicleBusy(key, true);
+    this.chronicleService
+      .deleteSession(camp, sessionId)
+      .pipe(
+        finalize(() => this.setChronicleBusy(key, false)),
+        takeUntilDestroyed(this.destroyRef)
+      )
+      .subscribe({
+        next: () => {
+          if (this.campaignName !== camp) return;
+          this.rollToast.showMessage('🗑️ RECAP DELETED', 'Session recap deleted.');
+        },
+        error: (err) => {
+          if (this.campaignName !== camp) return;
+          this.rollToast.showMessage('⚠️ DELETE FAILED', this.formatApiError(err, 'Could not delete session recap.'));
+        },
+      });
+  }
+
+  onDmToggleEntityReveal(event: { entityId: string; isRevealed: boolean }): void {
+    const camp = this.campaignName;
+    if (!camp) return;
+    const key = `entity:${event.entityId}`;
+    this.setChronicleBusy(key, true);
+    this.chronicleService
+      .toggleEntityReveal(camp, event.entityId, event.isRevealed)
+      .pipe(
+        finalize(() => this.setChronicleBusy(key, false)),
+        takeUntilDestroyed(this.destroyRef)
+      )
+      .subscribe({
+        next: (ent) => {
+          if (this.campaignName !== camp) return;
+          this.rollToast.showMessage(
+            ent.is_revealed ? '👁️ LORE REVEALED' : '🔒 LORE HIDDEN',
+            `${ent.name} is now ${ent.is_revealed ? 'visible to players' : 'hidden from players'}.`
+          );
+        },
+        error: (err) => {
+          if (this.campaignName !== camp) return;
+          this.rollToast.showMessage('⚠️ UPDATE FAILED', this.formatApiError(err, 'Could not update entity visibility.'));
+        },
+      });
+  }
+
+  onDmCreateChronicleNote(payload: ChronicleNoteCreateRequest): void {
+    const camp = this.campaignName;
+    if (!camp || this.chronicleBusyKeys.has('save-note')) return;
+    this.setChronicleBusy('save-note', true);
+    this.chronicleService
+      .createNote(camp, payload)
+      .pipe(
+        finalize(() => this.setChronicleBusy('save-note', false)),
+        takeUntilDestroyed(this.destroyRef)
+      )
+      .subscribe({
+        next: (n) => {
+          if (this.campaignName !== camp) return;
+          this.chronicleSaveSuccessSeq += 1;
+          this.rollToast.showMessage('📝 NOTE POSTED', `Posted "${n.title}".`);
+        },
+        error: (err) => {
+          if (this.campaignName !== camp) return;
+          this.rollToast.showMessage('⚠️ NOTE FAILED', this.formatApiError(err, 'Could not post note.'));
+        },
+      });
+  }
+
+  onDmUpdateChronicleNote(event: { noteId: string; payload: ChronicleNoteUpdateRequest }): void {
+    const camp = this.campaignName;
+    if (!camp) return;
+    const key = `pin-note:${event.noteId}`;
+    if (this.chronicleBusyKeys.has(key)) return;
+    this.setChronicleBusy(key, true);
+    this.setChronicleBusy('save-note', true);
+    this.chronicleService
+      .updateNote(camp, event.noteId, event.payload)
+      .pipe(
+        finalize(() => {
+          this.setChronicleBusy(key, false);
+          this.setChronicleBusy('save-note', false);
+        }),
+        takeUntilDestroyed(this.destroyRef)
+      )
+      .subscribe({
+        next: (n) => {
+          if (this.campaignName !== camp) return;
+          this.chronicleSaveSuccessSeq += 1;
+          this.rollToast.showMessage('📝 NOTE UPDATED', `Updated "${n.title}".`);
+        },
+        error: (err) => {
+          if (this.campaignName !== camp) return;
+          this.rollToast.showMessage('⚠️ UPDATE FAILED', this.formatApiError(err, 'Could not update note.'));
+        },
+      });
+  }
+
+  async onDmDeleteChronicleNote(noteId: string): Promise<void> {
+    const camp = this.campaignName;
+    if (!camp) return;
+    const ok = await this.confirmDialog.ask({
+      title: 'Delete Party Note?',
+      message: 'Remove this note from the shared party journal?',
+      confirmLabel: 'Delete',
+      tone: 'danger',
+    });
+    if (!ok || this.campaignName !== camp) return;
+    const key = `del-note:${noteId}`;
+    this.setChronicleBusy(key, true);
+    this.chronicleService
+      .deleteNote(camp, noteId)
+      .pipe(
+        finalize(() => this.setChronicleBusy(key, false)),
+        takeUntilDestroyed(this.destroyRef)
+      )
+      .subscribe({
+        next: () => {
+          if (this.campaignName !== camp) return;
+          this.rollToast.showMessage('🗑️ NOTE DELETED', 'Removed note from party journal.');
+        },
+        error: (err) => {
+          if (this.campaignName !== camp) return;
+          this.rollToast.showMessage('⚠️ DELETE FAILED', this.formatApiError(err, 'Could not delete note.'));
         },
       });
   }

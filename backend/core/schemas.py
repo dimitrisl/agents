@@ -1169,13 +1169,16 @@ class SessionLogSchema(BaseModel):
     campaign_name: str
     session_number: int
     title: str
-    session_type: str = "audio"  # audio or text
+    session_type: str = "audio"  # audio, text, or manual
     summary: str  # Markdown transcription/summary
+    highlights: List[str] = Field(default_factory=list)
+    in_game_date: Optional[str] = None
     real_world_date: Optional[datetime] = None
     extracted_entities: List[CampaignEntitySchema] = Field(default_factory=list)
     audio_file_id: Optional[str] = None
     is_revealed: bool = False
     created_at: Optional[datetime] = None
+    updated_at: Optional[datetime] = None
 
 
 class SessionPrepSchema(BaseModel):
@@ -1297,7 +1300,7 @@ class CampaignAssetSchema(BaseModel):
 
 
 def _validate_story_image_url(value: Optional[str]) -> str:
-    from backend.services.story_scene_service import sanitize_story_image_url
+    from backend.utils.url_safety import sanitize_story_image_url
 
     return sanitize_story_image_url(value)
 
@@ -1944,3 +1947,213 @@ class EncounterPresetLoadResponse(SuccessResponseSchema):
     encounter: Dict[str, Any]
     spawned_containers_count: int = 0
     danger_indicator: Optional[str] = None
+
+
+# ==========================================
+# Party Adventure Chronicle & Quest Log (#277)
+# ==========================================
+QuestStatusType = Literal["active", "completed", "failed"]
+ChronicleNoteCategoryType = Literal["note", "theory", "lead", "quote"]
+
+
+class SessionCreateRequest(BaseModel):
+    """DM manual session recap creation payload."""
+
+    session_number: int = Field(..., ge=1, le=9999)
+    title: str = Field(..., min_length=1, max_length=200)
+    summary: str = Field(default="", max_length=20000)
+    highlights: List[str] = Field(default_factory=list, max_length=30)
+    in_game_date: Optional[str] = Field(default=None, max_length=120)
+    is_revealed: bool = False
+
+    @field_validator("title")
+    @classmethod
+    def strip_session_title(cls, v: str) -> str:
+        cleaned = v.strip()
+        if not cleaned:
+            raise ValueError("Session title cannot be blank.")
+        return cleaned
+
+    @field_validator("highlights")
+    @classmethod
+    def clean_highlights(cls, v: List[str]) -> List[str]:
+        return [item.strip()[:300] for item in v if isinstance(item, str) and item.strip()]
+
+
+class SessionUpdateRequest(BaseModel):
+    """DM partial update for an existing session log (recap edit & reveal toggle)."""
+
+    session_number: Optional[int] = Field(default=None, ge=1, le=9999)
+    title: Optional[str] = Field(default=None, min_length=1, max_length=200)
+    summary: Optional[str] = Field(default=None, max_length=20000)
+    highlights: Optional[List[str]] = Field(default=None, max_length=30)
+    in_game_date: Optional[str] = Field(default=None, max_length=120)
+    is_revealed: Optional[bool] = None
+
+    @field_validator("title")
+    @classmethod
+    def strip_opt_session_title(cls, v: Optional[str]) -> Optional[str]:
+        if v is None:
+            return None
+        cleaned = v.strip()
+        if not cleaned:
+            raise ValueError("Session title cannot be blank.")
+        return cleaned
+
+    @field_validator("highlights")
+    @classmethod
+    def clean_opt_highlights(cls, v: Optional[List[str]]) -> Optional[List[str]]:
+        if v is None:
+            return None
+        return [item.strip()[:300] for item in v if isinstance(item, str) and item.strip()]
+
+    @model_validator(mode="after")
+    def reject_null_non_nullable_fields(self) -> "SessionUpdateRequest":
+        non_nullable = ("session_number", "title", "summary", "highlights", "is_revealed")
+        for field_name in non_nullable:
+            if field_name in self.model_fields_set and getattr(self, field_name) is None:
+                raise ValueError(f"Field '{field_name}' cannot be null.")
+        return self
+
+
+class EntityRevealUpdateRequest(BaseModel):
+    """DM toggle to publish or hide a campaign entity from the Party Chronicle."""
+
+    is_revealed: bool
+
+
+class QuestObjectiveSchema(BaseModel):
+    id: str = Field(default_factory=lambda: str(uuid.uuid4()))
+    text: str = Field(..., min_length=1, max_length=300)
+    completed: bool = False
+
+    @field_validator("text")
+    @classmethod
+    def strip_objective_text(cls, v: str) -> str:
+        cleaned = v.strip()
+        if not cleaned:
+            raise ValueError("Objective text cannot be blank.")
+        return cleaned
+
+
+class CampaignQuestSchema(BaseModel):
+    """Campaign quest or milestone tracked by the DM and optionally revealed to the party."""
+
+    quest_id: str = Field(default_factory=lambda: str(uuid.uuid4()))
+    campaign_name: str
+    title: str = Field(..., min_length=1, max_length=200)
+    status: QuestStatusType = "active"
+    summary: str = Field(default="", max_length=4000)
+    giver: Optional[str] = Field(default=None, max_length=160)
+    location: Optional[str] = Field(default=None, max_length=160)
+    objectives: List[QuestObjectiveSchema] = Field(default_factory=list, max_length=25)
+    is_revealed: bool = True
+    dm_notes: Optional[str] = Field(default=None, max_length=4000)
+    created_at: Optional[str] = None
+    updated_at: Optional[str] = None
+
+
+class QuestCreateRequest(BaseModel):
+    title: str = Field(..., min_length=1, max_length=200)
+    status: QuestStatusType = "active"
+    summary: str = Field(default="", max_length=4000)
+    giver: Optional[str] = Field(default=None, max_length=160)
+    location: Optional[str] = Field(default=None, max_length=160)
+    objectives: List[QuestObjectiveSchema] = Field(default_factory=list, max_length=25)
+    is_revealed: bool = True
+    dm_notes: Optional[str] = Field(default=None, max_length=4000)
+
+    @field_validator("title")
+    @classmethod
+    def strip_quest_title(cls, v: str) -> str:
+        cleaned = v.strip()
+        if not cleaned:
+            raise ValueError("Quest title cannot be blank.")
+        return cleaned
+
+
+class QuestUpdateRequest(BaseModel):
+    title: Optional[str] = Field(default=None, min_length=1, max_length=200)
+    status: Optional[QuestStatusType] = None
+    summary: Optional[str] = Field(default=None, max_length=4000)
+    giver: Optional[str] = Field(default=None, max_length=160)
+    location: Optional[str] = Field(default=None, max_length=160)
+    objectives: Optional[List[QuestObjectiveSchema]] = Field(default=None, max_length=25)
+    is_revealed: Optional[bool] = None
+    dm_notes: Optional[str] = Field(default=None, max_length=4000)
+
+    @field_validator("title")
+    @classmethod
+    def strip_opt_quest_title(cls, v: Optional[str]) -> Optional[str]:
+        if v is None:
+            return None
+        cleaned = v.strip()
+        if not cleaned:
+            raise ValueError("Quest title cannot be blank.")
+        return cleaned
+
+    @model_validator(mode="after")
+    def reject_null_non_nullable_fields(self) -> "QuestUpdateRequest":
+        non_nullable = ("title", "status", "summary", "objectives", "is_revealed")
+        for field_name in non_nullable:
+            if field_name in self.model_fields_set and getattr(self, field_name) is None:
+                raise ValueError(f"Field '{field_name}' cannot be null.")
+        return self
+
+
+class ChronicleNoteSchema(BaseModel):
+    """Collaborative shared party journal entry with author attribution and DM pinning."""
+
+    note_id: str = Field(default_factory=lambda: str(uuid.uuid4()))
+    campaign_name: str
+    title: str = Field(..., min_length=1, max_length=200)
+    content: str = Field(..., min_length=1, max_length=6000)
+    category: ChronicleNoteCategoryType = "note"
+    pinned: bool = False
+    author_user_id: str
+    author_username: str
+    author_char_id: Optional[str] = None
+    author_char_name: Optional[str] = None
+    created_at: Optional[str] = None
+    updated_at: Optional[str] = None
+
+
+class ChronicleNoteCreateRequest(BaseModel):
+    title: str = Field(..., min_length=1, max_length=200)
+    content: str = Field(..., min_length=1, max_length=6000)
+    category: ChronicleNoteCategoryType = "note"
+    author_char_id: Optional[str] = Field(default=None, max_length=128)
+    pinned: bool = False
+
+    @field_validator("title", "content")
+    @classmethod
+    def strip_required_text(cls, v: str) -> str:
+        cleaned = v.strip()
+        if not cleaned:
+            raise ValueError("Field cannot be blank.")
+        return cleaned
+
+
+class ChronicleNoteUpdateRequest(BaseModel):
+    title: Optional[str] = Field(default=None, min_length=1, max_length=200)
+    content: Optional[str] = Field(default=None, min_length=1, max_length=6000)
+    category: Optional[ChronicleNoteCategoryType] = None
+    pinned: Optional[bool] = None
+
+    @field_validator("title", "content")
+    @classmethod
+    def strip_optional_text(cls, v: Optional[str]) -> Optional[str]:
+        if v is None:
+            return None
+        cleaned = v.strip()
+        if not cleaned:
+            raise ValueError("Field cannot be blank.")
+        return cleaned
+
+    @model_validator(mode="after")
+    def reject_null_non_nullable_fields(self) -> "ChronicleNoteUpdateRequest":
+        non_nullable = ("title", "content", "category", "pinned")
+        for field_name in non_nullable:
+            if field_name in self.model_fields_set and getattr(self, field_name) is None:
+                raise ValueError(f"Field '{field_name}' cannot be null.")
+        return self

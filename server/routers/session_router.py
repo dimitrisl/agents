@@ -2,11 +2,25 @@ import logging
 from datetime import datetime, timezone
 from typing import List
 
+from bson.errors import InvalidId
+from bson.objectid import ObjectId
 from fastapi import APIRouter, Depends, File, Form, HTTPException, Request, UploadFile, status
 from motor.motor_asyncio import AsyncIOMotorDatabase
 from pydantic import BaseModel
+from pymongo import ReturnDocument
 
-from backend.core.schemas import CampaignEntitySchema, SessionLogSchema, SessionPrepSchema
+from backend.core.schemas import (
+    CampaignEntitySchema,
+    SessionCreateRequest,
+    SessionLogSchema,
+    SessionPrepSchema,
+    SessionUpdateRequest,
+    SuccessResponseSchema,
+)
+from backend.services.chronicle_service import (
+    broadcast_chronicle_update,
+    redact_session_for_player,
+)
 from backend.services.session_service import SessionService
 from backend.utils.audio_validator import format_file_size_limit, validate_audio_metadata
 from server.config import settings
@@ -36,18 +50,133 @@ async def get_sessions(
     db: AsyncIOMotorDatabase = Depends(get_database),
     campaign_member: dict = Depends(require_campaign_role("dm", "player")),
 ):
-    """Get session logs for a campaign (DM sees all; players see only revealed logs)."""
-    cursor = db.session_logs.find({"campaign_name": name}).sort("session_number", -1)
+    """Get session logs for a campaign (DM sees all; players see only revealed logs with redacted entities)."""
+    is_dm = campaign_member.get("role") == "dm"
+    query: dict = {"campaign_name": name}
+    if not is_dm:
+        query["is_revealed"] = True
+
+    cursor = db.session_logs.find(query).sort("session_number", -1)
     sessions = await cursor.to_list(length=100)
 
-    if campaign_member.get("role") != "dm":
-        sessions = [s for s in sessions if s.get("is_revealed", False)]
+    revealed_ids: set[str] = set()
+    revealed_names: set[str] = set()
+    if not is_dm and sessions:
+        ent_cursor = db.campaign_entities.find(
+            {"campaign_name": name, "is_revealed": True}, {"_id": 1, "name": 1}
+        )
+        for ent in await ent_cursor.to_list(length=500):
+            if ent.get("_id") is not None:
+                revealed_ids.add(str(ent["_id"]))
+            if ent.get("name"):
+                revealed_names.add(str(ent["name"]).strip().lower())
 
-    # Map _id to id
+    # Map _id to id and redact for players
+    result_sessions: list[dict] = []
     for s in sessions:
         s["id"] = str(s.pop("_id"))
+        if not is_dm:
+            s = redact_session_for_player(s, revealed_ids, revealed_names)
+        result_sessions.append(s)
 
-    return sessions
+    return result_sessions
+
+
+@router.post("/campaigns/{name}/sessions", response_model=SessionLogSchema, status_code=201)
+async def create_manual_session(
+    name: str,
+    payload: SessionCreateRequest,
+    db: AsyncIOMotorDatabase = Depends(get_database),
+    campaign_member: dict = Depends(require_campaign_role("dm")),
+):
+    """Create a manual DM session recap without AI audio/text processing."""
+    now = datetime.now(timezone.utc)
+    session_log = SessionLogSchema(
+        campaign_name=name,
+        session_number=payload.session_number,
+        title=payload.title,
+        session_type="manual",
+        summary=payload.summary,
+        highlights=payload.highlights,
+        in_game_date=(payload.in_game_date.strip() or None)
+        if payload.in_game_date is not None
+        else None,
+        real_world_date=now,
+        is_revealed=payload.is_revealed,
+        created_at=now,
+        updated_at=now,
+    )
+    result = await db.session_logs.insert_one(session_log.model_dump(exclude={"id"}))
+    session_log.id = str(result.inserted_id)
+
+    await broadcast_chronicle_update(name, "sessions", "created", dm_only=not payload.is_revealed)
+    return session_log
+
+
+@router.patch("/campaigns/{name}/sessions/{session_id}", response_model=SessionLogSchema)
+async def update_session(
+    name: str,
+    session_id: str,
+    payload: SessionUpdateRequest,
+    db: AsyncIOMotorDatabase = Depends(get_database),
+    campaign_member: dict = Depends(require_campaign_role("dm")),
+):
+    """Update a session log's title, recap, highlights, in-game date, or player visibility (DM only)."""
+    try:
+        obj_id = ObjectId(session_id)
+    except InvalidId:
+        raise HTTPException(status_code=400, detail="Invalid session ID.")
+
+    updates = payload.model_dump(exclude_unset=True)
+    if "in_game_date" in updates and updates["in_game_date"] is not None:
+        updates["in_game_date"] = updates["in_game_date"].strip() or None
+    updates["updated_at"] = datetime.now(timezone.utc)
+
+    before = await db.session_logs.find_one_and_update(
+        {"_id": obj_id, "campaign_name": name},
+        {"$set": updates},
+        return_document=ReturnDocument.BEFORE,
+    )
+    if not before:
+        raise HTTPException(status_code=404, detail="Session log not found.")
+
+    after = dict(before)
+    after.update(updates)
+    after["id"] = str(after.pop("_id"))
+    was_revealed = bool(before.get("is_revealed", False))
+    now_revealed = bool(after.get("is_revealed", False))
+    dm_only = (not was_revealed) and (not now_revealed)
+
+    await broadcast_chronicle_update(
+        name,
+        "sessions",
+        "revealed" if (not was_revealed and now_revealed) else "updated",
+        dm_only=dm_only,
+    )
+    return after
+
+
+@router.delete("/campaigns/{name}/sessions/{session_id}", response_model=SuccessResponseSchema)
+async def delete_session(
+    name: str,
+    session_id: str,
+    db: AsyncIOMotorDatabase = Depends(get_database),
+    campaign_member: dict = Depends(require_campaign_role("dm")),
+):
+    """Delete a session log (DM only)."""
+    try:
+        obj_id = ObjectId(session_id)
+    except InvalidId:
+        raise HTTPException(status_code=400, detail="Invalid session ID.")
+
+    deleted = await db.session_logs.find_one_and_delete({"_id": obj_id, "campaign_name": name})
+    if not deleted:
+        raise HTTPException(status_code=404, detail="Session log not found.")
+
+    await broadcast_chronicle_update(
+        name, "sessions", "deleted", dm_only=not bool(deleted.get("is_revealed", False))
+    )
+    return {"success": True, "message": "Session log deleted."}
 
 
 @router.post("/campaigns/{name}/sessions/audio", response_model=SessionLogSchema)
@@ -118,6 +247,7 @@ async def process_audio_session(
         result = await db.session_logs.insert_one(session_log.model_dump(exclude={"id"}))
         session_log.id = str(result.inserted_id)
 
+        await broadcast_chronicle_update(name, "sessions", "created", dm_only=True)
         return session_log
 
     except HTTPException:
@@ -179,6 +309,7 @@ async def process_text_session(
         result = await db.session_logs.insert_one(session_log.model_dump(exclude={"id"}))
         session_log.id = str(result.inserted_id)
 
+        await broadcast_chronicle_update(name, "sessions", "created", dm_only=True)
         return session_log
 
     except HTTPException:

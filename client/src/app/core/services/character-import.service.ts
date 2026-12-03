@@ -5,7 +5,12 @@ import { environment } from '../../../environments/environment';
 import { CharacterSchema } from '../models/character.model';
 import { CharacterStateService } from './character-state.service';
 
-export type ImportSource = 'pdf' | 'dndbeyond' | 'foundry';
+export type ImportSource = 'pdf' | 'photo' | 'dndbeyond' | 'foundry';
+
+export interface PhotoImportPayload {
+  files: File[];
+  edition?: string;
+}
 
 /** The saved hero plus anything the importer could not map cleanly. */
 export type ImportedCharacter = CharacterSchema & { warnings?: string[] };
@@ -38,6 +43,17 @@ export class CharacterImportService {
 
   importFoundry(file: File): Observable<ImportedCharacter> {
     return this.activate(this.http.post<ImportedCharacter>(`${this.api}/import-foundry`, this.form(file)));
+  }
+
+  importPhotos(files: File[], edition?: string): Observable<ImportedCharacter> {
+    const formData = new FormData();
+    for (const file of files) {
+      formData.append('files', file);
+    }
+    if (edition && edition.trim()) {
+      formData.append('edition', edition.trim());
+    }
+    return this.activate(this.http.post<ImportedCharacter>(`${this.api}/import-photo`, formData));
   }
 
   private form(file: File): FormData {

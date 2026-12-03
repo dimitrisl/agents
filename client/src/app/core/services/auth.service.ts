@@ -10,6 +10,7 @@ import {
 } from '../models/user.model';
 import { CharacterStateService } from './character-state.service';
 import { CampaignLootService } from './campaign-loot.service';
+import { ChronicleService } from './chronicle.service';
 import { SILENT_HTTP_ERRORS } from '../interceptors/error.interceptor';
 import { environment } from '../../../environments/environment';
 
@@ -45,7 +46,8 @@ export class AuthService {
     private http: HttpClient,
     private router: Router,
     private charState: CharacterStateService,
-    @Optional() private campaignLootService?: CampaignLootService
+    @Optional() private campaignLootService?: CampaignLootService,
+    @Optional() private chronicleService?: ChronicleService
   ) {
     const isOAuthCallback =
       typeof window !== 'undefined' &&
@@ -102,6 +104,8 @@ export class AuthService {
     this.authStatus.set('anonymous');
     if (prevUserId) {
       this.charState.reset();
+      this.campaignLootService?.reset(null);
+      this.chronicleService?.reset(null);
     }
     this.clearOfflineServiceWorkerDataCaches();
     return this.http.post<AuthResponse>(`${this.API_URL}/discord/exchange`, { code }).pipe(
@@ -118,6 +122,8 @@ export class AuthService {
     const nextUserId = res.user?.id ?? null;
     if (prevUserId && prevUserId !== nextUserId) {
       this.charState.reset();
+      this.campaignLootService?.reset(null);
+      this.chronicleService?.reset(null);
       this.clearOfflineServiceWorkerDataCaches();
     }
     this.sessionGeneration++;
@@ -193,6 +199,7 @@ export class AuthService {
     // on logout to prevent heroes or DM-only hidden corpses/notes from leaking.
     this.charState.reset();
     this.campaignLootService?.reset(null);
+    this.chronicleService?.reset(null);
     this.clearOfflineServiceWorkerDataCaches();
     this.router.navigate(['/login']);
   }

@@ -331,10 +331,12 @@ export class LootDistributeModalComponent implements OnChanges {
   }
 
   onItemSourceKeydown(event: KeyboardEvent): void {
-    if (event.key !== 'ArrowRight' && event.key !== 'ArrowLeft') return;
+    const isNext = event.key === 'ArrowRight' || event.key === 'ArrowDown';
+    const isPrev = event.key === 'ArrowLeft' || event.key === 'ArrowUp';
+    if (!isNext && !isPrev) return;
     event.preventDefault();
     const idx = this.itemSourceOrder.indexOf(this.itemSource);
-    const delta = event.key === 'ArrowRight' ? 1 : -1;
+    const delta = isNext ? 1 : -1;
     const nextIdx = (idx + delta + this.itemSourceOrder.length) % this.itemSourceOrder.length;
     const nextSource = this.itemSourceOrder[nextIdx];
     this.setItemSource(nextSource);

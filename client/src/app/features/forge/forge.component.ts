@@ -24,7 +24,11 @@ import { AiFormComponent } from './ai-form/ai-form.component';
 import { ManualFormComponent } from './manual-form/manual-form.component';
 import { HeroPreviewComponent } from './hero-preview/hero-preview.component';
 import { CharacterImportPanelComponent } from '../../shared/components/character-import-panel/character-import-panel.component';
-import { CharacterImportService, ImportedCharacter } from '../../core/services/character-import.service';
+import {
+  CharacterImportService,
+  ImportedCharacter,
+  PhotoImportPayload,
+} from '../../core/services/character-import.service';
 import { RollToastService } from '../../core/services/roll-toast.service';
 import {
   getMaxCantrips,
@@ -239,6 +243,10 @@ export class ForgeComponent implements OnInit, OnDestroy {
     this.runImport(this.importer.importPdf(file));
   }
 
+  onImportPhotos(payload: PhotoImportPayload): void {
+    this.runImport(this.importer.importPhotos(payload.files, payload.edition));
+  }
+
   onImportDndBeyond(urlOrId: string): void {
     this.runImport(this.importer.importDndBeyond(urlOrId));
   }
@@ -252,6 +260,8 @@ export class ForgeComponent implements OnInit, OnDestroy {
     this.router.navigate(['/player']);
   }
 
+  importResetSeq = 0;
+
   private runImport(request: Observable<ImportedCharacter>): void {
     if (this.importBusy) return;
     this.importBusy = true;
@@ -261,6 +271,7 @@ export class ForgeComponent implements OnInit, OnDestroy {
     request.subscribe({
       next: (hero) => {
         this.importBusy = false;
+        this.importResetSeq += 1;
         this.rollToast.showMessage('📥 HERO IMPORTED', `${hero.char_name || 'Your hero'} was added to your vault.`);
         if (hero.warnings?.length) {
           // Let the player read what didn't map before leaving the page.

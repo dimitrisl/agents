@@ -183,18 +183,75 @@
 
       <!-- Session List -->
       <div class="flex flex-col gap-3 mt-4">
-        <h3 class="font-bold text-label text-muted uppercase">Past Sessions</h3>
+        <div class="flex items-center justify-between gap-2">
+          <h3 class="font-bold text-label text-muted uppercase">Past Sessions</h3>
+          <button forgeButton variant="secondary" size="sm" type="button" (click)="openManualRecapModal()">
+            + Manual Recap
+          </button>
+        </div>
 
         <div *ngIf="sessions.length === 0" class="text-muted italic">
           No sessions recorded yet.
         </div>
 
         <div *ngFor="let session of sessions" class="p-4 bg-tile rounded border border-hairline flex flex-col gap-2">
-          <div class="flex justify-between items-start">
-            <h4 class="font-bold text-ink text-lg">Session {{ session.session_number }}: {{ session.title }}</h4>
-            <span class="text-micro text-muted">{{ session.created_at | date }}</span>
+          <div class="flex flex-wrap justify-between items-start gap-2">
+            <div class="flex flex-wrap items-center gap-2">
+              <h4 class="font-bold text-ink text-lg">Session {{ session.session_number }}: {{ session.title }}</h4>
+              <forge-badge [tone]="session.is_revealed ? 'success' : 'muted'" size="sm">
+                {{ session.is_revealed ? '👁️ Published' : '🔒 DM Draft' }}
+              </forge-badge>
+            </div>
+            <div class="flex items-center gap-1">
+              <button
+                forgeButton
+                variant="secondary"
+                size="sm"
+                type="button"
+                [loading]="togglingSessionId === session.id"
+                (click)="toggleSessionReveal(session)"
+              >
+                {{ session.is_revealed ? 'Hide' : '👁️ Reveal to Party' }}
+              </button>
+              <button
+                forgeButton
+                variant="ghost"
+                iconOnly
+                size="sm"
+                type="button"
+                (click)="openEditSessionModal(session)"
+                [attr.aria-label]="'Edit session ' + session.title"
+              >
+                ✎
+              </button>
+              <button
+                forgeButton
+                variant="danger"
+                iconOnly
+                size="sm"
+                type="button"
+                (click)="deleteSessionLog(session)"
+                [attr.aria-label]="'Delete session ' + session.title"
+              >
+                <forge-icon name="close" size="sm" />
+              </button>
+            </div>
           </div>
-          <p class="text-body text-ink whitespace-pre-wrap">{{ session.summary }}</p>
+          <div class="text-micro text-muted">
+            @if (session.in_game_date) {
+              <span>In-Game: {{ session.in_game_date }} · </span>
+            }
+            <span>{{ session.created_at | date }}</span>
+          </div>
+          <forge-markdown [content]="session.summary" />
+
+          @if (session.highlights && session.highlights.length > 0) {
+            <ul class="list-disc pl-5 text-label text-muted space-y-1">
+              @for (h of session.highlights; track $index) {
+                <li>{{ h }}</li>
+              }
+            </ul>
+          }
 
           <div *ngIf="session.extracted_entities && session.extracted_entities.length > 0" class="mt-2">
             <span class="text-micro font-bold text-accent uppercase">Extracted Entities:</span>
@@ -266,3 +323,45 @@
     </div>
   </section>
 </div>
+
+<forge-modal
+  [open]="showRecapModal"
+  (openChange)="showRecapModal = $event"
+  [title]="editingSessionId ? 'Edit Session Recap' : 'Manual Session Recap'"
+  maxWidth="560px"
+>
+  <div class="flex flex-col gap-3">
+    <div class="grid grid-cols-1 gap-3 sm:grid-cols-3">
+      <div class="flex flex-col gap-1">
+        <label for="prep-recap-num" class="text-micro font-semibold uppercase text-muted">Session #</label>
+        <input id="prep-recap-num" forgeInput type="number" min="1" [(ngModel)]="recapSessionNumber" />
+      </div>
+      <div class="flex flex-col gap-1 sm:col-span-2">
+        <label for="prep-recap-date" class="text-micro font-semibold uppercase text-muted">In-Game Date</label>
+        <input id="prep-recap-date" forgeInput type="text" [(ngModel)]="recapInGameDate" placeholder="e.g. 14 Ches, 1492 DR" />
+      </div>
+    </div>
+    <div class="flex flex-col gap-1">
+      <label for="prep-recap-title" class="text-micro font-semibold uppercase text-muted">Title</label>
+      <input id="prep-recap-title" forgeInput type="text" [(ngModel)]="recapTitle" placeholder="Session title" />
+    </div>
+    <div class="flex flex-col gap-1">
+      <label for="prep-recap-summary" class="text-micro font-semibold uppercase text-muted">Summary</label>
+      <textarea id="prep-recap-summary" forgeTextarea rows="5" [(ngModel)]="recapSummary" placeholder="Session recap..."></textarea>
+    </div>
+    <div class="flex flex-col gap-1">
+      <label for="prep-recap-highlights" class="text-micro font-semibold uppercase text-muted">Key Highlights (one per line)</label>
+      <textarea id="prep-recap-highlights" forgeTextarea rows="3" [(ngModel)]="recapHighlightsText" placeholder="One highlight per line..."></textarea>
+    </div>
+    <label class="flex items-center gap-2 text-label text-ink">
+      <input type="checkbox" [(ngModel)]="recapIsRevealed" class="h-4 w-4 accent-accent" />
+      <span>👁️ Publish to Party Chronicle</span>
+    </label>
+    <div class="flex justify-end gap-2 pt-2">
+      <button forgeButton variant="ghost" type="button" (click)="showRecapModal = false">Cancel</button>
+      <button forgeButton variant="primary" type="button" [disabled]="!recapTitle.trim()" [loading]="isSavingRecap" (click)="saveRecapModal()">
+        Save Recap
+      </button>
+    </div>
+  </div>
+</forge-modal>

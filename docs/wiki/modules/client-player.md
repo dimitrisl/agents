@@ -15,6 +15,7 @@ The Player Companion module provides the responsive, real-time character sheet i
         ├─► [ CombatComponent ] ───► Weapon Attacks & Detailed Damage Breakdown
         ├─► [ SkillsPanel ] ───────► Normal / Proficient / Expertise Matrix & Passives
         └─► [ SpellsTab ] ─────────► Prepared Spells, Cast Triggers & Slot Tracking
+        └─► [ PartyChronicle ] ────► Published Recaps, Revealed Quests & Lore, Shared Party Notes (#277, Desktop + Mobile Table tab)
 ```
 
 ### 1. Character Overview & Portrait System

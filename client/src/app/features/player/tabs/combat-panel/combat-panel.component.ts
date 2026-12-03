@@ -1349,7 +1349,11 @@ export class CombatPanelComponent implements OnInit, OnChanges, OnDestroy {
     this.save.emit();
   }
 
-  onItemSaveChange(item: EquipmentItem, value: string | number | null) {
+  onItemSaveChange(
+    item: EquipmentItem,
+    value: string | number | null,
+    inputEl?: HTMLInputElement | null
+  ) {
     const val = Math.max(0, Math.trunc(Number(value) || 0));
     const m1Save = CombatPanelComponent.isSaveModifierKey(item.mod1);
     const m2Save = CombatPanelComponent.isSaveModifierKey(item.mod2);
@@ -1382,6 +1386,10 @@ export class CombatPanelComponent implements OnInit, OnChanges, OnDestroy {
       item.mod2 = 'SAVES';
       item.val2 = val;
     } else {
+      if (inputEl) {
+        const current = this.itemSaveBonus(item);
+        inputEl.value = current ? String(current) : '';
+      }
       this.rollToast.showMessage(
         '⚠️ MODIFIER SLOTS FULL',
         'Both modifier slots on this item are already in use; clear a modifier before adding a save bonus.'

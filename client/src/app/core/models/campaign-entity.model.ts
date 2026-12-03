@@ -8,6 +8,7 @@ export interface CampaignEntity {
   stats?: Record<string, any>;
   current_location_id?: string;
   image_url?: string;
+  is_revealed?: boolean;
   created_at?: string;
 }
 
