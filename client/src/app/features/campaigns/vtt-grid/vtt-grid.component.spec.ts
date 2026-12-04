@@ -527,4 +527,77 @@ describe('VttGridComponent', () => {
     fixture.destroy();
     jest.useRealTimers();
   });
+
+  it('highlights tokens intersecting persisted AoE templates and forwards AoE/annotation/vibe WS actions (#265)', () => {
+    jest.useFakeTimers();
+    const aoeClearSpy = jest.spyOn(wsService, 'sendVttAoeClear').mockReturnValue(true);
+    const undoSpy = jest.spyOn(wsService, 'sendVttAnnotationUndo').mockReturnValue(true);
+    const vibeSpy = jest.spyOn(wsService, 'sendVibeShift').mockReturnValue(true);
+
+    const goblin = {
+      id: 'gob_1',
+      name: 'Goblin',
+      x: 100,
+      y: 100,
+      size: 1,
+      is_enemy: true,
+      is_hidden: false,
+    };
+    const farOrc = {
+      id: 'orc_far',
+      name: 'Far Orc',
+      x: 600,
+      y: 600,
+      size: 1,
+      is_enemy: true,
+      is_hidden: false,
+    };
+    wsService.vttState.set({
+      is_active: true,
+      grid: { width: 20, height: 20, cell_size: 50 },
+      tokens: [goblin, farOrc],
+      aoe_templates: [
+        {
+          id: 'aoe-1',
+          shape: 'sphere',
+          size_ft: 20,
+          origin_x: 125,
+          origin_y: 125,
+          angle_deg: 0,
+          color: '#f97316',
+        },
+      ],
+      annotations: [],
+      vibe_preset: 'boss_lair',
+    });
+    wsService.activeVibePreset.set('boss_lair');
+
+    expect(component.isTokenAffectedByAoe(goblin)).toBe(true);
+    expect(component.isTokenAffectedByAoe(farOrc)).toBe(false);
+    expect(component.activeVibeMeta?.label).toBe('Boss Lair');
+
+    // Receive live Map Ping and verify auto-expiry after 3s
+    wsService.messages$.next({
+      type: 'vtt_ping',
+      payload: { id: 'p-1', x: 120, y: 140, color: '#f59e0b', sender: 'DM' },
+    });
+    expect(component.activePings.length).toBe(1);
+    jest.advanceTimersByTime(3000);
+    expect(component.activePings.length).toBe(0);
+
+    // Clear AoE, undo annotation & DM-only Vibe Shift
+    component.clearAoeTemplates();
+    component.undoAnnotation();
+    component.role = 'player';
+    component.onVibeShift('tavern');
+    expect(vibeSpy).not.toHaveBeenCalled();
+
+    component.role = 'dm';
+    component.onVibeShift('tavern');
+    expect(aoeClearSpy).toHaveBeenCalled();
+    expect(undoSpy).toHaveBeenCalled();
+    expect(vibeSpy).toHaveBeenCalledWith('tavern');
+
+    jest.useRealTimers();
+  });
 });

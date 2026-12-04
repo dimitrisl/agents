@@ -7,11 +7,19 @@ from typing import Any, List, Optional
 from pymongo import ReturnDocument
 
 from backend.core.schemas import (
+    VTTAnnotationSchema,
+    VTTAoeTemplateSchema,
     VTTFogSchema,
     VTTGridSchema,
     VTTStateSchema,
     VTTTokenSchema,
+    _sanitize_vtt_color,
 )
+
+ALLOWED_VIBE_PRESETS = frozenset({"dungeon", "tavern", "boss_lair", "wilderness", "athas_desert"})
+MAX_AOE_TEMPLATES = 20
+MAX_ANNOTATIONS = 60
+MAX_ANNOTATION_POINTS = 120
 
 logger = logging.getLogger("PhyrexianForge.VTTService")
 
@@ -114,8 +122,25 @@ class VTTService:
             cls._grid_dim_cache.clear()
 
     def _state_from_scene(
-        self, scene: dict, is_active: bool = True, active_scene_id: Optional[str] = None
+        self,
+        scene: dict,
+        is_active: bool = True,
+        active_scene_id: Optional[str] = None,
+        vibe_preset: Optional[str] = None,
     ) -> VTTStateSchema:
+        raw_vibe = vibe_preset if vibe_preset in ALLOWED_VIBE_PRESETS else None
+        aoes: List[VTTAoeTemplateSchema] = []
+        for item in scene.get("aoe_templates") or []:
+            try:
+                aoes.append(VTTAoeTemplateSchema(**item))
+            except Exception:
+                continue
+        anns: List[VTTAnnotationSchema] = []
+        for item in scene.get("annotations") or []:
+            try:
+                anns.append(VTTAnnotationSchema(**item))
+            except Exception:
+                continue
         return VTTStateSchema(
             is_active=is_active,
             active_scene_id=active_scene_id or scene.get("scene_id"),
@@ -123,6 +148,9 @@ class VTTService:
             grid=VTTGridSchema(**(scene.get("grid") or {})),
             tokens=[VTTTokenSchema(**t) for t in (scene.get("tokens") or [])],
             fog=VTTFogSchema(**(scene.get("fog") or {})),
+            aoe_templates=aoes,
+            annotations=anns,
+            vibe_preset=raw_vibe,
         )
 
     def _state_from_camp(self, camp: dict) -> VTTStateSchema:
@@ -383,9 +411,11 @@ class VTTService:
         camp = await _maybe_await(_col(db, "campaigns").find_one({"campaign_name": campaign_name}))
         is_active = False
         active_scene_id = None
+        vibe_preset = None
         if isinstance(camp, dict) and camp.get("vtt_state"):
             is_active = bool(camp["vtt_state"].get("is_active", False))
             active_scene_id = camp["vtt_state"].get("active_scene_id")
+            vibe_preset = camp["vtt_state"].get("vibe_preset")
 
         if active_scene_id:
             scene = await _maybe_await(
@@ -399,7 +429,10 @@ class VTTService:
                     int(grid.get("height", 30)),
                 )
                 return self._state_from_scene(
-                    scene, is_active=is_active, active_scene_id=active_scene_id
+                    scene,
+                    is_active=is_active,
+                    active_scene_id=active_scene_id,
+                    vibe_preset=vibe_preset,
                 )
 
         # Fallback to _ensure_state if scene was not yet initialized or active
@@ -410,7 +443,10 @@ class VTTService:
             )
             if isinstance(scene, dict):
                 return self._state_from_scene(
-                    scene, is_active=is_active, active_scene_id=active_scene_id
+                    scene,
+                    is_active=is_active,
+                    active_scene_id=active_scene_id,
+                    vibe_preset=vibe_preset,
                 )
 
         # Fallback for mock environments without scenes
@@ -619,7 +655,7 @@ class VTTService:
         return indices
 
     async def toggle_fog(self, db: Any, campaign_name: str, enabled: bool) -> VTTStateSchema:
-        active_scene_id, is_active, _ = await self._get_campaign_vtt_context(db, campaign_name)
+        active_scene_id, is_active, camp = await self._get_campaign_vtt_context(db, campaign_name)
         if active_scene_id:
             updated = await _atomic_find_and_update(
                 _col(db, "campaign_scenes"),
@@ -627,7 +663,9 @@ class VTTService:
                 {"$set": {"fog.enabled": bool(enabled)}},
             )
             if updated:
-                return self._state_from_scene(updated, is_active=is_active)
+                return self._state_from_scene(
+                    updated, is_active=is_active, vibe_preset=self._vibe_of(camp)
+                )
 
         updated_camp = await _atomic_find_and_update(
             _col(db, "campaigns"),
@@ -649,7 +687,9 @@ class VTTService:
                     _col(db, "campaign_scenes").find_one({"scene_id": active_scene_id})
                 )
                 if scene:
-                    return self._state_from_scene(scene, is_active=is_active)
+                    return self._state_from_scene(
+                        scene, is_active=is_active, vibe_preset=self._vibe_of(camp)
+                    )
             return await self.get_vtt_state(db, campaign_name)
 
         if active_scene_id:
@@ -664,7 +704,9 @@ class VTTService:
                     VTTService.set_grid_dims(
                         active_scene_id, int(grid["width"]), int(grid["height"])
                     )
-                return self._state_from_scene(updated, is_active=is_active)
+                return self._state_from_scene(
+                    updated, is_active=is_active, vibe_preset=self._vibe_of(camp)
+                )
 
         updated_camp = await _atomic_find_and_update(
             _col(db, "campaigns"),
@@ -686,7 +728,9 @@ class VTTService:
                     _col(db, "campaign_scenes").find_one({"scene_id": active_scene_id})
                 )
                 if scene:
-                    return self._state_from_scene(scene, is_active=is_active)
+                    return self._state_from_scene(
+                        scene, is_active=is_active, vibe_preset=self._vibe_of(camp)
+                    )
             return await self.get_vtt_state(db, campaign_name)
 
         if active_scene_id:
@@ -701,7 +745,9 @@ class VTTService:
                     VTTService.set_grid_dims(
                         active_scene_id, int(grid["width"]), int(grid["height"])
                     )
-                return self._state_from_scene(updated, is_active=is_active)
+                return self._state_from_scene(
+                    updated, is_active=is_active, vibe_preset=self._vibe_of(camp)
+                )
 
         updated_camp = await _atomic_find_and_update(
             _col(db, "campaigns"),
@@ -729,7 +775,9 @@ class VTTService:
                     VTTService.set_grid_dims(
                         active_scene_id, int(grid["width"]), int(grid["height"])
                     )
-                return self._state_from_scene(updated, is_active=is_active)
+                return self._state_from_scene(
+                    updated, is_active=is_active, vibe_preset=self._vibe_of(camp)
+                )
 
         updated_camp = await _atomic_find_and_update(
             _col(db, "campaigns"),
@@ -741,7 +789,7 @@ class VTTService:
         return await self.get_vtt_state(db, campaign_name)
 
     async def hide_all_fog(self, db: Any, campaign_name: str) -> VTTStateSchema:
-        active_scene_id, is_active, _ = await self._get_campaign_vtt_context(db, campaign_name)
+        active_scene_id, is_active, camp = await self._get_campaign_vtt_context(db, campaign_name)
 
         if active_scene_id:
             updated = await _atomic_find_and_update(
@@ -755,7 +803,9 @@ class VTTService:
                     VTTService.set_grid_dims(
                         active_scene_id, int(grid["width"]), int(grid["height"])
                     )
-                return self._state_from_scene(updated, is_active=is_active)
+                return self._state_from_scene(
+                    updated, is_active=is_active, vibe_preset=self._vibe_of(camp)
+                )
 
         updated_camp = await _atomic_find_and_update(
             _col(db, "campaigns"),
@@ -765,3 +815,355 @@ class VTTService:
         if updated_camp:
             return self._state_from_camp(updated_camp)
         return await self.get_vtt_state(db, campaign_name)
+
+    # ==========================================
+    # VTT Tactical Upgrades (#265): AoE, Annotations, Pings & Vibe Shift
+    # ==========================================
+
+    @staticmethod
+    def _vibe_of(camp: Optional[dict]) -> Optional[str]:
+        if isinstance(camp, dict):
+            raw = (camp.get("vtt_state") or {}).get("vibe_preset")
+            if raw in ALLOWED_VIBE_PRESETS:
+                return raw
+        return None
+
+    async def add_aoe_template(
+        self,
+        db: Any,
+        campaign_name: str,
+        template_data: dict,
+        user_id: Optional[str],
+    ) -> VTTStateSchema:
+        active_scene_id, is_active, camp = await self._get_campaign_vtt_context(db, campaign_name)
+        vibe = self._vibe_of(camp)
+        data = dict(template_data or {})
+        data["id"] = str(uuid.uuid4())
+        data["owner_id"] = str(user_id) if user_id else None
+        aoe = VTTAoeTemplateSchema(**data)
+        aoe_dump = aoe.model_dump()
+
+        if active_scene_id:
+            updated = await _atomic_find_and_update(
+                _col(db, "campaign_scenes"),
+                {"scene_id": active_scene_id},
+                {
+                    "$push": {
+                        "aoe_templates": {
+                            "$each": [aoe_dump],
+                            "$slice": -MAX_AOE_TEMPLATES,
+                        }
+                    }
+                },
+            )
+            if updated:
+                return self._state_from_scene(updated, is_active=is_active, vibe_preset=vibe)
+
+        updated_camp = await _atomic_find_and_update(
+            _col(db, "campaigns"),
+            {"campaign_name": campaign_name},
+            {
+                "$push": {
+                    "vtt_state.aoe_templates": {
+                        "$each": [aoe_dump],
+                        "$slice": -MAX_AOE_TEMPLATES,
+                    }
+                }
+            },
+        )
+        if updated_camp:
+            return self._state_from_camp(updated_camp)
+        return await self.get_vtt_state(db, campaign_name)
+
+    async def remove_aoe_template(
+        self,
+        db: Any,
+        campaign_name: str,
+        template_id: Optional[str],
+        role: str,
+        user_id: Optional[str],
+    ) -> VTTStateSchema:
+        active_scene_id, is_active, camp = await self._get_campaign_vtt_context(db, campaign_name)
+        vibe = self._vibe_of(camp)
+        if not template_id:
+            return await self.get_vtt_state(db, campaign_name)
+
+        pull_cond: dict[str, Any] = {"id": str(template_id)}
+        if role != "dm":
+            if not user_id:
+                return await self.get_vtt_state(db, campaign_name)
+            pull_cond["owner_id"] = str(user_id)
+
+        if active_scene_id:
+            updated = await _atomic_find_and_update(
+                _col(db, "campaign_scenes"),
+                {"scene_id": active_scene_id},
+                {"$pull": {"aoe_templates": pull_cond}},
+            )
+            if updated:
+                return self._state_from_scene(updated, is_active=is_active, vibe_preset=vibe)
+
+        updated_camp = await _atomic_find_and_update(
+            _col(db, "campaigns"),
+            {"campaign_name": campaign_name},
+            {"$pull": {"vtt_state.aoe_templates": pull_cond}},
+        )
+        if updated_camp:
+            return self._state_from_camp(updated_camp)
+        return await self.get_vtt_state(db, campaign_name)
+
+    async def clear_aoe_templates(
+        self,
+        db: Any,
+        campaign_name: str,
+        role: str,
+        user_id: Optional[str],
+    ) -> VTTStateSchema:
+        active_scene_id, is_active, camp = await self._get_campaign_vtt_context(db, campaign_name)
+        vibe = self._vibe_of(camp)
+
+        if role == "dm":
+            scene_update: dict[str, Any] = {"$set": {"aoe_templates": []}}
+            camp_update: dict[str, Any] = {"$set": {"vtt_state.aoe_templates": []}}
+        else:
+            if not user_id:
+                return await self.get_vtt_state(db, campaign_name)
+            scene_update = {"$pull": {"aoe_templates": {"owner_id": str(user_id)}}}
+            camp_update = {"$pull": {"vtt_state.aoe_templates": {"owner_id": str(user_id)}}}
+
+        if active_scene_id:
+            updated = await _atomic_find_and_update(
+                _col(db, "campaign_scenes"),
+                {"scene_id": active_scene_id},
+                scene_update,
+            )
+            if updated:
+                return self._state_from_scene(updated, is_active=is_active, vibe_preset=vibe)
+
+        updated_camp = await _atomic_find_and_update(
+            _col(db, "campaigns"),
+            {"campaign_name": campaign_name},
+            camp_update,
+        )
+        if updated_camp:
+            return self._state_from_camp(updated_camp)
+        return await self.get_vtt_state(db, campaign_name)
+
+    async def add_annotation(
+        self,
+        db: Any,
+        campaign_name: str,
+        annotation_data: dict,
+        user_id: Optional[str],
+        author_name: Optional[str],
+    ) -> Optional[VTTStateSchema]:
+        active_scene_id, is_active, camp = await self._get_campaign_vtt_context(db, campaign_name)
+        vibe = self._vibe_of(camp)
+        raw_points = (annotation_data or {}).get("points") or []
+        if not isinstance(raw_points, list) or len(raw_points) < 2:
+            return None
+        trimmed_points = raw_points[:MAX_ANNOTATION_POINTS]
+        ann = VTTAnnotationSchema(
+            id=str(uuid.uuid4()),
+            points=trimmed_points,
+            color=(annotation_data or {}).get("color") or "#38bdf8",
+            stroke_width=(annotation_data or {}).get("stroke_width", 3),
+            author_id=str(user_id) if user_id else None,
+            author_name=(author_name or "Adventurer")[:80],
+        )
+        ann_dump = ann.model_dump()
+
+        if active_scene_id:
+            updated = await _atomic_find_and_update(
+                _col(db, "campaign_scenes"),
+                {"scene_id": active_scene_id},
+                {
+                    "$push": {
+                        "annotations": {
+                            "$each": [ann_dump],
+                            "$slice": -MAX_ANNOTATIONS,
+                        }
+                    }
+                },
+            )
+            if updated:
+                return self._state_from_scene(updated, is_active=is_active, vibe_preset=vibe)
+
+        updated_camp = await _atomic_find_and_update(
+            _col(db, "campaigns"),
+            {"campaign_name": campaign_name},
+            {
+                "$push": {
+                    "vtt_state.annotations": {
+                        "$each": [ann_dump],
+                        "$slice": -MAX_ANNOTATIONS,
+                    }
+                }
+            },
+        )
+        if updated_camp:
+            return self._state_from_camp(updated_camp)
+        return await self.get_vtt_state(db, campaign_name)
+
+    async def undo_annotation(
+        self,
+        db: Any,
+        campaign_name: str,
+        role: str,
+        user_id: Optional[str],
+    ) -> VTTStateSchema:
+        active_scene_id, is_active, camp = await self._get_campaign_vtt_context(db, campaign_name)
+        vibe = self._vibe_of(camp)
+
+        annotations: list = []
+        if active_scene_id:
+            scene = await _maybe_await(
+                _col(db, "campaign_scenes").find_one({"scene_id": active_scene_id})
+            )
+            if isinstance(scene, dict):
+                annotations = list(scene.get("annotations") or [])
+        elif isinstance(camp, dict):
+            annotations = list((camp.get("vtt_state") or {}).get("annotations") or [])
+
+        target_id: Optional[str] = None
+        for item in reversed(annotations):
+            if not isinstance(item, dict) or not item.get("id"):
+                continue
+            if role == "dm" or (user_id and item.get("author_id") == str(user_id)):
+                target_id = str(item["id"])
+                break
+
+        if not target_id:
+            return await self.get_vtt_state(db, campaign_name)
+
+        pull_cond: dict[str, Any] = {"id": target_id}
+        if role != "dm":
+            pull_cond["author_id"] = str(user_id)
+
+        if active_scene_id:
+            updated = await _atomic_find_and_update(
+                _col(db, "campaign_scenes"),
+                {"scene_id": active_scene_id},
+                {"$pull": {"annotations": pull_cond}},
+            )
+            if updated:
+                return self._state_from_scene(updated, is_active=is_active, vibe_preset=vibe)
+
+        updated_camp = await _atomic_find_and_update(
+            _col(db, "campaigns"),
+            {"campaign_name": campaign_name},
+            {"$pull": {"vtt_state.annotations": pull_cond}},
+        )
+        if updated_camp:
+            return self._state_from_camp(updated_camp)
+        return await self.get_vtt_state(db, campaign_name)
+
+    async def clear_annotations(
+        self,
+        db: Any,
+        campaign_name: str,
+        role: str,
+        user_id: Optional[str],
+    ) -> VTTStateSchema:
+        active_scene_id, is_active, camp = await self._get_campaign_vtt_context(db, campaign_name)
+        vibe = self._vibe_of(camp)
+
+        if role == "dm":
+            scene_update: dict[str, Any] = {"$set": {"annotations": []}}
+            camp_update: dict[str, Any] = {"$set": {"vtt_state.annotations": []}}
+        else:
+            if not user_id:
+                return await self.get_vtt_state(db, campaign_name)
+            scene_update = {"$pull": {"annotations": {"author_id": str(user_id)}}}
+            camp_update = {"$pull": {"vtt_state.annotations": {"author_id": str(user_id)}}}
+
+        if active_scene_id:
+            updated = await _atomic_find_and_update(
+                _col(db, "campaign_scenes"),
+                {"scene_id": active_scene_id},
+                scene_update,
+            )
+            if updated:
+                return self._state_from_scene(updated, is_active=is_active, vibe_preset=vibe)
+
+        updated_camp = await _atomic_find_and_update(
+            _col(db, "campaigns"),
+            {"campaign_name": campaign_name},
+            camp_update,
+        )
+        if updated_camp:
+            return self._state_from_camp(updated_camp)
+        return await self.get_vtt_state(db, campaign_name)
+
+    async def set_vibe_preset(
+        self,
+        db: Any,
+        campaign_name: str,
+        preset: Optional[str],
+    ) -> Optional[str]:
+        """Persist active ambient Vibe Shift preset on campaign vtt_state (DM-only)."""
+        cleaned: Optional[str] = None
+        if isinstance(preset, str) and preset.strip().lower() in ALLOWED_VIBE_PRESETS:
+            cleaned = preset.strip().lower()
+        elif preset is not None and str(preset).strip() != "":
+            raise ValueError(f"Unsupported vibe preset: {preset}")
+
+        await self._ensure_state(db, campaign_name)
+        await _maybe_await(
+            _col(db, "campaigns").update_one(
+                {"campaign_name": campaign_name},
+                {"$set": {"vtt_state.vibe_preset": cleaned}},
+            )
+        )
+        return cleaned
+
+    @staticmethod
+    def build_ping_payload(
+        payload: dict,
+        width: int,
+        height: int,
+        cell_size: int,
+        sender_name: str,
+    ) -> Optional[dict]:
+        """Validate & clamp an ephemeral Map Ping payload without persisting."""
+        if not isinstance(payload, dict):
+            return None
+        try:
+            x = float(payload.get("x", 0))
+            y = float(payload.get("y", 0))
+        except (TypeError, ValueError):
+            return None
+        max_x = max(1, width) * max(1, cell_size)
+        max_y = max(1, height) * max(1, cell_size)
+        if not (0 <= x <= max_x and 0 <= y <= max_y):
+            return None
+        return {
+            "id": str(uuid.uuid4()),
+            "x": round(x, 2),
+            "y": round(y, 2),
+            "color": _sanitize_vtt_color(payload.get("color"), "#f59e0b"),
+            "sender": (sender_name or "Adventurer")[:60],
+        }
+
+    async def build_ping_for_campaign(
+        self,
+        db: Any,
+        campaign_name: str,
+        payload: dict,
+        sender_name: str,
+    ) -> Optional[dict]:
+        """Resolve active scene dimensions and validate an ephemeral Map Ping."""
+        active_scene_id, _, camp_doc = await self._get_campaign_vtt_context(db, campaign_name)
+        width, height = await self._get_grid_dims(db, campaign_name, active_scene_id, camp=camp_doc)
+        cell_size = 50
+        if active_scene_id:
+            scene = await _maybe_await(
+                _col(db, "campaign_scenes").find_one({"scene_id": active_scene_id})
+            )
+            if isinstance(scene, dict):
+                cell_size = int((scene.get("grid") or {}).get("cell_size", 50))
+        elif isinstance(camp_doc, dict):
+            cell_size = int(
+                ((camp_doc.get("vtt_state") or {}).get("grid") or {}).get("cell_size", 50)
+            )
+        return self.build_ping_payload(payload, width, height, cell_size, sender_name)

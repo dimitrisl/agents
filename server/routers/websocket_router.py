@@ -317,6 +317,8 @@ async def campaign_websocket_endpoint(
             character=verified_character,
             user_id=user.get("id"),
         )
+        user_id = user.get("id")
+        last_ping_ts = 0.0
         while True:
             data = await websocket.receive_text()
             if len(data) > 65536:
@@ -347,12 +349,24 @@ async def campaign_websocket_endpoint(
                 "vtt_fog_hide",
                 "vtt_fog_reveal_all",
                 "vtt_fog_hide_all",
+                "vtt_aoe_add",
+                "vtt_aoe_remove",
+                "vtt_aoe_clear",
+                "vtt_annotation_add",
+                "vtt_annotation_undo",
+                "vtt_annotation_clear",
+                "vtt_ping",
+                "vibe_shift",
             ):
                 # Handle VTT events
                 try:
                     event_type = payload.get("type")
-                    vtt_payload = payload.get("payload", {})
+                    raw_vtt_payload = payload.get("payload")
+                    vtt_payload = raw_vtt_payload if isinstance(raw_vtt_payload, dict) else {}
                     new_state = None
+                    sender_label = verified_character or (
+                        "DM" if db_role == "dm" else user.get("username") or "Adventurer"
+                    )
 
                     if event_type == "vtt_request_sync":
                         sync_state = await vtt_service.get_vtt_state(db, decoded_id)
@@ -367,6 +381,42 @@ async def campaign_websocket_endpoint(
                             await websocket.send_json(
                                 {"type": "vtt_sync", "payload": payload_to_send}
                             )
+                    elif event_type == "vtt_ping":
+                        now_ts = asyncio.get_running_loop().time()
+                        if now_ts - last_ping_ts >= 0.4:
+                            last_ping_ts = now_ts
+                            ping_msg = await vtt_service.build_ping_for_campaign(
+                                db, decoded_id, vtt_payload, sender_label
+                            )
+                            if ping_msg:
+                                await manager.broadcast(
+                                    decoded_id,
+                                    {"type": "vtt_ping", "payload": ping_msg},
+                                )
+                    elif event_type == "vtt_aoe_add":
+                        new_state = await vtt_service.add_aoe_template(
+                            db, decoded_id, vtt_payload, user_id
+                        )
+                    elif event_type == "vtt_aoe_remove":
+                        new_state = await vtt_service.remove_aoe_template(
+                            db, decoded_id, vtt_payload.get("id"), db_role, user_id
+                        )
+                    elif event_type == "vtt_aoe_clear":
+                        new_state = await vtt_service.clear_aoe_templates(
+                            db, decoded_id, db_role, user_id
+                        )
+                    elif event_type == "vtt_annotation_add":
+                        new_state = await vtt_service.add_annotation(
+                            db, decoded_id, vtt_payload, user_id, sender_label
+                        )
+                    elif event_type == "vtt_annotation_undo":
+                        new_state = await vtt_service.undo_annotation(
+                            db, decoded_id, db_role, user_id
+                        )
+                    elif event_type == "vtt_annotation_clear":
+                        new_state = await vtt_service.clear_annotations(
+                            db, decoded_id, db_role, user_id
+                        )
                     elif event_type == "vtt_token_move":
                         new_state = await vtt_service.move_token(
                             db,
@@ -379,7 +429,15 @@ async def campaign_websocket_endpoint(
                         )
                     elif db_role == "dm":
                         # DM only actions
-                        if event_type == "vtt_toggle":
+                        if event_type == "vibe_shift":
+                            preset = await vtt_service.set_vibe_preset(
+                                db, decoded_id, vtt_payload.get("preset")
+                            )
+                            await manager.broadcast(
+                                decoded_id,
+                                {"type": "vibe_shift", "payload": {"preset": preset}},
+                            )
+                        elif event_type == "vtt_toggle":
                             new_state = await vtt_service.toggle_vtt(
                                 db, decoded_id, vtt_payload.get("is_active", False)
                             )

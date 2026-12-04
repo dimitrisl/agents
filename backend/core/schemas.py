@@ -1258,6 +1258,62 @@ class VTTGridSchema(BaseModel):
     cell_size: int = 50  # pixels per cell for frontend rendering
 
 
+VTTAoeShape = Literal["sphere", "cone", "cube", "line"]
+VTTVibePreset = Literal["dungeon", "tavern", "boss_lair", "wilderness", "athas_desert"]
+
+_VTT_HEX_COLOR_RE = re.compile(r"^#[0-9a-fA-F]{6}$")
+
+
+def _sanitize_vtt_color(value: Optional[str], default: str = "#f97316") -> str:
+    if isinstance(value, str) and _VTT_HEX_COLOR_RE.match(value.strip()):
+        return value.strip().lower()
+    return default
+
+
+class VTTAoeTemplateSchema(BaseModel):
+    id: str = Field(default_factory=lambda: str(uuid.uuid4()), max_length=64)
+    shape: VTTAoeShape = "sphere"
+    size_ft: int = Field(default=20, ge=5, le=300)
+    origin_x: float = Field(default=0.0, ge=-10000.0, le=100000.0, allow_inf_nan=False)
+    origin_y: float = Field(default=0.0, ge=-10000.0, le=100000.0, allow_inf_nan=False)
+    angle_deg: float = Field(default=0.0, ge=-360.0, le=360.0, allow_inf_nan=False)
+    color: str = "#f97316"
+    label: Optional[str] = Field(default=None, max_length=80)
+    owner_id: Optional[str] = None
+
+    @field_validator("color")
+    @classmethod
+    def validate_aoe_color(cls, v: Optional[str]) -> str:
+        return _sanitize_vtt_color(v, "#f97316")
+
+    @field_validator("label")
+    @classmethod
+    def strip_aoe_label(cls, v: Optional[str]) -> Optional[str]:
+        if v is None:
+            return None
+        cleaned = v.strip()[:80]
+        return cleaned or None
+
+
+class VTTAnnotationPointSchema(BaseModel):
+    x: float = Field(..., ge=-10000.0, le=100000.0, allow_inf_nan=False)
+    y: float = Field(..., ge=-10000.0, le=100000.0, allow_inf_nan=False)
+
+
+class VTTAnnotationSchema(BaseModel):
+    id: str = Field(default_factory=lambda: str(uuid.uuid4()), max_length=64)
+    points: List[VTTAnnotationPointSchema] = Field(default_factory=list, max_length=120)
+    color: str = "#38bdf8"
+    stroke_width: int = Field(default=3, ge=1, le=12)
+    author_id: Optional[str] = None
+    author_name: Optional[str] = Field(default=None, max_length=80)
+
+    @field_validator("color")
+    @classmethod
+    def validate_annotation_color(cls, v: Optional[str]) -> str:
+        return _sanitize_vtt_color(v, "#38bdf8")
+
+
 class VTTFogSchema(BaseModel):
     enabled: bool = False
     revealed: List[int] = Field(default_factory=list)
@@ -1271,6 +1327,8 @@ class VTTSceneSchema(BaseModel):
     grid: VTTGridSchema = Field(default_factory=VTTGridSchema)
     tokens: List[VTTTokenSchema] = Field(default_factory=list)
     fog: VTTFogSchema = Field(default_factory=VTTFogSchema)
+    aoe_templates: List[VTTAoeTemplateSchema] = Field(default_factory=list)
+    annotations: List[VTTAnnotationSchema] = Field(default_factory=list)
     order: int = 0
     is_active_scene: bool = False
     created_at: Optional[datetime] = None
@@ -1389,6 +1447,9 @@ class VTTStateSchema(BaseModel):
     grid: VTTGridSchema = Field(default_factory=VTTGridSchema)
     tokens: List[VTTTokenSchema] = Field(default_factory=list)
     fog: VTTFogSchema = Field(default_factory=VTTFogSchema)
+    aoe_templates: List[VTTAoeTemplateSchema] = Field(default_factory=list)
+    annotations: List[VTTAnnotationSchema] = Field(default_factory=list)
+    vibe_preset: Optional[VTTVibePreset] = None
 
 
 class ClassScalingAction(BaseModel):

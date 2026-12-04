@@ -15,6 +15,21 @@
     (deleteHero)="onDeleteHero()"
   ></app-player-dashboard-header>
 
+  @if (activeVibeMeta(); as vibe) {
+    <div
+      class="mb-2 flex items-center justify-between gap-2 rounded-lg border border-hairline bg-panel px-3 py-1.5 text-micro"
+      data-testid="player-ambient-vibe-banner"
+      role="status"
+      aria-live="polite"
+    >
+      <div class="flex min-w-0 items-center gap-2">
+        <span aria-hidden="true">{{ vibe.icon }}</span>
+        <span class="font-semibold uppercase tracking-wide text-accent">{{ vibe.label }}</span>
+        <span class="truncate text-muted">— {{ vibe.tagline }}</span>
+      </div>
+    </div>
+  }
+
   <!-- MOBILE COMPANION HEADER: Only show title bar when no hero is loaded; otherwise keep ultra-clean switcher + actions drawer (#209) -->
   @if (isCompanionMode() && (!charState.activeCharacter() || charState.filteredCharacters().length > 1 || showMobileHeaderActions())) {
     <header class="mb-2 flex flex-col gap-2">

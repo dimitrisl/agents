@@ -1,4 +1,5 @@
 import { LevelUpAnalysis, LevelUpApplyRequest, LevelUpChoice } from '../../core/models/character.model';
+import { VTTVibeMeta, VTT_VIBE_PRESETS } from '../../core/models/vtt.model';
 import {
   AfterViewChecked,
   ChangeDetectorRef,
@@ -347,6 +348,11 @@ export class PlayerComponent implements OnInit, OnDestroy, AfterViewChecked {
   resolvedChronicleEntityImages = signal<Record<string, string>>({});
   importResetSeq = signal(0);
   showSyncConflictModal = signal(false);
+  readonly activeVibeMeta = computed<VTTVibeMeta | null>(() => {
+    const id = this.wsService?.activeVibePreset?.();
+    if (!id) return null;
+    return VTT_VIBE_PRESETS.find((v) => v.id === id) ?? null;
+  });
   private chronicleEntityObjectUrls: string[] = [];
   private chronicleEntityImgSubs: Subscription[] = [];
   private loadedPlayerChronicleCampaign: string | null = null;

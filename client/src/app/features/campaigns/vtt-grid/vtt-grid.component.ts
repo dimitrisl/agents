@@ -18,7 +18,26 @@ import { Subscription } from 'rxjs';
 import { CdkDragEnd, DragDropModule } from '@angular/cdk/drag-drop';
 import { WebSocketService } from '../../../core/services/websocket.service';
 import { AssetService } from '../../../core/services/asset.service';
-import { VTTScene, VTTSceneHistory, VTTState, VTTToken } from '../../../core/models/vtt.model';
+import { AuthService } from '../../../core/services/auth.service';
+import {
+  VTTAnnotationPoint,
+  VTTAoeShape,
+  VTTAoeTemplate,
+  VTTPingEvent,
+  VTTScene,
+  VTTSceneHistory,
+  VTTState,
+  VTTToken,
+  VTTVibeMeta,
+  VTTVibePreset,
+  VTT_VIBE_PRESETS,
+} from '../../../core/models/vtt.model';
+import { isTokenAffectedByAoe as tokenHitsAoe } from '../../../core/rules/vtt-aoe';
+import {
+  VttTacticalTool,
+  VttTacticalToolbarComponent,
+} from './vtt-tactical-toolbar.component';
+import { VttTacticalOverlayComponent } from './vtt-tactical-overlay.component';
 import { InitiativeCombatant } from '../../../core/models/initiative.model';
 import { FormsModule } from '@angular/forms';
 import {
@@ -45,6 +64,8 @@ import { environment } from '../../../../environments/environment';
     ForgeModalComponent,
     ForgeSelectDirective,
     ForgeSpinnerComponent,
+    VttTacticalToolbarComponent,
+    VttTacticalOverlayComponent,
   ],
   template: `
     <div class="vtt-container" *ngIf="vttState()?.is_active" [class.minimized]="isMinimized">
@@ -55,6 +76,14 @@ import { environment } from '../../../../environments/environment';
             <h3 class="text-ink font-bold tracking-wider">VTT Grid</h3>
             <span *ngIf="vttState()?.scene_name" class="text-micro font-medium px-2 py-0.5 rounded bg-surface border border-hairline text-accent">
               🎬 {{ vttState()?.scene_name }}
+            </span>
+            <span
+              *ngIf="activeVibeMeta as vibe"
+              class="text-micro font-semibold px-2 py-0.5 rounded-full bg-surface border border-hairline text-accent"
+              [title]="vibe.tagline"
+              data-testid="vtt-active-vibe-badge"
+            >
+              {{ vibe.icon }} {{ vibe.label }}
             </span>
           </div>
 
@@ -152,6 +181,26 @@ import { environment } from '../../../../environments/environment';
         </div>
 
         <div class="flex gap-2 items-center flex-wrap">
+          <!-- Tactical Upgrades Toolbar (#265): AoE, Ping, Draw, Vibe Shift -->
+          <app-vtt-tactical-toolbar
+            [role]="role"
+            [activeTool]="tacticalTool"
+            [aoeShape]="aoeShape"
+            [aoeSizeFt]="aoeSizeFt"
+            [aoeColor]="aoeColor"
+            [drawColor]="drawColor"
+            [vibePreset]="wsService.activeVibePreset()"
+            (activeToolChange)="setTacticalTool($event)"
+            (aoeShapeChange)="aoeShape = $event"
+            (aoeSizeFtChange)="aoeSizeFt = $event"
+            (aoeColorChange)="aoeColor = $event"
+            (drawColorChange)="drawColor = $event"
+            (clearAoe)="clearAoeTemplates()"
+            (undoAnnotation)="undoAnnotation()"
+            (clearAnnotations)="clearAnnotations()"
+            (vibeChange)="onVibeShift($event)"
+          />
+
           <!-- Zoom & Ruler Tools (#200) -->
           <div class="flex items-center gap-1 border-r border-hairline pr-2">
             <button
@@ -198,14 +247,36 @@ import { environment } from '../../../../environments/environment';
           <div
             #vttStage
             class="vtt-stage"
+            [class.touch-none]="tacticalTool === 'aoe' || tacticalTool === 'draw'"
+            [class.cursor-crosshair]="tacticalTool !== 'none'"
             [style.width.px]="getCanvasWidth()"
             [style.height.px]="getCanvasHeight()"
             [style.transform]="'scale(' + zoomLevel + ')'"
             [style.backgroundImage]="getBackgroundImageStyle()"
+            (pointerdown)="onStagePointerDown($event)"
+            (pointermove)="onStagePointerMove($event)"
+            (pointerup)="onStagePointerUp($event)"
+            (pointercancel)="onStagePointerCancel()"
           >
             <div class="grid-overlay"
                  [style.backgroundSize]="(vttState()?.grid?.cell_size || 50) + 'px ' + (vttState()?.grid?.cell_size || 50) + 'px'">
             </div>
+
+            <!-- Tactical Overlays (#265): AoE Templates, Freehand Annotations & Map Pings -->
+            <app-vtt-tactical-overlay
+              [widthPx]="getCanvasWidth()"
+              [heightPx]="getCanvasHeight()"
+              [cellSize]="vttState()?.grid?.cell_size || 50"
+              [role]="role"
+              [currentUserId]="currentUserId"
+              [aoeTemplates]="vttState()?.aoe_templates || []"
+              [draftAoe]="draftAoe"
+              [annotations]="vttState()?.annotations || []"
+              [draftStroke]="draftStroke"
+              [draftStrokeColor]="drawColor"
+              [pings]="activePings"
+              (removeAoe)="removeAoeTemplate($event)"
+            />
 
             <!-- Fog of War HTML5 Canvas Overlay (#157) -->
             <canvas
@@ -263,13 +334,14 @@ import { environment } from '../../../../environments/environment';
                  class="vtt-token"
                  [class.hidden-token]="token.is_hidden && role !== 'dm'"
                  [class.active-turn-token]="isTokenActiveTurn(token)"
+                 [class.aoe-affected-token]="isTokenAffectedByAoe(token)"
                  [style.opacity]="token.is_hidden ? 0.5 : 1"
                  [style.width.px]="getTokenDimension(token)"
                  [style.height.px]="getTokenDimension(token)"
                  cdkDrag
                  [cdkDragFreeDragPosition]="{x: token.x, y: token.y}"
                  (cdkDragEnded)="onDragEnded($event, token)"
-                 [cdkDragDisabled]="!canMoveToken(token) || rulerMode">
+                 [cdkDragDisabled]="!canMoveToken(token) || rulerMode || tacticalTool !== 'none'">
 
               <img *ngIf="token.image_url" [src]="token.image_url" class="token-img"
                    [style.width.px]="getTokenInnerDimension(token)"
@@ -732,6 +804,12 @@ import { environment } from '../../../../environments/environment';
     }
     .vtt-token:active { cursor: grabbing; }
     .hidden-token { display: none !important; }
+    .aoe-affected-token {
+      outline: 2.5px dashed var(--color-crimson);
+      outline-offset: 2px;
+      border-radius: 999px;
+      box-shadow: 0 0 12px color-mix(in srgb, var(--color-crimson) 65%, transparent);
+    }
     .active-turn-token {
       z-index: 15;
     }
@@ -973,11 +1051,46 @@ export class VttGridComponent implements OnInit, AfterViewInit {
     return false;
   }
 
+  private authService = inject(AuthService);
+
+  // Tactical Upgrades State (#265)
+  tacticalTool: VttTacticalTool = 'none';
+  aoeShape: VTTAoeShape = 'sphere';
+  aoeSizeFt = 20;
+  aoeColor = '#f97316';
+  drawColor = '#38bdf8';
+  draftAoe: VTTAoeTemplate | null = null;
+  draftStroke: VTTAnnotationPoint[] = [];
+  activePings: VTTPingEvent[] = [];
+  private isDraggingAoe = false;
+  private isDrawingAnnotation = false;
+  private pingTimers = new Set<ReturnType<typeof setTimeout>>();
+
+  get currentUserId(): string | null {
+    return this.authService.currentUser()?.id ?? null;
+  }
+
+  get activeVibeMeta(): VTTVibeMeta | null {
+    const id = this.wsService.activeVibePreset();
+    if (!id) return null;
+    return VTT_VIBE_PRESETS.find((v) => v.id === id) ?? null;
+  }
+
   constructor() {
     this.destroyRef.onDestroy(() => {
       this.mapLoadSub?.unsubscribe();
       this.revokeMapBlob();
+      for (const t of this.pingTimers) clearTimeout(t);
+      this.pingTimers.clear();
     });
+
+    this.wsService.messages$
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe((msg) => {
+        if (msg.type === 'vtt_ping' && msg.payload) {
+          this.pushActivePing(msg.payload as VTTPingEvent);
+        }
+      });
 
     effect(() => {
       // Guard component effect: Only trigger renderFogCanvas when fog or grid dimensions change
@@ -1219,6 +1332,11 @@ export class VttGridComponent implements OnInit, AfterViewInit {
       this.cachedStageRect = null;
     } else {
       this.fogBrushMode = null;
+      this.tacticalTool = 'none';
+      this.draftAoe = null;
+      this.draftStroke = [];
+      this.isDraggingAoe = false;
+      this.isDrawingAnnotation = false;
     }
   }
 
@@ -1467,6 +1585,7 @@ export class VttGridComponent implements OnInit, AfterViewInit {
     this.fogBrushMode = this.fogBrushMode === mode ? null : mode;
     if (this.fogBrushMode) {
       this.rulerMode = false;
+      this.tacticalTool = 'none';
       this.isMeasuringRuler = false;
       this.rulerStartCell = null;
       this.rulerResult = null;
@@ -2009,7 +2128,184 @@ export class VttGridComponent implements OnInit, AfterViewInit {
         },
         error: (err) => {
           this.sceneError = err.error?.detail || 'Failed to delete scene.';
-        }
+        },
       });
+  }
+
+  // --- Tactical Upgrades (#265): AoE, Map Pings, Freehand Annotations & Vibe Shift ---
+
+  setTacticalTool(tool: VttTacticalTool): void {
+    this.tacticalTool = tool;
+    if (tool !== 'none') {
+      this.fogBrushMode = null;
+      this.rulerMode = false;
+      this.isMeasuringRuler = false;
+    }
+    this.draftAoe = null;
+    this.draftStroke = [];
+    this.isDraggingAoe = false;
+    this.isDrawingAnnotation = false;
+  }
+
+  private stageCoordsFromPointer(event: PointerEvent): { x: number; y: number } | null {
+    const stageEl = this.vttStageRef?.nativeElement;
+    if (!stageEl) return null;
+    const rect = stageEl.getBoundingClientRect();
+    const scale = this.zoomLevel || 1;
+    const x = Math.max(0, Math.min(this.getCanvasWidth(), (event.clientX - rect.left) / scale));
+    const y = Math.max(0, Math.min(this.getCanvasHeight(), (event.clientY - rect.top) / scale));
+    return { x: Math.round(x * 10) / 10, y: Math.round(y * 10) / 10 };
+  }
+
+  onStagePointerDown(event: PointerEvent): void {
+    if (event.button !== 0 || this.rulerMode || this.fogBrushMode) return;
+    const target = event.target as HTMLElement | null;
+    if (target?.closest('button, [role="button"], .token-actions')) return;
+    const pt = this.stageCoordsFromPointer(event);
+    if (!pt) return;
+
+    // Alt+Click anywhere on stage or active Ping tool -> emit Map Ping
+    if (event.altKey || this.tacticalTool === 'ping') {
+      event.preventDefault();
+      this.wsService.sendVttPing(pt.x, pt.y, this.role === 'dm' ? '#f59e0b' : '#38bdf8');
+      return;
+    }
+
+    if (this.tacticalTool === 'aoe') {
+      event.preventDefault();
+      try {
+        (event.currentTarget as HTMLElement | null)?.setPointerCapture?.(event.pointerId);
+      } catch {
+        // Ignore synthetic test events without active pointer
+      }
+      this.isDraggingAoe = true;
+      this.draftAoe = {
+        id: 'draft-aoe',
+        shape: this.aoeShape,
+        size_ft: this.aoeSizeFt,
+        origin_x: pt.x,
+        origin_y: pt.y,
+        angle_deg: 0,
+        color: this.aoeColor,
+      };
+      return;
+    }
+
+    if (this.tacticalTool === 'draw') {
+      event.preventDefault();
+      try {
+        (event.currentTarget as HTMLElement | null)?.setPointerCapture?.(event.pointerId);
+      } catch {
+        // Ignore synthetic test events without active pointer
+      }
+      this.isDrawingAnnotation = true;
+      this.draftStroke = [pt];
+    }
+  }
+
+  onStagePointerMove(event: PointerEvent): void {
+    if (!this.isDraggingAoe && !this.isDrawingAnnotation) return;
+    const pt = this.stageCoordsFromPointer(event);
+    if (!pt) return;
+
+    if (this.isDraggingAoe && this.draftAoe) {
+      const dx = pt.x - this.draftAoe.origin_x;
+      const dy = pt.y - this.draftAoe.origin_y;
+      const angle = Math.hypot(dx, dy) > 4 ? (Math.atan2(dy, dx) * 180) / Math.PI : 0;
+      this.draftAoe = { ...this.draftAoe, angle_deg: Math.round(angle * 10) / 10 };
+      return;
+    }
+
+    if (this.isDrawingAnnotation) {
+      const last = this.draftStroke[this.draftStroke.length - 1];
+      if (!last || Math.hypot(pt.x - last.x, pt.y - last.y) >= 6) {
+        if (this.draftStroke.length < 120) {
+          this.draftStroke = [...this.draftStroke, pt];
+        }
+      }
+    }
+  }
+
+  onStagePointerUp(_event: PointerEvent): void {
+    if (this.isDraggingAoe && this.draftAoe) {
+      const toSend = {
+        shape: this.draftAoe.shape,
+        size_ft: this.draftAoe.size_ft,
+        origin_x: this.draftAoe.origin_x,
+        origin_y: this.draftAoe.origin_y,
+        angle_deg: this.draftAoe.angle_deg,
+        color: this.draftAoe.color,
+      };
+      this.isDraggingAoe = false;
+      this.draftAoe = null;
+      this.wsService.sendVttAoeAdd(toSend);
+      return;
+    }
+
+    if (this.isDrawingAnnotation) {
+      const points = this.draftStroke;
+      this.isDrawingAnnotation = false;
+      this.draftStroke = [];
+      if (points.length >= 2) {
+        this.wsService.sendVttAnnotationAdd({
+          points,
+          color: this.drawColor,
+          stroke_width: 3,
+        });
+      }
+    }
+  }
+
+  onStagePointerCancel(): void {
+    this.isDraggingAoe = false;
+    this.draftAoe = null;
+    this.isDrawingAnnotation = false;
+    this.draftStroke = [];
+  }
+
+  isTokenAffectedByAoe(token: VTTToken): boolean {
+    const state = this.vttState();
+    const cellSize = state?.grid?.cell_size || 50;
+    if (this.draftAoe && tokenHitsAoe(token, this.draftAoe, cellSize)) {
+      return true;
+    }
+    const templates = state?.aoe_templates;
+    if (!templates || templates.length === 0) return false;
+    for (let i = 0; i < templates.length; i++) {
+      if (tokenHitsAoe(token, templates[i], cellSize)) return true;
+    }
+    return false;
+  }
+
+  removeAoeTemplate(id: string): void {
+    this.wsService.sendVttAoeRemove(id);
+  }
+
+  clearAoeTemplates(): void {
+    this.wsService.sendVttAoeClear();
+  }
+
+  undoAnnotation(): void {
+    this.wsService.sendVttAnnotationUndo();
+  }
+
+  clearAnnotations(): void {
+    this.wsService.sendVttAnnotationClear();
+  }
+
+  onVibeShift(preset: VTTVibePreset | null): void {
+    if (this.role !== 'dm') return;
+    this.wsService.sendVibeShift(preset);
+  }
+
+  private pushActivePing(ping: VTTPingEvent): void {
+    this.activePings = [...this.activePings, ping];
+    this.cdr.markForCheck();
+    const timer = setTimeout(() => {
+      this.pingTimers.delete(timer);
+      this.activePings = this.activePings.filter((p) => p.id !== ping.id);
+      this.cdr.markForCheck();
+    }, 3000);
+    this.pingTimers.add(timer);
   }
 }
