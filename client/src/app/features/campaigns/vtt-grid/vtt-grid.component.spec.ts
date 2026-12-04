@@ -600,4 +600,125 @@ describe('VttGridComponent', () => {
 
     jest.useRealTimers();
   });
+
+  it('supports offline Scene Prep Mode without emitting live WebSocket broadcasts (#279)', () => {
+    const addTokenSpy = jest.spyOn(wsService, 'sendVttAddToken').mockReturnValue(true);
+    const addWallSpy = jest.spyOn(wsService, 'sendVttWallAdd').mockReturnValue(true);
+
+    const offlineScene: VTTScene = {
+      ...MOCK_SCENE,
+      scene_id: 'sc_offline_prep',
+      name: 'Hidden Crypt',
+      is_active_scene: false,
+      tokens: [],
+      walls: [],
+      lights: [],
+      dynamic_lighting_enabled: false,
+      global_darkness: false,
+    };
+
+    component.openPrepMode(offlineScene);
+    expect(component.prepScene()?.scene_id).toBe('sc_offline_prep');
+    expect(component.displayState()?.is_active).toBe(true);
+
+    // Spawn an enemy -> default hidden, stays strictly inside prepScene (zero WS broadcasts)
+    component.combatants = [
+      {
+        id: 'ambush_1',
+        name: 'Mind Flayer',
+        initiative: 15,
+        hp: 71,
+        max_hp: 71,
+        ac: 15,
+        dex: 12,
+        is_player: false,
+        conditions: [],
+      },
+    ];
+    component.addCombatantToken('ambush_1');
+    component.addWallSegment({
+      id: 'w-prep',
+      x1: 50,
+      y1: 50,
+      x2: 200,
+      y2: 50,
+      blocks_light: true,
+      is_door: true,
+      is_open: false,
+    });
+    component.toggleDoor('w-prep');
+    component.toggleDynamicLighting();
+
+    expect(addTokenSpy).not.toHaveBeenCalled();
+    expect(addWallSpy).not.toHaveBeenCalled();
+    expect(component.prepScene()?.tokens[0].is_hidden).toBe(true);
+    expect(component.prepScene()?.walls?.[0].is_open).toBe(true);
+    expect(component.prepScene()?.dynamic_lighting_enabled).toBe(true);
+
+    // Save Prep calls PUT /vtt/scenes/{id}/prep
+    component.savePrepScene(false);
+    const prepReq = http.expectOne(
+      `${environment.apiBaseUrl}/campaigns/TestCampaign/vtt/scenes/sc_offline_prep/prep`
+    );
+    expect(prepReq.request.method).toBe('PUT');
+    expect(prepReq.request.body.tokens[0].is_hidden).toBe(true);
+    prepReq.flush({ ...offlineScene, tokens: component.prepScene()?.tokens || [] });
+
+    const reloadReq = http.expectOne(`${environment.apiBaseUrl}/campaigns/TestCampaign/scenes`);
+    reloadReq.flush([MOCK_SCENE, offlineScene]);
+
+    component.exitPrepMode();
+    expect(component.prepScene()).toBeNull();
+  });
+
+  it('hides enemy tokens behind walls for players under Dynamic Lighting (#279)', () => {
+    const hero = {
+      id: 'h1',
+      name: 'Aelar',
+      x: 50,
+      y: 100,
+      size: 1,
+      is_enemy: false,
+      is_hidden: false,
+      vision_ft: 60,
+      darkvision_ft: 60,
+    };
+    const blockedEnemy = {
+      id: 'e1',
+      name: 'Orc',
+      x: 250,
+      y: 100,
+      size: 1,
+      is_enemy: true,
+      is_hidden: false,
+    };
+    wsService.vttState.set({
+      is_active: true,
+      grid: { width: 20, height: 20, cell_size: 50 },
+      tokens: [hero, blockedEnemy],
+      walls: [
+        {
+          id: 'wall-1',
+          x1: 200,
+          y1: 0,
+          x2: 200,
+          y2: 400,
+          blocks_light: true,
+          is_door: false,
+          is_open: false,
+        },
+      ],
+      lights: [],
+      dynamic_lighting_enabled: true,
+      global_darkness: true,
+    });
+
+    component.role = 'player';
+    expect(component.isTokenVisibleByLighting(hero)).toBe(true);
+    expect(component.isTokenVisibleByLighting(blockedEnemy)).toBe(false);
+
+    // DM always sees all tokens
+    component.role = 'dm';
+    expect(component.isTokenVisibleByLighting(blockedEnemy)).toBe(true);
+  });
 });

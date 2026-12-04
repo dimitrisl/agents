@@ -1,0 +1,383 @@
+"""
+Comprehensive regression & integration tests for Ticket #279:
+- Scene Prep Mode (offline scene save with zero player WS broadcast, pre-hidden creatures).
+- Walls, interactive Doors, Dynamic Lighting flags & Token Vision/Light RBAC.
+- Universal VTT (.dd2vtt / .uvtt) import parser + REST endpoint (embedded image magic bytes,
+  protected asset persistence, walls/portals/lights/100x100+ grid, DM-only RBAC).
+- Strict anti-spoiler redaction (#234): hidden enemies never reach player payloads.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import base64
+import json
+import os
+from unittest.mock import AsyncMock
+
+import mongomock
+import pytest
+from fastapi.testclient import TestClient
+
+from backend.core.schemas import VTTTokenSchema
+from backend.services.uvtt_import_service import ASSETS_DIR, UVTTImportError, parse_uvtt_json
+from backend.services.vtt_service import VTTService
+from server.db_async import get_database
+from server.dependencies.auth import get_current_user
+from server.main import app
+from server.rate_limiter import limiter
+
+# Minimal valid 1x1 PNG binary
+_TINY_PNG = (
+    b"\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR\x00\x00\x00\x01\x00\x00\x00\x01"
+    b"\x08\x06\x00\x00\x00\x1f\x15\xc4\x89\x00\x00\x00\nIDATx\x9cc\x00\x01"
+    b"\x00\x00\x05\x00\x01\r\n-\xb4\x00\x00\x00\x00IEND\xaeB`\x82"
+)
+
+
+class _AsyncCol:
+    def __init__(self, col):
+        self._col = col
+
+    async def find_one(self, *args, **kwargs):
+        return self._col.find_one(*args, **kwargs)
+
+    async def find_one_and_update(self, *args, **kwargs):
+        return self._col.find_one_and_update(*args, **kwargs)
+
+    async def update_one(self, *args, **kwargs):
+        return self._col.update_one(*args, **kwargs)
+
+    async def insert_one(self, *args, **kwargs):
+        return self._col.insert_one(*args, **kwargs)
+
+    async def count_documents(self, *args, **kwargs):
+        return self._col.count_documents(*args, **kwargs)
+
+    def find(self, *args, **kwargs):
+        return self._col.find(*args, **kwargs)
+
+
+class _AsyncDB:
+    def __init__(self):
+        self._raw = mongomock.MongoClient()["vtt_lighting_279_test"]
+
+    def __getitem__(self, name: str):
+        return _AsyncCol(self._raw[name])
+
+
+def _seed_campaign(db: _AsyncDB, name: str = "Underdark Crypt") -> tuple[str, str]:
+    active_id = "scene-live-1"
+    offline_id = "scene-prep-2"
+    db._raw["campaigns"].insert_one(
+        {
+            "campaign_name": name,
+            "vtt_state": {"is_active": True, "active_scene_id": active_id},
+        }
+    )
+    db._raw["campaign_members"].insert_many(
+        [
+            {"campaign_id": name, "user_id": "dm-1", "role": "dm"},
+            {"campaign_id": name, "user_id": "pl-1", "role": "player"},
+        ]
+    )
+    db._raw["campaign_scenes"].insert_many(
+        [
+            {
+                "scene_id": active_id,
+                "campaign_name": name,
+                "name": "Entrance Hall",
+                "grid": {"width": 20, "height": 20, "cell_size": 50},
+                "tokens": [
+                    VTTTokenSchema(
+                        id="hero-1",
+                        name="Aelar",
+                        x=100,
+                        y=100,
+                        is_enemy=False,
+                        is_hidden=False,
+                        vision_ft=60,
+                        darkvision_ft=60,
+                    ).model_dump(),
+                    VTTTokenSchema(
+                        id="ambush-drow",
+                        name="Drow Assassin",
+                        x=250,
+                        y=100,
+                        is_enemy=True,
+                        hp=45,
+                        max_hp=45,
+                        is_hidden=True,
+                    ).model_dump(),
+                ],
+                "fog": {"enabled": False, "revealed": []},
+                "walls": [],
+                "lights": [],
+                "dynamic_lighting_enabled": False,
+                "global_darkness": False,
+                "order": 0,
+            },
+            {
+                "scene_id": offline_id,
+                "campaign_name": name,
+                "name": "Vault Ambush (Prep)",
+                "grid": {"width": 40, "height": 40, "cell_size": 50},
+                "tokens": [],
+                "fog": {"enabled": False, "revealed": []},
+                "walls": [],
+                "lights": [],
+                "dynamic_lighting_enabled": False,
+                "global_darkness": False,
+                "order": 1,
+            },
+        ]
+    )
+    return active_id, offline_id
+
+
+def test_parse_uvtt_json_extracts_grid_walls_doors_lights_and_image():
+    uvtt_doc = {
+        "format": 0.3,
+        "resolution": {
+            "map_origin": {"x": 1, "y": 2},
+            "map_size": {"x": 100, "y": 80},
+            "pixels_per_grid": 140,
+        },
+        "line_of_sight": [
+            [{"x": 1, "y": 2}, {"x": 5, "y": 2}, {"x": 5, "y": 6}],
+        ],
+        "portals": [
+            {"bounds": [{"x": 5, "y": 3}, {"x": 5, "y": 4}], "closed": True},
+            {"bounds": [{"x": 2, "y": 2}, {"x": 3, "y": 2}], "closed": False},
+        ],
+        "lights": [
+            {"position": {"x": 3, "y": 4}, "range": 4.0, "color": "ffffcc88"},
+        ],
+        "image": base64.b64encode(_TINY_PNG).decode("ascii"),
+    }
+    scene_fields, img = parse_uvtt_json(json.dumps(uvtt_doc).encode("utf-8"), "Dungeon Level 2")
+    assert scene_fields["name"] == "Dungeon Level 2"
+    assert scene_fields["grid"]["width"] == 100
+    assert scene_fields["grid"]["height"] == 80
+    assert scene_fields["grid"]["cell_size"] == 50  # 140px clamped to ergonomic 50px
+    assert scene_fields["dynamic_lighting_enabled"] is True
+    assert scene_fields["global_darkness"] is True
+
+    # 2 wall segments + 2 portals = 4 walls total
+    assert len(scene_fields["walls"]) == 4
+    doors = [w for w in scene_fields["walls"] if w["is_door"]]
+    assert len(doors) == 2
+    assert doors[0]["is_open"] is False
+    assert doors[1]["is_open"] is True
+    # Origin offset (1,2) subtracted before * 50px
+    assert scene_fields["walls"][0]["x1"] == 0.0
+    assert scene_fields["walls"][0]["y1"] == 0.0
+
+    assert len(scene_fields["lights"]) == 1
+    assert scene_fields["lights"][0]["bright_ft"] == 20.0
+    assert scene_fields["lights"][0]["dim_ft"] == 40.0
+    assert scene_fields["lights"][0]["color"] == "#ffcc88"
+
+    assert img is not None
+    assert img[1] == ".png"
+
+
+def test_parse_uvtt_rejects_bad_magic_bytes_and_malformed_json():
+    with pytest.raises(UVTTImportError) as exc_bad_json:
+        parse_uvtt_json(b"not-json")
+    assert exc_bad_json.value.status_code == 400
+
+    bad_img_doc = {
+        "resolution": {"map_size": {"x": 20, "y": 20}, "pixels_per_grid": 50},
+        "image": base64.b64encode(b"<html>not an image</html>").decode("ascii"),
+    }
+    with pytest.raises(UVTTImportError) as exc_bad_sig:
+        parse_uvtt_json(json.dumps(bad_img_doc).encode("utf-8"))
+    assert exc_bad_sig.value.status_code == 400
+
+
+def test_vtt_service_walls_doors_lighting_vision_rbac_and_redaction():
+    db = _AsyncDB()
+    _seed_campaign(db)
+    svc = VTTService()
+
+    async def _run():
+        # Add wall & closed door
+        st = await svc.add_wall(
+            db,
+            "Underdark Crypt",
+            {"x1": 200, "y1": 0, "x2": 200, "y2": 300, "blocks_light": True, "is_door": False},
+        )
+        assert len(st.walls) == 1
+        wall_id = st.walls[0].id
+
+        st2 = await svc.add_wall(
+            db,
+            "Underdark Crypt",
+            {"x1": 200, "y1": 100, "x2": 200, "y2": 150, "is_door": True, "is_open": False},
+        )
+        door_id = st2.walls[1].id
+        assert st2.walls[1].is_open is False
+
+        # Toggle door open -> closed
+        st_open = await svc.toggle_door(db, "Underdark Crypt", door_id)
+        assert st_open is not None
+        assert next(w for w in st_open.walls if w.id == door_id).is_open is True
+
+        # Enable dynamic lighting + darkness
+        st_light = await svc.set_lighting_config(
+            db, "Underdark Crypt", dynamic_lighting_enabled=True, global_darkness=True
+        )
+        assert st_light.dynamic_lighting_enabled is True
+        assert st_light.global_darkness is True
+
+        # Player redaction MUST still strip hidden ambush-drow (#234 invariant)
+        redacted = VTTService.redact_for_player(st_light, player_character_name="Aelar")
+        assert [t.id for t in redacted.tokens] == ["hero-1"]
+        assert redacted.dynamic_lighting_enabled is True
+
+        # Player can light a torch on own hero, CANNOT alter darkvision_ft or enemy token
+        st_torch = await svc.update_token_vision(
+            db,
+            "Underdark Crypt",
+            "hero-1",
+            {"light_bright_ft": 20, "light_dim_ft": 40, "darkvision_ft": 300},
+            role="player",
+            verified_character="Aelar",
+        )
+        assert st_torch is not None
+        hero_tok = next(t for t in st_torch.tokens if t.id == "hero-1")
+        assert hero_tok.light_bright_ft == 20
+        assert hero_tok.light_dim_ft == 40
+        assert hero_tok.darkvision_ft == 60  # unchanged for non-DM!
+
+        blocked_enemy = await svc.update_token_vision(
+            db,
+            "Underdark Crypt",
+            "ambush-drow",
+            {"light_bright_ft": 60},
+            role="player",
+            verified_character="Aelar",
+        )
+        assert blocked_enemy is None
+
+        # DM reveal all enemies -> hide all enemies
+        st_rev = await svc.set_all_enemies_hidden(db, "Underdark Crypt", False)
+        assert next(t for t in st_rev.tokens if t.id == "ambush-drow").is_hidden is False
+        st_hid = await svc.set_all_enemies_hidden(db, "Underdark Crypt", True)
+        assert next(t for t in st_hid.tokens if t.id == "ambush-drow").is_hidden is True
+
+        # Remove single wall and clear all
+        st_rem = await svc.remove_wall(db, "Underdark Crypt", wall_id)
+        assert len(st_rem.walls) == 1
+        st_clr = await svc.clear_walls(db, "Underdark Crypt")
+        assert st_clr.walls == []
+
+    asyncio.run(_run())
+
+
+def test_scene_prep_and_uvtt_import_endpoints_rbac_and_offline_isolation(monkeypatch):
+    db = _AsyncDB()
+    _, offline_id = _seed_campaign(db)
+    current_user_box = {"user": {"id": "dm-1", "username": "DungeonMaster"}}
+
+    orig_overrides = app.dependency_overrides.copy()
+    orig_limiter = limiter.enabled
+    limiter.enabled = False
+    app.dependency_overrides[get_database] = lambda: db
+    app.dependency_overrides[get_current_user] = lambda: current_user_box["user"]
+
+    broadcast_spy = AsyncMock()
+    from server.routers import vtt_scenes_router
+
+    monkeypatch.setattr(vtt_scenes_router, "_broadcast_active_vtt_sync", broadcast_spy)
+
+    created_asset_file = None
+    try:
+        client = TestClient(app)
+
+        # 1. DM saves offline Scene Prep with hidden enemy + walls + dynamic lighting -> ZERO broadcast!
+        prep_resp = client.put(
+            f"/api/v1/campaigns/Underdark%20Crypt/vtt/scenes/{offline_id}/prep",
+            json={
+                "name": "Vault Ambush Ready",
+                "tokens": [
+                    {
+                        "id": "boss-1",
+                        "name": "Beholder",
+                        "x": 300,
+                        "y": 300,
+                        "size": 2,
+                        "is_enemy": True,
+                        "hp": 180,
+                        "max_hp": 180,
+                        "is_hidden": True,
+                    }
+                ],
+                "walls": [
+                    {
+                        "x1": 100,
+                        "y1": 100,
+                        "x2": 400,
+                        "y2": 100,
+                        "blocks_light": True,
+                        "is_door": False,
+                    }
+                ],
+                "dynamic_lighting_enabled": True,
+                "global_darkness": True,
+            },
+        )
+        assert prep_resp.status_code == 200
+        body = prep_resp.json()
+        assert body["is_active_scene"] is False
+        assert body["tokens"][0]["is_hidden"] is True
+        assert body["dynamic_lighting_enabled"] is True
+        assert broadcast_spy.await_count == 0
+
+        # 2. DM imports .dd2vtt file -> offline scene created with protected map asset
+        uvtt_bytes = json.dumps(
+            {
+                "resolution": {"map_size": {"x": 64, "y": 48}, "pixels_per_grid": 70},
+                "line_of_sight": [[{"x": 0, "y": 0}, {"x": 10, "y": 0}]],
+                "portals": [{"bounds": [{"x": 4, "y": 0}, {"x": 5, "y": 0}], "closed": True}],
+                "lights": [{"position": {"x": 2, "y": 2}, "range": 3}],
+                "image": base64.b64encode(_TINY_PNG).decode("ascii"),
+            }
+        ).encode("utf-8")
+
+        imp_resp = client.post(
+            "/api/v1/campaigns/Underdark%20Crypt/vtt/scenes/import-uvtt",
+            files={"file": ("crypt_level.dd2vtt", uvtt_bytes, "application/json")},
+        )
+        assert imp_resp.status_code == 201
+        imported = imp_resp.json()
+        assert imported["name"] == "crypt level"
+        assert imported["grid"]["width"] == 64
+        assert imported["grid"]["height"] == 48
+        assert imported["grid"]["cell_size"] == 70
+        assert "/assets/" in imported["grid"]["background_image_url"]
+        created_asset_file = imported["grid"]["background_image_url"].split("/assets/")[-1]
+        assert len(imported["walls"]) == 2
+        assert len(imported["lights"]) == 1
+
+        # 3. Non-DM player is strictly forbidden (403) from both endpoints
+        current_user_box["user"] = {"id": "pl-1", "username": "PlayerOne"}
+        forbid_prep = client.put(
+            f"/api/v1/campaigns/Underdark%20Crypt/vtt/scenes/{offline_id}/prep",
+            json={"name": "Hijacked"},
+        )
+        assert forbid_prep.status_code == 403
+
+        forbid_imp = client.post(
+            "/api/v1/campaigns/Underdark%20Crypt/vtt/scenes/import-uvtt",
+            files={"file": ("crypt.dd2vtt", uvtt_bytes, "application/json")},
+        )
+        assert forbid_imp.status_code == 403
+    finally:
+        app.dependency_overrides = orig_overrides
+        limiter.enabled = orig_limiter
+        if created_asset_file:
+            p = os.path.join(ASSETS_DIR, created_asset_file)
+            if os.path.exists(p):
+                os.remove(p)

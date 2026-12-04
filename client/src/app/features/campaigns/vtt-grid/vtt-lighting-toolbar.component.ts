@@ -1,0 +1,168 @@
+import { ChangeDetectionStrategy, Component, EventEmitter, Input, Output } from '@angular/core';
+import { CommonModule } from '@angular/common';
+import { FormsModule } from '@angular/forms';
+import { VTT_LIGHT_PRESETS, VTTLightPreset } from '../../../core/models/vtt.model';
+import { ForgeButtonDirective, ForgeSelectDirective } from '../../../shared/ui';
+
+export type VttLightingTool = 'none' | 'wall' | 'door';
+
+@Component({
+  selector: 'app-vtt-lighting-toolbar',
+  standalone: true,
+  changeDetection: ChangeDetectionStrategy.OnPush,
+  imports: [CommonModule, FormsModule, ForgeButtonDirective, ForgeSelectDirective],
+  template: `
+    <div class="flex flex-wrap items-center gap-1.5 border-l border-hairline pl-2">
+      @if (role === 'dm') {
+        <button
+          forgeButton
+          [variant]="dynamicLightingEnabled ? 'primary' : 'secondary'"
+          size="sm"
+          type="button"
+          [attr.aria-pressed]="dynamicLightingEnabled"
+          (click)="toggleDynamicLighting.emit()"
+          title="Toggle Dynamic Lighting & Line of Sight"
+          data-testid="vtt-lighting-toggle"
+        >
+          🔦 Light: {{ dynamicLightingEnabled ? 'ON' : 'OFF' }}
+        </button>
+
+        @if (dynamicLightingEnabled) {
+          <button
+            forgeButton
+            [variant]="globalDarkness ? 'primary' : 'ghost'"
+            size="sm"
+            type="button"
+            [attr.aria-pressed]="globalDarkness"
+            (click)="toggleDarkness.emit()"
+            title="Toggle Global Darkness (requires Light or Darkvision)"
+            data-testid="vtt-darkness-toggle"
+          >
+            🌑 {{ globalDarkness ? 'Dark' : 'Lit' }}
+          </button>
+        }
+
+        <button
+          forgeButton
+          [variant]="lightingTool === 'wall' ? 'primary' : 'ghost'"
+          size="sm"
+          type="button"
+          [attr.aria-pressed]="lightingTool === 'wall'"
+          (click)="onToggleTool('wall')"
+          title="Draw Light-Blocking Wall (drag on map)"
+          data-testid="vtt-tool-wall"
+        >
+          🧱 Wall
+        </button>
+
+        <button
+          forgeButton
+          [variant]="lightingTool === 'door' ? 'primary' : 'ghost'"
+          size="sm"
+          type="button"
+          [attr.aria-pressed]="lightingTool === 'door'"
+          (click)="onToggleTool('door')"
+          title="Draw Interactive Door (drag on map, click handle to open/close)"
+          data-testid="vtt-tool-door"
+        >
+          🚪 Door
+        </button>
+
+        @if (wallCount > 0) {
+          <button
+            forgeButton
+            variant="ghost"
+            size="sm"
+            type="button"
+            (click)="clearWalls.emit()"
+            title="Clear all walls and doors on this scene"
+          >
+            Clear Walls
+          </button>
+        }
+
+        <button
+          forgeButton
+          [variant]="spawnEnemiesHidden ? 'primary' : 'ghost'"
+          size="sm"
+          type="button"
+          [attr.aria-pressed]="spawnEnemiesHidden"
+          (click)="spawnEnemiesHiddenChange.emit(!spawnEnemiesHidden)"
+          title="Spawn newly added enemies hidden from players by default"
+          data-testid="vtt-spawn-hidden-toggle"
+        >
+          🙈 Spawn Hidden: {{ spawnEnemiesHidden ? 'ON' : 'OFF' }}
+        </button>
+
+        <button
+          forgeButton
+          variant="ghost"
+          size="sm"
+          type="button"
+          (click)="hideAllEnemies.emit(true)"
+          title="Hide all enemy tokens on this scene"
+        >
+          Hide Enemies
+        </button>
+
+        <button
+          forgeButton
+          variant="ghost"
+          size="sm"
+          type="button"
+          (click)="hideAllEnemies.emit(false)"
+          title="Reveal all enemy tokens on this scene"
+        >
+          Reveal Enemies
+        </button>
+      }
+
+      @if (canSetTokenLight) {
+        <select
+          forgeSelect
+          [dense]="true"
+          [ngModel]="activeLightPresetId"
+          (ngModelChange)="onLightPreset($event)"
+          aria-label="Carry light source preset"
+          data-testid="vtt-light-preset-select"
+          class="text-micro"
+        >
+          @for (p of lightPresets; track p.id) {
+            <option [value]="p.id">🕯️ {{ p.label }}</option>
+          }
+        </select>
+      }
+    </div>
+  `,
+})
+export class VttLightingToolbarComponent {
+  @Input() role: 'dm' | 'player' = 'player';
+  @Input() dynamicLightingEnabled = false;
+  @Input() globalDarkness = false;
+  @Input() lightingTool: VttLightingTool = 'none';
+  @Input() wallCount = 0;
+  @Input() spawnEnemiesHidden = true;
+  @Input() canSetTokenLight = false;
+  @Input() activeLightPresetId = 'none';
+
+  @Output() toggleDynamicLighting = new EventEmitter<void>();
+  @Output() toggleDarkness = new EventEmitter<void>();
+  @Output() lightingToolChange = new EventEmitter<VttLightingTool>();
+  @Output() clearWalls = new EventEmitter<void>();
+  @Output() spawnEnemiesHiddenChange = new EventEmitter<boolean>();
+  @Output() hideAllEnemies = new EventEmitter<boolean>();
+  @Output() lightPresetSelected = new EventEmitter<VTTLightPreset>();
+
+  readonly lightPresets = VTT_LIGHT_PRESETS;
+
+  onToggleTool(tool: VttLightingTool): void {
+    this.lightingToolChange.emit(this.lightingTool === tool ? 'none' : tool);
+  }
+
+  onLightPreset(id: string): void {
+    const preset = this.lightPresets.find((p) => p.id === id);
+    if (preset) {
+      this.lightPresetSelected.emit(preset);
+    }
+  }
+}

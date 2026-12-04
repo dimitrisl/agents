@@ -357,6 +357,13 @@ async def campaign_websocket_endpoint(
                 "vtt_annotation_clear",
                 "vtt_ping",
                 "vibe_shift",
+                "vtt_wall_add",
+                "vtt_wall_remove",
+                "vtt_door_toggle",
+                "vtt_walls_clear",
+                "vtt_lighting_config",
+                "vtt_token_vision",
+                "vtt_enemies_hide_all",
             ):
                 # Handle VTT events
                 try:
@@ -427,6 +434,15 @@ async def campaign_websocket_endpoint(
                             db_role,
                             verified_character,
                         )
+                    elif event_type == "vtt_token_vision":
+                        new_state = await vtt_service.update_token_vision(
+                            db,
+                            decoded_id,
+                            vtt_payload.get("token_id"),
+                            vtt_payload,
+                            db_role,
+                            verified_character,
+                        )
                     elif db_role == "dm":
                         # DM only actions
                         if event_type == "vibe_shift":
@@ -436,6 +452,31 @@ async def campaign_websocket_endpoint(
                             await manager.broadcast(
                                 decoded_id,
                                 {"type": "vibe_shift", "payload": {"preset": preset}},
+                            )
+                        elif event_type == "vtt_wall_add":
+                            new_state = await vtt_service.add_wall(db, decoded_id, vtt_payload)
+                        elif event_type == "vtt_wall_remove":
+                            new_state = await vtt_service.remove_wall(
+                                db, decoded_id, vtt_payload.get("id")
+                            )
+                        elif event_type == "vtt_door_toggle":
+                            new_state = await vtt_service.toggle_door(
+                                db, decoded_id, vtt_payload.get("id")
+                            )
+                        elif event_type == "vtt_walls_clear":
+                            new_state = await vtt_service.clear_walls(db, decoded_id)
+                        elif event_type == "vtt_lighting_config":
+                            new_state = await vtt_service.set_lighting_config(
+                                db,
+                                decoded_id,
+                                dynamic_lighting_enabled=vtt_payload.get(
+                                    "dynamic_lighting_enabled"
+                                ),
+                                global_darkness=vtt_payload.get("global_darkness"),
+                            )
+                        elif event_type == "vtt_enemies_hide_all":
+                            new_state = await vtt_service.set_all_enemies_hidden(
+                                db, decoded_id, bool(vtt_payload.get("hidden", True))
                             )
                         elif event_type == "vtt_toggle":
                             new_state = await vtt_service.toggle_vtt(
