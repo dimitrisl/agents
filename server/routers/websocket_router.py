@@ -385,29 +385,8 @@ async def campaign_websocket_endpoint(
                         now_ts = asyncio.get_running_loop().time()
                         if now_ts - last_ping_ts >= 0.4:
                             last_ping_ts = now_ts
-                            (
-                                active_scene_id,
-                                _,
-                                camp_doc,
-                            ) = await vtt_service._get_campaign_vtt_context(db, decoded_id)
-                            w, h = await vtt_service._get_grid_dims(
-                                db, decoded_id, active_scene_id, camp=camp_doc
-                            )
-                            cell_sz = 50
-                            if active_scene_id:
-                                sc = await db["campaign_scenes"].find_one(
-                                    {"scene_id": active_scene_id}
-                                )
-                                if isinstance(sc, dict):
-                                    cell_sz = int((sc.get("grid") or {}).get("cell_size", 50))
-                            elif isinstance(camp_doc, dict):
-                                cell_sz = int(
-                                    ((camp_doc.get("vtt_state") or {}).get("grid") or {}).get(
-                                        "cell_size", 50
-                                    )
-                                )
-                            ping_msg = VTTService.build_ping_payload(
-                                vtt_payload, w, h, cell_sz, sender_label
+                            ping_msg = await vtt_service.build_ping_for_campaign(
+                                db, decoded_id, vtt_payload, sender_label
                             )
                             if ping_msg:
                                 await manager.broadcast(

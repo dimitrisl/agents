@@ -1144,3 +1144,26 @@ class VTTService:
             "color": _sanitize_vtt_color(payload.get("color"), "#f59e0b"),
             "sender": (sender_name or "Adventurer")[:60],
         }
+
+    async def build_ping_for_campaign(
+        self,
+        db: Any,
+        campaign_name: str,
+        payload: dict,
+        sender_name: str,
+    ) -> Optional[dict]:
+        """Resolve active scene dimensions and validate an ephemeral Map Ping."""
+        active_scene_id, _, camp_doc = await self._get_campaign_vtt_context(db, campaign_name)
+        width, height = await self._get_grid_dims(db, campaign_name, active_scene_id, camp=camp_doc)
+        cell_size = 50
+        if active_scene_id:
+            scene = await _maybe_await(
+                _col(db, "campaign_scenes").find_one({"scene_id": active_scene_id})
+            )
+            if isinstance(scene, dict):
+                cell_size = int((scene.get("grid") or {}).get("cell_size", 50))
+        elif isinstance(camp_doc, dict):
+            cell_size = int(
+                ((camp_doc.get("vtt_state") or {}).get("grid") or {}).get("cell_size", 50)
+            )
+        return self.build_ping_payload(payload, width, height, cell_size, sender_name)

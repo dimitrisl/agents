@@ -187,11 +187,13 @@ import { environment } from '../../../../environments/environment';
             [activeTool]="tacticalTool"
             [aoeShape]="aoeShape"
             [aoeSizeFt]="aoeSizeFt"
+            [aoeColor]="aoeColor"
             [drawColor]="drawColor"
             [vibePreset]="wsService.activeVibePreset()"
             (activeToolChange)="setTacticalTool($event)"
             (aoeShapeChange)="aoeShape = $event"
             (aoeSizeFtChange)="aoeSizeFt = $event"
+            (aoeColorChange)="aoeColor = $event"
             (drawColorChange)="drawColor = $event"
             (clearAoe)="clearAoeTemplates()"
             (undoAnnotation)="undoAnnotation()"
@@ -254,7 +256,7 @@ import { environment } from '../../../../environments/environment';
             (pointerdown)="onStagePointerDown($event)"
             (pointermove)="onStagePointerMove($event)"
             (pointerup)="onStagePointerUp($event)"
-            (pointercancel)="onStagePointerUp($event)"
+            (pointercancel)="onStagePointerCancel()"
           >
             <div class="grid-overlay"
                  [style.backgroundSize]="(vttState()?.grid?.cell_size || 50) + 'px ' + (vttState()?.grid?.cell_size || 50) + 'px'">
@@ -1055,6 +1057,7 @@ export class VttGridComponent implements OnInit, AfterViewInit {
   tacticalTool: VttTacticalTool = 'none';
   aoeShape: VTTAoeShape = 'sphere';
   aoeSizeFt = 20;
+  aoeColor = '#f97316';
   drawColor = '#38bdf8';
   draftAoe: VTTAoeTemplate | null = null;
   draftStroke: VTTAnnotationPoint[] = [];
@@ -2183,7 +2186,7 @@ export class VttGridComponent implements OnInit, AfterViewInit {
         origin_x: pt.x,
         origin_y: pt.y,
         angle_deg: 0,
-        color: this.drawColor === '#38bdf8' ? '#f97316' : this.drawColor,
+        color: this.aoeColor,
       };
       return;
     }
@@ -2251,6 +2254,13 @@ export class VttGridComponent implements OnInit, AfterViewInit {
         });
       }
     }
+  }
+
+  onStagePointerCancel(): void {
+    this.isDraggingAoe = false;
+    this.draftAoe = null;
+    this.isDrawingAnnotation = false;
+    this.draftStroke = [];
   }
 
   isTokenAffectedByAoe(token: VTTToken): boolean {

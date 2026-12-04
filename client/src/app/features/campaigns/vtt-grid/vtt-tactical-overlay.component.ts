@@ -91,13 +91,13 @@ import { AoeSvgGeometry, buildAoeSvgGeometry, buildPolylinePoints } from '../../
             [attr.y]="geom.labelY"
             text-anchor="middle"
             dominant-baseline="central"
-            class="vtt-svg-label text-[11px] font-bold"
+            class="vtt-svg-label text-micro font-bold"
           >
             {{ tpl.label || (tpl.size_ft + 'ft ' + tpl.shape) }}
           </text>
           @if (canRemoveAoe(tpl)) {
             <g
-              class="vtt-aoe-close pointer-events-auto cursor-pointer focus-visible:outline-none"
+              class="vtt-aoe-close pointer-events-auto focus-visible:outline-none"
               role="button"
               tabindex="0"
               [attr.aria-label]="'Remove ' + (tpl.label || tpl.shape) + ' AoE'"
@@ -196,7 +196,7 @@ import { AoeSvgGeometry, buildAoeSvgGeometry, buildPolylinePoints } from '../../
             [attr.x]="ping.x"
             [attr.y]="ping.y - 14"
             text-anchor="middle"
-            class="vtt-svg-label text-[11px] font-bold"
+            class="vtt-svg-label text-micro font-bold"
           >
             {{ ping.sender }}
           </text>

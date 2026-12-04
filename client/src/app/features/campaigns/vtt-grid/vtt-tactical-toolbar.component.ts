@@ -58,6 +58,18 @@ export type VttTacticalTool = 'none' | 'aoe' | 'ping' | 'draw';
               <option [ngValue]="sz">{{ sz }}ft</option>
             }
           </select>
+          <select
+            forgeSelect
+            [dense]="true"
+            [ngModel]="aoeColor"
+            (ngModelChange)="aoeColorChange.emit($event)"
+            aria-label="AoE template color"
+            class="w-24 text-micro"
+          >
+            @for (c of colorOptions; track c.hex) {
+              <option [ngValue]="c.hex">{{ c.label }}</option>
+            }
+          </select>
           <button
             forgeButton
             variant="ghost"
@@ -163,12 +175,14 @@ export class VttTacticalToolbarComponent {
   @Input() activeTool: VttTacticalTool = 'none';
   @Input() aoeShape: VTTAoeShape = 'sphere';
   @Input() aoeSizeFt = 20;
+  @Input() aoeColor = '#f97316';
   @Input() drawColor = '#38bdf8';
   @Input() vibePreset: VTTVibePreset | null = null;
 
   @Output() activeToolChange = new EventEmitter<VttTacticalTool>();
   @Output() aoeShapeChange = new EventEmitter<VTTAoeShape>();
   @Output() aoeSizeFtChange = new EventEmitter<number>();
+  @Output() aoeColorChange = new EventEmitter<string>();
   @Output() drawColorChange = new EventEmitter<string>();
   @Output() clearAoe = new EventEmitter<void>();
   @Output() undoAnnotation = new EventEmitter<void>();
