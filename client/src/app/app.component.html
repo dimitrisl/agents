@@ -14,7 +14,11 @@
 >
   @if (authService.isAuthenticated() && !isFullscreen()) {
     <app-navbar brand section="brand" />
+  }
+  @if (authService.isAuthenticated() && !isFullscreen()) {
     <app-navbar nav section="nav" />
+  }
+  @if (authService.isAuthenticated() && !isFullscreen()) {
     <app-navbar user section="user" />
   }
 
