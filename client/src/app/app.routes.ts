@@ -34,6 +34,13 @@ export const routes: Routes = [
     canActivate: [authGuard],
   },
   {
+    path: 'vtt/:campaign',
+    loadComponent: () =>
+      import('./features/campaigns/vtt-grid/vtt-popout.component').then((m) => m.VttPopoutComponent),
+    canActivate: [authGuard],
+    data: { fullscreen: true },
+  },
+  {
     path: 'rules',
     loadComponent: () => import('./features/rules/rules.component').then((m) => m.RulesComponent),
     canActivate: [authGuard],

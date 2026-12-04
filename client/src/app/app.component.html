@@ -8,10 +8,19 @@
   </div>
 }
 
-<forge-shell [hasSidebar]="authService.isAuthenticated()" mobileTitle="Phyrexian Forge">
-  <app-navbar *ngIf="authService.isAuthenticated()" brand section="brand" />
-  <app-navbar *ngIf="authService.isAuthenticated()" nav section="nav" />
-  <app-navbar *ngIf="authService.isAuthenticated()" user section="user" />
+<forge-shell
+  [hasSidebar]="authService.isAuthenticated() && !isFullscreen()"
+  mobileTitle="Phyrexian Forge"
+>
+  @if (authService.isAuthenticated() && !isFullscreen()) {
+    <app-navbar brand section="brand" />
+  }
+  @if (authService.isAuthenticated() && !isFullscreen()) {
+    <app-navbar nav section="nav" />
+  }
+  @if (authService.isAuthenticated() && !isFullscreen()) {
+    <app-navbar user section="user" />
+  }
 
   <router-outlet />
 </forge-shell>

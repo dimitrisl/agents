@@ -76,7 +76,7 @@ export class EncounterStorageService {
     }
   }
 
-  private keyFor(campaignName: string): string {
+  keyFor(campaignName: string): string {
     return `${KEY_PREFIX}${campaignName}`;
   }
 
