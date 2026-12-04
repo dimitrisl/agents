@@ -82,15 +82,16 @@ export interface DraftWallLine {
   ],
   template: `
     <!-- Dynamic Lighting Darkness & Raycast Visibility Mask -->
-    <canvas
-      #lightCanvas
-      *ngIf="dynamicLightingEnabled"
-      class="vtt-lighting-canvas"
-      [width]="widthPx"
-      [height]="heightPx"
-      [style.width.px]="widthPx"
-      [style.height.px]="heightPx"
-    ></canvas>
+    @if (dynamicLightingEnabled) {
+      <canvas
+        #lightCanvas
+        class="vtt-lighting-canvas"
+        [width]="widthPx"
+        [height]="heightPx"
+        [style.width.px]="widthPx"
+        [style.height.px]="heightPx"
+      ></canvas>
+    }
 
     <!-- DM Walls, Interactive Doors & Static Lights Overlay -->
     @if (role === 'dm' && (walls.length > 0 || lights.length > 0 || draftWall)) {
@@ -203,6 +204,9 @@ export class VttLightingOverlayComponent implements AfterViewInit, OnChanges {
   @Output() removeWall = new EventEmitter<string>();
 
   private canvasEl?: ElementRef<HTMLCanvasElement>;
+  private offscreenLightCanvas: HTMLCanvasElement | null = null;
+  private offscreenLosCanvas: HTMLCanvasElement | null = null;
+
   @ViewChild('lightCanvas')
   set lightCanvas(ref: ElementRef<HTMLCanvasElement> | undefined) {
     this.canvasEl = ref;
@@ -249,70 +253,200 @@ export class VttLightingOverlayComponent implements AfterViewInit, OnChanges {
     ctx.fillStyle = `rgba(6, 9, 18, ${veilAlpha})`;
     ctx.fillRect(0, 0, w, h);
 
-    const punchPolygon = (
+    const drawLightGradient = (
+      targetCtx: CanvasRenderingContext2D,
       ox: number,
       oy: number,
       brightPx: number,
       dimPx: number,
-      maxCutAlpha: number
+      maxCutAlpha: number,
+      compositeOp: GlobalCompositeOperation
     ) => {
       const outer = Math.max(brightPx, dimPx);
       if (outer <= 1) return;
       const poly = computeVisibilityPolygon({ x: ox, y: oy }, outer, this.walls, w, h);
       if (poly.length < 3) return;
 
-      ctx.save();
-      ctx.beginPath();
-      ctx.moveTo(poly[0].x, poly[0].y);
+      targetCtx.save();
+      targetCtx.beginPath();
+      targetCtx.moveTo(poly[0].x, poly[0].y);
       for (let i = 1; i < poly.length; i++) {
-        ctx.lineTo(poly[i].x, poly[i].y);
+        targetCtx.lineTo(poly[i].x, poly[i].y);
       }
-      ctx.closePath();
-      ctx.clip();
+      targetCtx.closePath();
+      targetCtx.clip();
 
-      ctx.globalCompositeOperation = 'destination-out';
-      const grad = ctx.createRadialGradient(ox, oy, 0, ox, oy, outer);
+      targetCtx.globalCompositeOperation = compositeOp;
+      const grad = targetCtx.createRadialGradient(ox, oy, 0, ox, oy, outer);
       const brightStop = outer > 0 ? Math.min(0.95, Math.max(0, brightPx / outer)) : 0;
       grad.addColorStop(0, `rgba(0, 0, 0, ${maxCutAlpha})`);
       if (brightStop > 0.05) {
         grad.addColorStop(brightStop, `rgba(0, 0, 0, ${maxCutAlpha})`);
       }
-      grad.addColorStop(Math.min(0.98, brightStop + (1 - brightStop) * 0.65), `rgba(0, 0, 0, ${maxCutAlpha * 0.62})`);
+      grad.addColorStop(
+        Math.min(0.98, brightStop + (1 - brightStop) * 0.65),
+        `rgba(0, 0, 0, ${maxCutAlpha * 0.62})`
+      );
       grad.addColorStop(1, 'rgba(0, 0, 0, 0)');
-      ctx.fillStyle = grad;
-      ctx.fillRect(ox - outer, oy - outer, outer * 2, outer * 2);
-      ctx.restore();
+      targetCtx.fillStyle = grad;
+      targetCtx.fillRect(ox - outer, oy - outer, outer * 2, outer * 2);
+      targetCtx.restore();
     };
 
-    // 1. Static map lights (imported from .dd2vtt or placed by DM)
-    for (const lt of this.lights) {
-      punchPolygon(lt.x, lt.y, (lt.bright_ft || 0) * pxPerFt, (lt.dim_ft || 0) * pxPerFt, 1.0);
-    }
+    const playerObservers = this.tokens.filter((t) => !t.is_enemy && !t.is_hidden);
 
-    // 2. Token-carried lights + Player token Vision / Darkvision
-    for (const tok of this.tokens) {
-      if (tok.is_hidden) continue;
-      const center = tokenCenterPx(tok, this.cellSize);
-
-      const lightBright = (tok.light_bright_ft || 0) * pxPerFt;
-      const lightDim = (tok.light_dim_ft || 0) * pxPerFt;
-      if (lightBright > 0 || lightDim > 0) {
-        punchPolygon(center.x, center.y, lightBright, lightDim, 1.0);
+    if (this.role === 'dm') {
+      // DM preview: render all static lights + token lights unclipped by player LOS
+      for (const lt of this.lights) {
+        drawLightGradient(
+          ctx,
+          lt.x,
+          lt.y,
+          (lt.bright_ft || 0) * pxPerFt,
+          (lt.dim_ft || 0) * pxPerFt,
+          1.0,
+          'destination-out'
+        );
+      }
+      for (const tok of this.tokens) {
+        if (tok.is_hidden) continue;
+        const center = tokenCenterPx(tok, this.cellSize);
+        const lightBright = (tok.light_bright_ft || 0) * pxPerFt;
+        const lightDim = (tok.light_dim_ft || 0) * pxPerFt;
+        if (lightBright > 0 || lightDim > 0) {
+          drawLightGradient(ctx, center.x, center.y, lightBright, lightDim, 1.0, 'destination-out');
+        }
+      }
+    } else if (playerObservers.length > 0 && typeof document !== 'undefined') {
+      // Player POV: clip static & token lights to the union of player observer LOS polygons
+      // so lit rooms behind walls or closed doors are NEVER revealed.
+      if (!this.offscreenLightCanvas) {
+        this.offscreenLightCanvas = document.createElement('canvas');
+      }
+      if (!this.offscreenLosCanvas) {
+        this.offscreenLosCanvas = document.createElement('canvas');
+      }
+      if (this.offscreenLightCanvas.width !== w || this.offscreenLightCanvas.height !== h) {
+        this.offscreenLightCanvas.width = w;
+        this.offscreenLightCanvas.height = h;
+      }
+      if (this.offscreenLosCanvas.width !== w || this.offscreenLosCanvas.height !== h) {
+        this.offscreenLosCanvas.width = w;
+        this.offscreenLosCanvas.height = h;
       }
 
-      if (!tok.is_enemy) {
-        const darkvisionPx = (tok.darkvision_ft || 0) * pxPerFt;
-        const visionPx = (tok.vision_ft ?? 60) * pxPerFt;
-        if (this.globalDarkness) {
-          if (darkvisionPx > 0) {
-            // Darkvision reveals darkness as dim light (partial veil cut)
-            punchPolygon(center.x, center.y, darkvisionPx * 0.35, darkvisionPx, 0.72);
-          } else {
-            // Tiny personal self-aura (1 cell) so player can always spot their own token
-            punchPolygon(center.x, center.y, this.cellSize * 0.8, this.cellSize * 1.4, 0.85);
+      const lightCtx = this.offscreenLightCanvas.getContext('2d');
+      const losCtx = this.offscreenLosCanvas.getContext('2d');
+
+      if (lightCtx && losCtx) {
+        lightCtx.clearRect(0, 0, w, h);
+        losCtx.clearRect(0, 0, w, h);
+
+        // 1. Paint all active lights (static + token-carried) onto lightCtx
+        for (const lt of this.lights) {
+          drawLightGradient(
+            lightCtx,
+            lt.x,
+            lt.y,
+            (lt.bright_ft || 0) * pxPerFt,
+            (lt.dim_ft || 0) * pxPerFt,
+            1.0,
+            'source-over'
+          );
+        }
+        for (const tok of this.tokens) {
+          if (tok.is_hidden) continue;
+          const center = tokenCenterPx(tok, this.cellSize);
+          const lightBright = (tok.light_bright_ft || 0) * pxPerFt;
+          const lightDim = (tok.light_dim_ft || 0) * pxPerFt;
+          if (lightBright > 0 || lightDim > 0) {
+            drawLightGradient(
+              lightCtx,
+              center.x,
+              center.y,
+              lightBright,
+              lightDim,
+              1.0,
+              'source-over'
+            );
           }
-        } else if (visionPx > 0) {
-          punchPolygon(center.x, center.y, visionPx * 0.8, visionPx, 1.0);
+        }
+
+        // 2. Build union of player observer LOS visibility polygons on losCtx
+        losCtx.globalCompositeOperation = 'source-over';
+        losCtx.fillStyle = '#000000';
+        for (const obs of playerObservers) {
+          const center = tokenCenterPx(obs, this.cellSize);
+          const maxSightPx = Math.max(
+            (obs.vision_ft ?? 60) * pxPerFt,
+            (obs.darkvision_ft || 0) * pxPerFt,
+            this.cellSize * 1.4
+          );
+          const losPoly = computeVisibilityPolygon(center, maxSightPx, this.walls, w, h);
+          if (losPoly.length < 3) continue;
+          losCtx.beginPath();
+          losCtx.moveTo(losPoly[0].x, losPoly[0].y);
+          for (let i = 1; i < losPoly.length; i++) {
+            losCtx.lineTo(losPoly[i].x, losPoly[i].y);
+          }
+          losCtx.closePath();
+          losCtx.fill();
+        }
+
+        // 3. Intersect light mask with player LOS union, then cut out of main darkness veil
+        lightCtx.save();
+        lightCtx.globalCompositeOperation = 'destination-in';
+        lightCtx.drawImage(this.offscreenLosCanvas, 0, 0);
+        lightCtx.restore();
+
+        ctx.save();
+        ctx.globalCompositeOperation = 'destination-out';
+        ctx.drawImage(this.offscreenLightCanvas, 0, 0);
+        ctx.restore();
+      }
+    }
+
+    // Player observer personal Vision / Darkvision cutouts (always bounded by walls)
+    for (const obs of playerObservers) {
+      const center = tokenCenterPx(obs, this.cellSize);
+      const darkvisionPx = (obs.darkvision_ft || 0) * pxPerFt;
+      const visionPx = (obs.vision_ft ?? 60) * pxPerFt;
+      if (this.globalDarkness) {
+        if (darkvisionPx > 0) {
+          // Darkvision reveals darkness as dim light (partial veil cut)
+          drawLightGradient(
+            ctx,
+            center.x,
+            center.y,
+            darkvisionPx * 0.35,
+            darkvisionPx,
+            0.72,
+            'destination-out'
+          );
+        } else {
+          // Tiny personal self-aura (1 cell) so player can always spot their own token
+          drawLightGradient(
+            ctx,
+            center.x,
+            center.y,
+            this.cellSize * 0.8,
+            this.cellSize * 1.4,
+            0.85,
+            'destination-out'
+          );
+        }
+      } else {
+        const effVision = Math.max(visionPx, darkvisionPx);
+        if (effVision > 0) {
+          drawLightGradient(
+            ctx,
+            center.x,
+            center.y,
+            effVision * 0.8,
+            effVision,
+            1.0,
+            'destination-out'
+          );
         }
       }
     }

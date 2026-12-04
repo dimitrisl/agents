@@ -22,6 +22,8 @@ import uuid
 from typing import Any, Dict, List, Optional, Tuple
 from urllib.parse import quote
 
+from pydantic import ValidationError
+
 from backend.core.schemas import (
     VTTGridSchema,
     VTTLightSourceSchema,
@@ -130,6 +132,8 @@ def parse_uvtt_json(
             return None
         px = round((gx - origin_x) * cell_size, 2)
         py = round((gy - origin_y) * cell_size, 2)
+        px = max(-10000.0, min(100000.0, px))
+        py = max(-10000.0, min(100000.0, py))
         return px, py
 
     walls: List[Dict[str, Any]] = []
@@ -153,18 +157,21 @@ def parse_uvtt_json(
             (x1, y1), (x2, y2) = pts[i], pts[i + 1]
             if math.hypot(x2 - x1, y2 - y1) < 1.0:
                 continue
-            walls.append(
-                VTTWallSchema(
-                    id=str(uuid.uuid4()),
-                    x1=x1,
-                    y1=y1,
-                    x2=x2,
-                    y2=y2,
-                    blocks_light=True,
-                    is_door=False,
-                    is_open=False,
-                ).model_dump()
-            )
+            try:
+                walls.append(
+                    VTTWallSchema(
+                        id=str(uuid.uuid4()),
+                        x1=x1,
+                        y1=y1,
+                        x2=x2,
+                        y2=y2,
+                        blocks_light=True,
+                        is_door=False,
+                        is_open=False,
+                    ).model_dump()
+                )
+            except ValidationError:
+                continue
 
     # 2. Portals (interactive doors)
     portals = data.get("portals")
@@ -182,18 +189,21 @@ def parse_uvtt_json(
             if not p1 or not p2 or math.hypot(p2[0] - p1[0], p2[1] - p1[1]) < 1.0:
                 continue
             closed = bool(portal.get("closed", True))
-            walls.append(
-                VTTWallSchema(
-                    id=str(uuid.uuid4()),
-                    x1=p1[0],
-                    y1=p1[1],
-                    x2=p2[0],
-                    y2=p2[1],
-                    blocks_light=True,
-                    is_door=True,
-                    is_open=not closed,
-                ).model_dump()
-            )
+            try:
+                walls.append(
+                    VTTWallSchema(
+                        id=str(uuid.uuid4()),
+                        x1=p1[0],
+                        y1=p1[1],
+                        x2=p2[0],
+                        y2=p2[1],
+                        blocks_light=True,
+                        is_door=True,
+                        is_open=not closed,
+                    ).model_dump()
+                )
+            except ValidationError:
+                continue
 
     # 3. Static Light Sources
     lights: List[Dict[str, Any]] = []
@@ -210,16 +220,19 @@ def parse_uvtt_json(
             range_cells = max(0.5, min(60.0, _finite_float(light.get("range"), 4.0)))
             bright_ft = round(range_cells * 5.0, 1)
             dim_ft = round(min(600.0, bright_ft * 2.0), 1)
-            lights.append(
-                VTTLightSourceSchema(
-                    id=str(uuid.uuid4()),
-                    x=pos[0],
-                    y=pos[1],
-                    bright_ft=bright_ft,
-                    dim_ft=dim_ft,
-                    color=_normalize_uvtt_hex(light.get("color"), "#fbbf24"),
-                ).model_dump()
-            )
+            try:
+                lights.append(
+                    VTTLightSourceSchema(
+                        id=str(uuid.uuid4()),
+                        x=pos[0],
+                        y=pos[1],
+                        bright_ft=bright_ft,
+                        dim_ft=dim_ft,
+                        color=_normalize_uvtt_hex(light.get("color"), "#fbbf24"),
+                    ).model_dump()
+                )
+            except ValidationError:
+                continue
 
     # 4. Embedded Base64 Map Image (optional but standard in .dd2vtt)
     image_result: Optional[Tuple[bytes, str]] = None

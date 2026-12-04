@@ -12,11 +12,12 @@ export type VttLightingTool = 'none' | 'wall' | 'door';
   changeDetection: ChangeDetectionStrategy.OnPush,
   imports: [CommonModule, FormsModule, ForgeButtonDirective, ForgeSelectDirective],
   template: `
-    <div class="flex flex-wrap items-center gap-1.5 border-l border-hairline pl-2">
+    <div class="flex flex-wrap items-center gap-2 border-l border-hairline pl-2">
       @if (role === 'dm') {
         <button
           forgeButton
-          [variant]="dynamicLightingEnabled ? 'primary' : 'secondary'"
+          variant="secondary"
+          [tone]="dynamicLightingEnabled ? 'accent' : undefined"
           size="sm"
           type="button"
           [attr.aria-pressed]="dynamicLightingEnabled"
@@ -30,7 +31,8 @@ export type VttLightingTool = 'none' | 'wall' | 'door';
         @if (dynamicLightingEnabled) {
           <button
             forgeButton
-            [variant]="globalDarkness ? 'primary' : 'ghost'"
+            [variant]="globalDarkness ? 'secondary' : 'ghost'"
+            [tone]="globalDarkness ? 'accent' : undefined"
             size="sm"
             type="button"
             [attr.aria-pressed]="globalDarkness"
@@ -44,7 +46,8 @@ export type VttLightingTool = 'none' | 'wall' | 'door';
 
         <button
           forgeButton
-          [variant]="lightingTool === 'wall' ? 'primary' : 'ghost'"
+          [variant]="lightingTool === 'wall' ? 'secondary' : 'ghost'"
+          [tone]="lightingTool === 'wall' ? 'accent' : undefined"
           size="sm"
           type="button"
           [attr.aria-pressed]="lightingTool === 'wall'"
@@ -57,7 +60,8 @@ export type VttLightingTool = 'none' | 'wall' | 'door';
 
         <button
           forgeButton
-          [variant]="lightingTool === 'door' ? 'primary' : 'ghost'"
+          [variant]="lightingTool === 'door' ? 'secondary' : 'ghost'"
+          [tone]="lightingTool === 'door' ? 'accent' : undefined"
           size="sm"
           type="button"
           [attr.aria-pressed]="lightingTool === 'door'"
@@ -83,7 +87,8 @@ export type VttLightingTool = 'none' | 'wall' | 'door';
 
         <button
           forgeButton
-          [variant]="spawnEnemiesHidden ? 'primary' : 'ghost'"
+          [variant]="spawnEnemiesHidden ? 'secondary' : 'ghost'"
+          [tone]="spawnEnemiesHidden ? 'accent' : undefined"
           size="sm"
           type="button"
           [attr.aria-pressed]="spawnEnemiesHidden"
@@ -131,6 +136,22 @@ export type VttLightingTool = 'none' | 'wall' | 'door';
             <option [value]="p.id">🕯️ {{ p.label }}</option>
           }
         </select>
+
+        @if (role === 'dm') {
+          <select
+            forgeSelect
+            [dense]="true"
+            [ngModel]="activeDarkvisionFt"
+            (ngModelChange)="onDarkvisionChange($event)"
+            aria-label="Selected token darkvision range"
+            data-testid="vtt-darkvision-preset-select"
+            class="text-micro"
+          >
+            <option [ngValue]="0">👁️ Normal Vision</option>
+            <option [ngValue]="60">👁️ Darkvision 60ft</option>
+            <option [ngValue]="120">👁️ Darkvision 120ft</option>
+          </select>
+        }
       }
     </div>
   `,
@@ -144,6 +165,7 @@ export class VttLightingToolbarComponent {
   @Input() spawnEnemiesHidden = true;
   @Input() canSetTokenLight = false;
   @Input() activeLightPresetId = 'none';
+  @Input() activeDarkvisionFt = 0;
 
   @Output() toggleDynamicLighting = new EventEmitter<void>();
   @Output() toggleDarkness = new EventEmitter<void>();
@@ -152,6 +174,7 @@ export class VttLightingToolbarComponent {
   @Output() spawnEnemiesHiddenChange = new EventEmitter<boolean>();
   @Output() hideAllEnemies = new EventEmitter<boolean>();
   @Output() lightPresetSelected = new EventEmitter<VTTLightPreset>();
+  @Output() darkvisionSelected = new EventEmitter<number>();
 
   readonly lightPresets = VTT_LIGHT_PRESETS;
 
@@ -163,6 +186,13 @@ export class VttLightingToolbarComponent {
     const preset = this.lightPresets.find((p) => p.id === id);
     if (preset) {
       this.lightPresetSelected.emit(preset);
+    }
+  }
+
+  onDarkvisionChange(val: number): void {
+    const num = Number(val);
+    if (Number.isFinite(num)) {
+      this.darkvisionSelected.emit(Math.max(0, Math.min(300, Math.round(num))));
     }
   }
 }

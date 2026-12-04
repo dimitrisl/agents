@@ -461,7 +461,12 @@ async def campaign_websocket_endpoint(
                             )
                         elif event_type == "vtt_door_toggle":
                             new_state = await vtt_service.toggle_door(
-                                db, decoded_id, vtt_payload.get("id")
+                                db,
+                                decoded_id,
+                                vtt_payload.get("id"),
+                                is_open=vtt_payload.get("is_open")
+                                if isinstance(vtt_payload.get("is_open"), bool)
+                                else None,
                             )
                         elif event_type == "vtt_walls_clear":
                             new_state = await vtt_service.clear_walls(db, decoded_id)

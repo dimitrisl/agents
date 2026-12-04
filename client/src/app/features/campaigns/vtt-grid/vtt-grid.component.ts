@@ -5,7 +5,9 @@ import {
   DestroyRef,
   ElementRef,
   Input,
+  OnChanges,
   OnInit,
+  SimpleChanges,
   ViewChild,
   computed,
   effect,
@@ -100,7 +102,7 @@ import { environment } from '../../../../environments/environment';
             <span class="text-ink font-semibold">{{ ps.name }}</span>
             <span class="text-muted">— Players do not see these edits until you Activate Scene.</span>
           </div>
-          <div class="flex items-center gap-1.5">
+          <div class="flex items-center gap-2">
             <button
               forgeButton
               variant="primary"
@@ -131,6 +133,14 @@ import { environment } from '../../../../environments/environment';
               Exit Prep
             </button>
           </div>
+          @if (sceneError) {
+            <div
+              class="w-full rounded border border-crimson/40 bg-crimson/10 px-2.5 py-1.5 text-micro text-crimson"
+              role="alert"
+            >
+              ⚠️ {{ sceneError }}
+            </div>
+          }
         </div>
       }
 
@@ -164,18 +174,18 @@ import { environment } from '../../../../environments/environment';
             <button forgeButton variant="secondary" size="sm" (click)="openSceneModal()">🗺️ Scenes</button>
 
             <!-- Fog DM Toolbar (#157) -->
-            <div class="flex items-center gap-1.5 border-l border-hairline pl-3">
+            <div class="flex items-center gap-2 border-l border-hairline pl-3">
               <button
                 forgeButton
-                [variant]="vttState()?.fog?.enabled ? 'primary' : 'secondary'"
+                [variant]="displayState()?.fog?.enabled ? 'primary' : 'secondary'"
                 size="sm"
                 (click)="toggleFog()"
-                [title]="vttState()?.fog?.enabled ? 'Disable Fog of War' : 'Enable Fog of War'"
+                [title]="displayState()?.fog?.enabled ? 'Disable Fog of War' : 'Enable Fog of War'"
               >
-                🌫️ Fog: {{ vttState()?.fog?.enabled ? 'ON' : 'OFF' }}
+                🌫️ Fog: {{ displayState()?.fog?.enabled ? 'ON' : 'OFF' }}
               </button>
 
-              <ng-container *ngIf="vttState()?.fog?.enabled">
+              <ng-container *ngIf="displayState()?.fog?.enabled">
                 <button
                   forgeButton
                   [variant]="fogBrushMode === 'reveal' ? 'primary' : 'ghost'"
@@ -276,6 +286,7 @@ import { environment } from '../../../../environments/environment';
             [spawnEnemiesHidden]="spawnEnemiesHidden"
             [canSetTokenLight]="!!getControlledLightToken()"
             [activeLightPresetId]="getActiveLightPresetId()"
+            [activeDarkvisionFt]="getActiveDarkvisionFt()"
             (toggleDynamicLighting)="toggleDynamicLighting()"
             (toggleDarkness)="toggleGlobalDarkness()"
             (lightingToolChange)="setLightingTool($event)"
@@ -283,6 +294,7 @@ import { environment } from '../../../../environments/environment';
             (spawnEnemiesHiddenChange)="spawnEnemiesHidden = $event"
             (hideAllEnemies)="setAllEnemiesHidden($event)"
             (lightPresetSelected)="applyLightPreset($event)"
+            (darkvisionSelected)="applyDarkvisionPreset($event)"
           />
 
           <!-- Zoom & Ruler Tools (#200) -->
@@ -706,24 +718,26 @@ import { environment } from '../../../../environments/environment';
                   Import Dungeon Alchemist or Dungeondraft maps with auto-grid, walls, doors &amp; lights as an offline prep scene.
                 </p>
               </div>
-              <label class="inline-flex items-center">
+              <div class="inline-flex items-center">
                 <input
+                  #uvttFileInput
                   type="file"
                   accept=".dd2vtt,.uvtt,.json"
                   class="sr-only"
                   [disabled]="importingUvtt"
                   (change)="onUvttFileSelected($event)"
                 />
-                <span
+                <button
                   forgeButton
                   variant="secondary"
                   size="sm"
-                  role="button"
-                  tabindex="0"
+                  type="button"
+                  [disabled]="importingUvtt"
+                  (click)="uvttFileInput.click()"
                 >
                   {{ importingUvtt ? 'Importing...' : '📦 Upload .dd2vtt' }}
-                </span>
-              </label>
+                </button>
+              </div>
             </div>
 
             <!-- Create New Scene Form -->
@@ -1069,7 +1083,7 @@ import { environment } from '../../../../environments/environment';
     }
   `]
 })
-export class VttGridComponent implements OnInit, AfterViewInit {
+export class VttGridComponent implements OnInit, AfterViewInit, OnChanges {
   @Input() role: 'dm' | 'player' = 'player';
   @Input() characterName?: string;
   @Input() combatants: InitiativeCombatant[] = [];
@@ -1454,6 +1468,10 @@ export class VttGridComponent implements OnInit, AfterViewInit {
   }
 
   closeGrid(): void {
+    if (this.prepScene()) {
+      this.exitPrepMode();
+      return;
+    }
     if (this.role === 'dm') {
       this.wsService.sendVttToggle(false);
     }
@@ -1477,8 +1495,17 @@ export class VttGridComponent implements OnInit, AfterViewInit {
     return Number.isFinite(s) && s >= 1 ? s : 1;
   }
 
+  ngOnChanges(changes: SimpleChanges): void {
+    if (
+      (changes['campaignName'] && !changes['campaignName'].firstChange) ||
+      (changes['role'] && !changes['role'].firstChange)
+    ) {
+      this.exitPrepMode();
+    }
+  }
+
   getTokenDimension(token: VTTToken): number {
-    const cellSize = this.vttState()?.grid?.cell_size || 50;
+    const cellSize = this.displayState()?.grid?.cell_size || 50;
     return cellSize * this.getTokenScale(token);
   }
 
@@ -1570,9 +1597,9 @@ export class VttGridComponent implements OnInit, AfterViewInit {
     const stageEl = this.vttStageRef?.nativeElement;
     const rect = this.cachedStageRect || stageEl?.getBoundingClientRect();
     if (!rect) return null;
-    const cellSize = this.vttState()?.grid?.cell_size || 50;
-    const gridW = this.vttState()?.grid?.width || 30;
-    const gridH = this.vttState()?.grid?.height || 30;
+    const cellSize = this.displayState()?.grid?.cell_size || 50;
+    const gridW = this.displayState()?.grid?.width || 30;
+    const gridH = this.displayState()?.grid?.height || 30;
     const scale = this.zoomLevel || 1;
     const localX = (event.clientX - rect.left) / scale;
     const localY = (event.clientY - rect.top) / scale;
@@ -1750,8 +1777,8 @@ export class VttGridComponent implements OnInit, AfterViewInit {
   }
 
   changeBackground() {
-    this.mapUrlInput = this.vttState()?.grid?.background_image_url || 'https://i.imgur.com/G4hXqD7.jpg';
-    this.gridSizeInput = this.vttState()?.grid?.cell_size || 50;
+    this.mapUrlInput = this.displayState()?.grid?.background_image_url || 'https://i.imgur.com/G4hXqD7.jpg';
+    this.gridSizeInput = this.displayState()?.grid?.cell_size || 50;
     this.mapUploadError = null;
     this.showMapModal = true;
   }
@@ -1781,6 +1808,13 @@ export class VttGridComponent implements OnInit, AfterViewInit {
     const url = this.mapUrlInput.trim();
     const cellSize = Math.max(20, Math.min(200, Number(this.gridSizeInput) || 50));
     if (url) {
+      if (this.prepScene()) {
+        this.prepScene.update((ps) =>
+          ps ? { ...ps, grid: { ...ps.grid, background_image_url: url, cell_size: cellSize } } : ps
+        );
+        this.showMapModal = false;
+        return;
+      }
       // Optimistic update
       this.wsService.vttState.update(s => {
         if (!s) return s;
@@ -1795,7 +1829,13 @@ export class VttGridComponent implements OnInit, AfterViewInit {
 
   toggleFog(): void {
     if (this.role !== 'dm') return;
-    const current = !!this.vttState()?.fog?.enabled;
+    const current = !!this.displayState()?.fog?.enabled;
+    if (this.prepScene()) {
+      this.prepScene.update((ps) =>
+        ps ? { ...ps, fog: { enabled: !current, revealed: ps.fog?.revealed || [] } } : ps
+      );
+      return;
+    }
     this.wsService.sendVttFogToggle(!current);
   }
 
@@ -1823,11 +1863,29 @@ export class VttGridComponent implements OnInit, AfterViewInit {
 
   revealAllFog(): void {
     if (this.role !== 'dm') return;
+    if (this.prepScene()) {
+      this.prepScene.update((ps) => {
+        if (!ps) return ps;
+        const w = Math.max(1, ps.grid?.width || 30);
+        const h = Math.max(1, ps.grid?.height || 30);
+        return {
+          ...ps,
+          fog: { enabled: ps.fog?.enabled ?? true, revealed: Array.from({ length: w * h }, (_, i) => i) },
+        };
+      });
+      return;
+    }
     this.wsService.sendVttFogRevealAll();
   }
 
   hideAllFog(): void {
     if (this.role !== 'dm') return;
+    if (this.prepScene()) {
+      this.prepScene.update((ps) =>
+        ps ? { ...ps, fog: { enabled: ps.fog?.enabled ?? true, revealed: [] } } : ps
+      );
+      return;
+    }
     this.wsService.sendVttFogHideAll();
   }
 
@@ -1855,7 +1913,7 @@ export class VttGridComponent implements OnInit, AfterViewInit {
     const ctx = canvas.getContext('2d');
     if (!ctx) return;
 
-    const state = this.vttState();
+    const state = this.displayState();
     const grid = state?.grid;
     const fog = state?.fog;
     const width = grid?.width || 30;
@@ -2016,7 +2074,7 @@ export class VttGridComponent implements OnInit, AfterViewInit {
     this.isPaintingFog = false;
     this.cachedCanvasRect = null;
 
-    const state = this.vttState();
+    const state = this.displayState();
     const gridW = state?.grid?.width || 30;
     const gridH = state?.grid?.height || 30;
 
@@ -2048,6 +2106,31 @@ export class VttGridComponent implements OnInit, AfterViewInit {
         }
       }
 
+      if (this.prepScene()) {
+        this.prepScene.update((ps) => {
+          if (!ps) return ps;
+          const currentRevealed = new Set(ps.fog?.revealed || []);
+          if (isReveal) {
+            affectedIndices.forEach((idx) => currentRevealed.add(idx));
+          } else {
+            affectedIndices.forEach((idx) => currentRevealed.delete(idx));
+          }
+          return {
+            ...ps,
+            fog: { enabled: ps.fog?.enabled ?? true, revealed: Array.from(currentRevealed) },
+          };
+        });
+        const updatedRevealed = this.displayState()?.fog?.revealed;
+        this.lastFogRevealed = updatedRevealed ? [...updatedRevealed] : undefined;
+        this.lastFogRevealedSet = updatedRevealed ? new Set(updatedRevealed) : undefined;
+        this.rectStartCol = null;
+        this.rectStartRow = null;
+        this.rectCurrentCol = null;
+        this.rectCurrentRow = null;
+        this.renderFogCanvas();
+        return;
+      }
+
       // Optimistic update on mouseup: 0 ms perceived latency
       this.wsService.vttState.update((s) => {
         if (!s) return s;
@@ -2066,7 +2149,7 @@ export class VttGridComponent implements OnInit, AfterViewInit {
         };
       });
 
-      const updatedRevealed = this.vttState()?.fog?.revealed;
+      const updatedRevealed = this.displayState()?.fog?.revealed;
       this.lastFogRevealed = updatedRevealed ? [...updatedRevealed] : undefined;
       this.lastFogRevealedSet = updatedRevealed ? new Set(updatedRevealed) : undefined;
 
@@ -2097,6 +2180,28 @@ export class VttGridComponent implements OnInit, AfterViewInit {
         }
       });
 
+      if (this.prepScene()) {
+        this.prepScene.update((ps) => {
+          if (!ps) return ps;
+          const currentRevealed = new Set(ps.fog?.revealed || []);
+          if (isReveal) {
+            affectedIndices.forEach((idx) => currentRevealed.add(idx));
+          } else {
+            affectedIndices.forEach((idx) => currentRevealed.delete(idx));
+          }
+          return {
+            ...ps,
+            fog: { enabled: ps.fog?.enabled ?? true, revealed: Array.from(currentRevealed) },
+          };
+        });
+        const updatedRevealed = this.displayState()?.fog?.revealed;
+        this.lastFogRevealed = updatedRevealed ? [...updatedRevealed] : undefined;
+        this.lastFogRevealedSet = updatedRevealed ? new Set(updatedRevealed) : undefined;
+        this.paintedFogCells.clear();
+        this.renderFogCanvas();
+        return;
+      }
+
       // Optimistic update on mouseup: 0 ms perceived latency
       this.wsService.vttState.update((s) => {
         if (!s) return s;
@@ -2115,7 +2220,7 @@ export class VttGridComponent implements OnInit, AfterViewInit {
         };
       });
 
-      const updatedRevealed = this.vttState()?.fog?.revealed;
+      const updatedRevealed = this.displayState()?.fog?.revealed;
       this.lastFogRevealed = updatedRevealed ? [...updatedRevealed] : undefined;
       this.lastFogRevealedSet = updatedRevealed ? new Set(updatedRevealed) : undefined;
 
@@ -2133,9 +2238,9 @@ export class VttGridComponent implements OnInit, AfterViewInit {
     const canvas = this.fogCanvasRef?.nativeElement;
     if (!canvas) return null;
     const rect = this.cachedCanvasRect || canvas.getBoundingClientRect();
-    const cellSize = this.vttState()?.grid?.cell_size || 50;
-    const gridW = this.vttState()?.grid?.width || 30;
-    const gridH = this.vttState()?.grid?.height || 30;
+    const cellSize = this.displayState()?.grid?.cell_size || 50;
+    const gridW = this.displayState()?.grid?.width || 30;
+    const gridH = this.displayState()?.grid?.height || 30;
     const scale = this.zoomLevel || 1;
 
     const mouseX = (event.clientX - rect.left) / scale;
@@ -2149,9 +2254,9 @@ export class VttGridComponent implements OnInit, AfterViewInit {
     const canvas = this.fogCanvasRef?.nativeElement;
     if (!canvas) return;
     const rect = this.cachedCanvasRect || canvas.getBoundingClientRect();
-    const cellSize = this.vttState()?.grid?.cell_size || 50;
-    const gridW = this.vttState()?.grid?.width || 30;
-    const gridH = this.vttState()?.grid?.height || 30;
+    const cellSize = this.displayState()?.grid?.cell_size || 50;
+    const gridW = this.displayState()?.grid?.width || 30;
+    const gridH = this.displayState()?.grid?.height || 30;
     const scale = this.zoomLevel || 1;
 
     const mouseX = (event.clientX - rect.left) / scale;
@@ -2404,10 +2509,12 @@ export class VttGridComponent implements OnInit, AfterViewInit {
     const pt = this.stageCoordsFromPointer(event);
     if (!pt) return;
 
-    // Alt+Click anywhere on stage or active Ping tool -> emit Map Ping
+    // Alt+Click anywhere on stage or active Ping tool -> emit Map Ping (live scenes only)
     if (event.altKey || this.tacticalTool === 'ping') {
       event.preventDefault();
-      this.wsService.sendVttPing(pt.x, pt.y, this.role === 'dm' ? '#f59e0b' : '#38bdf8');
+      if (!this.prepScene()) {
+        this.wsService.sendVttPing(pt.x, pt.y, this.role === 'dm' ? '#f59e0b' : '#38bdf8');
+      }
       return;
     }
 
@@ -2479,25 +2586,6 @@ export class VttGridComponent implements OnInit, AfterViewInit {
       return;
     }
 
-    if (this.isDrawingWall && this.draftWall) {
-      const w = this.draftWall;
-      this.isDrawingWall = false;
-      this.draftWall = null;
-      if (Math.hypot(w.x2 - w.x1, w.y2 - w.y1) >= 8) {
-        this.addWallSegment({
-          id: `prep-w-${Date.now()}`,
-          x1: w.x1,
-          y1: w.y1,
-          x2: w.x2,
-          y2: w.y2,
-          blocks_light: true,
-          is_door: w.is_door,
-          is_open: false,
-        });
-      }
-      return;
-    }
-
     if (this.isDrawingAnnotation) {
       const last = this.draftStroke[this.draftStroke.length - 1];
       if (!last || Math.hypot(pt.x - last.x, pt.y - last.y) >= 6) {
@@ -2506,6 +2594,14 @@ export class VttGridComponent implements OnInit, AfterViewInit {
         }
       }
     }
+  }
+
+  private makeLocalId(prefix: string): string {
+    const rand =
+      typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
+        ? crypto.randomUUID().slice(0, 12)
+        : `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+    return `${prefix}-${rand}`;
   }
 
   onStagePointerUp(_event: PointerEvent): void {
@@ -2520,6 +2616,13 @@ export class VttGridComponent implements OnInit, AfterViewInit {
       };
       this.isDraggingAoe = false;
       this.draftAoe = null;
+      if (this.prepScene()) {
+        const localAoe: VTTAoeTemplate = { id: this.makeLocalId('prep-aoe'), ...toSend };
+        this.prepScene.update((ps) =>
+          ps ? { ...ps, aoe_templates: [...(ps.aoe_templates || []), localAoe] } : ps
+        );
+        return;
+      }
       this.wsService.sendVttAoeAdd(toSend);
       return;
     }
@@ -2530,7 +2633,7 @@ export class VttGridComponent implements OnInit, AfterViewInit {
       this.draftWall = null;
       if (Math.hypot(w.x2 - w.x1, w.y2 - w.y1) >= 8) {
         this.addWallSegment({
-          id: `prep-w-${Date.now()}`,
+          id: this.makeLocalId('prep-w'),
           x1: w.x1,
           y1: w.y1,
           x2: w.x2,
@@ -2548,6 +2651,25 @@ export class VttGridComponent implements OnInit, AfterViewInit {
       this.isDrawingAnnotation = false;
       this.draftStroke = [];
       if (points.length >= 2) {
+        if (this.prepScene()) {
+          this.prepScene.update((ps) =>
+            ps
+              ? {
+                  ...ps,
+                  annotations: [
+                    ...(ps.annotations || []),
+                    {
+                      id: this.makeLocalId('prep-ann'),
+                      points,
+                      color: this.drawColor,
+                      stroke_width: 3,
+                    },
+                  ],
+                }
+              : ps
+          );
+          return;
+        }
         this.wsService.sendVttAnnotationAdd({
           points,
           color: this.drawColor,
@@ -2585,6 +2707,7 @@ export class VttGridComponent implements OnInit, AfterViewInit {
     this.lightingTool = 'none';
     this.draftWall = null;
     this.isDrawingWall = false;
+    this.sceneError = null;
   }
 
   savePrepScene(andActivate: boolean): void {
@@ -2598,6 +2721,8 @@ export class VttGridComponent implements OnInit, AfterViewInit {
       grid: ps.grid,
       tokens: ps.tokens || [],
       fog: ps.fog || { enabled: false, revealed: [] },
+      aoe_templates: ps.aoe_templates || [],
+      annotations: ps.annotations || [],
       walls: ps.walls || [],
       lights: ps.lights || [],
       dynamic_lighting_enabled: !!ps.dynamic_lighting_enabled,
@@ -2657,6 +2782,9 @@ export class VttGridComponent implements OnInit, AfterViewInit {
       );
       return;
     }
+    this.wsService.vttState.update((s) =>
+      s ? { ...s, walls: [...(s.walls || []), wall] } : s
+    );
     this.wsService.sendVttWallAdd(wall);
   }
 
@@ -2668,6 +2796,9 @@ export class VttGridComponent implements OnInit, AfterViewInit {
       );
       return;
     }
+    this.wsService.vttState.update((s) =>
+      s ? { ...s, walls: (s.walls || []).filter((w) => w.id !== wallId) } : s
+    );
     this.wsService.sendVttWallRemove(wallId);
   }
 
@@ -2686,15 +2817,33 @@ export class VttGridComponent implements OnInit, AfterViewInit {
       );
       return;
     }
+    this.wsService.vttState.update((s) =>
+      s
+        ? {
+            ...s,
+            walls: (s.walls || []).map((w) =>
+              w.id === wallId && w.is_door ? { ...w, is_open: !w.is_open } : w
+            ),
+          }
+        : s
+    );
     this.wsService.sendVttDoorToggle(wallId);
   }
 
-  clearWalls(): void {
+  async clearWalls(): Promise<void> {
     if (this.role !== 'dm') return;
+    const confirmed = await this.confirmDialog.ask({
+      title: 'Clear all walls & doors?',
+      message: 'This removes every wall and door segment from the current scene.',
+      confirmLabel: 'Clear Walls',
+      tone: 'danger',
+    });
+    if (!confirmed) return;
     if (this.prepScene()) {
       this.prepScene.update((ps) => (ps ? { ...ps, walls: [] } : ps));
       return;
     }
+    this.wsService.vttState.update((s) => (s ? { ...s, walls: [] } : s));
     this.wsService.sendVttWallsClear();
   }
 
@@ -2705,6 +2854,7 @@ export class VttGridComponent implements OnInit, AfterViewInit {
       this.prepScene.update((ps) => (ps ? { ...ps, dynamic_lighting_enabled: next } : ps));
       return;
     }
+    this.wsService.vttState.update((s) => (s ? { ...s, dynamic_lighting_enabled: next } : s));
     this.wsService.sendVttLightingConfig({ dynamic_lighting_enabled: next });
   }
 
@@ -2715,6 +2865,7 @@ export class VttGridComponent implements OnInit, AfterViewInit {
       this.prepScene.update((ps) => (ps ? { ...ps, global_darkness: next } : ps));
       return;
     }
+    this.wsService.vttState.update((s) => (s ? { ...s, global_darkness: next } : s));
     this.wsService.sendVttLightingConfig({ global_darkness: next });
   }
 
@@ -2773,10 +2924,61 @@ export class VttGridComponent implements OnInit, AfterViewInit {
       );
       return;
     }
+    this.wsService.vttState.update((s) =>
+      s
+        ? {
+            ...s,
+            tokens: (s.tokens || []).map((t) =>
+              t.id === tok.id
+                ? { ...t, light_bright_ft: preset.bright_ft, light_dim_ft: preset.dim_ft }
+                : t
+            ),
+          }
+        : s
+    );
     this.wsService.sendVttTokenVision(tok.id, {
       light_bright_ft: preset.bright_ft,
       light_dim_ft: preset.dim_ft,
     });
+  }
+
+  getActiveDarkvisionFt(): number {
+    const tok = this.getControlledLightToken();
+    const dv = tok?.darkvision_ft || 0;
+    if (dv >= 120) return 120;
+    if (dv >= 60) return 60;
+    return 0;
+  }
+
+  applyDarkvisionPreset(darkvisionFt: number): void {
+    if (this.role !== 'dm') return;
+    const tok = this.getControlledLightToken();
+    if (!tok) return;
+    const clamped = Math.max(0, Math.min(300, Math.round(darkvisionFt)));
+    if (this.prepScene()) {
+      this.prepScene.update((ps) =>
+        ps
+          ? {
+              ...ps,
+              tokens: (ps.tokens || []).map((t) =>
+                t.id === tok.id ? { ...t, darkvision_ft: clamped } : t
+              ),
+            }
+          : ps
+      );
+      return;
+    }
+    this.wsService.vttState.update((s) =>
+      s
+        ? {
+            ...s,
+            tokens: (s.tokens || []).map((t) =>
+              t.id === tok.id ? { ...t, darkvision_ft: clamped } : t
+            ),
+          }
+        : s
+    );
+    this.wsService.sendVttTokenVision(tok.id, { darkvision_ft: clamped });
   }
 
   isTokenVisibleByLighting(token: VTTToken): boolean {
@@ -2794,7 +2996,7 @@ export class VttGridComponent implements OnInit, AfterViewInit {
   }
 
   isTokenAffectedByAoe(token: VTTToken): boolean {
-    const state = this.vttState();
+    const state = this.displayState();
     const cellSize = state?.grid?.cell_size || 50;
     if (this.draftAoe && tokenHitsAoe(token, this.draftAoe, cellSize)) {
       return true;
@@ -2808,23 +3010,43 @@ export class VttGridComponent implements OnInit, AfterViewInit {
   }
 
   removeAoeTemplate(id: string): void {
+    if (this.prepScene()) {
+      this.prepScene.update((ps) =>
+        ps ? { ...ps, aoe_templates: (ps.aoe_templates || []).filter((a) => a.id !== id) } : ps
+      );
+      return;
+    }
     this.wsService.sendVttAoeRemove(id);
   }
 
   clearAoeTemplates(): void {
+    if (this.prepScene()) {
+      this.prepScene.update((ps) => (ps ? { ...ps, aoe_templates: [] } : ps));
+      return;
+    }
     this.wsService.sendVttAoeClear();
   }
 
   undoAnnotation(): void {
+    if (this.prepScene()) {
+      this.prepScene.update((ps) =>
+        ps ? { ...ps, annotations: (ps.annotations || []).slice(0, -1) } : ps
+      );
+      return;
+    }
     this.wsService.sendVttAnnotationUndo();
   }
 
   clearAnnotations(): void {
+    if (this.prepScene()) {
+      this.prepScene.update((ps) => (ps ? { ...ps, annotations: [] } : ps));
+      return;
+    }
     this.wsService.sendVttAnnotationClear();
   }
 
   onVibeShift(preset: VTTVibePreset | null): void {
-    if (this.role !== 'dm') return;
+    if (this.role !== 'dm' || this.prepScene()) return;
     this.wsService.sendVibeShift(preset);
   }
 

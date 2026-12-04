@@ -18,6 +18,8 @@ from motor.motor_asyncio import AsyncIOMotorDatabase
 from pydantic import BaseModel
 
 from backend.core.schemas import (
+    VTTAnnotationSchema,
+    VTTAoeTemplateSchema,
     VTTFogSchema,
     VTTGridSchema,
     VTTLightSourceSchema,
@@ -32,7 +34,13 @@ from backend.services.uvtt_import_service import (
     parse_uvtt_json,
     save_uvtt_map_image,
 )
-from backend.services.vtt_service import MAX_LIGHTS, MAX_WALLS, VTTService
+from backend.services.vtt_service import (
+    MAX_ANNOTATIONS,
+    MAX_AOE_TEMPLATES,
+    MAX_LIGHTS,
+    MAX_WALLS,
+    VTTService,
+)
 from backend.utils.path_safety import safe_path
 from server.db_async import get_database
 from server.dependencies.campaign import require_campaign_role
@@ -47,6 +55,8 @@ class ScenePrepSaveRequest(BaseModel):
     grid: Optional[VTTGridSchema] = None
     tokens: Optional[List[VTTTokenSchema]] = None
     fog: Optional[VTTFogSchema] = None
+    aoe_templates: Optional[List[VTTAoeTemplateSchema]] = None
+    annotations: Optional[List[VTTAnnotationSchema]] = None
     walls: Optional[List[VTTWallSchema]] = None
     lights: Optional[List[VTTLightSourceSchema]] = None
     dynamic_lighting_enabled: Optional[bool] = None
@@ -129,6 +139,7 @@ async def import_uvtt_scene(
         raise HTTPException(status_code=exc.status_code, detail=exc.detail) from exc
 
     saved_filename: Optional[str] = None
+    asset_doc_inserted = False
     now = datetime.datetime.now(datetime.timezone.utc)
     try:
         if image_result is not None:
@@ -146,6 +157,7 @@ async def import_uvtt_scene(
                     "created_at": now,
                 }
             )
+            asset_doc_inserted = True
 
         scene_id = str(uuid.uuid4())
         count = await db["campaign_scenes"].count_documents({"campaign_name": name})
@@ -174,6 +186,13 @@ async def import_uvtt_scene(
         return VTTSceneSchema(**scene_doc)
     except Exception:
         if saved_filename:
+            if asset_doc_inserted:
+                try:
+                    await db["campaign_assets"].delete_one(
+                        {"filename": saved_filename, "campaign_name": name}
+                    )
+                except Exception:
+                    pass
             try:
                 orphan = safe_path(os.path.join(ASSETS_DIR, saved_filename), scope="uploads")
                 if os.path.exists(orphan):
@@ -215,6 +234,12 @@ async def save_scene_prep(
         update_data["dm_notes"] = payload.dm_notes[:5000]
     if payload.tokens is not None:
         update_data["tokens"] = [t.model_dump() for t in payload.tokens[:200]]
+    if payload.aoe_templates is not None:
+        update_data["aoe_templates"] = [
+            a.model_dump() for a in payload.aoe_templates[:MAX_AOE_TEMPLATES]
+        ]
+    if payload.annotations is not None:
+        update_data["annotations"] = [a.model_dump() for a in payload.annotations[:MAX_ANNOTATIONS]]
     if payload.walls is not None:
         update_data["walls"] = [w.model_dump() for w in payload.walls[:MAX_WALLS]]
     if payload.lights is not None:
@@ -223,24 +248,37 @@ async def save_scene_prep(
         update_data["dynamic_lighting_enabled"] = bool(payload.dynamic_lighting_enabled)
     if payload.global_darkness is not None:
         update_data["global_darkness"] = bool(payload.global_darkness)
-    if payload.fog is not None:
-        update_data["fog"] = payload.fog.model_dump()
-
     new_w: Optional[int] = None
     new_h: Optional[int] = None
+    old_grid = scene.get("grid") or {}
+    old_w = int(old_grid.get("width", 30))
+    old_h = int(old_grid.get("height", 30))
+    effective_w = old_w
+    effective_h = old_h
+
     if payload.grid is not None:
         new_grid_dict = payload.grid.model_dump()
         update_data["grid"] = new_grid_dict
-        old_grid = scene.get("grid") or {}
-        old_w = int(old_grid.get("width", 30))
-        old_h = int(old_grid.get("height", 30))
         new_w = int(new_grid_dict.get("width", old_w))
         new_h = int(new_grid_dict.get("height", old_h))
+        effective_w = new_w
+        effective_h = new_h
         if payload.fog is None and (old_w != new_w or old_h != new_h):
             cur_fog = (scene.get("fog") or {}).get("revealed", [])
             update_data["fog.revealed"] = VTTService.remap_fog_indices(
                 cur_fog, old_w, old_h, new_w, new_h
             )
+
+    if payload.fog is not None:
+        max_cells = max(1, effective_w * effective_h)
+        seen_cells: set[int] = set()
+        valid_revealed: list[int] = []
+        for idx in payload.fog.revealed or []:
+            if isinstance(idx, int) and not isinstance(idx, bool) and 0 <= idx < max_cells:
+                if idx not in seen_cells:
+                    seen_cells.add(idx)
+                    valid_revealed.append(idx)
+        update_data["fog"] = {"enabled": bool(payload.fog.enabled), "revealed": valid_revealed}
 
     await db["campaign_scenes"].update_one(
         {"campaign_name": name, "scene_id": scene_id},
@@ -250,6 +288,8 @@ async def save_scene_prep(
         VTTService.set_grid_dims(scene_id, new_w, new_h)
 
     updated = await db["campaign_scenes"].find_one({"campaign_name": name, "scene_id": scene_id})
+    if not updated:
+        raise HTTPException(status_code=404, detail="Scene not found")
     updated.pop("_id", None)
     active_scene_id = (camp.get("vtt_state") or {}).get("active_scene_id")
     is_active = scene_id == active_scene_id

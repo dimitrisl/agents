@@ -721,4 +721,71 @@ describe('VttGridComponent', () => {
     component.role = 'dm';
     expect(component.isTokenVisibleByLighting(blockedEnemy)).toBe(true);
   });
+
+  it('isolates Fog, Map Background, AoE, Annotations, and Vibe Shift in Scene Prep Mode without broadcasting (#279)', () => {
+    component.role = 'dm';
+    component.campaignName = 'Underdark';
+    const sendFogToggleSpy = jest.spyOn(wsService, 'sendVttFogToggle').mockImplementation(() => {});
+    const sendFogRevealAllSpy = jest.spyOn(wsService, 'sendVttFogRevealAll').mockImplementation(() => {});
+    const sendFogHideAllSpy = jest.spyOn(wsService, 'sendVttFogHideAll').mockImplementation(() => {});
+    const sendUpdateGridSpy = jest.spyOn(wsService, 'sendVttUpdateGrid').mockImplementation(() => {});
+    const sendAoeClearSpy = jest.spyOn(wsService, 'sendVttAoeClear').mockImplementation(() => {});
+    const sendAnnClearSpy = jest.spyOn(wsService, 'sendVttAnnotationClear').mockImplementation(() => {});
+    const sendVibeSpy = jest.spyOn(wsService, 'sendVibeShift').mockImplementation(() => {});
+
+    component.openPrepMode({
+      scene_id: 'prep-offline-2',
+      campaign_name: 'Underdark',
+      name: 'Secret Lair',
+      grid: { width: 10, height: 10, cell_size: 50 },
+      tokens: [],
+      fog: { enabled: false, revealed: [] },
+      aoe_templates: [
+        { id: 'a1', shape: 'sphere', size_ft: 20, origin_x: 50, origin_y: 50, angle_deg: 0, color: '#f97316' },
+      ],
+      annotations: [{ id: 'n1', points: [{ x: 0, y: 0 }, { x: 20, y: 20 }], color: '#38bdf8', stroke_width: 3 }],
+      walls: [],
+      lights: [],
+      dynamic_lighting_enabled: false,
+      global_darkness: false,
+    });
+
+    component.toggleFog();
+    expect(component.prepScene()?.fog?.enabled).toBe(true);
+    component.revealAllFog();
+    expect(component.prepScene()?.fog?.revealed.length).toBe(100);
+    component.hideAllFog();
+    expect(component.prepScene()?.fog?.revealed.length).toBe(0);
+
+    component.mapUrlInput = 'https://example.com/secret-map.png';
+    component.gridSizeInput = 70;
+    component.applyMapBackground();
+    expect(component.prepScene()?.grid.background_image_url).toBe('https://example.com/secret-map.png');
+    expect(component.prepScene()?.grid.cell_size).toBe(70);
+
+    component.clearAoeTemplates();
+    expect(component.prepScene()?.aoe_templates).toEqual([]);
+    component.clearAnnotations();
+    expect(component.prepScene()?.annotations).toEqual([]);
+    component.onVibeShift('dungeon');
+
+    expect(sendFogToggleSpy).not.toHaveBeenCalled();
+    expect(sendFogRevealAllSpy).not.toHaveBeenCalled();
+    expect(sendFogHideAllSpy).not.toHaveBeenCalled();
+    expect(sendUpdateGridSpy).not.toHaveBeenCalled();
+    expect(sendAoeClearSpy).not.toHaveBeenCalled();
+    expect(sendAnnClearSpy).not.toHaveBeenCalled();
+    expect(sendVibeSpy).not.toHaveBeenCalled();
+
+    // Switching campaign exits prep mode cleanly
+    component.ngOnChanges({
+      campaignName: {
+        previousValue: 'Underdark',
+        currentValue: 'Waterdeep',
+        firstChange: false,
+        isFirstChange: () => false,
+      },
+    });
+    expect(component.prepScene()).toBeNull();
+  });
 });

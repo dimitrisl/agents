@@ -374,6 +374,18 @@ def test_scene_prep_and_uvtt_import_endpoints_rbac_and_offline_isolation(monkeyp
             files={"file": ("crypt.dd2vtt", uvtt_bytes, "application/json")},
         )
         assert forbid_imp.status_code == 403
+
+        # 4. Duplicate scene preserves walls, lights, dynamic_lighting_enabled & global_darkness
+        current_user_box["user"] = {"id": "dm-1", "username": "DungeonMaster"}
+        dup_resp = client.post(
+            f"/api/v1/campaigns/Underdark%20Crypt/scenes/{imported['scene_id']}/duplicate",
+        )
+        assert dup_resp.status_code == 201
+        duplicated = dup_resp.json()
+        assert len(duplicated["walls"]) == 2
+        assert len(duplicated["lights"]) == 1
+        assert duplicated["dynamic_lighting_enabled"] is True
+        assert duplicated["global_darkness"] is True
     finally:
         app.dependency_overrides = orig_overrides
         limiter.enabled = orig_limiter
@@ -381,3 +393,261 @@ def test_scene_prep_and_uvtt_import_endpoints_rbac_and_offline_isolation(monkeyp
             p = os.path.join(ASSETS_DIR, created_asset_file)
             if os.path.exists(p):
                 os.remove(p)
+
+
+def test_redact_for_player_enforces_server_side_los_and_darkness():
+    """Server-side redact_for_player MUST strip enemies behind walls or in darkness (#234 + #279)."""
+    from backend.core.schemas import VTTLightSourceSchema, VTTStateSchema, VTTWallSchema
+
+    hero = VTTTokenSchema(
+        id="hero-1",
+        name="Human",
+        x=50,
+        y=100,
+        is_enemy=False,
+        is_hidden=False,
+        vision_ft=60,
+        darkvision_ft=0,
+    )
+    near_goblin = VTTTokenSchema(
+        id="gob-near", name="Near Goblin", x=100, y=100, is_enemy=True, is_hidden=False
+    )
+    behind_door_orc = VTTTokenSchema(
+        id="orc-door", name="Door Orc", x=250, y=100, is_enemy=True, is_hidden=False
+    )
+    closed_door = VTTWallSchema(
+        id="d-1", x1=200, y1=0, x2=200, y2=400, blocks_light=True, is_door=True, is_open=False
+    )
+
+    # 1. Global darkness without light or darkvision -> both enemies stripped
+    state_dark = VTTStateSchema(
+        is_active=True,
+        tokens=[hero, near_goblin, behind_door_orc],
+        walls=[closed_door],
+        lights=[],
+        dynamic_lighting_enabled=True,
+        global_darkness=True,
+    )
+    red_dark = VTTService.redact_for_player(state_dark, player_character_name="Human")
+    assert [t.id for t in red_dark.tokens] == ["hero-1"]
+
+    # 2. Add static light near near_goblin -> near_goblin visible, behind_door_orc still blocked by closed door
+    state_lit = state_dark.model_copy(
+        update={"lights": [VTTLightSourceSchema(id="lt-1", x=125, y=125, bright_ft=20, dim_ft=40)]}
+    )
+    red_lit = VTTService.redact_for_player(state_lit, player_character_name="Human")
+    assert [t.id for t in red_lit.tokens] == ["hero-1", "gob-near"]
+
+    # 3. Open the door + disable global darkness -> both enemies now visible
+    open_door = closed_door.model_copy(update={"is_open": True})
+    state_open = state_dark.model_copy(update={"walls": [open_door], "global_darkness": False})
+    red_open = VTTService.redact_for_player(state_open, player_character_name="Human")
+    assert [t.id for t in red_open.tokens] == ["hero-1", "gob-near", "orc-door"]
+
+    # 4. Explicit short vision_ft (e.g. 15ft) hides enemies further away even when lit
+    short_sight_hero = hero.model_copy(update={"vision_ft": 15})
+    state_short = state_open.model_copy(
+        update={"tokens": [short_sight_hero, near_goblin, behind_door_orc]}
+    )
+    red_short = VTTService.redact_for_player(state_short, player_character_name="Human")
+    assert [t.id for t in red_short.tokens] == ["hero-1", "gob-near"]
+
+    # 5. Zero player observers with global darkness or opaque walls -> enemies stay hidden
+    state_no_obs = state_dark.model_copy(update={"tokens": [near_goblin, behind_door_orc]})
+    assert VTTService.redact_for_player(state_no_obs).tokens == []
+
+
+def test_parse_uvtt_clamps_out_of_range_coordinates_and_service_rejects_bad_vision():
+    uvtt_extreme = {
+        "resolution": {"map_size": {"x": 20, "y": 20}, "pixels_per_grid": 50},
+        "line_of_sight": [[{"x": -1e9, "y": 1e9}, {"x": 1e9, "y": 0}]],
+        "lights": [{"position": {"x": 1e8, "y": -1e8}, "range": 9999}],
+    }
+    scene_fields, _ = parse_uvtt_json(json.dumps(uvtt_extreme).encode("utf-8"), "Extreme Map")
+    assert len(scene_fields["walls"]) == 1
+    assert scene_fields["walls"][0]["x1"] == -10000.0
+    assert scene_fields["walls"][0]["y1"] == 100000.0
+    assert scene_fields["walls"][0]["x2"] == 100000.0
+    assert len(scene_fields["lights"]) == 1
+    assert scene_fields["lights"][0]["x"] == 100000.0
+    assert scene_fields["lights"][0]["y"] == -10000.0
+
+    # Service rejects booleans, NaN, and non-numeric strings cleanly
+    db = _AsyncDB()
+    _seed_campaign(db)
+    svc = VTTService()
+
+    async def _run():
+        for bad_payload in (
+            {"light_bright_ft": True},
+            {"light_bright_ft": "abc"},
+            {"light_bright_ft": None},
+            {"light_bright_ft": float("nan")},
+        ):
+            res = await svc.update_token_vision(
+                db, "Underdark Crypt", "hero-1", bad_payload, role="dm", verified_character=None
+            )
+            assert res is None
+
+        # Explicit is_open boolean on toggle_door
+        st = await svc.add_wall(
+            db,
+            "Underdark Crypt",
+            {"x1": 100, "y1": 0, "x2": 100, "y2": 50, "is_door": True, "is_open": False},
+        )
+        door_id = st.walls[0].id
+        st_open = await svc.toggle_door(db, "Underdark Crypt", door_id, is_open=True)
+        assert st_open is not None and st_open.walls[0].is_open is True
+        st_still_open = await svc.toggle_door(db, "Underdark Crypt", door_id, is_open=True)
+        assert st_still_open is not None and st_still_open.walls[0].is_open is True
+
+    asyncio.run(_run())
+
+
+def test_assets_upload_35mb_cap_is_dm_only(monkeypatch):
+    from server.routers import assets_router
+
+    db = _AsyncDB()
+    _seed_campaign(db)
+    current_user_box = {"user": {"id": "pl-1", "username": "PlayerOne"}}
+
+    orig_overrides = app.dependency_overrides.copy()
+    orig_limiter = limiter.enabled
+    limiter.enabled = False
+    app.dependency_overrides[get_database] = lambda: db
+    app.dependency_overrides[get_current_user] = lambda: current_user_box["user"]
+
+    # Shrink caps for a fast unit test: non-DM cap = 64 bytes, DM map cap = 256 bytes
+    monkeypatch.setattr(assets_router, "MAX_UPLOAD_BYTES", 64)
+    monkeypatch.setattr(assets_router, "MAX_MAP_UPLOAD_BYTES", 256)
+
+    created_file = None
+    try:
+        client = TestClient(app)
+        # 128-byte valid PNG header + padding (> 64B non-DM cap, < 256B DM map cap)
+        medium_png = _TINY_PNG + (b"\x00" * (128 - len(_TINY_PNG)))
+
+        # Non-DM player uploading kind="map" hits 413 against standard 64B cap
+        pl_resp = client.post(
+            "/api/v1/campaigns/Underdark%20Crypt/assets",
+            data={"kind": "map"},
+            files={"file": ("big_map.png", medium_png, "image/png")},
+        )
+        assert pl_resp.status_code == 413
+
+        # DM uploading kind="map" succeeds under the elevated DM map cap
+        current_user_box["user"] = {"id": "dm-1", "username": "DungeonMaster"}
+        dm_resp = client.post(
+            "/api/v1/campaigns/Underdark%20Crypt/assets",
+            data={"kind": "map"},
+            files={"file": ("big_map.png", medium_png, "image/png")},
+        )
+        assert dm_resp.status_code == 200
+        created_file = dm_resp.json()["url"].split("/assets/")[-1]
+    finally:
+        app.dependency_overrides = orig_overrides
+        limiter.enabled = orig_limiter
+        if created_file:
+            p = os.path.join(ASSETS_DIR, created_file)
+            if os.path.exists(p):
+                os.remove(p)
+
+
+def test_websocket_router_walls_doors_and_player_light_rbac(monkeypatch):
+    from server.routers import websocket_router
+
+    db = _AsyncDB()
+    _seed_campaign(db)
+    db._raw["characters"].insert_one(
+        {
+            "char_id": "char-aelar",
+            "char_name": "Aelar",
+            "owner_id": "pl-1",
+            "active_campaign": "Underdark Crypt",
+        }
+    )
+
+    orig_overrides = app.dependency_overrides.copy()
+    app.dependency_overrides[get_database] = lambda: db
+
+    async def _fake_get_db():
+        return db
+
+    async def _fake_ws_auth(token: str):
+        if token == "dm-token":
+            return {"id": "dm-1", "username": "DungeonMaster", "must_change_password": False}
+        if token == "pl-token":
+            return {"id": "pl-1", "username": "PlayerOne", "must_change_password": False}
+        return None
+
+    monkeypatch.setattr(websocket_router, "get_database", _fake_get_db)
+    monkeypatch.setattr(websocket_router, "get_current_user_from_token", _fake_ws_auth)
+
+    def _recv_type(ws, expected: str):
+        for _ in range(6):
+            msg = ws.receive_json()
+            if msg.get("type") == expected:
+                return msg
+        raise AssertionError(f"Expected message type {expected!r} not received")
+
+    try:
+        client = TestClient(app)
+        with (
+            client.websocket_connect("/ws/campaigns/Underdark%20Crypt") as dm_ws,
+            client.websocket_connect("/ws/campaigns/Underdark%20Crypt") as pl_ws,
+        ):
+            dm_ws.send_json({"type": "auth", "token": "dm-token"})
+            assert dm_ws.receive_json()["type"] == "presence_sync"
+            pl_ws.send_json({"type": "auth", "token": "pl-token", "character": "Aelar"})
+            assert pl_ws.receive_json()["type"] == "presence_sync"
+
+            # 1. DM adds a closed door -> both receive vtt_sync
+            dm_ws.send_json(
+                {
+                    "type": "vtt_wall_add",
+                    "payload": {
+                        "x1": 200,
+                        "y1": 0,
+                        "x2": 200,
+                        "y2": 400,
+                        "is_door": True,
+                        "is_open": False,
+                    },
+                }
+            )
+            dm_sync = _recv_type(dm_ws, "vtt_sync")
+            pl_sync = _recv_type(pl_ws, "vtt_sync")
+            assert len(dm_sync["payload"]["walls"]) == 1
+            door_id = dm_sync["payload"]["walls"][0]["id"]
+            assert [t["id"] for t in pl_sync["payload"]["tokens"]] == ["hero-1"]
+
+            # 2. Player attempts to add a wall -> ignored (no state mutation); then lights own torch -> succeeds
+            pl_ws.send_json(
+                {
+                    "type": "vtt_wall_add",
+                    "payload": {"x1": 0, "y1": 0, "x2": 100, "y2": 100},
+                }
+            )
+            pl_ws.send_json(
+                {
+                    "type": "vtt_token_vision",
+                    "payload": {"token_id": "hero-1", "light_bright_ft": 20, "light_dim_ft": 40},
+                }
+            )
+            dm_after = _recv_type(dm_ws, "vtt_sync")
+            pl_after = _recv_type(pl_ws, "vtt_sync")
+            assert len(dm_after["payload"]["walls"]) == 1  # player wall add rejected
+            hero_dm = next(t for t in dm_after["payload"]["tokens"] if t["id"] == "hero-1")
+            assert hero_dm["light_bright_ft"] == 20
+            assert hero_dm["light_dim_ft"] == 40
+            assert pl_after["type"] == "vtt_sync"
+
+            # 3. DM toggles door explicitly open
+            dm_ws.send_json(
+                {"type": "vtt_door_toggle", "payload": {"id": door_id, "is_open": True}}
+            )
+            dm_door = _recv_type(dm_ws, "vtt_sync")
+            _ = _recv_type(pl_ws, "vtt_sync")
+            assert dm_door["payload"]["walls"][0]["is_open"] is True
+    finally:
+        app.dependency_overrides = orig_overrides

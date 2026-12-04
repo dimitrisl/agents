@@ -125,9 +125,28 @@ describe('vtt-lighting 2D raycast engine (#279)', () => {
     ).toBe(false);
   });
 
-  it('extracts Darkvision radius from character senses strings', () => {
+  it('hides enemies when no player observers exist in darkness or behind walls, and respects short vision_ft', () => {
+    const gob = makeToken({ id: 'g1', name: 'Goblin', x: 250, y: 100, is_enemy: true });
+    expect(isTokenVisibleUnderLighting(gob, [gob], [], [], CELL, true)).toBe(false);
+    expect(isTokenVisibleUnderLighting(gob, [gob], [WALL], [], CELL, false)).toBe(false);
+
+    const shortSightHero = makeToken({
+      id: 'h-short',
+      name: 'Short Sight',
+      x: 0,
+      y: 100,
+      vision_ft: 15,
+      darkvision_ft: 0,
+    });
+    // Distance is 250px = 25ft > 15ft explicit vision_ft (no hardcoded 60ft floor)
+    expect(isTokenVisibleUnderLighting(gob, [shortSightHero, gob], [], [], CELL, false)).toBe(false);
+  });
+
+  it('extracts Darkvision, Devil’s Sight, Truesight, and Blindsight radii from character senses', () => {
     expect(extractDarkvisionFromSenses('Darkvision 60 ft., Passive Perception 14')).toBe(60);
     expect(extractDarkvisionFromSenses(['Superior Darkvision 120 ft.'])).toBe(120);
+    expect(extractDarkvisionFromSenses("Devil's Sight")).toBe(120);
+    expect(extractDarkvisionFromSenses('Blindsight 30 ft., Truesight 90 ft.')).toBe(90);
     expect(extractDarkvisionFromSenses('Normal Vision')).toBe(0);
   });
 });

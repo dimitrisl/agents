@@ -198,7 +198,9 @@ export function isTokenVisibleUnderLighting(
   const targetPt = tokenCenterPx(target, safeCell);
 
   const observers = allTokens.filter((t) => !t.is_enemy && !t.is_hidden);
-  if (observers.length === 0) return true;
+  if (observers.length === 0) {
+    return !globalDarkness && getOpaqueSegments(walls).length === 0;
+  }
 
   // Collect all active light sources (static map lights + token-carried lights)
   const activeLights: Array<{ x: number; y: number; radiusPx: number }> = [];
@@ -243,7 +245,7 @@ export function isTokenVisibleUnderLighting(
       if (targetIlluminated && distPx <= Math.max(visionPx, darkvisionPx) + safeCell * 0.5) {
         return true;
       }
-    } else if (distPx <= Math.max(visionPx, darkvisionPx, 60 * pxPerFt) + safeCell * 0.5) {
+    } else if (distPx <= Math.max(visionPx, darkvisionPx) + safeCell * 0.5) {
       return true;
     }
   }
@@ -251,11 +253,29 @@ export function isTokenVisibleUnderLighting(
   return false;
 }
 
-/** Extracts numeric Darkvision radius (ft) from character senses string/array (e.g. 'Darkvision 60 ft.'). */
+/**
+ * Extracts maximum dark/special sight radius (ft) from character senses string/array
+ * (e.g. 'Darkvision 60 ft.', "Devil's Sight", 'Truesight 120 ft.', 'Blindsight 30 ft.').
+ */
 export function extractDarkvisionFromSenses(senses: unknown): number {
   const text = Array.isArray(senses) ? senses.join(' ') : String(senses || '');
-  const match = /darkvision\s*(\d+)/i.exec(text);
-  if (!match) return 0;
-  const val = parseInt(match[1], 10);
-  return Number.isFinite(val) ? Math.max(0, Math.min(300, val)) : 0;
+  if (!text.trim()) return 0;
+
+  let best = 0;
+  const namedRangeRe = /(?:darkvision|truesight|blindsight)\s*(\d+)/gi;
+  let match: RegExpExecArray | null;
+  while ((match = namedRangeRe.exec(text)) !== null) {
+    const val = parseInt(match[1], 10);
+    if (Number.isFinite(val) && val > best) {
+      best = val;
+    }
+  }
+  if (/devil['’]?s\s+sight/i.test(text)) {
+    const devilMatch = /devil['’]?s\s+sight\s*(\d+)/i.exec(text);
+    const val = devilMatch ? parseInt(devilMatch[1], 10) : 120;
+    if (Number.isFinite(val) && val > best) {
+      best = val;
+    }
+  }
+  return Math.max(0, Math.min(300, best));
 }

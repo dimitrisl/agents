@@ -2085,6 +2085,7 @@ export class DmComponent implements OnInit, OnDestroy {
       dex: dexVal,
       is_player: true,
       portrait: sanitizePortraitUrl(p.portrait),
+      senses: Array.isArray(p.senses) ? [...p.senses] : undefined,
       conditions: p.conditions.map((name) => ({ name, expiresAtRound: null })),
     });
   }
@@ -2681,6 +2682,7 @@ export class DmComponent implements OnInit, OnDestroy {
       cr: monster.cr,
       size: monster.size || 'Medium',
       stats: monster.stats ? { ...monster.stats } : undefined,
+      senses: monster.senses || undefined,
       traits: monster.traits ? [...monster.traits] : [],
       actions: monster.actions ? [...monster.actions] : [],
       statblock,
@@ -2819,6 +2821,7 @@ export class DmComponent implements OnInit, OnDestroy {
       size: monster['size'] || 'Medium',
       cr: monster['cr'] ?? '1',
       stats: monster['stats'] ? { ...monster['stats'] } : undefined,
+      senses: monster['senses'] || undefined,
       traits: Array.isArray(monster['traits']) ? [...monster['traits']] : [],
       actions: Array.isArray(monster['actions']) ? [...monster['actions']] : [],
       legendary_actions: Array.isArray(monster['legendary_actions'])
@@ -2916,6 +2919,7 @@ export class DmComponent implements OnInit, OnDestroy {
       size: monster.size || 'Medium',
       xp: monster.xp,
       stats: monster.stats ? { ...monster.stats } : undefined,
+      senses: monster.senses || undefined,
       traits: monster.traits ? [...monster.traits] : [],
       actions: monster.actions ? [...monster.actions] : [],
       legendary_actions: monster.legendary_actions ? [...monster.legendary_actions] : [],

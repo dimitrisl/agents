@@ -49,7 +49,8 @@ async def upload_asset(
     if os.path.commonpath([base_dir, file_path]) != base_dir:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Invalid filename")
 
-    effective_max = MAX_MAP_UPLOAD_BYTES if kind == "map" else MAX_UPLOAD_BYTES
+    is_dm = campaign_member.get("role") == "dm"
+    effective_max = MAX_MAP_UPLOAD_BYTES if (kind == "map" and is_dm) else MAX_UPLOAD_BYTES
     await stream_validated_image_upload(file, file_path, file_extension, max_bytes=effective_max)
 
     asset_doc = {
