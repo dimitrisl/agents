@@ -488,9 +488,24 @@ export class VttLightingOverlayComponent implements AfterViewInit, OnChanges, On
             'destination-out'
           );
         }
+      } else if (visionFt >= 60) {
+        // Lit scene + normal sight: full unobstructed LOS polygon is 100% clear (no artificial corner vignette)
+        const poly = computeVisibilityPolygon(center, mapDiagPx, this.walls, w, h);
+        if (poly.length >= 3) {
+          ctx.save();
+          ctx.beginPath();
+          ctx.moveTo(poly[0].x, poly[0].y);
+          for (let i = 1; i < poly.length; i++) {
+            ctx.lineTo(poly[i].x, poly[i].y);
+          }
+          ctx.closePath();
+          ctx.globalCompositeOperation = 'destination-out';
+          ctx.fillStyle = 'rgba(0, 0, 0, 1)';
+          ctx.fill();
+          ctx.restore();
+        }
       } else {
-        const effVision =
-          visionFt >= 60 ? mapDiagPx : Math.max(visionPx, darkvisionPx, ownLightPx);
+        const effVision = Math.max(visionPx, darkvisionPx, ownLightPx);
         if (effVision > 0) {
           drawLightGradient(
             ctx,
