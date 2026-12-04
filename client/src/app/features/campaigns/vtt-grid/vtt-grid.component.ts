@@ -285,6 +285,8 @@ import { environment } from '../../../../environments/environment';
             [wallCount]="(displayState()?.walls || []).length"
             [spawnEnemiesHidden]="spawnEnemiesHidden"
             [canSetTokenLight]="!!getControlledLightToken()"
+            [tokens]="displayState()?.tokens || []"
+            [selectedTokenId]="getControlledLightToken()?.id || ''"
             [activeLightPresetId]="getActiveLightPresetId()"
             [activeDarkvisionFt]="getActiveDarkvisionFt()"
             (toggleDynamicLighting)="toggleDynamicLighting()"
@@ -293,6 +295,7 @@ import { environment } from '../../../../environments/environment';
             (clearWalls)="clearWalls()"
             (spawnEnemiesHiddenChange)="spawnEnemiesHidden = $event"
             (hideAllEnemies)="setAllEnemiesHidden($event)"
+            (selectedTokenIdChange)="selectToken($event)"
             (lightPresetSelected)="applyLightPreset($event)"
             (darkvisionSelected)="applyDarkvisionPreset($event)"
           />
@@ -448,9 +451,12 @@ import { environment } from '../../../../environments/environment';
                  [class.hidden-token]="(token.is_hidden && role !== 'dm') || !isTokenVisibleByLighting(token)"
                  [class.active-turn-token]="isTokenActiveTurn(token)"
                  [class.aoe-affected-token]="isTokenAffectedByAoe(token)"
+                 [class.ring-2]="role === 'dm' && selectedTokenId === token.id"
+                 [class.ring-accent]="role === 'dm' && selectedTokenId === token.id"
                  [style.opacity]="token.is_hidden ? 0.5 : 1"
                  [style.width.px]="getTokenDimension(token)"
                  [style.height.px]="getTokenDimension(token)"
+                 (click)="selectToken(token.id)"
                  cdkDrag
                  [cdkDragFreeDragPosition]="{x: token.x, y: token.y}"
                  (cdkDragEnded)="onDragEnded($event, token)"
@@ -732,10 +738,10 @@ import { environment } from '../../../../environments/environment';
                   variant="secondary"
                   size="sm"
                   type="button"
-                  [disabled]="importingUvtt"
+                  [loading]="importingUvtt"
                   (click)="uvttFileInput.click()"
                 >
-                  {{ importingUvtt ? 'Importing...' : '📦 Upload .dd2vtt' }}
+                  📦 Upload .dd2vtt
                 </button>
               </div>
             </div>
@@ -1212,6 +1218,7 @@ export class VttGridComponent implements OnInit, AfterViewInit, OnChanges {
   isSavingPrep = false;
   importingUvtt = false;
   spawnEnemiesHidden = true;
+  selectedTokenId: string | null = null;
   lightingTool: VttLightingTool = 'none';
   draftWall: DraftWallLine | null = null;
   private isDrawingWall = false;
@@ -2395,7 +2402,7 @@ export class VttGridComponent implements OnInit, AfterViewInit, OnChanges {
       });
   }
 
-  activateScene(scene: VTTScene): void {
+  activateScene(scene: VTTScene, onActivated?: () => void): void {
     if (!this.campaignName || scene.is_active_scene || this.isMutatingScene) return;
     this.isMutatingScene = true;
     this.http
@@ -2404,6 +2411,10 @@ export class VttGridComponent implements OnInit, AfterViewInit, OnChanges {
       .subscribe({
         next: () => {
           this.isMutatingScene = false;
+          if (this.prepScene()?.scene_id === scene.scene_id) {
+            this.exitPrepMode();
+          }
+          onActivated?.();
           this.loadScenes();
         },
         error: (err) => {
@@ -2450,6 +2461,9 @@ export class VttGridComponent implements OnInit, AfterViewInit, OnChanges {
       .pipe(takeUntilDestroyed(this.destroyRef))
       .subscribe({
         next: () => {
+          if (this.prepScene()?.scene_id === scene.scene_id) {
+            this.exitPrepMode();
+          }
           this.loadScenes();
         },
         error: (err) => {
@@ -2735,8 +2749,13 @@ export class VttGridComponent implements OnInit, AfterViewInit, OnChanges {
         next: (saved) => {
           this.isSavingPrep = false;
           if (andActivate) {
-            this.exitPrepMode();
-            this.activateScene(saved);
+            if (saved.is_active_scene) {
+              this.exitPrepMode();
+              this.loadScenes();
+            } else {
+              this.prepScene.set(saved);
+              this.activateScene(saved, () => this.exitPrepMode());
+            }
           } else {
             this.prepScene.set(saved);
             this.loadScenes();
@@ -2882,7 +2901,20 @@ export class VttGridComponent implements OnInit, AfterViewInit, OnChanges {
       );
       return;
     }
+    this.wsService.vttState.update((s) =>
+      s
+        ? {
+            ...s,
+            tokens: (s.tokens || []).map((t) => (t.is_enemy ? { ...t, is_hidden: hidden } : t)),
+          }
+        : s
+    );
     this.wsService.sendVttEnemiesHideAll(hidden);
+  }
+
+  selectToken(tokenId: string): void {
+    if (this.role !== 'dm') return;
+    this.selectedTokenId = tokenId || null;
   }
 
   getControlledLightToken(): VTTToken | null {
@@ -2892,6 +2924,10 @@ export class VttGridComponent implements OnInit, AfterViewInit, OnChanges {
       return tokens.find((t) => !t.is_enemy && t.name.trim().toLowerCase() === target) || null;
     }
     if (this.role === 'dm') {
+      if (this.selectedTokenId) {
+        const selected = tokens.find((t) => t.id === this.selectedTokenId);
+        if (selected) return selected;
+      }
       return tokens.find((t) => !t.is_enemy) || tokens[0] || null;
     }
     return null;

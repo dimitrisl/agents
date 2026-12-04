@@ -230,22 +230,27 @@ export function isTokenVisibleUnderLighting(
   for (const obs of observers) {
     const obsPt = tokenCenterPx(obs, safeCell);
     const distPx = Math.hypot(targetPt.x - obsPt.x, targetPt.y - obsPt.y);
-    const visionPx = (obs.vision_ft ?? 60) * pxPerFt;
+    const visionFt = obs.vision_ft ?? 60;
+    const visionPx = visionFt * pxPerFt;
     const darkvisionPx = (obs.darkvision_ft ?? 0) * pxPerFt;
+    const ownLightPx = Math.max(obs.light_bright_ft ?? 0, obs.light_dim_ft ?? 0) * pxPerFt;
+    // Unrestricted normal vision (>= 60ft) sees illuminated targets along clear LOS (e.g. Daylight 120ft);
+    // explicit shorter vision_ft caps reach cleanly.
+    const litSightPx = visionFt >= 60 ? Infinity : Math.max(visionPx, darkvisionPx, ownLightPx);
 
     if (!hasLineOfSight(obsPt, targetPt, walls)) {
       continue;
     }
 
-    // In darkness: visible if within observer's Darkvision OR target is lit & within observer vision
+    // In darkness: visible if within observer's Darkvision OR target is lit & within observer sight
     if (globalDarkness) {
       if (darkvisionPx > 0 && distPx <= darkvisionPx + safeCell * 0.5) {
         return true;
       }
-      if (targetIlluminated && distPx <= Math.max(visionPx, darkvisionPx) + safeCell * 0.5) {
+      if (targetIlluminated && distPx <= litSightPx + safeCell * 0.5) {
         return true;
       }
-    } else if (distPx <= Math.max(visionPx, darkvisionPx) + safeCell * 0.5) {
+    } else if (distPx <= litSightPx + safeCell * 0.5) {
       return true;
     }
   }

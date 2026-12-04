@@ -140,6 +140,26 @@ describe('vtt-lighting 2D raycast engine (#279)', () => {
     });
     // Distance is 250px = 25ft > 15ft explicit vision_ft (no hardcoded 60ft floor)
     expect(isTokenVisibleUnderLighting(gob, [shortSightHero, gob], [], [], CELL, false)).toBe(false);
+
+    // Daylight spell (60/120ft) reveals an enemy 100ft away along unobstructed LOS in darkness
+    const daylightHero = makeToken({
+      id: 'h-daylight',
+      name: 'Cleric',
+      x: 0,
+      y: 100,
+      vision_ft: 60,
+      darkvision_ft: 0,
+      light_bright_ft: 60,
+      light_dim_ft: 120,
+    });
+    const farEnemy = makeToken({ id: 'g-far', name: 'Far Orc', x: 1000, y: 100, is_enemy: true });
+    expect(
+      isTokenVisibleUnderLighting(farEnemy, [daylightHero, farEnemy], [], [], CELL, true)
+    ).toBe(true);
+    // Still hidden if blocked by a wall
+    expect(
+      isTokenVisibleUnderLighting(farEnemy, [daylightHero, farEnemy], [WALL], [], CELL, true)
+    ).toBe(false);
   });
 
   it('extracts Darkvision, Devil’s Sight, Truesight, and Blindsight radii from character senses', () => {

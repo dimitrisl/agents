@@ -107,8 +107,10 @@ def parse_uvtt_json(
     if not isinstance(resolution, dict):
         raise UVTTImportError(400, "Universal VTT file is missing required 'resolution' metadata.")
 
-    map_size = resolution.get("map_size") or {}
-    map_origin = resolution.get("map_origin") or {}
+    raw_size = resolution.get("map_size")
+    map_size = raw_size if isinstance(raw_size, dict) else {}
+    raw_origin = resolution.get("map_origin")
+    map_origin = raw_origin if isinstance(raw_origin, dict) else {}
     raw_w = _finite_float(map_size.get("x"), 30.0)
     raw_h = _finite_float(map_size.get("y"), 30.0)
     origin_x = _finite_float(map_origin.get("x"), 0.0)

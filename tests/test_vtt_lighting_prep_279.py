@@ -456,6 +456,37 @@ def test_redact_for_player_enforces_server_side_los_and_darkness():
     state_no_obs = state_dark.model_copy(update={"tokens": [near_goblin, behind_door_orc]})
     assert VTTService.redact_for_player(state_no_obs).tokens == []
 
+    # 6. Daylight spell (60/120ft) reveals enemy 100ft away along unobstructed LOS in global darkness
+    far_goblin = VTTTokenSchema(
+        id="gob-far", name="Far Goblin", x=1050, y=100, is_enemy=True, is_hidden=False
+    )
+    daylight_hero = hero.model_copy(update={"light_bright_ft": 60, "light_dim_ft": 120})
+    state_daylight = VTTStateSchema(
+        is_active=True,
+        grid={"width": 40, "height": 20, "cell_size": 50},
+        tokens=[daylight_hero, far_goblin],
+        walls=[],
+        lights=[],
+        dynamic_lighting_enabled=True,
+        global_darkness=True,
+    )
+    red_daylight = VTTService.redact_for_player(state_daylight, player_character_name="Human")
+    assert [t.id for t in red_daylight.tokens] == ["hero-1", "gob-far"]
+
+    # 7. Fractional static light radius (2.5ft = 25px) preserved without int() truncation
+    frac_light = VTTLightSourceSchema(id="lt-frac", x=76, y=125, bright_ft=2.5, dim_ft=2.5)
+    # near_goblin center=(125,125); dist from (76,125)=49px <= 25 + 25(half-cell) = 50px (would fail if truncated to 2ft=20px -> 45px)
+    state_frac = VTTStateSchema(
+        is_active=True,
+        tokens=[hero, near_goblin],
+        walls=[],
+        lights=[frac_light],
+        dynamic_lighting_enabled=True,
+        global_darkness=True,
+    )
+    red_frac = VTTService.redact_for_player(state_frac, player_character_name="Human")
+    assert [t.id for t in red_frac.tokens] == ["hero-1", "gob-near"]
+
 
 def test_parse_uvtt_clamps_out_of_range_coordinates_and_service_rejects_bad_vision():
     uvtt_extreme = {
@@ -471,6 +502,14 @@ def test_parse_uvtt_clamps_out_of_range_coordinates_and_service_rejects_bad_visi
     assert len(scene_fields["lights"]) == 1
     assert scene_fields["lights"][0]["x"] == 100000.0
     assert scene_fields["lights"][0]["y"] == -10000.0
+
+    # Non-dict map_size / map_origin degrades cleanly to defaults (no AttributeError 500)
+    uvtt_non_dict_res = {
+        "resolution": {"map_size": [20, 20], "map_origin": "0,0", "pixels_per_grid": 50},
+    }
+    safe_fields, _ = parse_uvtt_json(json.dumps(uvtt_non_dict_res).encode("utf-8"), "Fallback Map")
+    assert safe_fields["grid"]["width"] == 30
+    assert safe_fields["grid"]["height"] == 30
 
     # Service rejects booleans, NaN, and non-numeric strings cleanly
     db = _AsyncDB()

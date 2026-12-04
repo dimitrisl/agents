@@ -1,7 +1,7 @@
 import { ChangeDetectionStrategy, Component, EventEmitter, Input, Output } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
-import { VTT_LIGHT_PRESETS, VTTLightPreset } from '../../../core/models/vtt.model';
+import { VTT_LIGHT_PRESETS, VTTLightPreset, VTTToken } from '../../../core/models/vtt.model';
 import { ForgeButtonDirective, ForgeSelectDirective } from '../../../shared/ui';
 
 export type VttLightingTool = 'none' | 'wall' | 'door';
@@ -123,6 +123,22 @@ export type VttLightingTool = 'none' | 'wall' | 'door';
       }
 
       @if (canSetTokenLight) {
+        @if (role === 'dm' && tokens.length > 0) {
+          <select
+            forgeSelect
+            [dense]="true"
+            [ngModel]="selectedTokenId"
+            (ngModelChange)="selectedTokenIdChange.emit($event)"
+            aria-label="Target token for light and darkvision"
+            data-testid="vtt-light-token-select"
+            class="text-micro max-w-[130px]"
+          >
+            @for (tok of tokens; track tok.id) {
+              <option [value]="tok.id">{{ tok.is_enemy ? '👹' : '🛡️' }} {{ tok.name }}</option>
+            }
+          </select>
+        }
+
         <select
           forgeSelect
           [dense]="true"
@@ -164,6 +180,8 @@ export class VttLightingToolbarComponent {
   @Input() wallCount = 0;
   @Input() spawnEnemiesHidden = true;
   @Input() canSetTokenLight = false;
+  @Input() tokens: ReadonlyArray<VTTToken> = [];
+  @Input() selectedTokenId = '';
   @Input() activeLightPresetId = 'none';
   @Input() activeDarkvisionFt = 0;
 
@@ -173,6 +191,7 @@ export class VttLightingToolbarComponent {
   @Output() clearWalls = new EventEmitter<void>();
   @Output() spawnEnemiesHiddenChange = new EventEmitter<boolean>();
   @Output() hideAllEnemies = new EventEmitter<boolean>();
+  @Output() selectedTokenIdChange = new EventEmitter<string>();
   @Output() lightPresetSelected = new EventEmitter<VTTLightPreset>();
   @Output() darkvisionSelected = new EventEmitter<number>();
 

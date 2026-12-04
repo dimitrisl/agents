@@ -788,4 +788,34 @@ describe('VttGridComponent', () => {
     });
     expect(component.prepScene()).toBeNull();
   });
+
+  it('allows DM to select any token (2nd+ hero or enemy) for light & darkvision presets (#279)', () => {
+    component.role = 'dm';
+    const sendVisionSpy = jest.spyOn(wsService, 'sendVttTokenVision').mockImplementation(() => {});
+    wsService.vttState.set({
+      is_active: true,
+      grid: { width: 20, height: 20, cell_size: 50 },
+      tokens: [
+        { id: 'h1', name: 'Hero One', x: 0, y: 0, size: 1, is_enemy: false, is_hidden: false },
+        { id: 'h2', name: 'Hero Two', x: 50, y: 0, size: 1, is_enemy: false, is_hidden: false },
+        { id: 'e1', name: 'Goblin Scout', x: 100, y: 0, size: 1, is_enemy: true, is_hidden: false },
+      ],
+      walls: [],
+      lights: [],
+      dynamic_lighting_enabled: true,
+      global_darkness: true,
+    });
+
+    // Default targets first non-enemy hero
+    expect(component.getControlledLightToken()?.id).toBe('h1');
+
+    // Selecting 2nd hero or enemy updates target for both light and darkvision presets
+    component.selectToken('h2');
+    component.applyDarkvisionPreset(120);
+    expect(sendVisionSpy).toHaveBeenCalledWith('h2', { darkvision_ft: 120 });
+
+    component.selectToken('e1');
+    component.applyLightPreset({ id: 'torch', label: 'Torch (20/40ft)', bright_ft: 20, dim_ft: 40 });
+    expect(sendVisionSpy).toHaveBeenCalledWith('e1', { light_bright_ft: 20, light_dim_ft: 40 });
+  });
 });

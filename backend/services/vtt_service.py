@@ -384,13 +384,13 @@ class VTTService:
 
             active_lights: list[tuple[float, float, float]] = []
             for lt in redacted.lights or []:
-                max_ft = max(int(lt.bright_ft or 0), int(lt.dim_ft or 0))
+                max_ft = max(float(lt.bright_ft or 0), float(lt.dim_ft or 0))
                 if max_ft > 0:
                     active_lights.append((float(lt.x), float(lt.y), max_ft * px_per_ft))
             for tok in visible_tokens:
                 if tok.is_hidden:
                     continue
-                max_ft = max(int(tok.light_bright_ft or 0), int(tok.light_dim_ft or 0))
+                max_ft = max(float(tok.light_bright_ft or 0), float(tok.light_dim_ft or 0))
                 if max_ft > 0:
                     cx, cy = _token_center_px(tok, cell_size)
                     active_lights.append((cx, cy, max_ft * px_per_ft))
@@ -416,8 +416,18 @@ class VTTService:
                 for obs in observers:
                     ox, oy = _token_center_px(obs, cell_size)
                     dist_px = math.hypot(tx - ox, ty - oy)
-                    vision_px = int(obs.vision_ft if obs.vision_ft is not None else 60) * px_per_ft
-                    darkvision_px = int(obs.darkvision_ft or 0) * px_per_ft
+                    vision_ft = float(obs.vision_ft if obs.vision_ft is not None else 60)
+                    vision_px = vision_ft * px_per_ft
+                    darkvision_px = float(obs.darkvision_ft or 0) * px_per_ft
+                    own_light_px = (
+                        max(float(obs.light_bright_ft or 0), float(obs.light_dim_ft or 0))
+                        * px_per_ft
+                    )
+                    # Unrestricted normal sight (vision_ft >= 60) sees illuminated targets along clear LOS
+                    # (matching 5e/5.5e Daylight 120ft & distant light rules); explicit shorter vision_ft caps reach.
+                    lit_sight_px = (
+                        math.inf if vision_ft >= 60 else max(vision_px, darkvision_px, own_light_px)
+                    )
 
                     if not _has_los_2d(ox, oy, tx, ty, opaque_walls):
                         continue
@@ -426,13 +436,10 @@ class VTTService:
                         if darkvision_px > 0 and dist_px <= darkvision_px + cell_size * 0.5:
                             seen_by_any = True
                             break
-                        if (
-                            target_illuminated
-                            and dist_px <= max(vision_px, darkvision_px) + cell_size * 0.5
-                        ):
+                        if target_illuminated and dist_px <= lit_sight_px + cell_size * 0.5:
                             seen_by_any = True
                             break
-                    elif dist_px <= max(vision_px, darkvision_px) + cell_size * 0.5:
+                    elif dist_px <= lit_sight_px + cell_size * 0.5:
                         seen_by_any = True
                         break
 

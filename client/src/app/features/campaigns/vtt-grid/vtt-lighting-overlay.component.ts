@@ -6,6 +6,7 @@ import {
   EventEmitter,
   Input,
   OnChanges,
+  OnDestroy,
   Output,
   SimpleChanges,
   ViewChild,
@@ -86,8 +87,6 @@ export interface DraftWallLine {
       <canvas
         #lightCanvas
         class="vtt-lighting-canvas"
-        [width]="widthPx"
-        [height]="heightPx"
         [style.width.px]="widthPx"
         [style.height.px]="heightPx"
       ></canvas>
@@ -187,7 +186,7 @@ export interface DraftWallLine {
     }
   `,
 })
-export class VttLightingOverlayComponent implements AfterViewInit, OnChanges {
+export class VttLightingOverlayComponent implements AfterViewInit, OnChanges, OnDestroy {
   @Input() widthPx = 1500;
   @Input() heightPx = 1500;
   @Input() cellSize = 50;
@@ -215,12 +214,50 @@ export class VttLightingOverlayComponent implements AfterViewInit, OnChanges {
     }
   }
 
+  private static readonly LIGHTING_INPUT_KEYS = [
+    'widthPx',
+    'heightPx',
+    'cellSize',
+    'role',
+    'dynamicLightingEnabled',
+    'globalDarkness',
+    'tokens',
+    'walls',
+    'lights',
+  ] as const;
+
   ngAfterViewInit(): void {
     this.renderLighting();
   }
 
-  ngOnChanges(_changes: SimpleChanges): void {
-    this.renderLighting();
+  ngOnChanges(changes: SimpleChanges): void {
+    if (!this.dynamicLightingEnabled) {
+      this.releaseOffscreenCanvases();
+      return;
+    }
+    const affectsLighting = VttLightingOverlayComponent.LIGHTING_INPUT_KEYS.some(
+      (key) => key in changes
+    );
+    if (affectsLighting) {
+      this.renderLighting();
+    }
+  }
+
+  ngOnDestroy(): void {
+    this.releaseOffscreenCanvases();
+  }
+
+  private releaseOffscreenCanvases(): void {
+    if (this.offscreenLightCanvas) {
+      this.offscreenLightCanvas.width = 0;
+      this.offscreenLightCanvas.height = 0;
+      this.offscreenLightCanvas = null;
+    }
+    if (this.offscreenLosCanvas) {
+      this.offscreenLosCanvas.width = 0;
+      this.offscreenLosCanvas.height = 0;
+      this.offscreenLosCanvas = null;
+    }
   }
 
   onToggleDoor(event: Event, wallId: string): void {
@@ -241,9 +278,17 @@ export class VttLightingOverlayComponent implements AfterViewInit, OnChanges {
     const ctx = canvas.getContext('2d');
     if (!ctx) return;
 
-    const w = Math.max(1, this.widthPx);
-    const h = Math.max(1, this.heightPx);
+    const w = Math.max(1, Math.round(this.widthPx));
+    const h = Math.max(1, Math.round(this.heightPx));
+    // Imperatively size the bitmap BEFORE drawing so Angular template bindings cannot wipe it after ngOnChanges
+    if (canvas.width !== w) {
+      canvas.width = w;
+    }
+    if (canvas.height !== h) {
+      canvas.height = h;
+    }
     const pxPerFt = Math.max(1, this.cellSize || 50) / 5;
+    const mapDiagPx = Math.hypot(w, h);
 
     ctx.clearRect(0, 0, w, h);
 
@@ -377,11 +422,17 @@ export class VttLightingOverlayComponent implements AfterViewInit, OnChanges {
         losCtx.fillStyle = '#000000';
         for (const obs of playerObservers) {
           const center = tokenCenterPx(obs, this.cellSize);
-          const maxSightPx = Math.max(
-            (obs.vision_ft ?? 60) * pxPerFt,
-            (obs.darkvision_ft || 0) * pxPerFt,
-            this.cellSize * 1.4
-          );
+          const visionFt = obs.vision_ft ?? 60;
+          const ownLightPx = Math.max(obs.light_bright_ft || 0, obs.light_dim_ft || 0) * pxPerFt;
+          const maxSightPx =
+            visionFt >= 60
+              ? mapDiagPx
+              : Math.max(
+                  visionFt * pxPerFt,
+                  (obs.darkvision_ft || 0) * pxPerFt,
+                  ownLightPx,
+                  this.cellSize * 1.4
+                );
           const losPoly = computeVisibilityPolygon(center, maxSightPx, this.walls, w, h);
           if (losPoly.length < 3) continue;
           losCtx.beginPath();
@@ -410,7 +461,9 @@ export class VttLightingOverlayComponent implements AfterViewInit, OnChanges {
     for (const obs of playerObservers) {
       const center = tokenCenterPx(obs, this.cellSize);
       const darkvisionPx = (obs.darkvision_ft || 0) * pxPerFt;
-      const visionPx = (obs.vision_ft ?? 60) * pxPerFt;
+      const visionFt = obs.vision_ft ?? 60;
+      const visionPx = visionFt * pxPerFt;
+      const ownLightPx = Math.max(obs.light_bright_ft || 0, obs.light_dim_ft || 0) * pxPerFt;
       if (this.globalDarkness) {
         if (darkvisionPx > 0) {
           // Darkvision reveals darkness as dim light (partial veil cut)
@@ -436,13 +489,14 @@ export class VttLightingOverlayComponent implements AfterViewInit, OnChanges {
           );
         }
       } else {
-        const effVision = Math.max(visionPx, darkvisionPx);
+        const effVision =
+          visionFt >= 60 ? mapDiagPx : Math.max(visionPx, darkvisionPx, ownLightPx);
         if (effVision > 0) {
           drawLightGradient(
             ctx,
             center.x,
             center.y,
-            effVision * 0.8,
+            effVision * 0.85,
             effVision,
             1.0,
             'destination-out'
