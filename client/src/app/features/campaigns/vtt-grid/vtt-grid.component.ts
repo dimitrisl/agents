@@ -32,7 +32,7 @@ import {
   VTTVibePreset,
   VTT_VIBE_PRESETS,
 } from '../../../core/models/vtt.model';
-import { getAllAffectedTokenIds } from '../../../core/rules/vtt-aoe';
+import { isTokenAffectedByAoe as tokenHitsAoe } from '../../../core/rules/vtt-aoe';
 import {
   VttTacticalTool,
   VttTacticalToolbarComponent,
@@ -2255,13 +2255,16 @@ export class VttGridComponent implements OnInit, AfterViewInit {
 
   isTokenAffectedByAoe(token: VTTToken): boolean {
     const state = this.vttState();
-    const templates = [
-      ...(state?.aoe_templates || []),
-      ...(this.draftAoe ? [this.draftAoe] : []),
-    ];
-    if (templates.length === 0) return false;
     const cellSize = state?.grid?.cell_size || 50;
-    return getAllAffectedTokenIds(templates, [token], cellSize).has(token.id);
+    if (this.draftAoe && tokenHitsAoe(token, this.draftAoe, cellSize)) {
+      return true;
+    }
+    const templates = state?.aoe_templates;
+    if (!templates || templates.length === 0) return false;
+    for (let i = 0; i < templates.length; i++) {
+      if (tokenHitsAoe(token, templates[i], cellSize)) return true;
+    }
+    return false;
   }
 
   removeAoeTemplate(id: string): void {

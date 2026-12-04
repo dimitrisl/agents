@@ -967,7 +967,7 @@ class VTTService:
             id=str(uuid.uuid4()),
             points=trimmed_points,
             color=(annotation_data or {}).get("color") or "#38bdf8",
-            stroke_width=int((annotation_data or {}).get("stroke_width") or 3),
+            stroke_width=(annotation_data or {}).get("stroke_width", 3),
             author_id=str(user_id) if user_id else None,
             author_name=(author_name or "Adventurer")[:80],
         )

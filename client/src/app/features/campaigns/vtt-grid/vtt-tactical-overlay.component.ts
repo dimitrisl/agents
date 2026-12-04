@@ -40,6 +40,10 @@ import { AoeSvgGeometry, buildAoeSvgGeometry, buildPolylinePoints } from '../../
         fill: var(--color-obsidian);
         fill-opacity: 0.92;
       }
+      .vtt-aoe-close:focus-visible circle {
+        stroke: var(--color-accent);
+        stroke-width: 3;
+      }
       .vtt-ping-dot {
         stroke: var(--color-obsidian);
       }
@@ -93,7 +97,7 @@ import { AoeSvgGeometry, buildAoeSvgGeometry, buildPolylinePoints } from '../../
           </text>
           @if (canRemoveAoe(tpl)) {
             <g
-              class="pointer-events-auto cursor-pointer focus-visible:outline-none"
+              class="vtt-aoe-close pointer-events-auto cursor-pointer focus-visible:outline-none"
               role="button"
               tabindex="0"
               [attr.aria-label]="'Remove ' + (tpl.label || tpl.shape) + ' AoE'"

@@ -400,6 +400,12 @@ async def campaign_websocket_endpoint(
                                 )
                                 if isinstance(sc, dict):
                                     cell_sz = int((sc.get("grid") or {}).get("cell_size", 50))
+                            elif isinstance(camp_doc, dict):
+                                cell_sz = int(
+                                    ((camp_doc.get("vtt_state") or {}).get("grid") or {}).get(
+                                        "cell_size", 50
+                                    )
+                                )
                             ping_msg = VTTService.build_ping_payload(
                                 vtt_payload, w, h, cell_sz, sender_label
                             )
