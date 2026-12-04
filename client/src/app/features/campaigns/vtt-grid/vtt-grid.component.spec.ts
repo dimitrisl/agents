@@ -819,6 +819,18 @@ describe('VttGridComponent', () => {
     expect(sendVisionSpy).toHaveBeenCalledWith('e1', { light_bright_ft: 20, light_dim_ft: 40 });
   });
 
+  it('blocks players from opening DM-only Map & Scene modals (role guard)', () => {
+    component.role = 'player';
+    component.changeBackground();
+    expect(component.showMapModal).toBe(false);
+    component.openSceneModal();
+    expect(component.showSceneModal).toBe(false);
+
+    component.role = 'dm';
+    component.changeBackground();
+    expect(component.showMapModal).toBe(true);
+  });
+
   it('opens the battlemap in a dedicated fullscreen browser tab with encoded campaign & player character', () => {
     const openSpy = jest.spyOn(window, 'open').mockReturnValue(null);
     component.campaignName = 'Underdark Crypt';
