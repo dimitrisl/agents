@@ -89,7 +89,12 @@ import { environment } from '../../../../environments/environment';
     VttLightingOverlayComponent,
   ],
   template: `
-    <div class="vtt-container" *ngIf="displayState()?.is_active" [class.minimized]="isMinimized">
+    <div
+      class="vtt-container"
+      *ngIf="displayState()?.is_active"
+      [class.minimized]="isMinimized && !fullscreen"
+      [class.vtt-fullscreen]="fullscreen"
+    >
       <!-- Offline Scene Prep Banner (#279) -->
       @if (prepScene(); as ps) {
         <div
@@ -329,7 +334,21 @@ import { environment } from '../../../../environments/environment';
             </button>
           </div>
 
-          <button forgeButton variant="secondary" size="sm" type="button" (click)="toggleMinimize()">
+          @if (!fullscreen && campaignName) {
+            <button
+              forgeButton
+              variant="secondary"
+              size="sm"
+              type="button"
+              (click)="openInNewTab()"
+              title="Open tactical map with all utilities in a dedicated fullscreen browser tab"
+              data-testid="vtt-popout-btn"
+            >
+              ↗️ New Tab
+            </button>
+          }
+
+          <button *ngIf="!fullscreen" forgeButton variant="secondary" size="sm" type="button" (click)="toggleMinimize()">
             {{ isMinimized ? 'Expand' : 'Minimize' }}
           </button>
           <button *ngIf="role === 'dm'" forgeButton variant="danger" size="sm" type="button" (click)="closeGrid()">Close Grid</button>
@@ -508,6 +527,7 @@ import { environment } from '../../../../environments/environment';
           </div>
         </div>
       </div>
+    </div>
 
       <!-- Map Background Modal -->
       <forge-modal
@@ -853,7 +873,6 @@ import { environment } from '../../../../environments/environment';
           </div>
         </div>
       </forge-modal>
-    </div>
   `,
   styles: [`
     .vtt-container {
@@ -873,6 +892,12 @@ import { environment } from '../../../../environments/environment';
     }
     .vtt-container.minimized {
       height: 48px;
+    }
+    .vtt-container.vtt-fullscreen {
+      height: 100vh;
+      margin-top: 0;
+      border: none;
+      border-radius: 0;
     }
     .vtt-controls {
       min-height: 48px;
@@ -1095,6 +1120,7 @@ export class VttGridComponent implements OnInit, AfterViewInit, OnChanges {
   @Input() combatants: InitiativeCombatant[] = [];
   @Input() activeCombatantId: string | null = null;
   @Input() campaignName?: string;
+  @Input() fullscreen = false;
 
   private _fogCanvasRef?: ElementRef<HTMLCanvasElement>;
   @ViewChild('fogCanvas')
@@ -1472,6 +1498,16 @@ export class VttGridComponent implements OnInit, AfterViewInit, OnChanges {
 
     // Broadcast
     this.wsService.sendVttMove(token.id, snappedX, snappedY);
+  }
+
+  openInNewTab(): void {
+    if (!this.campaignName || typeof window === 'undefined') return;
+    const base = `/vtt/${encodeURIComponent(this.campaignName)}`;
+    const query =
+      this.role === 'player' && this.characterName
+        ? `?character=${encodeURIComponent(this.characterName)}`
+        : '';
+    window.open(`${base}${query}`, '_blank', 'noopener');
   }
 
   closeGrid(): void {

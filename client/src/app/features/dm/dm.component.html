@@ -321,15 +321,37 @@
             aria-labelledby="dm-tabs-live-tab-vtt"
           >
             @if (!vttState()?.is_active) {
-              <forge-empty-state
-                icon="🗺️"
-                title="Tactical VTT Offline"
-                description="The tactical grid is currently closed for players. Open it to reveal battlemaps, calibrate tokens, and manage fog of war."
-              >
-                <button forgeButton variant="primary" type="button" (click)="openVTT()">
-                  🗺️ Open VTT Grid
-                </button>
-              </forge-empty-state>
+              @if (!vttGrid?.prepScene()) {
+                <forge-empty-state
+                  icon="🗺️"
+                  title="Tactical VTT Offline"
+                  description="The tactical grid is currently closed for players. Open it to reveal battlemaps, prep scenes offline, or launch it in a dedicated fullscreen browser tab."
+                >
+                  <div class="flex flex-wrap items-center justify-center gap-2">
+                    <button forgeButton variant="primary" type="button" (click)="openVTT()">
+                      🗺️ Open VTT Grid
+                    </button>
+                    <button
+                      forgeButton
+                      variant="secondary"
+                      type="button"
+                      (click)="vttGrid?.openSceneModal()"
+                      data-testid="dm-prep-scenes-offline-btn"
+                    >
+                      🛠️ Prep Scenes Offline
+                    </button>
+                    <button
+                      forgeButton
+                      variant="secondary"
+                      type="button"
+                      (click)="vttGrid?.openInNewTab()"
+                      data-testid="dm-popout-vtt-btn"
+                    >
+                      ↗️ Open in New Tab
+                    </button>
+                  </div>
+                </forge-empty-state>
+              }
             }
             <app-vtt-grid
               #vttGrid

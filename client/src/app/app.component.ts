@@ -2,6 +2,7 @@ import { Component, signal } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import {
+  ActivatedRoute,
   NavigationCancel,
   NavigationEnd,
   NavigationError,
@@ -29,9 +30,11 @@ export class AppComponent {
 
   /** True while a page's lazy code is downloading (and its guards run). */
   readonly navigating = signal(false);
+  /** True on dedicated fullscreen pop-out routes (e.g. /vtt/:campaign) where the app sidebar is hidden. */
+  readonly isFullscreen = signal(false);
   private navigationTimer: ReturnType<typeof setTimeout> | null = null;
 
-  constructor(public authService: AuthService, router: Router) {
+  constructor(public authService: AuthService, router: Router, route: ActivatedRoute) {
     router.events.pipe(takeUntilDestroyed()).subscribe((event) => {
       if (event instanceof NavigationStart) {
         this.clearNavigationTimer();
@@ -43,6 +46,13 @@ export class AppComponent {
       ) {
         this.clearNavigationTimer();
         this.navigating.set(false);
+        if (event instanceof NavigationEnd) {
+          let active: ActivatedRoute | null = route;
+          while (active?.firstChild) {
+            active = active.firstChild;
+          }
+          this.isFullscreen.set(active?.snapshot.data?.['fullscreen'] === true);
+        }
       }
     });
   }
