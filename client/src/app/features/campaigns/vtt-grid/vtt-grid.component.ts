@@ -79,7 +79,7 @@ import { environment } from '../../../../environments/environment';
             </span>
             <span
               *ngIf="activeVibeMeta as vibe"
-              class="text-micro font-semibold px-2 py-0.5 rounded-full bg-surface border border-hairline text-gold"
+              class="text-micro font-semibold px-2 py-0.5 rounded-full bg-surface border border-hairline text-accent"
               [title]="vibe.tagline"
               data-testid="vtt-active-vibe-badge"
             >
@@ -245,6 +245,8 @@ import { environment } from '../../../../environments/environment';
           <div
             #vttStage
             class="vtt-stage"
+            [class.touch-none]="tacticalTool === 'aoe' || tacticalTool === 'draw'"
+            [class.cursor-crosshair]="tacticalTool !== 'none'"
             [style.width.px]="getCanvasWidth()"
             [style.height.px]="getCanvasHeight()"
             [style.transform]="'scale(' + zoomLevel + ')'"
@@ -801,10 +803,10 @@ import { environment } from '../../../../environments/environment';
     .vtt-token:active { cursor: grabbing; }
     .hidden-token { display: none !important; }
     .aoe-affected-token {
-      outline: 2.5px solid var(--color-gold);
+      outline: 2.5px dashed var(--color-crimson);
       outline-offset: 2px;
       border-radius: 999px;
-      box-shadow: 0 0 12px color-mix(in srgb, var(--color-gold) 65%, transparent);
+      box-shadow: 0 0 12px color-mix(in srgb, var(--color-crimson) 65%, transparent);
     }
     .active-turn-token {
       z-index: 15;
@@ -1048,7 +1050,6 @@ export class VttGridComponent implements OnInit, AfterViewInit {
   }
 
   private authService = inject(AuthService);
-  @ViewChild('vttStage') vttStage?: ElementRef<HTMLDivElement>;
 
   // Tactical Upgrades State (#265)
   tacticalTool: VttTacticalTool = 'none';
@@ -1328,6 +1329,11 @@ export class VttGridComponent implements OnInit, AfterViewInit {
       this.cachedStageRect = null;
     } else {
       this.fogBrushMode = null;
+      this.tacticalTool = 'none';
+      this.draftAoe = null;
+      this.draftStroke = [];
+      this.isDraggingAoe = false;
+      this.isDrawingAnnotation = false;
     }
   }
 
@@ -2139,7 +2145,7 @@ export class VttGridComponent implements OnInit, AfterViewInit {
   }
 
   private stageCoordsFromPointer(event: PointerEvent): { x: number; y: number } | null {
-    const stageEl = this.vttStage?.nativeElement;
+    const stageEl = this.vttStageRef?.nativeElement;
     if (!stageEl) return null;
     const rect = stageEl.getBoundingClientRect();
     const scale = this.zoomLevel || 1;
@@ -2149,7 +2155,9 @@ export class VttGridComponent implements OnInit, AfterViewInit {
   }
 
   onStagePointerDown(event: PointerEvent): void {
-    if (event.button !== 0) return;
+    if (event.button !== 0 || this.rulerMode || this.fogBrushMode) return;
+    const target = event.target as HTMLElement | null;
+    if (target?.closest('button, [role="button"], .token-actions')) return;
     const pt = this.stageCoordsFromPointer(event);
     if (!pt) return;
 
@@ -2162,6 +2170,11 @@ export class VttGridComponent implements OnInit, AfterViewInit {
 
     if (this.tacticalTool === 'aoe') {
       event.preventDefault();
+      try {
+        (event.currentTarget as HTMLElement | null)?.setPointerCapture?.(event.pointerId);
+      } catch {
+        // Ignore synthetic test events without active pointer
+      }
       this.isDraggingAoe = true;
       this.draftAoe = {
         id: 'draft-aoe',
@@ -2177,6 +2190,11 @@ export class VttGridComponent implements OnInit, AfterViewInit {
 
     if (this.tacticalTool === 'draw') {
       event.preventDefault();
+      try {
+        (event.currentTarget as HTMLElement | null)?.setPointerCapture?.(event.pointerId);
+      } catch {
+        // Ignore synthetic test events without active pointer
+      }
       this.isDrawingAnnotation = true;
       this.draftStroke = [pt];
     }

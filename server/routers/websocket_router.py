@@ -361,7 +361,8 @@ async def campaign_websocket_endpoint(
                 # Handle VTT events
                 try:
                     event_type = payload.get("type")
-                    vtt_payload = payload.get("payload", {})
+                    raw_vtt_payload = payload.get("payload")
+                    vtt_payload = raw_vtt_payload if isinstance(raw_vtt_payload, dict) else {}
                     new_state = None
                     sender_label = verified_character or (
                         "DM" if db_role == "dm" else user.get("username") or "Adventurer"

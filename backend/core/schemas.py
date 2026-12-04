@@ -1271,12 +1271,12 @@ def _sanitize_vtt_color(value: Optional[str], default: str = "#f97316") -> str:
 
 
 class VTTAoeTemplateSchema(BaseModel):
-    id: str = Field(default_factory=lambda: str(uuid.uuid4()))
+    id: str = Field(default_factory=lambda: str(uuid.uuid4()), max_length=64)
     shape: VTTAoeShape = "sphere"
     size_ft: int = Field(default=20, ge=5, le=300)
-    origin_x: float = 0.0
-    origin_y: float = 0.0
-    angle_deg: float = 0.0
+    origin_x: float = Field(default=0.0, ge=-10000.0, le=100000.0, allow_inf_nan=False)
+    origin_y: float = Field(default=0.0, ge=-10000.0, le=100000.0, allow_inf_nan=False)
+    angle_deg: float = Field(default=0.0, ge=-360.0, le=360.0, allow_inf_nan=False)
     color: str = "#f97316"
     label: Optional[str] = Field(default=None, max_length=80)
     owner_id: Optional[str] = None
@@ -1296,12 +1296,12 @@ class VTTAoeTemplateSchema(BaseModel):
 
 
 class VTTAnnotationPointSchema(BaseModel):
-    x: float
-    y: float
+    x: float = Field(..., ge=-10000.0, le=100000.0, allow_inf_nan=False)
+    y: float = Field(..., ge=-10000.0, le=100000.0, allow_inf_nan=False)
 
 
 class VTTAnnotationSchema(BaseModel):
-    id: str = Field(default_factory=lambda: str(uuid.uuid4()))
+    id: str = Field(default_factory=lambda: str(uuid.uuid4()), max_length=64)
     points: List[VTTAnnotationPointSchema] = Field(default_factory=list, max_length=120)
     color: str = "#38bdf8"
     stroke_width: int = Field(default=3, ge=1, le=12)

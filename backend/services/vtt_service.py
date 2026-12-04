@@ -838,7 +838,7 @@ class VTTService:
         active_scene_id, is_active, camp = await self._get_campaign_vtt_context(db, campaign_name)
         vibe = self._vibe_of(camp)
         data = dict(template_data or {})
-        data["id"] = str(data.get("id") or uuid.uuid4())
+        data["id"] = str(uuid.uuid4())
         data["owner_id"] = str(user_id) if user_id else None
         aoe = VTTAoeTemplateSchema(**data)
         aoe_dump = aoe.model_dump()
@@ -964,7 +964,7 @@ class VTTService:
             return None
         trimmed_points = raw_points[:MAX_ANNOTATION_POINTS]
         ann = VTTAnnotationSchema(
-            id=str((annotation_data or {}).get("id") or uuid.uuid4()),
+            id=str(uuid.uuid4()),
             points=trimmed_points,
             color=(annotation_data or {}).get("color") or "#38bdf8",
             stroke_width=int((annotation_data or {}).get("stroke_width") or 3),

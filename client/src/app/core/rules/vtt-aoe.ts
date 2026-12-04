@@ -51,9 +51,8 @@ export function isPointInAoe(
   const localY = -dx * sin + dy * cos;
 
   if (template.shape === 'cone') {
+    // Matches the flat-base 5e/5.5e triangle (width == distance at every point along localX)
     if (localX < -eps || localX > sizePx + eps) return false;
-    const dist = Math.hypot(localX, localY);
-    if (dist > sizePx + eps) return false;
     return Math.abs(localY) <= localX * CONE_HALF_TAN + eps;
   }
 

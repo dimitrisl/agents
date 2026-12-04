@@ -1,8 +1,9 @@
 """
 Regression & integration tests for Ticket #265 — VTT Tactical Upgrades:
-- AoE Spell Templates (sphere, cone, cube, line) CRUD, cap (20), and DM/player ownership RBAC.
+- AoE Spell Templates (sphere, cone, cube, line) CRUD, cap (20), server-generated IDs, and RBAC.
 - Freehand Tactical Annotations CRUD, point/stroke caps, and ownership Undo/Clear RBAC.
-- Ephemeral Map Pings validation, color sanitization, and server-stamped sender identity.
+- Non-finite float (NaN/Infinity) rejection on AoE & Annotation Pydantic schemas.
+- Ephemeral Map Pings validation, color sanitization, server-stamped sender, and 400ms rate limit.
 - Ambient Vibe Shift DM-only persistence & WebSocket broadcast.
 - Anti-spoiler redaction: hidden enemy tokens never leak alongside active AoE/annotations.
 """
@@ -13,8 +14,13 @@ import asyncio
 
 import mongomock
 import pytest
+from pydantic import ValidationError
 
-from backend.core.schemas import VTTTokenSchema
+from backend.core.schemas import (
+    VTTAnnotationPointSchema,
+    VTTAoeTemplateSchema,
+    VTTTokenSchema,
+)
 from backend.services.vtt_service import (
     MAX_ANNOTATIONS,
     MAX_AOE_TEMPLATES,
@@ -103,12 +109,12 @@ def test_aoe_templates_crud_ownership_cap_and_redaction():
     svc = VTTService()
 
     async def _run():
-        # Player 1 places a 20ft Fireball sphere
+        # Player 1 places a 20ft Fireball sphere (client-supplied id must be replaced server-side)
         st = await svc.add_aoe_template(
             db,
             "Tactical Arena",
             {
-                "id": "aoe-p1",
+                "id": "spoofed-client-id",
                 "shape": "sphere",
                 "size_ft": 20,
                 "origin_x": 125.0,
@@ -120,6 +126,8 @@ def test_aoe_templates_crud_ownership_cap_and_redaction():
             user_id="player-1",
         )
         assert len(st.aoe_templates) == 1
+        p1_id = st.aoe_templates[0].id
+        assert p1_id != "spoofed-client-id"
         assert st.aoe_templates[0].owner_id == "player-1"
 
         # Player redaction preserves AoE but MUST strip hidden enemy token
@@ -129,40 +137,40 @@ def test_aoe_templates_crud_ownership_cap_and_redaction():
 
         # Player 2 cannot delete Player 1's AoE
         st_after_p2 = await svc.remove_aoe_template(
-            db, "Tactical Arena", "aoe-p1", role="player", user_id="player-2"
+            db, "Tactical Arena", p1_id, role="player", user_id="player-2"
         )
         assert len(st_after_p2.aoe_templates) == 1
 
-        # DM places a Cone and can remove Player 1's AoE
+        # DM places a Cone and sanitizes invalid color
         st_dm_add = await svc.add_aoe_template(
             db,
             "Tactical Arena",
             {
-                "id": "aoe-dm",
                 "shape": "cone",
                 "size_ft": 30,
                 "origin_x": 200.0,
                 "origin_y": 200.0,
                 "angle_deg": 45.0,
-                "color": "javascript:alert(1)",  # sanitized to default hex
+                "color": "javascript:alert(1)",
             },
             user_id="dm-1",
         )
         assert len(st_dm_add.aoe_templates) == 2
+        dm_id = st_dm_add.aoe_templates[1].id
         assert st_dm_add.aoe_templates[1].color == "#f97316"
 
         # Player 1 clear only removes Player 1's templates, leaving DM's intact
         st_p1_clear = await svc.clear_aoe_templates(
             db, "Tactical Arena", role="player", user_id="player-1"
         )
-        assert [a.id for a in st_p1_clear.aoe_templates] == ["aoe-dm"]
+        assert [a.id for a in st_p1_clear.aoe_templates] == [dm_id]
 
         # Cap enforcement: pushing beyond MAX_AOE_TEMPLATES keeps latest MAX_AOE_TEMPLATES
-        for i in range(MAX_AOE_TEMPLATES + 5):
+        for _ in range(MAX_AOE_TEMPLATES + 5):
             st_cap = await svc.add_aoe_template(
                 db,
                 "Tactical Arena",
-                {"id": f"cap-{i}", "shape": "cube", "size_ft": 15, "origin_x": 50, "origin_y": 50},
+                {"shape": "cube", "size_ft": 15, "origin_x": 50, "origin_y": 50},
                 user_id="dm-1",
             )
         assert len(st_cap.aoe_templates) == MAX_AOE_TEMPLATES
@@ -191,22 +199,19 @@ def test_annotations_crud_caps_and_ownership_undo_clear():
         st1 = await svc.add_annotation(
             db,
             "Tactical Arena",
-            {"id": "ann-dm", "points": long_pts, "color": "#ef4444"},
+            {"points": long_pts, "color": "#ef4444"},
             user_id="dm-1",
             author_name="DM",
         )
         assert st1 is not None
         assert len(st1.annotations) == 1
+        dm_ann_id = st1.annotations[0].id
         assert len(st1.annotations[0].points) == 120
 
         st2 = await svc.add_annotation(
             db,
             "Tactical Arena",
-            {
-                "id": "ann-p1",
-                "points": [{"x": 10, "y": 20}, {"x": 80, "y": 90}],
-                "color": "#22c55e",
-            },
+            {"points": [{"x": 10, "y": 20}, {"x": 80, "y": 90}], "color": "#22c55e"},
             user_id="p1",
             author_name="Aelar",
         )
@@ -218,14 +223,14 @@ def test_annotations_crud_caps_and_ownership_undo_clear():
 
         # Player 1 undo removes only their own stroke
         st_p1_undo = await svc.undo_annotation(db, "Tactical Arena", role="player", user_id="p1")
-        assert [a.id for a in st_p1_undo.annotations] == ["ann-dm"]
+        assert [a.id for a in st_p1_undo.annotations] == [dm_ann_id]
 
         # Cap check: pushing beyond MAX_ANNOTATIONS slices cleanly
-        for i in range(MAX_ANNOTATIONS + 4):
+        for _ in range(MAX_ANNOTATIONS + 4):
             st_cap = await svc.add_annotation(
                 db,
                 "Tactical Arena",
-                {"id": f"s-{i}", "points": [{"x": 0, "y": 0}, {"x": 10, "y": 10}]},
+                {"points": [{"x": 0, "y": 0}, {"x": 10, "y": 10}]},
                 user_id="dm-1",
                 author_name="DM",
             )
@@ -284,3 +289,72 @@ def test_vibe_shift_persistence_and_ping_validation():
         )
         is None
     )
+
+
+def test_non_finite_floats_rejected_by_aoe_and_annotation_schemas():
+    with pytest.raises(ValidationError):
+        VTTAoeTemplateSchema(shape="sphere", size_ft=20, origin_x=float("nan"), origin_y=10.0)
+    with pytest.raises(ValidationError):
+        VTTAoeTemplateSchema(shape="cone", size_ft=15, origin_x=10.0, origin_y=float("inf"))
+    with pytest.raises(ValidationError):
+        VTTAnnotationPointSchema(x=float("nan"), y=5.0)
+    with pytest.raises(ValidationError):
+        VTTAnnotationPointSchema(x=5.0, y=float("-inf"))
+
+
+def test_websocket_vibe_shift_dm_only_and_ping_rate_limit(monkeypatch):
+    from fastapi.testclient import TestClient
+
+    from server.main import app
+    from server.routers import websocket_router
+
+    db = _AsyncDB()
+    _seed_campaign(db, "WS Arena")
+    db._raw["campaign_members"].insert_many(
+        [
+            {"campaign_id": "WS Arena", "user_id": "dm-u1", "role": "dm"},
+            {"campaign_id": "WS Arena", "user_id": "pl-u2", "role": "player"},
+        ]
+    )
+
+    async def _fake_get_db():
+        return db
+
+    async def _fake_user(token: str):
+        if token == "dm-tok":
+            return {"id": "dm-u1", "username": "DungeonMaster", "must_change_password": False}
+        return {"id": "pl-u2", "username": "PlayerTwo", "must_change_password": False}
+
+    monkeypatch.setattr(websocket_router, "get_database", _fake_get_db)
+    monkeypatch.setattr(websocket_router, "get_current_user_from_token", _fake_user)
+
+    client = TestClient(app)
+    with (
+        client.websocket_connect("/ws/campaigns/WS%20Arena") as dm_ws,
+        client.websocket_connect("/ws/campaigns/WS%20Arena") as pl_ws,
+    ):
+        dm_ws.send_json({"type": "auth", "token": "dm-tok"})
+        assert dm_ws.receive_json()["type"] == "presence_sync"
+        pl_ws.send_json({"type": "auth", "token": "pl-tok"})
+        assert pl_ws.receive_json()["type"] == "presence_sync"
+
+        # Player vibe_shift must be ignored (no broadcast, DB stays None)
+        pl_ws.send_json({"type": "vibe_shift", "payload": {"preset": "boss_lair"}})
+        # Immediate player ping #1 succeeds and stamps verified username; rapid ping #2 is rate-limited
+        pl_ws.send_json(
+            {"type": "vtt_ping", "payload": {"x": 100, "y": 100, "sender": "SpoofedDM"}}
+        )
+        pl_ws.send_json({"type": "vtt_ping", "payload": {"x": 200, "y": 200}})
+
+        msg_dm = dm_ws.receive_json()
+        assert msg_dm["type"] == "vtt_ping"
+        assert msg_dm["payload"]["sender"] == "PlayerTwo"
+        assert msg_dm["payload"]["x"] == 100.0
+        _ = pl_ws.receive_json()
+
+        # DM vibe_shift succeeds and broadcasts to player
+        dm_ws.send_json({"type": "vibe_shift", "payload": {"preset": "tavern"}})
+        vibe_dm = dm_ws.receive_json()
+        vibe_pl = pl_ws.receive_json()
+        assert vibe_dm == {"type": "vibe_shift", "payload": {"preset": "tavern"}}
+        assert vibe_pl == {"type": "vibe_shift", "payload": {"preset": "tavern"}}

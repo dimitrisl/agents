@@ -93,19 +93,24 @@ import { AoeSvgGeometry, buildAoeSvgGeometry, buildPolylinePoints } from '../../
           </text>
           @if (canRemoveAoe(tpl)) {
             <g
-              class="pointer-events-auto cursor-pointer"
+              class="pointer-events-auto cursor-pointer focus-visible:outline-none"
+              role="button"
+              tabindex="0"
+              [attr.aria-label]="'Remove ' + (tpl.label || tpl.shape) + ' AoE'"
+              (pointerdown)="$event.stopPropagation()"
+              (pointerup)="$event.stopPropagation()"
               (click)="onRemoveAoe($event, tpl.id)"
+              (keydown.enter)="onRemoveAoe($event, tpl.id)"
+              (keydown.space)="onRemoveAoe($event, tpl.id)"
               [attr.transform]="'translate(' + tpl.origin_x + ',' + tpl.origin_y + ')'"
             >
-              <circle r="9" class="vtt-aoe-close-bg" [attr.stroke]="tpl.color" stroke-width="1.5" />
-              <text
-                y="1"
-                text-anchor="middle"
-                dominant-baseline="central"
-                class="vtt-svg-label text-[11px] font-bold select-none"
-              >
-                ×
-              </text>
+              <circle r="14" class="vtt-aoe-close-bg" [attr.stroke]="tpl.color" stroke-width="1.5" />
+              <path
+                d="M -4 -4 L 4 4 M 4 -4 L -4 4"
+                stroke="var(--color-ink)"
+                stroke-width="2"
+                stroke-linecap="round"
+              />
             </g>
           }
         </g>
@@ -224,7 +229,8 @@ export class VttTacticalOverlayComponent {
     return !!this.currentUserId && tpl.owner_id === this.currentUserId;
   }
 
-  onRemoveAoe(event: MouseEvent, id: string): void {
+  onRemoveAoe(event: Event, id: string): void {
+    event.preventDefault();
     event.stopPropagation();
     this.removeAoe.emit(id);
   }
