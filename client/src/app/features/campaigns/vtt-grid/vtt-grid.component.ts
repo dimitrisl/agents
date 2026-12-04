@@ -356,7 +356,7 @@ import { environment } from '../../../../environments/environment';
       </div>
 
       <!-- The Grid Canvas -->
-      <div class="vtt-canvas" *ngIf="!isMinimized" (wheel)="onCanvasWheel($event)">
+      <div class="vtt-canvas" *ngIf="!isMinimized || fullscreen" (wheel)="onCanvasWheel($event)">
         <div
           class="vtt-stage-wrapper"
           [style.width.px]="getCanvasWidth() * zoomLevel"
@@ -895,6 +895,7 @@ import { environment } from '../../../../environments/environment';
     }
     .vtt-container.vtt-fullscreen {
       height: 100vh;
+      height: 100dvh;
       margin-top: 0;
       border: none;
       border-radius: 0;
@@ -1820,6 +1821,7 @@ export class VttGridComponent implements OnInit, AfterViewInit, OnChanges {
   }
 
   changeBackground() {
+    if (this.role !== 'dm') return;
     this.mapUrlInput = this.displayState()?.grid?.background_image_url || 'https://i.imgur.com/G4hXqD7.jpg';
     this.gridSizeInput = this.displayState()?.grid?.cell_size || 50;
     this.mapUploadError = null;
@@ -1839,10 +1841,12 @@ export class VttGridComponent implements OnInit, AfterViewInit, OnChanges {
         next: (res) => {
           this.mapUrlInput = res.url;
           this.uploadingMap = false;
+          this.cdr.markForCheck();
         },
         error: (err) => {
           this.mapUploadError = err.error?.detail || 'Failed to upload map image.';
           this.uploadingMap = false;
+          this.cdr.markForCheck();
         },
       });
   }
@@ -2322,11 +2326,13 @@ export class VttGridComponent implements OnInit, AfterViewInit, OnChanges {
   // --- Scene Management (#156) ---
 
   openSceneModal(): void {
+    if (this.role !== 'dm') return;
     this.sceneError = null;
     this.sceneModalTab = 'scenes';
     this.expandedSceneNotesId = null;
     this.loadScenes();
     this.showSceneModal = true;
+    this.cdr.markForCheck();
   }
 
   setSceneModalTab(tab: 'scenes' | 'history'): void {
@@ -2358,10 +2364,12 @@ export class VttGridComponent implements OnInit, AfterViewInit, OnChanges {
         next: (history) => {
           this.sceneHistory = history;
           this.loadingHistory = false;
+          this.cdr.markForCheck();
         },
         error: (err) => {
           this.sceneError = err.error?.detail || 'Failed to load scene history.';
           this.loadingHistory = false;
+          this.cdr.markForCheck();
         },
       });
   }
@@ -2383,10 +2391,12 @@ export class VttGridComponent implements OnInit, AfterViewInit, OnChanges {
           scene.dm_notes = updated.dm_notes;
           this.expandedSceneNotesId = null;
           this.loadScenes();
+          this.cdr.markForCheck();
         },
         error: (err) => {
           this.isMutatingScene = false;
           this.sceneError = err.error?.detail || 'Failed to update scene notes.';
+          this.cdr.markForCheck();
         },
       });
   }
@@ -2401,10 +2411,12 @@ export class VttGridComponent implements OnInit, AfterViewInit, OnChanges {
         next: (scenes) => {
           this.scenes = scenes;
           this.loadingScenes = false;
+          this.cdr.markForCheck();
         },
         error: (err) => {
           this.sceneError = err.error?.detail || 'Failed to load scenes.';
           this.loadingScenes = false;
+          this.cdr.markForCheck();
         }
       });
   }
@@ -2430,10 +2442,12 @@ export class VttGridComponent implements OnInit, AfterViewInit, OnChanges {
           this.newSceneName = '';
           this.newSceneMapUrl = '';
           this.loadScenes();
+          this.cdr.markForCheck();
         },
         error: (err) => {
           this.isMutatingScene = false;
           this.sceneError = err.error?.detail || 'Failed to create scene.';
+          this.cdr.markForCheck();
         }
       });
   }
@@ -2452,10 +2466,12 @@ export class VttGridComponent implements OnInit, AfterViewInit, OnChanges {
           }
           onActivated?.();
           this.loadScenes();
+          this.cdr.markForCheck();
         },
         error: (err) => {
           this.isMutatingScene = false;
           this.sceneError = err.error?.detail || 'Failed to activate scene.';
+          this.cdr.markForCheck();
         }
       });
   }
@@ -2470,10 +2486,12 @@ export class VttGridComponent implements OnInit, AfterViewInit, OnChanges {
         next: () => {
           this.isMutatingScene = false;
           this.loadScenes();
+          this.cdr.markForCheck();
         },
         error: (err) => {
           this.isMutatingScene = false;
           this.sceneError = err.error?.detail || 'Failed to duplicate scene.';
+          this.cdr.markForCheck();
         }
       });
   }
@@ -2501,9 +2519,11 @@ export class VttGridComponent implements OnInit, AfterViewInit, OnChanges {
             this.exitPrepMode();
           }
           this.loadScenes();
+          this.cdr.markForCheck();
         },
         error: (err) => {
           this.sceneError = err.error?.detail || 'Failed to delete scene.';
+          this.cdr.markForCheck();
         },
       });
   }
@@ -2749,6 +2769,7 @@ export class VttGridComponent implements OnInit, AfterViewInit, OnChanges {
     this.prepScene.set(JSON.parse(JSON.stringify(scene)));
     this.showSceneModal = false;
     this.isMinimized = false;
+    this.cdr.markForCheck();
     requestAnimationFrame(() => this.renderFogCanvas());
   }
 
@@ -2758,6 +2779,7 @@ export class VttGridComponent implements OnInit, AfterViewInit, OnChanges {
     this.draftWall = null;
     this.isDrawingWall = false;
     this.sceneError = null;
+    this.cdr.markForCheck();
   }
 
   savePrepScene(andActivate: boolean): void {
@@ -2796,10 +2818,12 @@ export class VttGridComponent implements OnInit, AfterViewInit, OnChanges {
             this.prepScene.set(saved);
             this.loadScenes();
           }
+          this.cdr.markForCheck();
         },
         error: (err) => {
           this.isSavingPrep = false;
           this.sceneError = err.error?.detail || 'Failed to save scene prep.';
+          this.cdr.markForCheck();
         },
       });
   }
@@ -2820,11 +2844,13 @@ export class VttGridComponent implements OnInit, AfterViewInit, OnChanges {
           this.importingUvtt = false;
           if (input) input.value = '';
           this.loadScenes();
+          this.cdr.markForCheck();
         },
         error: (err) => {
           this.importingUvtt = false;
           if (input) input.value = '';
           this.sceneError = err.error?.detail || 'Failed to import Universal VTT file.';
+          this.cdr.markForCheck();
         },
       });
   }

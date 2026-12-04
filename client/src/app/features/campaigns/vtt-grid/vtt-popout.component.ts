@@ -12,6 +12,7 @@ import { CommonModule } from '@angular/common';
 import { HttpClient } from '@angular/common/http';
 import { ActivatedRoute, RouterLink } from '@angular/router';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
+import { EMPTY, catchError, combineLatest, of, switchMap } from 'rxjs';
 import { environment } from '../../../../environments/environment';
 import { EncounterState, InitiativeCombatant } from '../../../core/models/initiative.model';
 import { EncounterStorageService } from '../../../core/services/encounter-storage.service';
@@ -35,7 +36,10 @@ interface CharacterSummary {
   active_campaign?: string | null;
 }
 
-const ENCOUNTER_STORAGE_PREFIX = 'dnd.encounter.v1.';
+interface CharacterListApiResponse {
+  characters?: CharacterSummary[];
+  unreadable?: unknown[];
+}
 
 @Component({
   selector: 'app-vtt-popout',
@@ -50,7 +54,7 @@ const ENCOUNTER_STORAGE_PREFIX = 'dnd.encounter.v1.';
     VttGridComponent,
   ],
   template: `
-    <div class="min-h-screen w-screen bg-deep text-ink flex flex-col" data-testid="vtt-popout-root">
+    <div class="min-h-screen w-full bg-deep text-ink flex flex-col" data-testid="vtt-popout-root">
       @if (loading()) {
         <div class="flex flex-1 items-center justify-center p-8">
           <forge-spinner size="lg" label="Connecting to battlemap" />
@@ -66,7 +70,11 @@ const ENCOUNTER_STORAGE_PREFIX = 'dnd.encounter.v1.';
           </forge-empty-state>
         </div>
       } @else if (campaignName()) {
-        @if (!vttState()?.is_active && !vttGrid?.prepScene()) {
+        @if (!vttState() && connectionStatus() === 'connecting' && !vttGrid?.prepScene()) {
+          <div class="flex flex-1 items-center justify-center p-8">
+            <forge-spinner size="lg" label="Syncing battlemap" />
+          </div>
+        } @else if (!vttState()?.is_active && !vttGrid?.prepScene()) {
           <div class="flex flex-1 items-center justify-center p-8">
             @if (role() === 'dm') {
               <forge-empty-state
@@ -129,14 +137,15 @@ export class VttPopoutComponent implements OnInit, OnDestroy {
   readonly combatants = signal<InitiativeCombatant[]>([]);
   readonly activeCombatantId = signal<string | null>(null);
   readonly vttState;
+  readonly connectionStatus;
 
   private readonly storageListener = (event: StorageEvent) => {
     // Only the DM reads browser-local encounter storage; players must ONLY ever receive
     // server-redacted encounter payloads so DM data never leaks on shared browsers.
     if (this.role() !== 'dm') return;
     const camp = this.campaignName();
-    if (!camp || event.key !== `${ENCOUNTER_STORAGE_PREFIX}${camp}`) return;
-    this.syncEncounterFromStorage(camp);
+    if (!camp || event.key !== this.encounterStorage.keyFor(camp)) return;
+    this.syncEncounterFromStorage(camp, true);
   };
 
   constructor(
@@ -148,6 +157,7 @@ export class VttPopoutComponent implements OnInit, OnDestroy {
     private cdr: ChangeDetectorRef
   ) {
     this.vttState = this.wsService.vttState;
+    this.connectionStatus = this.wsService.connectionStatus;
   }
 
   ngOnInit(): void {
@@ -158,28 +168,137 @@ export class VttPopoutComponent implements OnInit, OnDestroy {
     this.wsService.messages$
       .pipe(takeUntilDestroyed(this.destroyRef))
       .subscribe((msg) => {
-        if (msg.type === 'encounter_update' && msg.payload) {
-          this.applyEncounterState(msg.payload as EncounterState);
+        if (msg.type === 'encounter_update') {
+          if (msg.payload) {
+            this.applyEncounterState(msg.payload as EncounterState);
+          } else {
+            this.clearEncounterState();
+          }
         }
       });
 
-    this.route.paramMap
-      .pipe(takeUntilDestroyed(this.destroyRef))
-      .subscribe((params) => {
-        const rawCampaign = params.get('campaign')?.trim() || '';
-        const queryChar = this.route.snapshot.queryParamMap.get('character')?.trim() || null;
-        if (!rawCampaign) {
-          this.loading.set(false);
-          this.errorMessage.set('No campaign was specified for this battlemap tab.');
-          return;
-        }
-        this.initializeCampaign(rawCampaign, queryChar);
-      });
+    // Re-sync encounter state after any WebSocket reconnect so missed turns catch up cleanly
+    this.wsService.opened$
+      .pipe(
+        switchMap((openedCamp) => {
+          const activeCamp = this.campaignName();
+          if (!activeCamp || openedCamp !== activeCamp || this.loading()) {
+            return EMPTY;
+          }
+          return this.fetchRemoteEncounter$(activeCamp, this.role());
+        }),
+        takeUntilDestroyed(this.destroyRef)
+      )
+      .subscribe();
+
+    combineLatest([this.route.paramMap, this.route.queryParamMap])
+      .pipe(
+        switchMap(([params, queryParams]) => {
+          const rawCampaign = params.get('campaign')?.trim() || '';
+          const queryChar = queryParams.get('character')?.trim() || null;
+
+          // Reset prior campaign state & tear down any previous socket before verifying access
+          this.wsService.disconnect();
+          this.wsService.vttState.set(null);
+          this.role.set('player');
+          this.characterName.set(null);
+          this.clearEncounterState();
+          this.errorMessage.set(null);
+
+          if (!rawCampaign) {
+            this.campaignName.set(null);
+            this.loading.set(false);
+            this.errorMessage.set('No campaign was specified for this battlemap tab.');
+            return EMPTY;
+          }
+
+          this.campaignName.set(rawCampaign);
+          this.loading.set(true);
+          if (typeof document !== 'undefined') {
+            document.title = `${rawCampaign} — VTT Map · Phyrexian Forge`;
+          }
+
+          return this.http
+            .get<CampaignSummary[]>(`${environment.apiBaseUrl}/campaigns/`)
+            .pipe(
+              switchMap((campaigns) => {
+                const match = (campaigns || []).find((c) => c.campaign_name === rawCampaign);
+                if (!match) {
+                  this.loading.set(false);
+                  this.errorMessage.set(
+                    `You do not have access to campaign "${rawCampaign}", or it no longer exists.`
+                  );
+                  return EMPTY;
+                }
+
+                const resolvedRole: 'dm' | 'player' = match.role === 'dm' ? 'dm' : 'player';
+                this.role.set(resolvedRole);
+                this.applyEditionTheme(match.dnd_edition || match.ruleset_version);
+
+                if (resolvedRole === 'dm') {
+                  this.syncEncounterFromStorage(rawCampaign, false);
+                  this.wsService.connect(rawCampaign, {});
+                  this.loading.set(false);
+                  this.cdr.markForCheck();
+                  return this.fetchRemoteEncounter$(rawCampaign, 'dm');
+                }
+
+                // Player: always verify character ownership from GET /characters so a stale or
+                // spoofed ?character= query param can never cause local/server drift.
+                return this.http
+                  .get<CharacterListApiResponse | CharacterSummary[]>(
+                    `${environment.apiBaseUrl}/characters`
+                  )
+                  .pipe(
+                    catchError(() => of<CharacterListApiResponse>({ characters: [] })),
+                    switchMap((resp) => {
+                      const list: CharacterSummary[] = Array.isArray(resp)
+                        ? resp
+                        : Array.isArray(resp?.characters)
+                          ? resp.characters
+                          : [];
+                      const campaignChars = list.filter(
+                        (c) => c.active_campaign === rawCampaign && !!c.char_name
+                      );
+                      const matchedQuery = queryChar
+                        ? campaignChars.find(
+                            (c) =>
+                              (c.char_name || '').trim().toLowerCase() === queryChar.toLowerCase()
+                          )
+                        : undefined;
+                      const resolvedChar =
+                        matchedQuery?.char_name ?? campaignChars[0]?.char_name ?? null;
+
+                      this.characterName.set(resolvedChar);
+                      this.wsService.connect(rawCampaign, {
+                        character: resolvedChar ?? undefined,
+                      });
+                      this.loading.set(false);
+                      this.cdr.markForCheck();
+                      return this.fetchRemoteEncounter$(rawCampaign, 'player');
+                    })
+                  );
+              }),
+              catchError(() => {
+                this.loading.set(false);
+                this.errorMessage.set(
+                  'Could not verify campaign membership. Please sign in and retry.'
+                );
+                return EMPTY;
+              })
+            );
+        }),
+        takeUntilDestroyed(this.destroyRef)
+      )
+      .subscribe();
   }
 
   ngOnDestroy(): void {
     if (typeof window !== 'undefined') {
       window.removeEventListener('storage', this.storageListener);
+    }
+    if (typeof document !== 'undefined') {
+      document.title = 'Phyrexian Forge';
     }
     this.wsService.disconnect();
   }
@@ -192,106 +311,36 @@ export class VttPopoutComponent implements OnInit, OnDestroy {
   openOfflinePrep(): void {
     if (this.role() !== 'dm') return;
     this.vttGrid?.openSceneModal();
+    this.cdr.markForCheck();
   }
 
-  private initializeCampaign(campaign: string, queryChar: string | null): void {
-    this.loading.set(true);
-    this.errorMessage.set(null);
-    this.campaignName.set(campaign);
-
-    if (typeof document !== 'undefined') {
-      document.title = `${campaign} — VTT Map · Phyrexian Forge`;
-    }
-
-    this.http
-      .get<CampaignSummary[]>(`${environment.apiBaseUrl}/campaigns/`)
-      .pipe(takeUntilDestroyed(this.destroyRef))
-      .subscribe({
-        next: (campaigns) => {
-          const match = (campaigns || []).find((c) => c.campaign_name === campaign);
-          if (!match) {
-            this.loading.set(false);
-            this.errorMessage.set(
-              `You do not have access to campaign "${campaign}", or it no longer exists.`
-            );
-            return;
-          }
-
-          const resolvedRole: 'dm' | 'player' = match.role === 'dm' ? 'dm' : 'player';
-          this.role.set(resolvedRole);
-          this.applyEditionTheme(match.dnd_edition || match.ruleset_version);
-          if (resolvedRole === 'dm') {
-            this.syncEncounterFromStorage(campaign);
-          }
-          this.fetchRemoteEncounter(campaign, resolvedRole);
-
-          if (resolvedRole === 'player' && !queryChar) {
-            this.resolvePlayerCharacter(campaign);
-          } else {
-            this.characterName.set(resolvedRole === 'player' ? queryChar : null);
-            this.wsService.connect(campaign, {
-              character: resolvedRole === 'player' ? (queryChar ?? undefined) : undefined,
-            });
-            this.loading.set(false);
-            this.cdr.markForCheck();
-          }
-        },
-        error: () => {
-          this.loading.set(false);
-          this.errorMessage.set('Could not verify campaign membership. Please sign in and retry.');
-        },
-      });
-  }
-
-  private resolvePlayerCharacter(campaign: string): void {
-    this.http
-      .get<CharacterSummary[]>(`${environment.apiBaseUrl}/characters`)
-      .pipe(takeUntilDestroyed(this.destroyRef))
-      .subscribe({
-        next: (chars) => {
-          const hero = (chars || []).find((c) => c.active_campaign === campaign && c.char_name);
-          const charName = hero?.char_name ?? null;
-          this.characterName.set(charName);
-          this.wsService.connect(campaign, { character: charName ?? undefined });
-          this.loading.set(false);
-          this.cdr.markForCheck();
-        },
-        error: () => {
-          this.characterName.set(null);
-          this.wsService.connect(campaign, {});
-          this.loading.set(false);
-          this.cdr.markForCheck();
-        },
-      });
-  }
-
-  private syncEncounterFromStorage(campaign: string): void {
+  private syncEncounterFromStorage(campaign: string, clearIfMissing: boolean): void {
     const stored = this.encounterStorage.load(campaign);
     if (stored) {
       this.applyEncounterState(stored);
+    } else if (clearIfMissing) {
+      this.clearEncounterState();
     }
   }
 
-  private fetchRemoteEncounter(campaign: string, resolvedRole: 'dm' | 'player'): void {
-    this.http
+  private fetchRemoteEncounter$(campaign: string, resolvedRole: 'dm' | 'player') {
+    return this.http
       .get<EncounterState | null>(
         `${environment.apiBaseUrl}/campaigns/${encodeURIComponent(campaign)}/encounter`
       )
-      .pipe(takeUntilDestroyed(this.destroyRef))
-      .subscribe({
-        next: (enc) => {
+      .pipe(
+        switchMap((enc) => {
           if (enc && Array.isArray(enc.combatants)) {
-            // Players always take the server-redacted encounter; DMs only fall back when
-            // browser-local DM storage has no active encounter yet.
             if (resolvedRole === 'player' || this.combatants().length === 0) {
               this.applyEncounterState(enc);
             }
+          } else if (resolvedRole === 'player') {
+            this.clearEncounterState();
           }
-        },
-        error: () => {
-          // Optional fallback; server WS updates remain authoritative
-        },
-      });
+          return EMPTY;
+        }),
+        catchError(() => EMPTY)
+      );
   }
 
   private applyEncounterState(state: EncounterState): void {
@@ -299,6 +348,12 @@ export class VttPopoutComponent implements OnInit, OnDestroy {
       this.combatants.set([...state.combatants]);
     }
     this.activeCombatantId.set(state.activeCombatantId ?? null);
+    this.cdr.markForCheck();
+  }
+
+  private clearEncounterState(): void {
+    this.combatants.set([]);
+    this.activeCombatantId.set(null);
     this.cdr.markForCheck();
   }
 

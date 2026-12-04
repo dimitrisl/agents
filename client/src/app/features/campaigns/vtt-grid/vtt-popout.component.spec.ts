@@ -4,7 +4,7 @@ import { ActivatedRoute, convertToParamMap, provideRouter } from '@angular/route
 import { BehaviorSubject, Subject } from 'rxjs';
 import { signal } from '@angular/core';
 import { VttPopoutComponent } from './vtt-popout.component';
-import { WebSocketService } from '../../../core/services/websocket.service';
+import { WebSocketService, WsConnectionStatus } from '../../../core/services/websocket.service';
 import { EncounterStorageService } from '../../../core/services/encounter-storage.service';
 import { VTTState } from '../../../core/models/vtt.model';
 import { environment } from '../../../../environments/environment';
@@ -14,29 +14,36 @@ describe('VttPopoutComponent', () => {
   let component: VttPopoutComponent;
   let httpMock: HttpTestingController;
   let paramMap$: BehaviorSubject<ReturnType<typeof convertToParamMap>>;
+  let queryParamMap$: BehaviorSubject<ReturnType<typeof convertToParamMap>>;
   let wsMock: {
     vttState: ReturnType<typeof signal<VTTState | null>>;
     activeVibePreset: ReturnType<typeof signal<any>>;
+    connectionStatus: ReturnType<typeof signal<WsConnectionStatus>>;
     messages$: Subject<any>;
+    opened$: Subject<string>;
     connect: jest.Mock;
     disconnect: jest.Mock;
     sendVttToggle: jest.Mock;
     sendVttRequestSync: jest.Mock;
   };
-  let storageMock: { load: jest.Mock };
+  let storageMock: { load: jest.Mock; keyFor: jest.Mock };
 
   beforeEach(async () => {
     paramMap$ = new BehaviorSubject(convertToParamMap({ campaign: 'Underdark Crypt' }));
+    queryParamMap$ = new BehaviorSubject(convertToParamMap({}));
     wsMock = {
       vttState: signal<VTTState | null>(null),
       activeVibePreset: signal<any>(null),
+      connectionStatus: signal<WsConnectionStatus>('open'),
       messages$: new Subject(),
+      opened$: new Subject<string>(),
       connect: jest.fn(),
       disconnect: jest.fn(),
       sendVttToggle: jest.fn(),
       sendVttRequestSync: jest.fn(),
     };
     storageMock = {
+      keyFor: jest.fn((camp: string) => `dnd.encounter.v1.${camp}`),
       load: jest.fn().mockReturnValue({
         round: 1,
         activeCombatantId: 'c1',
@@ -64,6 +71,7 @@ describe('VttPopoutComponent', () => {
           provide: ActivatedRoute,
           useValue: {
             paramMap: paramMap$.asObservable(),
+            queryParamMap: queryParamMap$.asObservable(),
             snapshot: {
               paramMap: convertToParamMap({ campaign: 'Underdark Crypt' }),
               queryParamMap: convertToParamMap({}),
@@ -84,12 +92,12 @@ describe('VttPopoutComponent', () => {
     httpMock.verify();
   });
 
-  it('verifies DM role from server, applies 2024 theme, connects WS, and syncs encounter combatants across tabs', () => {
+  it('verifies DM role from server, applies 2024 theme, syncs & clears combat across tabs, and restores document.title on destroy', () => {
     fixture.detectChanges();
 
     const campReq = httpMock.expectOne(`${environment.apiBaseUrl}/campaigns/`);
     campReq.flush([
-      { campaign_name: 'Underdark Crypt', role: 'dm', dnd_edition: '2024 Edition' },
+      { campaign_name: 'Underdark Crypt', role: 'dm', dnd_edition: '2024 Revision (5.5e)' },
     ]);
 
     const encReq = httpMock.expectOne(
@@ -101,7 +109,8 @@ describe('VttPopoutComponent', () => {
 
     expect(component.role()).toBe('dm');
     expect(document.documentElement.getAttribute('data-edition')).toBe('2024');
-    expect(wsMock.connect).toHaveBeenCalledWith('Underdark Crypt', { character: undefined });
+    expect(document.title).toContain('Underdark Crypt');
+    expect(wsMock.connect).toHaveBeenCalledWith('Underdark Crypt', {});
     expect(component.combatants().length).toBe(1);
     expect(component.activeCombatantId()).toBe('c1');
 
@@ -129,21 +138,39 @@ describe('VttPopoutComponent', () => {
     expect(component.activeCombatantId()).toBe('g1');
     expect(component.combatants()[0].name).toBe('Goblin Boss');
 
+    // Clearing localStorage (DM ends combat) clears stale combatants & active turn
+    storageMock.load.mockReturnValue(null);
+    window.dispatchEvent(
+      new StorageEvent('storage', { key: 'dnd.encounter.v1.Underdark Crypt' })
+    );
+    expect(component.combatants()).toEqual([]);
+    expect(component.activeCombatantId()).toBeNull();
+
     // DM offline empty state can launch live VTT
     component.openLiveVtt();
     expect(wsMock.sendVttToggle).toHaveBeenCalledWith(true);
 
     fixture.destroy();
     expect(wsMock.disconnect).toHaveBeenCalled();
+    expect(document.title).toBe('Phyrexian Forge');
   });
 
-  it('auto-resolves player character, NEVER reads DM localStorage, and only accepts server-redacted encounter updates', () => {
+  it('parses CharacterListResponse { characters, unreadable }, ignores spoofed ?character=, NEVER reads DM storage, and handles combat end & reconnect', () => {
+    // Player passes a spoofed character name that does not belong to them
+    queryParamMap$.next(convertToParamMap({ character: 'SpoofedHero' }));
     fixture.detectChanges();
 
     const campReq = httpMock.expectOne(`${environment.apiBaseUrl}/campaigns/`);
     campReq.flush([
       { campaign_name: 'Underdark Crypt', role: 'player', dnd_edition: '2014 Edition' },
     ]);
+
+    // Real backend GET /api/v1/characters returns { characters: [...], unreadable: [] }
+    const charsReq = httpMock.expectOne(`${environment.apiBaseUrl}/characters`);
+    charsReq.flush({
+      characters: [{ char_name: 'Lyra', active_campaign: 'Underdark Crypt' }],
+      unreadable: [],
+    });
 
     const encReq = httpMock.expectOne(
       `${environment.apiBaseUrl}/campaigns/Underdark%20Crypt/encounter`
@@ -166,13 +193,10 @@ describe('VttPopoutComponent', () => {
       ],
     });
 
-    const charsReq = httpMock.expectOne(`${environment.apiBaseUrl}/characters`);
-    charsReq.flush([{ char_name: 'Lyra', active_campaign: 'Underdark Crypt' }]);
-
     fixture.detectChanges();
 
     expect(component.role()).toBe('player');
-    expect(component.characterName()).toBe('Lyra');
+    expect(component.characterName()).toBe('Lyra'); // SpoofedHero rejected; owned Lyra resolved
     expect(document.documentElement.getAttribute('data-edition')).toBe('2014');
     expect(wsMock.connect).toHaveBeenCalledWith('Underdark Crypt', { character: 'Lyra' });
 
@@ -183,7 +207,7 @@ describe('VttPopoutComponent', () => {
     );
     expect(storageMock.load).not.toHaveBeenCalled();
 
-    // Player receives server-redacted encounter_update via WebSocket
+    // Server-redacted encounter_update updates & null payload clears combat cleanly
     wsMock.messages$.next({
       type: 'encounter_update',
       payload: {
@@ -205,6 +229,34 @@ describe('VttPopoutComponent', () => {
       },
     });
     expect(component.combatants()[0].hp).toBe(20);
+
+    wsMock.messages$.next({ type: 'encounter_update', payload: null });
+    expect(component.combatants()).toEqual([]);
+    expect(component.activeCombatantId()).toBeNull();
+
+    // WS reconnect triggers encounter catch-up fetch
+    wsMock.opened$.next('Underdark Crypt');
+    const reconnectEncReq = httpMock.expectOne(
+      `${environment.apiBaseUrl}/campaigns/Underdark%20Crypt/encounter`
+    );
+    reconnectEncReq.flush({
+      round: 3,
+      activeCombatantId: 'hero-1',
+      combatants: [
+        {
+          id: 'hero-1',
+          name: 'Lyra',
+          initiative: 16,
+          hp: 15,
+          max_hp: 28,
+          ac: 15,
+          dex: 14,
+          is_player: true,
+          conditions: [],
+        },
+      ],
+    });
+    expect(component.combatants()[0].hp).toBe(15);
 
     // DM-only actions are strictly no-ops and DM buttons are not rendered for players
     component.openLiveVtt();
