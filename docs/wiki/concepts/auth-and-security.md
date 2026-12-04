@@ -92,7 +92,8 @@ Security in **Phyrexian Forge** relies on standard JWT bearer tokens, database-b
 
 ### 11. Production Secret Fail-Closed & Upload/VTT Bounds
 - **Startup Secret Enforcement ([`server/config.py`](../../../server/config.py), [`server/main.py`](../../../server/main.py)):** Rejects known placeholder values (`_INSECURE_PLACEHOLDER_SECRETS`) via `@model_validator` and enforces `settings.validate_production_secrets()` in non-debug startup (`DEBUG_MODE=False`) so ephemeral fallback secrets cannot sign production JWTs.
-- **Image Magic-Byte & Optimistic Version Upload Guard ([`backend/utils/image_utils.py`](../../../backend/utils/image_utils.py), [`assets_router.py`](../../../server/routers/assets_router.py), [`character_router.py`](../../../server/routers/character_router.py)):** Validates PNG/JPEG/GIF/WEBP magic bytes and streams up to size limit cleanly before performing atomic optimistic `version` `update_one` and unlinking any superseded portrait file.
+- **Image Magic-Byte & Optimistic Version Upload Guard ([`backend/utils/image_utils.py`](../../../backend/utils/image_utils.py), [`assets_router.py`](../../../server/routers/assets_router.py), [`vtt_scenes_router.py`](../../../server/routers/vtt_scenes_router.py), [`character_router.py`](../../../server/routers/character_router.py)):** Validates PNG/JPEG/GIF/WEBP magic bytes and streams up to size limit cleanly (10 MB standard uploads; 35 MB DM-only battle map uploads when `kind="map"` and `role == "dm"`; 50 MB raw `.dd2vtt` JSON / 35 MB embedded map image on `POST /vtt/scenes/import-uvtt`, with DB + file rollback on failure) before performing atomic optimistic `version` `update_one` and unlinking any superseded portrait file.
+- **VTT Anti-Spoiler & Server-Side LOS Redaction ([`backend/services/vtt_service.py`](../../../backend/services/vtt_service.py)):** `VTTService.redact_for_player()` strips DM-hidden tokens, unrevealed fog tokens, AND enemy tokens behind opaque walls/closed doors or outside player observer vision/darkvision/light when `dynamic_lighting_enabled=True` before transmitting any `vtt_sync` WebSocket frame.
 - **Fog-of-War Pre-Allocation Bound ([`backend/services/vtt_service.py`](../../../backend/services/vtt_service.py)):** `_extract_valid_cell_indices()` validates non-negative rect bounds (`rw * rh <= max_limit`) and `len(cells) <= max_limit` prior to list allocation to prevent memory-exhaustion DoS.
 - **VTT Map URL Scheme Sanitization ([`vtt-grid.component.ts`](../../../client/src/app/features/campaigns/vtt-grid/vtt-grid.component.ts)):** `isSafeCssImageUrl()` permits only `http:`, `https:`, `blob:`, or relative paths for CSS `background-image` URLs.
 
@@ -118,6 +119,7 @@ To protect the server from credential brute-forcing and safeguard the Gemini API
 - **Auth Registration (`/auth/register`):** 3 requests / minute per IP.
 - **AI Endpoints (`/forge/*`, `/rules/query`, `/rules/compare`, `/rules/autofix`, `/dm/*`, `/homebrew/forge`):** 10 requests / minute per authenticated user.
 - **Session Audio AI Processing (`/campaigns/{name}/sessions/audio`):** 2 requests / minute per DM.
+- **Universal VTT Scene Import (`/campaigns/{name}/vtt/scenes/import-uvtt`):** 10 requests / minute per DM (`get_user_or_ip_key`).
 - **Global Fallback:** 100 requests / minute per user/IP.
 
 ### 3. Standard 429 Responses & Headers

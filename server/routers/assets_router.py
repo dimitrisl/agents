@@ -16,7 +16,8 @@ router = APIRouter(prefix="/campaigns/{name}/assets", tags=["Assets"])
 
 ASSETS_DIR = "data/uploads"
 ALLOWED_EXTENSIONS = ALLOWED_IMAGE_EXTENSIONS
-MAX_UPLOAD_BYTES = 10 * 1024 * 1024  # 10 MB
+MAX_UPLOAD_BYTES = 10 * 1024 * 1024  # 10 MB default (tokens, handouts)
+MAX_MAP_UPLOAD_BYTES = 35 * 1024 * 1024  # 35 MB for high-res battlemaps (#279)
 os.makedirs(ASSETS_DIR, exist_ok=True)
 
 
@@ -48,7 +49,9 @@ async def upload_asset(
     if os.path.commonpath([base_dir, file_path]) != base_dir:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Invalid filename")
 
-    await stream_validated_image_upload(file, file_path, file_extension, max_bytes=MAX_UPLOAD_BYTES)
+    is_dm = campaign_member.get("role") == "dm"
+    effective_max = MAX_MAP_UPLOAD_BYTES if (kind == "map" and is_dm) else MAX_UPLOAD_BYTES
+    await stream_validated_image_upload(file, file_path, file_extension, max_bytes=effective_max)
 
     asset_doc = {
         "filename": unique_filename,

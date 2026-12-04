@@ -1,6 +1,7 @@
 import datetime
 import inspect
 import logging
+import math
 import uuid
 from typing import Any, List, Optional
 
@@ -11,8 +12,10 @@ from backend.core.schemas import (
     VTTAoeTemplateSchema,
     VTTFogSchema,
     VTTGridSchema,
+    VTTLightSourceSchema,
     VTTStateSchema,
     VTTTokenSchema,
+    VTTWallSchema,
     _sanitize_vtt_color,
 )
 
@@ -20,6 +23,8 @@ ALLOWED_VIBE_PRESETS = frozenset({"dungeon", "tavern", "boss_lair", "wilderness"
 MAX_AOE_TEMPLATES = 20
 MAX_ANNOTATIONS = 60
 MAX_ANNOTATION_POINTS = 120
+MAX_WALLS = 1500
+MAX_LIGHTS = 200
 
 logger = logging.getLogger("PhyrexianForge.VTTService")
 
@@ -28,6 +33,66 @@ async def _maybe_await(val: Any) -> Any:
     if inspect.isawaitable(val):
         return await val
     return val
+
+
+def _parse_bounded_int(raw: Any, low: int, high: int) -> Optional[int]:
+    """Safely parse an integer within [low, high], rejecting booleans, None, NaN, and non-numeric strings."""
+    if raw is None or isinstance(raw, bool):
+        return None
+    try:
+        num = float(raw)
+    except (TypeError, ValueError):
+        return None
+    if not math.isfinite(num):
+        return None
+    return max(low, min(high, int(round(num))))
+
+
+def _segments_intersect_los(
+    ax: float,
+    ay: float,
+    bx: float,
+    by: float,
+    sx1: float,
+    sy1: float,
+    sx2: float,
+    sy2: float,
+) -> bool:
+    """Exact 2D segment-vs-segment intersection test matching client vtt-lighting.ts."""
+    rx = bx - ax
+    ry = by - ay
+    sx = sx2 - sx1
+    sy = sy2 - sy1
+    denom = rx * sy - ry * sx
+    if abs(denom) < 1e-9:
+        return False
+    qpx = sx1 - ax
+    qpy = sy1 - ay
+    t = (qpx * sy - qpy * sx) / denom
+    u = (qpx * ry - qpy * rx) / denom
+    return 1e-4 < t < 1.0 - 1e-4 and -1e-6 <= u <= 1.0 + 1e-6
+
+
+def _has_los_2d(
+    ax: float,
+    ay: float,
+    bx: float,
+    by: float,
+    opaque_walls: list[tuple[float, float, float, float]],
+) -> bool:
+    for sx1, sy1, sx2, sy2 in opaque_walls:
+        if _segments_intersect_los(ax, ay, bx, by, sx1, sy1, sx2, sy2):
+            return False
+    return True
+
+
+def _token_center_px(token: VTTTokenSchema, cell_size: int) -> tuple[float, float]:
+    safe_cell = max(1, cell_size or 50)
+    scale = max(1, int(token.size or 1))
+    return (
+        float(token.x) + (scale * safe_cell) / 2.0,
+        float(token.y) + (scale * safe_cell) / 2.0,
+    )
 
 
 async def _atomic_find_and_update(col: Any, filter_query: dict, update_query: dict) -> Any:
@@ -141,6 +206,18 @@ class VTTService:
                 anns.append(VTTAnnotationSchema(**item))
             except Exception:
                 continue
+        walls: List[VTTWallSchema] = []
+        for item in scene.get("walls") or []:
+            try:
+                walls.append(VTTWallSchema(**item))
+            except Exception:
+                continue
+        lights: List[VTTLightSourceSchema] = []
+        for item in scene.get("lights") or []:
+            try:
+                lights.append(VTTLightSourceSchema(**item))
+            except Exception:
+                continue
         return VTTStateSchema(
             is_active=is_active,
             active_scene_id=active_scene_id or scene.get("scene_id"),
@@ -150,6 +227,10 @@ class VTTService:
             fog=VTTFogSchema(**(scene.get("fog") or {})),
             aoe_templates=aoes,
             annotations=anns,
+            walls=walls,
+            lights=lights,
+            dynamic_lighting_enabled=bool(scene.get("dynamic_lighting_enabled", False)),
+            global_darkness=bool(scene.get("global_darkness", False)),
             vibe_preset=raw_vibe,
         )
 
@@ -290,6 +371,82 @@ class VTTService:
                     fog_filtered.append(token)
 
             visible_tokens = fog_filtered
+
+        if redacted.dynamic_lighting_enabled:
+            cell_size = max(1, redacted.grid.cell_size or 50)
+            px_per_ft = cell_size / 5.0
+            opaque_walls = [
+                (float(w.x1), float(w.y1), float(w.x2), float(w.y2))
+                for w in (redacted.walls or [])
+                if w.blocks_light and not (w.is_door and w.is_open)
+            ]
+            observers = [t for t in visible_tokens if not t.is_enemy and not t.is_hidden]
+
+            active_lights: list[tuple[float, float, float]] = []
+            for lt in redacted.lights or []:
+                max_ft = max(float(lt.bright_ft or 0), float(lt.dim_ft or 0))
+                if max_ft > 0:
+                    active_lights.append((float(lt.x), float(lt.y), max_ft * px_per_ft))
+            for tok in visible_tokens:
+                if tok.is_hidden:
+                    continue
+                max_ft = max(float(tok.light_bright_ft or 0), float(tok.light_dim_ft or 0))
+                if max_ft > 0:
+                    cx, cy = _token_center_px(tok, cell_size)
+                    active_lights.append((cx, cy, max_ft * px_per_ft))
+
+            lit_filtered = []
+            for token in visible_tokens:
+                if not token.is_enemy:
+                    lit_filtered.append(token)
+                    continue
+                if not observers:
+                    if not redacted.global_darkness and not opaque_walls:
+                        lit_filtered.append(token)
+                    continue
+
+                tx, ty = _token_center_px(token, cell_size)
+                target_illuminated = (not redacted.global_darkness) or any(
+                    math.hypot(tx - lx, ty - ly) <= lr + cell_size * 0.5
+                    and _has_los_2d(lx, ly, tx, ty, opaque_walls)
+                    for lx, ly, lr in active_lights
+                )
+
+                seen_by_any = False
+                for obs in observers:
+                    ox, oy = _token_center_px(obs, cell_size)
+                    dist_px = math.hypot(tx - ox, ty - oy)
+                    vision_ft = float(obs.vision_ft if obs.vision_ft is not None else 60)
+                    vision_px = vision_ft * px_per_ft
+                    darkvision_px = float(obs.darkvision_ft or 0) * px_per_ft
+                    own_light_px = (
+                        max(float(obs.light_bright_ft or 0), float(obs.light_dim_ft or 0))
+                        * px_per_ft
+                    )
+                    # Unrestricted normal sight (vision_ft >= 60) sees illuminated targets along clear LOS
+                    # (matching 5e/5.5e Daylight 120ft & distant light rules); explicit shorter vision_ft caps reach.
+                    lit_sight_px = (
+                        math.inf if vision_ft >= 60 else max(vision_px, darkvision_px, own_light_px)
+                    )
+
+                    if not _has_los_2d(ox, oy, tx, ty, opaque_walls):
+                        continue
+
+                    if redacted.global_darkness:
+                        if darkvision_px > 0 and dist_px <= darkvision_px + cell_size * 0.5:
+                            seen_by_any = True
+                            break
+                        if target_illuminated and dist_px <= lit_sight_px + cell_size * 0.5:
+                            seen_by_any = True
+                            break
+                    elif dist_px <= lit_sight_px + cell_size * 0.5:
+                        seen_by_any = True
+                        break
+
+                if seen_by_any:
+                    lit_filtered.append(token)
+
+            visible_tokens = lit_filtered
 
         redacted.tokens = visible_tokens
         return redacted
@@ -1167,3 +1324,289 @@ class VTTService:
                 ((camp_doc.get("vtt_state") or {}).get("grid") or {}).get("cell_size", 50)
             )
         return self.build_ping_payload(payload, width, height, cell_size, sender_name)
+
+    # ==========================================
+    # VTT Scene Prep, Walls/Doors & Dynamic Lighting (#279)
+    # ==========================================
+
+    async def add_wall(
+        self,
+        db: Any,
+        campaign_name: str,
+        wall_data: dict,
+    ) -> VTTStateSchema:
+        active_scene_id, is_active, camp = await self._get_campaign_vtt_context(db, campaign_name)
+        vibe = self._vibe_of(camp)
+        data = dict(wall_data or {})
+        data["id"] = str(uuid.uuid4())
+        wall = VTTWallSchema(**data)
+        wall_dump = wall.model_dump()
+
+        if active_scene_id:
+            updated = await _atomic_find_and_update(
+                _col(db, "campaign_scenes"),
+                {"scene_id": active_scene_id},
+                {"$push": {"walls": {"$each": [wall_dump], "$slice": -MAX_WALLS}}},
+            )
+            if updated:
+                return self._state_from_scene(updated, is_active=is_active, vibe_preset=vibe)
+
+        updated_camp = await _atomic_find_and_update(
+            _col(db, "campaigns"),
+            {"campaign_name": campaign_name},
+            {"$push": {"vtt_state.walls": {"$each": [wall_dump], "$slice": -MAX_WALLS}}},
+        )
+        if updated_camp:
+            return self._state_from_camp(updated_camp)
+        return await self.get_vtt_state(db, campaign_name)
+
+    async def remove_wall(
+        self,
+        db: Any,
+        campaign_name: str,
+        wall_id: Optional[str],
+    ) -> VTTStateSchema:
+        active_scene_id, is_active, camp = await self._get_campaign_vtt_context(db, campaign_name)
+        vibe = self._vibe_of(camp)
+        if not wall_id:
+            return await self.get_vtt_state(db, campaign_name)
+
+        if active_scene_id:
+            updated = await _atomic_find_and_update(
+                _col(db, "campaign_scenes"),
+                {"scene_id": active_scene_id},
+                {"$pull": {"walls": {"id": str(wall_id)}}},
+            )
+            if updated:
+                return self._state_from_scene(updated, is_active=is_active, vibe_preset=vibe)
+
+        updated_camp = await _atomic_find_and_update(
+            _col(db, "campaigns"),
+            {"campaign_name": campaign_name},
+            {"$pull": {"vtt_state.walls": {"id": str(wall_id)}}},
+        )
+        if updated_camp:
+            return self._state_from_camp(updated_camp)
+        return await self.get_vtt_state(db, campaign_name)
+
+    async def toggle_door(
+        self,
+        db: Any,
+        campaign_name: str,
+        wall_id: Optional[str],
+        is_open: Optional[bool] = None,
+    ) -> Optional[VTTStateSchema]:
+        active_scene_id, is_active, camp = await self._get_campaign_vtt_context(db, campaign_name)
+        vibe = self._vibe_of(camp)
+        if not wall_id or not active_scene_id:
+            return None
+
+        target_id = str(wall_id)
+        scene = await _maybe_await(
+            _col(db, "campaign_scenes").find_one({"scene_id": active_scene_id})
+        )
+        if not isinstance(scene, dict):
+            return None
+        door = next(
+            (
+                w
+                for w in (scene.get("walls") or [])
+                if isinstance(w, dict) and w.get("id") == target_id and w.get("is_door")
+            ),
+            None,
+        )
+        if not door:
+            return None
+        next_open = bool(is_open) if is_open is not None else (not bool(door.get("is_open", False)))
+        await _maybe_await(
+            _col(db, "campaign_scenes").update_one(
+                {"scene_id": active_scene_id, "walls.id": target_id},
+                {"$set": {"walls.$.is_open": next_open}},
+            )
+        )
+        updated = await _maybe_await(
+            _col(db, "campaign_scenes").find_one({"scene_id": active_scene_id})
+        )
+        if updated:
+            return self._state_from_scene(updated, is_active=is_active, vibe_preset=vibe)
+        return None
+
+    async def clear_walls(self, db: Any, campaign_name: str) -> VTTStateSchema:
+        active_scene_id, is_active, camp = await self._get_campaign_vtt_context(db, campaign_name)
+        vibe = self._vibe_of(camp)
+        if active_scene_id:
+            updated = await _atomic_find_and_update(
+                _col(db, "campaign_scenes"),
+                {"scene_id": active_scene_id},
+                {"$set": {"walls": []}},
+            )
+            if updated:
+                return self._state_from_scene(updated, is_active=is_active, vibe_preset=vibe)
+
+        updated_camp = await _atomic_find_and_update(
+            _col(db, "campaigns"),
+            {"campaign_name": campaign_name},
+            {"$set": {"vtt_state.walls": []}},
+        )
+        if updated_camp:
+            return self._state_from_camp(updated_camp)
+        return await self.get_vtt_state(db, campaign_name)
+
+    async def set_lighting_config(
+        self,
+        db: Any,
+        campaign_name: str,
+        dynamic_lighting_enabled: Optional[bool] = None,
+        global_darkness: Optional[bool] = None,
+    ) -> VTTStateSchema:
+        active_scene_id, is_active, camp = await self._get_campaign_vtt_context(db, campaign_name)
+        vibe = self._vibe_of(camp)
+        set_doc: dict[str, Any] = {}
+        camp_set_doc: dict[str, Any] = {}
+        if dynamic_lighting_enabled is not None:
+            set_doc["dynamic_lighting_enabled"] = bool(dynamic_lighting_enabled)
+            camp_set_doc["vtt_state.dynamic_lighting_enabled"] = bool(dynamic_lighting_enabled)
+        if global_darkness is not None:
+            set_doc["global_darkness"] = bool(global_darkness)
+            camp_set_doc["vtt_state.global_darkness"] = bool(global_darkness)
+        if not set_doc:
+            return await self.get_vtt_state(db, campaign_name)
+
+        if active_scene_id:
+            updated = await _atomic_find_and_update(
+                _col(db, "campaign_scenes"),
+                {"scene_id": active_scene_id},
+                {"$set": set_doc},
+            )
+            if updated:
+                return self._state_from_scene(updated, is_active=is_active, vibe_preset=vibe)
+
+        updated_camp = await _atomic_find_and_update(
+            _col(db, "campaigns"),
+            {"campaign_name": campaign_name},
+            {"$set": camp_set_doc},
+        )
+        if updated_camp:
+            return self._state_from_camp(updated_camp)
+        return await self.get_vtt_state(db, campaign_name)
+
+    async def update_token_vision(
+        self,
+        db: Any,
+        campaign_name: str,
+        token_id: Optional[str],
+        vision_data: dict,
+        role: str,
+        verified_character: Optional[str],
+    ) -> Optional[VTTStateSchema]:
+        """Update light/vision radii on a token (DM: any token; Player: own hero light only)."""
+        if not token_id or not isinstance(vision_data, dict):
+            return None
+        active_scene_id, is_active, camp = await self._get_campaign_vtt_context(db, campaign_name)
+        vibe = self._vibe_of(camp)
+
+        target_id = str(token_id)
+        if active_scene_id:
+            scene = await _maybe_await(
+                _col(db, "campaign_scenes").find_one({"scene_id": active_scene_id})
+            )
+            if not isinstance(scene, dict):
+                return None
+            tok = next(
+                (
+                    t
+                    for t in (scene.get("tokens") or [])
+                    if isinstance(t, dict) and t.get("id") == target_id
+                ),
+                None,
+            )
+            if not tok:
+                return None
+
+            if role != "dm":
+                char_norm = (verified_character or "").strip().lower()
+                tok_name = str(tok.get("name") or "").strip().lower()
+                if not char_norm or tok.get("is_enemy") or tok_name != char_norm:
+                    return None
+
+            set_fields: dict[str, Any] = {}
+            if "light_bright_ft" in vision_data:
+                parsed = _parse_bounded_int(vision_data["light_bright_ft"], 0, 300)
+                if parsed is None:
+                    return None
+                set_fields["tokens.$.light_bright_ft"] = parsed
+            if "light_dim_ft" in vision_data:
+                parsed = _parse_bounded_int(vision_data["light_dim_ft"], 0, 600)
+                if parsed is None:
+                    return None
+                set_fields["tokens.$.light_dim_ft"] = parsed
+            if role == "dm":
+                if "vision_ft" in vision_data:
+                    parsed = _parse_bounded_int(vision_data["vision_ft"], 0, 300)
+                    if parsed is None:
+                        return None
+                    set_fields["tokens.$.vision_ft"] = parsed
+                if "darkvision_ft" in vision_data:
+                    parsed = _parse_bounded_int(vision_data["darkvision_ft"], 0, 300)
+                    if parsed is None:
+                        return None
+                    set_fields["tokens.$.darkvision_ft"] = parsed
+
+            if not set_fields:
+                return None
+
+            await _maybe_await(
+                _col(db, "campaign_scenes").update_one(
+                    {"scene_id": active_scene_id, "tokens.id": target_id},
+                    {"$set": set_fields},
+                )
+            )
+            updated = await _maybe_await(
+                _col(db, "campaign_scenes").find_one({"scene_id": active_scene_id})
+            )
+            if updated:
+                return self._state_from_scene(updated, is_active=is_active, vibe_preset=vibe)
+        return None
+
+    async def set_all_enemies_hidden(
+        self,
+        db: Any,
+        campaign_name: str,
+        hidden: bool,
+    ) -> VTTStateSchema:
+        """1-click DM Hide All Enemies / Reveal All Enemies on active scene (atomic array_filters)."""
+        active_scene_id, is_active, camp = await self._get_campaign_vtt_context(db, campaign_name)
+        vibe = self._vibe_of(camp)
+        if active_scene_id:
+            scenes_col = _col(db, "campaign_scenes")
+            try:
+                await _maybe_await(
+                    scenes_col.update_one(
+                        {"scene_id": active_scene_id},
+                        {"$set": {"tokens.$[elem].is_hidden": bool(hidden)}},
+                        array_filters=[{"elem.is_enemy": True}],
+                    )
+                )
+                updated = await _maybe_await(scenes_col.find_one({"scene_id": active_scene_id}))
+                if updated:
+                    return self._state_from_scene(updated, is_active=is_active, vibe_preset=vibe)
+            except (TypeError, NotImplementedError):
+                # Fallback only for bare unit-test mocks that do not implement array_filters
+                scene = await _maybe_await(scenes_col.find_one({"scene_id": active_scene_id}))
+                if isinstance(scene, dict):
+                    tokens = [
+                        {**t, "is_hidden": bool(hidden)}
+                        if isinstance(t, dict) and t.get("is_enemy")
+                        else t
+                        for t in (scene.get("tokens") or [])
+                    ]
+                    updated = await _atomic_find_and_update(
+                        scenes_col,
+                        {"scene_id": active_scene_id},
+                        {"$set": {"tokens": tokens}},
+                    )
+                    if updated:
+                        return self._state_from_scene(
+                            updated, is_active=is_active, vibe_preset=vibe
+                        )
+        return await self.get_vtt_state(db, campaign_name)

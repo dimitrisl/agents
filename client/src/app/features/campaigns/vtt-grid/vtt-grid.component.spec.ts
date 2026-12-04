@@ -600,4 +600,222 @@ describe('VttGridComponent', () => {
 
     jest.useRealTimers();
   });
+
+  it('supports offline Scene Prep Mode without emitting live WebSocket broadcasts (#279)', () => {
+    const addTokenSpy = jest.spyOn(wsService, 'sendVttAddToken').mockReturnValue(true);
+    const addWallSpy = jest.spyOn(wsService, 'sendVttWallAdd').mockReturnValue(true);
+
+    const offlineScene: VTTScene = {
+      ...MOCK_SCENE,
+      scene_id: 'sc_offline_prep',
+      name: 'Hidden Crypt',
+      is_active_scene: false,
+      tokens: [],
+      walls: [],
+      lights: [],
+      dynamic_lighting_enabled: false,
+      global_darkness: false,
+    };
+
+    component.openPrepMode(offlineScene);
+    expect(component.prepScene()?.scene_id).toBe('sc_offline_prep');
+    expect(component.displayState()?.is_active).toBe(true);
+
+    // Spawn an enemy -> default hidden, stays strictly inside prepScene (zero WS broadcasts)
+    component.combatants = [
+      {
+        id: 'ambush_1',
+        name: 'Mind Flayer',
+        initiative: 15,
+        hp: 71,
+        max_hp: 71,
+        ac: 15,
+        dex: 12,
+        is_player: false,
+        conditions: [],
+      },
+    ];
+    component.addCombatantToken('ambush_1');
+    component.addWallSegment({
+      id: 'w-prep',
+      x1: 50,
+      y1: 50,
+      x2: 200,
+      y2: 50,
+      blocks_light: true,
+      is_door: true,
+      is_open: false,
+    });
+    component.toggleDoor('w-prep');
+    component.toggleDynamicLighting();
+
+    expect(addTokenSpy).not.toHaveBeenCalled();
+    expect(addWallSpy).not.toHaveBeenCalled();
+    expect(component.prepScene()?.tokens[0].is_hidden).toBe(true);
+    expect(component.prepScene()?.walls?.[0].is_open).toBe(true);
+    expect(component.prepScene()?.dynamic_lighting_enabled).toBe(true);
+
+    // Save Prep calls PUT /vtt/scenes/{id}/prep
+    component.savePrepScene(false);
+    const prepReq = http.expectOne(
+      `${environment.apiBaseUrl}/campaigns/TestCampaign/vtt/scenes/sc_offline_prep/prep`
+    );
+    expect(prepReq.request.method).toBe('PUT');
+    expect(prepReq.request.body.tokens[0].is_hidden).toBe(true);
+    prepReq.flush({ ...offlineScene, tokens: component.prepScene()?.tokens || [] });
+
+    const reloadReq = http.expectOne(`${environment.apiBaseUrl}/campaigns/TestCampaign/scenes`);
+    reloadReq.flush([MOCK_SCENE, offlineScene]);
+
+    component.exitPrepMode();
+    expect(component.prepScene()).toBeNull();
+  });
+
+  it('hides enemy tokens behind walls for players under Dynamic Lighting (#279)', () => {
+    const hero = {
+      id: 'h1',
+      name: 'Aelar',
+      x: 50,
+      y: 100,
+      size: 1,
+      is_enemy: false,
+      is_hidden: false,
+      vision_ft: 60,
+      darkvision_ft: 60,
+    };
+    const blockedEnemy = {
+      id: 'e1',
+      name: 'Orc',
+      x: 250,
+      y: 100,
+      size: 1,
+      is_enemy: true,
+      is_hidden: false,
+    };
+    wsService.vttState.set({
+      is_active: true,
+      grid: { width: 20, height: 20, cell_size: 50 },
+      tokens: [hero, blockedEnemy],
+      walls: [
+        {
+          id: 'wall-1',
+          x1: 200,
+          y1: 0,
+          x2: 200,
+          y2: 400,
+          blocks_light: true,
+          is_door: false,
+          is_open: false,
+        },
+      ],
+      lights: [],
+      dynamic_lighting_enabled: true,
+      global_darkness: true,
+    });
+
+    component.role = 'player';
+    expect(component.isTokenVisibleByLighting(hero)).toBe(true);
+    expect(component.isTokenVisibleByLighting(blockedEnemy)).toBe(false);
+
+    // DM always sees all tokens
+    component.role = 'dm';
+    expect(component.isTokenVisibleByLighting(blockedEnemy)).toBe(true);
+  });
+
+  it('isolates Fog, Map Background, AoE, Annotations, and Vibe Shift in Scene Prep Mode without broadcasting (#279)', () => {
+    component.role = 'dm';
+    component.campaignName = 'Underdark';
+    const sendFogToggleSpy = jest.spyOn(wsService, 'sendVttFogToggle').mockImplementation(() => {});
+    const sendFogRevealAllSpy = jest.spyOn(wsService, 'sendVttFogRevealAll').mockImplementation(() => {});
+    const sendFogHideAllSpy = jest.spyOn(wsService, 'sendVttFogHideAll').mockImplementation(() => {});
+    const sendUpdateGridSpy = jest.spyOn(wsService, 'sendVttUpdateGrid').mockImplementation(() => {});
+    const sendAoeClearSpy = jest.spyOn(wsService, 'sendVttAoeClear').mockImplementation(() => {});
+    const sendAnnClearSpy = jest.spyOn(wsService, 'sendVttAnnotationClear').mockImplementation(() => {});
+    const sendVibeSpy = jest.spyOn(wsService, 'sendVibeShift').mockImplementation(() => {});
+
+    component.openPrepMode({
+      scene_id: 'prep-offline-2',
+      campaign_name: 'Underdark',
+      name: 'Secret Lair',
+      grid: { width: 10, height: 10, cell_size: 50 },
+      tokens: [],
+      fog: { enabled: false, revealed: [] },
+      aoe_templates: [
+        { id: 'a1', shape: 'sphere', size_ft: 20, origin_x: 50, origin_y: 50, angle_deg: 0, color: '#f97316' },
+      ],
+      annotations: [{ id: 'n1', points: [{ x: 0, y: 0 }, { x: 20, y: 20 }], color: '#38bdf8', stroke_width: 3 }],
+      walls: [],
+      lights: [],
+      dynamic_lighting_enabled: false,
+      global_darkness: false,
+    });
+
+    component.toggleFog();
+    expect(component.prepScene()?.fog?.enabled).toBe(true);
+    component.revealAllFog();
+    expect(component.prepScene()?.fog?.revealed.length).toBe(100);
+    component.hideAllFog();
+    expect(component.prepScene()?.fog?.revealed.length).toBe(0);
+
+    component.mapUrlInput = 'https://example.com/secret-map.png';
+    component.gridSizeInput = 70;
+    component.applyMapBackground();
+    expect(component.prepScene()?.grid.background_image_url).toBe('https://example.com/secret-map.png');
+    expect(component.prepScene()?.grid.cell_size).toBe(70);
+
+    component.clearAoeTemplates();
+    expect(component.prepScene()?.aoe_templates).toEqual([]);
+    component.clearAnnotations();
+    expect(component.prepScene()?.annotations).toEqual([]);
+    component.onVibeShift('dungeon');
+
+    expect(sendFogToggleSpy).not.toHaveBeenCalled();
+    expect(sendFogRevealAllSpy).not.toHaveBeenCalled();
+    expect(sendFogHideAllSpy).not.toHaveBeenCalled();
+    expect(sendUpdateGridSpy).not.toHaveBeenCalled();
+    expect(sendAoeClearSpy).not.toHaveBeenCalled();
+    expect(sendAnnClearSpy).not.toHaveBeenCalled();
+    expect(sendVibeSpy).not.toHaveBeenCalled();
+
+    // Switching campaign exits prep mode cleanly
+    component.ngOnChanges({
+      campaignName: {
+        previousValue: 'Underdark',
+        currentValue: 'Waterdeep',
+        firstChange: false,
+        isFirstChange: () => false,
+      },
+    });
+    expect(component.prepScene()).toBeNull();
+  });
+
+  it('allows DM to select any token (2nd+ hero or enemy) for light & darkvision presets (#279)', () => {
+    component.role = 'dm';
+    const sendVisionSpy = jest.spyOn(wsService, 'sendVttTokenVision').mockImplementation(() => {});
+    wsService.vttState.set({
+      is_active: true,
+      grid: { width: 20, height: 20, cell_size: 50 },
+      tokens: [
+        { id: 'h1', name: 'Hero One', x: 0, y: 0, size: 1, is_enemy: false, is_hidden: false },
+        { id: 'h2', name: 'Hero Two', x: 50, y: 0, size: 1, is_enemy: false, is_hidden: false },
+        { id: 'e1', name: 'Goblin Scout', x: 100, y: 0, size: 1, is_enemy: true, is_hidden: false },
+      ],
+      walls: [],
+      lights: [],
+      dynamic_lighting_enabled: true,
+      global_darkness: true,
+    });
+
+    // Default targets first non-enemy hero
+    expect(component.getControlledLightToken()?.id).toBe('h1');
+
+    // Selecting 2nd hero or enemy updates target for both light and darkvision presets
+    component.selectToken('h2');
+    component.applyDarkvisionPreset(120);
+    expect(sendVisionSpy).toHaveBeenCalledWith('h2', { darkvision_ft: 120 });
+
+    component.selectToken('e1');
+    component.applyLightPreset({ id: 'torch', label: 'Torch (20/40ft)', bright_ft: 20, dim_ft: 40 });
+    expect(sendVisionSpy).toHaveBeenCalledWith('e1', { light_bright_ft: 20, light_dim_ft: 40 });
+  });
 });

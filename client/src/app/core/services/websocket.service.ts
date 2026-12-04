@@ -6,6 +6,7 @@ import {
   VTTState,
   VTTToken,
   VTTVibePreset,
+  VTTWall,
 } from '../models/vtt.model';
 import { Subject } from 'rxjs';
 import { environment } from '../../../environments/environment';
@@ -399,5 +400,48 @@ export class WebSocketService {
 
   public sendVibeShift(preset: VTTVibePreset | null): boolean {
     return this.sendMessage({ type: 'vibe_shift', payload: { preset } });
+  }
+
+  // --- VTT Scene Prep, Walls/Doors & Dynamic Lighting (#279) ---
+  public sendVttWallAdd(wall: Partial<VTTWall>): boolean {
+    return this.sendMessage({ type: 'vtt_wall_add', payload: wall });
+  }
+
+  public sendVttWallRemove(id: string): boolean {
+    return this.sendMessage({ type: 'vtt_wall_remove', payload: { id } });
+  }
+
+  public sendVttDoorToggle(id: string): boolean {
+    return this.sendMessage({ type: 'vtt_door_toggle', payload: { id } });
+  }
+
+  public sendVttWallsClear(): boolean {
+    return this.sendMessage({ type: 'vtt_walls_clear', payload: {} });
+  }
+
+  public sendVttLightingConfig(config: {
+    dynamic_lighting_enabled?: boolean;
+    global_darkness?: boolean;
+  }): boolean {
+    return this.sendMessage({ type: 'vtt_lighting_config', payload: config });
+  }
+
+  public sendVttTokenVision(
+    tokenId: string,
+    vision: {
+      vision_ft?: number;
+      darkvision_ft?: number;
+      light_bright_ft?: number;
+      light_dim_ft?: number;
+    }
+  ): boolean {
+    return this.sendMessage({
+      type: 'vtt_token_vision',
+      payload: { token_id: tokenId, ...vision },
+    });
+  }
+
+  public sendVttEnemiesHideAll(hidden: boolean): boolean {
+    return this.sendMessage({ type: 'vtt_enemies_hide_all', payload: { hidden } });
   }
 }

@@ -5,10 +5,14 @@ import {
   DestroyRef,
   ElementRef,
   Input,
+  OnChanges,
   OnInit,
+  SimpleChanges,
   ViewChild,
+  computed,
   effect,
   inject,
+  signal,
 } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { CommonModule } from '@angular/common';
@@ -23,6 +27,7 @@ import {
   VTTAnnotationPoint,
   VTTAoeShape,
   VTTAoeTemplate,
+  VTTLightPreset,
   VTTPingEvent,
   VTTScene,
   VTTSceneHistory,
@@ -30,14 +35,28 @@ import {
   VTTToken,
   VTTVibeMeta,
   VTTVibePreset,
+  VTTWall,
+  VTT_LIGHT_PRESETS,
   VTT_VIBE_PRESETS,
 } from '../../../core/models/vtt.model';
 import { isTokenAffectedByAoe as tokenHitsAoe } from '../../../core/rules/vtt-aoe';
+import {
+  extractDarkvisionFromSenses,
+  isTokenVisibleUnderLighting,
+} from '../../../core/rules/vtt-lighting';
 import {
   VttTacticalTool,
   VttTacticalToolbarComponent,
 } from './vtt-tactical-toolbar.component';
 import { VttTacticalOverlayComponent } from './vtt-tactical-overlay.component';
+import {
+  DraftWallLine,
+  VttLightingOverlayComponent,
+} from './vtt-lighting-overlay.component';
+import {
+  VttLightingTool,
+  VttLightingToolbarComponent,
+} from './vtt-lighting-toolbar.component';
 import { InitiativeCombatant } from '../../../core/models/initiative.model';
 import { FormsModule } from '@angular/forms';
 import {
@@ -66,16 +85,72 @@ import { environment } from '../../../../environments/environment';
     ForgeSpinnerComponent,
     VttTacticalToolbarComponent,
     VttTacticalOverlayComponent,
+    VttLightingToolbarComponent,
+    VttLightingOverlayComponent,
   ],
   template: `
-    <div class="vtt-container" *ngIf="vttState()?.is_active" [class.minimized]="isMinimized">
+    <div class="vtt-container" *ngIf="displayState()?.is_active" [class.minimized]="isMinimized">
+      <!-- Offline Scene Prep Banner (#279) -->
+      @if (prepScene(); as ps) {
+        <div
+          class="flex flex-wrap items-center justify-between gap-2 border-b border-hairline bg-surface px-3 py-2 text-micro"
+          data-testid="vtt-prep-mode-banner"
+          role="status"
+        >
+          <div class="flex items-center gap-2">
+            <span class="font-bold uppercase tracking-wide text-accent">🛠️ Scene Prep Mode (Offline)</span>
+            <span class="text-ink font-semibold">{{ ps.name }}</span>
+            <span class="text-muted">— Players do not see these edits until you Activate Scene.</span>
+          </div>
+          <div class="flex items-center gap-2">
+            <button
+              forgeButton
+              variant="primary"
+              size="sm"
+              type="button"
+              [loading]="isSavingPrep"
+              (click)="savePrepScene(false)"
+            >
+              💾 Save Prep
+            </button>
+            <button
+              forgeButton
+              variant="secondary"
+              size="sm"
+              type="button"
+              [loading]="isSavingPrep"
+              (click)="savePrepScene(true)"
+            >
+              🚀 Save &amp; Activate
+            </button>
+            <button
+              forgeButton
+              variant="ghost"
+              size="sm"
+              type="button"
+              (click)="exitPrepMode()"
+            >
+              Exit Prep
+            </button>
+          </div>
+          @if (sceneError) {
+            <div
+              class="w-full rounded border border-crimson/40 bg-crimson/10 px-2.5 py-1.5 text-micro text-crimson"
+              role="alert"
+            >
+              ⚠️ {{ sceneError }}
+            </div>
+          }
+        </div>
+      }
+
       <!-- Controls -->
       <div class="vtt-controls bg-panel border-b border-hairline p-2 flex gap-2 justify-between items-center z-10 relative">
         <div class="flex gap-4 items-center flex-wrap">
           <div class="flex items-center gap-2">
             <h3 class="text-ink font-bold tracking-wider">VTT Grid</h3>
-            <span *ngIf="vttState()?.scene_name" class="text-micro font-medium px-2 py-0.5 rounded bg-surface border border-hairline text-accent">
-              🎬 {{ vttState()?.scene_name }}
+            <span *ngIf="displayState()?.scene_name" class="text-micro font-medium px-2 py-0.5 rounded bg-surface border border-hairline text-accent">
+              🎬 {{ displayState()?.scene_name }}
             </span>
             <span
               *ngIf="activeVibeMeta as vibe"
@@ -99,18 +174,18 @@ import { environment } from '../../../../environments/environment';
             <button forgeButton variant="secondary" size="sm" (click)="openSceneModal()">🗺️ Scenes</button>
 
             <!-- Fog DM Toolbar (#157) -->
-            <div class="flex items-center gap-1.5 border-l border-hairline pl-3">
+            <div class="flex items-center gap-2 border-l border-hairline pl-3">
               <button
                 forgeButton
-                [variant]="vttState()?.fog?.enabled ? 'primary' : 'secondary'"
+                [variant]="displayState()?.fog?.enabled ? 'primary' : 'secondary'"
                 size="sm"
                 (click)="toggleFog()"
-                [title]="vttState()?.fog?.enabled ? 'Disable Fog of War' : 'Enable Fog of War'"
+                [title]="displayState()?.fog?.enabled ? 'Disable Fog of War' : 'Enable Fog of War'"
               >
-                🌫️ Fog: {{ vttState()?.fog?.enabled ? 'ON' : 'OFF' }}
+                🌫️ Fog: {{ displayState()?.fog?.enabled ? 'ON' : 'OFF' }}
               </button>
 
-              <ng-container *ngIf="vttState()?.fog?.enabled">
+              <ng-container *ngIf="displayState()?.fog?.enabled">
                 <button
                   forgeButton
                   [variant]="fogBrushMode === 'reveal' ? 'primary' : 'ghost'"
@@ -201,6 +276,30 @@ import { environment } from '../../../../environments/environment';
             (vibeChange)="onVibeShift($event)"
           />
 
+          <!-- Dynamic Lighting, Walls/Doors & Prep Controls (#279) -->
+          <app-vtt-lighting-toolbar
+            [role]="role"
+            [dynamicLightingEnabled]="!!displayState()?.dynamic_lighting_enabled"
+            [globalDarkness]="!!displayState()?.global_darkness"
+            [lightingTool]="lightingTool"
+            [wallCount]="(displayState()?.walls || []).length"
+            [spawnEnemiesHidden]="spawnEnemiesHidden"
+            [canSetTokenLight]="!!getControlledLightToken()"
+            [tokens]="displayState()?.tokens || []"
+            [selectedTokenId]="getControlledLightToken()?.id || ''"
+            [activeLightPresetId]="getActiveLightPresetId()"
+            [activeDarkvisionFt]="getActiveDarkvisionFt()"
+            (toggleDynamicLighting)="toggleDynamicLighting()"
+            (toggleDarkness)="toggleGlobalDarkness()"
+            (lightingToolChange)="setLightingTool($event)"
+            (clearWalls)="clearWalls()"
+            (spawnEnemiesHiddenChange)="spawnEnemiesHidden = $event"
+            (hideAllEnemies)="setAllEnemiesHidden($event)"
+            (selectedTokenIdChange)="selectToken($event)"
+            (lightPresetSelected)="applyLightPreset($event)"
+            (darkvisionSelected)="applyDarkvisionPreset($event)"
+          />
+
           <!-- Zoom & Ruler Tools (#200) -->
           <div class="flex items-center gap-1 border-r border-hairline pr-2">
             <button
@@ -247,8 +346,8 @@ import { environment } from '../../../../environments/environment';
           <div
             #vttStage
             class="vtt-stage"
-            [class.touch-none]="tacticalTool === 'aoe' || tacticalTool === 'draw'"
-            [class.cursor-crosshair]="tacticalTool !== 'none'"
+            [class.touch-none]="tacticalTool === 'aoe' || tacticalTool === 'draw' || lightingTool !== 'none'"
+            [class.cursor-crosshair]="tacticalTool !== 'none' || lightingTool !== 'none'"
             [style.width.px]="getCanvasWidth()"
             [style.height.px]="getCanvasHeight()"
             [style.transform]="'scale(' + zoomLevel + ')'"
@@ -259,19 +358,36 @@ import { environment } from '../../../../environments/environment';
             (pointercancel)="onStagePointerCancel()"
           >
             <div class="grid-overlay"
-                 [style.backgroundSize]="(vttState()?.grid?.cell_size || 50) + 'px ' + (vttState()?.grid?.cell_size || 50) + 'px'">
+                 [style.backgroundSize]="(displayState()?.grid?.cell_size || 50) + 'px ' + (displayState()?.grid?.cell_size || 50) + 'px'">
             </div>
+
+            <!-- Dynamic Lighting & Walls/Doors Overlay (#279) -->
+            <app-vtt-lighting-overlay
+              [widthPx]="getCanvasWidth()"
+              [heightPx]="getCanvasHeight()"
+              [cellSize]="displayState()?.grid?.cell_size || 50"
+              [role]="role"
+              [dynamicLightingEnabled]="!!displayState()?.dynamic_lighting_enabled"
+              [globalDarkness]="!!displayState()?.global_darkness"
+              [tokens]="displayState()?.tokens || []"
+              [walls]="displayState()?.walls || []"
+              [lights]="displayState()?.lights || []"
+              [wallEditMode]="lightingTool !== 'none'"
+              [draftWall]="draftWall"
+              (toggleDoor)="toggleDoor($event)"
+              (removeWall)="removeWall($event)"
+            />
 
             <!-- Tactical Overlays (#265): AoE Templates, Freehand Annotations & Map Pings -->
             <app-vtt-tactical-overlay
               [widthPx]="getCanvasWidth()"
               [heightPx]="getCanvasHeight()"
-              [cellSize]="vttState()?.grid?.cell_size || 50"
+              [cellSize]="displayState()?.grid?.cell_size || 50"
               [role]="role"
               [currentUserId]="currentUserId"
-              [aoeTemplates]="vttState()?.aoe_templates || []"
+              [aoeTemplates]="displayState()?.aoe_templates || []"
               [draftAoe]="draftAoe"
-              [annotations]="vttState()?.annotations || []"
+              [annotations]="displayState()?.annotations || []"
               [draftStroke]="draftStroke"
               [draftStrokeColor]="drawColor"
               [pings]="activePings"
@@ -330,18 +446,21 @@ import { environment } from '../../../../environments/environment';
             </div>
 
             <!-- Tokens -->
-            <div *ngFor="let token of vttState()?.tokens"
+            <div *ngFor="let token of displayState()?.tokens"
                  class="vtt-token"
-                 [class.hidden-token]="token.is_hidden && role !== 'dm'"
+                 [class.hidden-token]="(token.is_hidden && role !== 'dm') || !isTokenVisibleByLighting(token)"
                  [class.active-turn-token]="isTokenActiveTurn(token)"
                  [class.aoe-affected-token]="isTokenAffectedByAoe(token)"
+                 [class.ring-2]="role === 'dm' && selectedTokenId === token.id"
+                 [class.ring-accent]="role === 'dm' && selectedTokenId === token.id"
                  [style.opacity]="token.is_hidden ? 0.5 : 1"
                  [style.width.px]="getTokenDimension(token)"
                  [style.height.px]="getTokenDimension(token)"
+                 (click)="selectToken(token.id)"
                  cdkDrag
                  [cdkDragFreeDragPosition]="{x: token.x, y: token.y}"
                  (cdkDragEnded)="onDragEnded($event, token)"
-                 [cdkDragDisabled]="!canMoveToken(token) || rulerMode || tacticalTool !== 'none'">
+                 [cdkDragDisabled]="!canMoveToken(token) || rulerMode || tacticalTool !== 'none' || lightingTool !== 'none'">
 
               <img *ngIf="token.image_url" [src]="token.image_url" class="token-img"
                    [style.width.px]="getTokenInnerDimension(token)"
@@ -502,6 +621,17 @@ import { environment } from '../../../../environments/environment';
                     <button
                       *ngIf="!scene.is_active_scene"
                       forgeButton
+                      variant="secondary"
+                      size="sm"
+                      type="button"
+                      (click)="openPrepMode(scene)"
+                      title="Edit this scene offline (walls, hidden creatures, lighting) without showing players"
+                    >
+                      🛠️ Prep
+                    </button>
+                    <button
+                      *ngIf="!scene.is_active_scene"
+                      forgeButton
                       variant="primary"
                       size="sm"
                       (click)="activateScene(scene)"
@@ -586,6 +716,36 @@ import { environment } from '../../../../environments/environment';
               </div>
             </div>
 
+            <!-- Import Universal VTT (.dd2vtt / .uvtt) (#279) -->
+            <div class="border-t border-hairline pt-3 mt-1 flex flex-wrap items-center justify-between gap-2">
+              <div class="min-w-0">
+                <h4 class="font-semibold text-label text-ink">📦 Import Universal VTT (.dd2vtt / .uvtt)</h4>
+                <p class="text-micro text-muted">
+                  Import Dungeon Alchemist or Dungeondraft maps with auto-grid, walls, doors &amp; lights as an offline prep scene.
+                </p>
+              </div>
+              <div class="inline-flex items-center">
+                <input
+                  #uvttFileInput
+                  type="file"
+                  accept=".dd2vtt,.uvtt,.json"
+                  class="sr-only"
+                  [disabled]="importingUvtt"
+                  (change)="onUvttFileSelected($event)"
+                />
+                <button
+                  forgeButton
+                  variant="secondary"
+                  size="sm"
+                  type="button"
+                  [loading]="importingUvtt"
+                  (click)="uvttFileInput.click()"
+                >
+                  📦 Upload .dd2vtt
+                </button>
+              </div>
+            </div>
+
             <!-- Create New Scene Form -->
             <div class="border-t border-hairline pt-3 mt-1 flex flex-col gap-3">
               <h4 class="font-semibold text-title text-ink">Create New Scene</h4>
@@ -618,7 +778,7 @@ import { environment } from '../../../../environments/environment';
                     forgeInput
                     type="number"
                     min="5"
-                    max="50"
+                    max="150"
                     [(ngModel)]="newSceneWidth"
                     class="w-full text-body"
                   />
@@ -629,7 +789,7 @@ import { environment } from '../../../../environments/environment';
                     forgeInput
                     type="number"
                     min="5"
-                    max="50"
+                    max="150"
                     [(ngModel)]="newSceneHeight"
                     class="w-full text-body"
                   />
@@ -929,7 +1089,7 @@ import { environment } from '../../../../environments/environment';
     }
   `]
 })
-export class VttGridComponent implements OnInit, AfterViewInit {
+export class VttGridComponent implements OnInit, AfterViewInit, OnChanges {
   @Input() role: 'dm' | 'player' = 'player';
   @Input() characterName?: string;
   @Input() combatants: InitiativeCombatant[] = [];
@@ -1053,6 +1213,38 @@ export class VttGridComponent implements OnInit, AfterViewInit {
 
   private authService = inject(AuthService);
 
+  // Scene Prep & Dynamic Lighting State (#279)
+  readonly prepScene = signal<VTTScene | null>(null);
+  isSavingPrep = false;
+  importingUvtt = false;
+  spawnEnemiesHidden = true;
+  selectedTokenId: string | null = null;
+  lightingTool: VttLightingTool = 'none';
+  draftWall: DraftWallLine | null = null;
+  private isDrawingWall = false;
+
+  readonly displayState = computed<VTTState | null>(() => {
+    const prep = this.prepScene();
+    if (prep) {
+      return {
+        is_active: true,
+        active_scene_id: prep.scene_id,
+        scene_name: prep.name,
+        grid: prep.grid,
+        tokens: prep.tokens || [],
+        fog: prep.fog || { enabled: false, revealed: [] },
+        aoe_templates: prep.aoe_templates || [],
+        annotations: prep.annotations || [],
+        walls: prep.walls || [],
+        lights: prep.lights || [],
+        dynamic_lighting_enabled: !!prep.dynamic_lighting_enabled,
+        global_darkness: !!prep.global_darkness,
+        vibe_preset: this.wsService.activeVibePreset?.() ?? null,
+      };
+    }
+    return this.vttState();
+  });
+
   // Tactical Upgrades State (#265)
   tacticalTool: VttTacticalTool = 'none';
   aoeShape: VTTAoeShape = 'sphere';
@@ -1094,7 +1286,7 @@ export class VttGridComponent implements OnInit, AfterViewInit {
 
     effect(() => {
       // Guard component effect: Only trigger renderFogCanvas when fog or grid dimensions change
-      const state = this.vttState();
+      const state = this.displayState();
       const fogEnabled = state?.fog?.enabled;
       const fogRevealed = state?.fog?.revealed;
       const gridW = state?.grid?.width;
@@ -1184,17 +1376,17 @@ export class VttGridComponent implements OnInit, AfterViewInit {
   }
 
   getCanvasWidth(): number {
-    const grid = this.vttState()?.grid;
+    const grid = this.displayState()?.grid;
     return (grid?.width || 30) * (grid?.cell_size || 50);
   }
 
   getCanvasHeight(): number {
-    const grid = this.vttState()?.grid;
+    const grid = this.displayState()?.grid;
     return (grid?.height || 30) * (grid?.cell_size || 50);
   }
 
   getBackgroundImageStyle(): SafeStyle | string {
-    const url = (this.vttState()?.grid?.background_image_url || '').trim();
+    const url = (this.displayState()?.grid?.background_image_url || '').trim();
     if (!url) return 'none';
     if (this.isProtectedAssetUrl(url)) {
       return this.mapBlobUrl
@@ -1237,7 +1429,7 @@ export class VttGridComponent implements OnInit, AfterViewInit {
     const scale = this.zoomLevel || 1;
     const scaledX = token.x + (position.x - token.x) / scale;
     const scaledY = token.y + (position.y - token.y) / scale;
-    const state = this.vttState();
+    const state = this.displayState();
     // Snap to grid (cell_size) and clamp to canvas boundaries
     const cellSize = state?.grid?.cell_size || 50;
     const gridCols = state?.grid?.width || 30;
@@ -1255,6 +1447,19 @@ export class VttGridComponent implements OnInit, AfterViewInit {
     event.source.setFreeDragPosition({x: snappedX, y: snappedY});
     token.x = snappedX;
     token.y = snappedY;
+    if (this.prepScene()) {
+      this.prepScene.update((ps) =>
+        ps
+          ? {
+              ...ps,
+              tokens: (ps.tokens || []).map((t) =>
+                t.id === token.id ? { ...t, x: snappedX, y: snappedY } : t
+              ),
+            }
+          : ps
+      );
+      return;
+    }
     this.wsService.vttState.update((s) => {
       if (!s) return s;
       return {
@@ -1270,6 +1475,10 @@ export class VttGridComponent implements OnInit, AfterViewInit {
   }
 
   closeGrid(): void {
+    if (this.prepScene()) {
+      this.exitPrepMode();
+      return;
+    }
     if (this.role === 'dm') {
       this.wsService.sendVttToggle(false);
     }
@@ -1293,8 +1502,17 @@ export class VttGridComponent implements OnInit, AfterViewInit {
     return Number.isFinite(s) && s >= 1 ? s : 1;
   }
 
+  ngOnChanges(changes: SimpleChanges): void {
+    if (
+      (changes['campaignName'] && !changes['campaignName'].firstChange) ||
+      (changes['role'] && !changes['role'].firstChange)
+    ) {
+      this.exitPrepMode();
+    }
+  }
+
   getTokenDimension(token: VTTToken): number {
-    const cellSize = this.vttState()?.grid?.cell_size || 50;
+    const cellSize = this.displayState()?.grid?.cell_size || 50;
     return cellSize * this.getTokenScale(token);
   }
 
@@ -1333,10 +1551,13 @@ export class VttGridComponent implements OnInit, AfterViewInit {
     } else {
       this.fogBrushMode = null;
       this.tacticalTool = 'none';
+      this.lightingTool = 'none';
       this.draftAoe = null;
       this.draftStroke = [];
+      this.draftWall = null;
       this.isDraggingAoe = false;
       this.isDrawingAnnotation = false;
+      this.isDrawingWall = false;
     }
   }
 
@@ -1383,9 +1604,9 @@ export class VttGridComponent implements OnInit, AfterViewInit {
     const stageEl = this.vttStageRef?.nativeElement;
     const rect = this.cachedStageRect || stageEl?.getBoundingClientRect();
     if (!rect) return null;
-    const cellSize = this.vttState()?.grid?.cell_size || 50;
-    const gridW = this.vttState()?.grid?.width || 30;
-    const gridH = this.vttState()?.grid?.height || 30;
+    const cellSize = this.displayState()?.grid?.cell_size || 50;
+    const gridW = this.displayState()?.grid?.width || 30;
+    const gridH = this.displayState()?.grid?.height || 30;
     const scale = this.zoomLevel || 1;
     const localX = (event.clientX - rect.left) / scale;
     const localY = (event.clientY - rect.top) / scale;
@@ -1409,6 +1630,12 @@ export class VttGridComponent implements OnInit, AfterViewInit {
     event.stopPropagation();
     if (this.role !== 'dm') return;
     const updated: VTTToken = { ...token, is_hidden: !token.is_hidden };
+    if (this.prepScene()) {
+      this.prepScene.update((ps) =>
+        ps ? { ...ps, tokens: (ps.tokens || []).map((t) => (t.id === token.id ? updated : t)) } : ps
+      );
+      return;
+    }
     this.wsService.vttState.update((s) => {
       if (!s) return s;
       return {
@@ -1456,6 +1683,12 @@ export class VttGridComponent implements OnInit, AfterViewInit {
     const current = this.getTokenScale(token);
     const nextSize = current >= 4 ? 1 : current + 1;
     const updated = { ...token, size: nextSize };
+    if (this.prepScene()) {
+      this.prepScene.update((ps) =>
+        ps ? { ...ps, tokens: (ps.tokens || []).map((t) => (t.id === token.id ? updated : t)) } : ps
+      );
+      return;
+    }
     this.wsService.vttState.update((s) => {
       if (!s) return s;
       return {
@@ -1471,7 +1704,7 @@ export class VttGridComponent implements OnInit, AfterViewInit {
     const combatant = this.combatants.find(c => c.id === combatantId);
     if (!combatant) return;
 
-    const state = this.vttState();
+    const state = this.displayState();
     const existingTokens = state?.tokens || [];
     const alreadyExists = existingTokens.some((t: VTTToken) => t.id === combatant.id);
     // Check if player token already exists to avoid duplicate hero tokens
@@ -1500,18 +1733,31 @@ export class VttGridComponent implements OnInit, AfterViewInit {
     const col = 2 + (slot % spanCols);
     const row = 2 + (Math.floor(slot / spanCols) % Math.max(1, gridRows - 2));
 
+    const isEnemy = !combatant.is_player;
+    const darkvisionFt = extractDarkvisionFromSenses((combatant as any).senses);
     const token: VTTToken = {
       id: tokenId,
       name: tokenName,
       x: col * cellSize,
       y: row * cellSize,
       size: this.parseCreatureSize(combatant.size || (combatant as any).creature_size),
-      is_enemy: !combatant.is_player,
-      is_hidden: false,
+      is_enemy: isEnemy,
+      is_hidden: isEnemy && this.spawnEnemiesHidden,
       hp: combatant.hp,
       max_hp: combatant.max_hp,
-      image_url: combatant.portrait || ''
+      image_url: combatant.portrait || '',
+      vision_ft: 60,
+      darkvision_ft: darkvisionFt,
+      light_bright_ft: 0,
+      light_dim_ft: 0,
     };
+
+    if (this.prepScene()) {
+      this.prepScene.update((ps) =>
+        ps ? { ...ps, tokens: [...(ps.tokens || []), token] } : ps
+      );
+      return;
+    }
 
     // Optimistic update
     this.wsService.vttState.update(s => {
@@ -1523,6 +1769,12 @@ export class VttGridComponent implements OnInit, AfterViewInit {
   }
 
   removeToken(tokenId: string) {
+    if (this.prepScene()) {
+      this.prepScene.update((ps) =>
+        ps ? { ...ps, tokens: (ps.tokens || []).filter((t) => t.id !== tokenId) } : ps
+      );
+      return;
+    }
     // Optimistic update
     this.wsService.vttState.update(s => {
       if (!s) return s;
@@ -1532,8 +1784,8 @@ export class VttGridComponent implements OnInit, AfterViewInit {
   }
 
   changeBackground() {
-    this.mapUrlInput = this.vttState()?.grid?.background_image_url || 'https://i.imgur.com/G4hXqD7.jpg';
-    this.gridSizeInput = this.vttState()?.grid?.cell_size || 50;
+    this.mapUrlInput = this.displayState()?.grid?.background_image_url || 'https://i.imgur.com/G4hXqD7.jpg';
+    this.gridSizeInput = this.displayState()?.grid?.cell_size || 50;
     this.mapUploadError = null;
     this.showMapModal = true;
   }
@@ -1563,6 +1815,13 @@ export class VttGridComponent implements OnInit, AfterViewInit {
     const url = this.mapUrlInput.trim();
     const cellSize = Math.max(20, Math.min(200, Number(this.gridSizeInput) || 50));
     if (url) {
+      if (this.prepScene()) {
+        this.prepScene.update((ps) =>
+          ps ? { ...ps, grid: { ...ps.grid, background_image_url: url, cell_size: cellSize } } : ps
+        );
+        this.showMapModal = false;
+        return;
+      }
       // Optimistic update
       this.wsService.vttState.update(s => {
         if (!s) return s;
@@ -1577,7 +1836,13 @@ export class VttGridComponent implements OnInit, AfterViewInit {
 
   toggleFog(): void {
     if (this.role !== 'dm') return;
-    const current = !!this.vttState()?.fog?.enabled;
+    const current = !!this.displayState()?.fog?.enabled;
+    if (this.prepScene()) {
+      this.prepScene.update((ps) =>
+        ps ? { ...ps, fog: { enabled: !current, revealed: ps.fog?.revealed || [] } } : ps
+      );
+      return;
+    }
     this.wsService.sendVttFogToggle(!current);
   }
 
@@ -1586,6 +1851,9 @@ export class VttGridComponent implements OnInit, AfterViewInit {
     if (this.fogBrushMode) {
       this.rulerMode = false;
       this.tacticalTool = 'none';
+      this.lightingTool = 'none';
+      this.draftWall = null;
+      this.isDrawingWall = false;
       this.isMeasuringRuler = false;
       this.rulerStartCell = null;
       this.rulerResult = null;
@@ -1602,11 +1870,29 @@ export class VttGridComponent implements OnInit, AfterViewInit {
 
   revealAllFog(): void {
     if (this.role !== 'dm') return;
+    if (this.prepScene()) {
+      this.prepScene.update((ps) => {
+        if (!ps) return ps;
+        const w = Math.max(1, ps.grid?.width || 30);
+        const h = Math.max(1, ps.grid?.height || 30);
+        return {
+          ...ps,
+          fog: { enabled: ps.fog?.enabled ?? true, revealed: Array.from({ length: w * h }, (_, i) => i) },
+        };
+      });
+      return;
+    }
     this.wsService.sendVttFogRevealAll();
   }
 
   hideAllFog(): void {
     if (this.role !== 'dm') return;
+    if (this.prepScene()) {
+      this.prepScene.update((ps) =>
+        ps ? { ...ps, fog: { enabled: ps.fog?.enabled ?? true, revealed: [] } } : ps
+      );
+      return;
+    }
     this.wsService.sendVttFogHideAll();
   }
 
@@ -1634,7 +1920,7 @@ export class VttGridComponent implements OnInit, AfterViewInit {
     const ctx = canvas.getContext('2d');
     if (!ctx) return;
 
-    const state = this.vttState();
+    const state = this.displayState();
     const grid = state?.grid;
     const fog = state?.fog;
     const width = grid?.width || 30;
@@ -1795,7 +2081,7 @@ export class VttGridComponent implements OnInit, AfterViewInit {
     this.isPaintingFog = false;
     this.cachedCanvasRect = null;
 
-    const state = this.vttState();
+    const state = this.displayState();
     const gridW = state?.grid?.width || 30;
     const gridH = state?.grid?.height || 30;
 
@@ -1827,6 +2113,31 @@ export class VttGridComponent implements OnInit, AfterViewInit {
         }
       }
 
+      if (this.prepScene()) {
+        this.prepScene.update((ps) => {
+          if (!ps) return ps;
+          const currentRevealed = new Set(ps.fog?.revealed || []);
+          if (isReveal) {
+            affectedIndices.forEach((idx) => currentRevealed.add(idx));
+          } else {
+            affectedIndices.forEach((idx) => currentRevealed.delete(idx));
+          }
+          return {
+            ...ps,
+            fog: { enabled: ps.fog?.enabled ?? true, revealed: Array.from(currentRevealed) },
+          };
+        });
+        const updatedRevealed = this.displayState()?.fog?.revealed;
+        this.lastFogRevealed = updatedRevealed ? [...updatedRevealed] : undefined;
+        this.lastFogRevealedSet = updatedRevealed ? new Set(updatedRevealed) : undefined;
+        this.rectStartCol = null;
+        this.rectStartRow = null;
+        this.rectCurrentCol = null;
+        this.rectCurrentRow = null;
+        this.renderFogCanvas();
+        return;
+      }
+
       // Optimistic update on mouseup: 0 ms perceived latency
       this.wsService.vttState.update((s) => {
         if (!s) return s;
@@ -1845,7 +2156,7 @@ export class VttGridComponent implements OnInit, AfterViewInit {
         };
       });
 
-      const updatedRevealed = this.vttState()?.fog?.revealed;
+      const updatedRevealed = this.displayState()?.fog?.revealed;
       this.lastFogRevealed = updatedRevealed ? [...updatedRevealed] : undefined;
       this.lastFogRevealedSet = updatedRevealed ? new Set(updatedRevealed) : undefined;
 
@@ -1876,6 +2187,28 @@ export class VttGridComponent implements OnInit, AfterViewInit {
         }
       });
 
+      if (this.prepScene()) {
+        this.prepScene.update((ps) => {
+          if (!ps) return ps;
+          const currentRevealed = new Set(ps.fog?.revealed || []);
+          if (isReveal) {
+            affectedIndices.forEach((idx) => currentRevealed.add(idx));
+          } else {
+            affectedIndices.forEach((idx) => currentRevealed.delete(idx));
+          }
+          return {
+            ...ps,
+            fog: { enabled: ps.fog?.enabled ?? true, revealed: Array.from(currentRevealed) },
+          };
+        });
+        const updatedRevealed = this.displayState()?.fog?.revealed;
+        this.lastFogRevealed = updatedRevealed ? [...updatedRevealed] : undefined;
+        this.lastFogRevealedSet = updatedRevealed ? new Set(updatedRevealed) : undefined;
+        this.paintedFogCells.clear();
+        this.renderFogCanvas();
+        return;
+      }
+
       // Optimistic update on mouseup: 0 ms perceived latency
       this.wsService.vttState.update((s) => {
         if (!s) return s;
@@ -1894,7 +2227,7 @@ export class VttGridComponent implements OnInit, AfterViewInit {
         };
       });
 
-      const updatedRevealed = this.vttState()?.fog?.revealed;
+      const updatedRevealed = this.displayState()?.fog?.revealed;
       this.lastFogRevealed = updatedRevealed ? [...updatedRevealed] : undefined;
       this.lastFogRevealedSet = updatedRevealed ? new Set(updatedRevealed) : undefined;
 
@@ -1912,9 +2245,9 @@ export class VttGridComponent implements OnInit, AfterViewInit {
     const canvas = this.fogCanvasRef?.nativeElement;
     if (!canvas) return null;
     const rect = this.cachedCanvasRect || canvas.getBoundingClientRect();
-    const cellSize = this.vttState()?.grid?.cell_size || 50;
-    const gridW = this.vttState()?.grid?.width || 30;
-    const gridH = this.vttState()?.grid?.height || 30;
+    const cellSize = this.displayState()?.grid?.cell_size || 50;
+    const gridW = this.displayState()?.grid?.width || 30;
+    const gridH = this.displayState()?.grid?.height || 30;
     const scale = this.zoomLevel || 1;
 
     const mouseX = (event.clientX - rect.left) / scale;
@@ -1928,9 +2261,9 @@ export class VttGridComponent implements OnInit, AfterViewInit {
     const canvas = this.fogCanvasRef?.nativeElement;
     if (!canvas) return;
     const rect = this.cachedCanvasRect || canvas.getBoundingClientRect();
-    const cellSize = this.vttState()?.grid?.cell_size || 50;
-    const gridW = this.vttState()?.grid?.width || 30;
-    const gridH = this.vttState()?.grid?.height || 30;
+    const cellSize = this.displayState()?.grid?.cell_size || 50;
+    const gridW = this.displayState()?.grid?.width || 30;
+    const gridH = this.displayState()?.grid?.height || 30;
     const scale = this.zoomLevel || 1;
 
     const mouseX = (event.clientX - rect.left) / scale;
@@ -2069,7 +2402,7 @@ export class VttGridComponent implements OnInit, AfterViewInit {
       });
   }
 
-  activateScene(scene: VTTScene): void {
+  activateScene(scene: VTTScene, onActivated?: () => void): void {
     if (!this.campaignName || scene.is_active_scene || this.isMutatingScene) return;
     this.isMutatingScene = true;
     this.http
@@ -2078,6 +2411,10 @@ export class VttGridComponent implements OnInit, AfterViewInit {
       .subscribe({
         next: () => {
           this.isMutatingScene = false;
+          if (this.prepScene()?.scene_id === scene.scene_id) {
+            this.exitPrepMode();
+          }
+          onActivated?.();
           this.loadScenes();
         },
         error: (err) => {
@@ -2124,6 +2461,9 @@ export class VttGridComponent implements OnInit, AfterViewInit {
       .pipe(takeUntilDestroyed(this.destroyRef))
       .subscribe({
         next: () => {
+          if (this.prepScene()?.scene_id === scene.scene_id) {
+            this.exitPrepMode();
+          }
           this.loadScenes();
         },
         error: (err) => {
@@ -2138,11 +2478,30 @@ export class VttGridComponent implements OnInit, AfterViewInit {
     this.tacticalTool = tool;
     if (tool !== 'none') {
       this.fogBrushMode = null;
+      this.lightingTool = 'none';
       this.rulerMode = false;
       this.isMeasuringRuler = false;
     }
     this.draftAoe = null;
     this.draftStroke = [];
+    this.draftWall = null;
+    this.isDraggingAoe = false;
+    this.isDrawingAnnotation = false;
+    this.isDrawingWall = false;
+  }
+
+  setLightingTool(tool: VttLightingTool): void {
+    this.lightingTool = tool;
+    if (tool !== 'none') {
+      this.fogBrushMode = null;
+      this.tacticalTool = 'none';
+      this.rulerMode = false;
+      this.isMeasuringRuler = false;
+    }
+    this.draftWall = null;
+    this.draftAoe = null;
+    this.draftStroke = [];
+    this.isDrawingWall = false;
     this.isDraggingAoe = false;
     this.isDrawingAnnotation = false;
   }
@@ -2164,10 +2523,12 @@ export class VttGridComponent implements OnInit, AfterViewInit {
     const pt = this.stageCoordsFromPointer(event);
     if (!pt) return;
 
-    // Alt+Click anywhere on stage or active Ping tool -> emit Map Ping
+    // Alt+Click anywhere on stage or active Ping tool -> emit Map Ping (live scenes only)
     if (event.altKey || this.tacticalTool === 'ping') {
       event.preventDefault();
-      this.wsService.sendVttPing(pt.x, pt.y, this.role === 'dm' ? '#f59e0b' : '#38bdf8');
+      if (!this.prepScene()) {
+        this.wsService.sendVttPing(pt.x, pt.y, this.role === 'dm' ? '#f59e0b' : '#38bdf8');
+      }
       return;
     }
 
@@ -2191,6 +2552,24 @@ export class VttGridComponent implements OnInit, AfterViewInit {
       return;
     }
 
+    if (this.role === 'dm' && this.lightingTool !== 'none') {
+      event.preventDefault();
+      try {
+        (event.currentTarget as HTMLElement | null)?.setPointerCapture?.(event.pointerId);
+      } catch {
+        // Ignore synthetic test events
+      }
+      this.isDrawingWall = true;
+      this.draftWall = {
+        x1: pt.x,
+        y1: pt.y,
+        x2: pt.x,
+        y2: pt.y,
+        is_door: this.lightingTool === 'door',
+      };
+      return;
+    }
+
     if (this.tacticalTool === 'draw') {
       event.preventDefault();
       try {
@@ -2204,9 +2583,14 @@ export class VttGridComponent implements OnInit, AfterViewInit {
   }
 
   onStagePointerMove(event: PointerEvent): void {
-    if (!this.isDraggingAoe && !this.isDrawingAnnotation) return;
+    if (!this.isDraggingAoe && !this.isDrawingAnnotation && !this.isDrawingWall) return;
     const pt = this.stageCoordsFromPointer(event);
     if (!pt) return;
+
+    if (this.isDrawingWall && this.draftWall) {
+      this.draftWall = { ...this.draftWall, x2: pt.x, y2: pt.y };
+      return;
+    }
 
     if (this.isDraggingAoe && this.draftAoe) {
       const dx = pt.x - this.draftAoe.origin_x;
@@ -2226,6 +2610,14 @@ export class VttGridComponent implements OnInit, AfterViewInit {
     }
   }
 
+  private makeLocalId(prefix: string): string {
+    const rand =
+      typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
+        ? crypto.randomUUID().slice(0, 12)
+        : `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+    return `${prefix}-${rand}`;
+  }
+
   onStagePointerUp(_event: PointerEvent): void {
     if (this.isDraggingAoe && this.draftAoe) {
       const toSend = {
@@ -2238,7 +2630,33 @@ export class VttGridComponent implements OnInit, AfterViewInit {
       };
       this.isDraggingAoe = false;
       this.draftAoe = null;
+      if (this.prepScene()) {
+        const localAoe: VTTAoeTemplate = { id: this.makeLocalId('prep-aoe'), ...toSend };
+        this.prepScene.update((ps) =>
+          ps ? { ...ps, aoe_templates: [...(ps.aoe_templates || []), localAoe] } : ps
+        );
+        return;
+      }
       this.wsService.sendVttAoeAdd(toSend);
+      return;
+    }
+
+    if (this.isDrawingWall && this.draftWall) {
+      const w = this.draftWall;
+      this.isDrawingWall = false;
+      this.draftWall = null;
+      if (Math.hypot(w.x2 - w.x1, w.y2 - w.y1) >= 8) {
+        this.addWallSegment({
+          id: this.makeLocalId('prep-w'),
+          x1: w.x1,
+          y1: w.y1,
+          x2: w.x2,
+          y2: w.y2,
+          blocks_light: true,
+          is_door: w.is_door,
+          is_open: false,
+        });
+      }
       return;
     }
 
@@ -2247,6 +2665,25 @@ export class VttGridComponent implements OnInit, AfterViewInit {
       this.isDrawingAnnotation = false;
       this.draftStroke = [];
       if (points.length >= 2) {
+        if (this.prepScene()) {
+          this.prepScene.update((ps) =>
+            ps
+              ? {
+                  ...ps,
+                  annotations: [
+                    ...(ps.annotations || []),
+                    {
+                      id: this.makeLocalId('prep-ann'),
+                      points,
+                      color: this.drawColor,
+                      stroke_width: 3,
+                    },
+                  ],
+                }
+              : ps
+          );
+          return;
+        }
         this.wsService.sendVttAnnotationAdd({
           points,
           color: this.drawColor,
@@ -2261,10 +2698,341 @@ export class VttGridComponent implements OnInit, AfterViewInit {
     this.draftAoe = null;
     this.isDrawingAnnotation = false;
     this.draftStroke = [];
+    this.isDrawingWall = false;
+    this.draftWall = null;
+  }
+
+  // --- Scene Prep Mode, Walls/Doors, Dynamic Lighting & .dd2vtt Import (#279) ---
+
+  private vttScenesBaseUrl(): string {
+    return `${environment.apiBaseUrl}/campaigns/${encodeURIComponent(this.campaignName || '')}/vtt/scenes`;
+  }
+
+  openPrepMode(scene: VTTScene): void {
+    if (this.role !== 'dm') return;
+    this.prepScene.set(JSON.parse(JSON.stringify(scene)));
+    this.showSceneModal = false;
+    this.isMinimized = false;
+    requestAnimationFrame(() => this.renderFogCanvas());
+  }
+
+  exitPrepMode(): void {
+    this.prepScene.set(null);
+    this.lightingTool = 'none';
+    this.draftWall = null;
+    this.isDrawingWall = false;
+    this.sceneError = null;
+  }
+
+  savePrepScene(andActivate: boolean): void {
+    const ps = this.prepScene();
+    if (!ps || !this.campaignName || this.isSavingPrep) return;
+    this.isSavingPrep = true;
+    this.sceneError = null;
+    const body = {
+      name: ps.name,
+      dm_notes: ps.dm_notes,
+      grid: ps.grid,
+      tokens: ps.tokens || [],
+      fog: ps.fog || { enabled: false, revealed: [] },
+      aoe_templates: ps.aoe_templates || [],
+      annotations: ps.annotations || [],
+      walls: ps.walls || [],
+      lights: ps.lights || [],
+      dynamic_lighting_enabled: !!ps.dynamic_lighting_enabled,
+      global_darkness: !!ps.global_darkness,
+    };
+    this.http
+      .put<VTTScene>(`${this.vttScenesBaseUrl()}/${encodeURIComponent(ps.scene_id)}/prep`, body)
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe({
+        next: (saved) => {
+          this.isSavingPrep = false;
+          if (andActivate) {
+            if (saved.is_active_scene) {
+              this.exitPrepMode();
+              this.loadScenes();
+            } else {
+              this.prepScene.set(saved);
+              this.activateScene(saved, () => this.exitPrepMode());
+            }
+          } else {
+            this.prepScene.set(saved);
+            this.loadScenes();
+          }
+        },
+        error: (err) => {
+          this.isSavingPrep = false;
+          this.sceneError = err.error?.detail || 'Failed to save scene prep.';
+        },
+      });
+  }
+
+  onUvttFileSelected(event: Event): void {
+    const input = event.target as HTMLInputElement | null;
+    const file = input?.files?.[0];
+    if (!file || !this.campaignName || this.importingUvtt) return;
+    this.importingUvtt = true;
+    this.sceneError = null;
+    const formData = new FormData();
+    formData.append('file', file);
+    this.http
+      .post<VTTScene>(`${this.vttScenesBaseUrl()}/import-uvtt`, formData)
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe({
+        next: () => {
+          this.importingUvtt = false;
+          if (input) input.value = '';
+          this.loadScenes();
+        },
+        error: (err) => {
+          this.importingUvtt = false;
+          if (input) input.value = '';
+          this.sceneError = err.error?.detail || 'Failed to import Universal VTT file.';
+        },
+      });
+  }
+
+  addWallSegment(wall: VTTWall): void {
+    if (this.role !== 'dm') return;
+    if (this.prepScene()) {
+      this.prepScene.update((ps) =>
+        ps ? { ...ps, walls: [...(ps.walls || []), wall] } : ps
+      );
+      return;
+    }
+    this.wsService.vttState.update((s) =>
+      s ? { ...s, walls: [...(s.walls || []), wall] } : s
+    );
+    this.wsService.sendVttWallAdd(wall);
+  }
+
+  removeWall(wallId: string): void {
+    if (this.role !== 'dm') return;
+    if (this.prepScene()) {
+      this.prepScene.update((ps) =>
+        ps ? { ...ps, walls: (ps.walls || []).filter((w) => w.id !== wallId) } : ps
+      );
+      return;
+    }
+    this.wsService.vttState.update((s) =>
+      s ? { ...s, walls: (s.walls || []).filter((w) => w.id !== wallId) } : s
+    );
+    this.wsService.sendVttWallRemove(wallId);
+  }
+
+  toggleDoor(wallId: string): void {
+    if (this.role !== 'dm') return;
+    if (this.prepScene()) {
+      this.prepScene.update((ps) =>
+        ps
+          ? {
+              ...ps,
+              walls: (ps.walls || []).map((w) =>
+                w.id === wallId && w.is_door ? { ...w, is_open: !w.is_open } : w
+              ),
+            }
+          : ps
+      );
+      return;
+    }
+    this.wsService.vttState.update((s) =>
+      s
+        ? {
+            ...s,
+            walls: (s.walls || []).map((w) =>
+              w.id === wallId && w.is_door ? { ...w, is_open: !w.is_open } : w
+            ),
+          }
+        : s
+    );
+    this.wsService.sendVttDoorToggle(wallId);
+  }
+
+  async clearWalls(): Promise<void> {
+    if (this.role !== 'dm') return;
+    const confirmed = await this.confirmDialog.ask({
+      title: 'Clear all walls & doors?',
+      message: 'This removes every wall and door segment from the current scene.',
+      confirmLabel: 'Clear Walls',
+      tone: 'danger',
+    });
+    if (!confirmed) return;
+    if (this.prepScene()) {
+      this.prepScene.update((ps) => (ps ? { ...ps, walls: [] } : ps));
+      return;
+    }
+    this.wsService.vttState.update((s) => (s ? { ...s, walls: [] } : s));
+    this.wsService.sendVttWallsClear();
+  }
+
+  toggleDynamicLighting(): void {
+    if (this.role !== 'dm') return;
+    const next = !this.displayState()?.dynamic_lighting_enabled;
+    if (this.prepScene()) {
+      this.prepScene.update((ps) => (ps ? { ...ps, dynamic_lighting_enabled: next } : ps));
+      return;
+    }
+    this.wsService.vttState.update((s) => (s ? { ...s, dynamic_lighting_enabled: next } : s));
+    this.wsService.sendVttLightingConfig({ dynamic_lighting_enabled: next });
+  }
+
+  toggleGlobalDarkness(): void {
+    if (this.role !== 'dm') return;
+    const next = !this.displayState()?.global_darkness;
+    if (this.prepScene()) {
+      this.prepScene.update((ps) => (ps ? { ...ps, global_darkness: next } : ps));
+      return;
+    }
+    this.wsService.vttState.update((s) => (s ? { ...s, global_darkness: next } : s));
+    this.wsService.sendVttLightingConfig({ global_darkness: next });
+  }
+
+  setAllEnemiesHidden(hidden: boolean): void {
+    if (this.role !== 'dm') return;
+    if (this.prepScene()) {
+      this.prepScene.update((ps) =>
+        ps
+          ? {
+              ...ps,
+              tokens: (ps.tokens || []).map((t) => (t.is_enemy ? { ...t, is_hidden: hidden } : t)),
+            }
+          : ps
+      );
+      return;
+    }
+    this.wsService.vttState.update((s) =>
+      s
+        ? {
+            ...s,
+            tokens: (s.tokens || []).map((t) => (t.is_enemy ? { ...t, is_hidden: hidden } : t)),
+          }
+        : s
+    );
+    this.wsService.sendVttEnemiesHideAll(hidden);
+  }
+
+  selectToken(tokenId: string): void {
+    if (this.role !== 'dm') return;
+    this.selectedTokenId = tokenId || null;
+  }
+
+  getControlledLightToken(): VTTToken | null {
+    const tokens = this.displayState()?.tokens || [];
+    if (this.role === 'player' && this.characterName) {
+      const target = this.characterName.trim().toLowerCase();
+      return tokens.find((t) => !t.is_enemy && t.name.trim().toLowerCase() === target) || null;
+    }
+    if (this.role === 'dm') {
+      if (this.selectedTokenId) {
+        const selected = tokens.find((t) => t.id === this.selectedTokenId);
+        if (selected) return selected;
+      }
+      return tokens.find((t) => !t.is_enemy) || tokens[0] || null;
+    }
+    return null;
+  }
+
+  getActiveLightPresetId(): string {
+    const tok = this.getControlledLightToken();
+    if (!tok) return 'none';
+    const match = VTT_LIGHT_PRESETS.find(
+      (p) => p.bright_ft === (tok.light_bright_ft || 0) && p.dim_ft === (tok.light_dim_ft || 0)
+    );
+    return match ? match.id : 'none';
+  }
+
+  applyLightPreset(preset: VTTLightPreset): void {
+    const tok = this.getControlledLightToken();
+    if (!tok) return;
+    if (this.prepScene()) {
+      this.prepScene.update((ps) =>
+        ps
+          ? {
+              ...ps,
+              tokens: (ps.tokens || []).map((t) =>
+                t.id === tok.id
+                  ? { ...t, light_bright_ft: preset.bright_ft, light_dim_ft: preset.dim_ft }
+                  : t
+              ),
+            }
+          : ps
+      );
+      return;
+    }
+    this.wsService.vttState.update((s) =>
+      s
+        ? {
+            ...s,
+            tokens: (s.tokens || []).map((t) =>
+              t.id === tok.id
+                ? { ...t, light_bright_ft: preset.bright_ft, light_dim_ft: preset.dim_ft }
+                : t
+            ),
+          }
+        : s
+    );
+    this.wsService.sendVttTokenVision(tok.id, {
+      light_bright_ft: preset.bright_ft,
+      light_dim_ft: preset.dim_ft,
+    });
+  }
+
+  getActiveDarkvisionFt(): number {
+    const tok = this.getControlledLightToken();
+    const dv = tok?.darkvision_ft || 0;
+    if (dv >= 120) return 120;
+    if (dv >= 60) return 60;
+    return 0;
+  }
+
+  applyDarkvisionPreset(darkvisionFt: number): void {
+    if (this.role !== 'dm') return;
+    const tok = this.getControlledLightToken();
+    if (!tok) return;
+    const clamped = Math.max(0, Math.min(300, Math.round(darkvisionFt)));
+    if (this.prepScene()) {
+      this.prepScene.update((ps) =>
+        ps
+          ? {
+              ...ps,
+              tokens: (ps.tokens || []).map((t) =>
+                t.id === tok.id ? { ...t, darkvision_ft: clamped } : t
+              ),
+            }
+          : ps
+      );
+      return;
+    }
+    this.wsService.vttState.update((s) =>
+      s
+        ? {
+            ...s,
+            tokens: (s.tokens || []).map((t) =>
+              t.id === tok.id ? { ...t, darkvision_ft: clamped } : t
+            ),
+          }
+        : s
+    );
+    this.wsService.sendVttTokenVision(tok.id, { darkvision_ft: clamped });
+  }
+
+  isTokenVisibleByLighting(token: VTTToken): boolean {
+    if (this.role === 'dm') return true;
+    const state = this.displayState();
+    if (!state?.dynamic_lighting_enabled) return true;
+    return isTokenVisibleUnderLighting(
+      token,
+      state.tokens || [],
+      state.walls || [],
+      state.lights || [],
+      state.grid?.cell_size || 50,
+      !!state.global_darkness
+    );
   }
 
   isTokenAffectedByAoe(token: VTTToken): boolean {
-    const state = this.vttState();
+    const state = this.displayState();
     const cellSize = state?.grid?.cell_size || 50;
     if (this.draftAoe && tokenHitsAoe(token, this.draftAoe, cellSize)) {
       return true;
@@ -2278,23 +3046,43 @@ export class VttGridComponent implements OnInit, AfterViewInit {
   }
 
   removeAoeTemplate(id: string): void {
+    if (this.prepScene()) {
+      this.prepScene.update((ps) =>
+        ps ? { ...ps, aoe_templates: (ps.aoe_templates || []).filter((a) => a.id !== id) } : ps
+      );
+      return;
+    }
     this.wsService.sendVttAoeRemove(id);
   }
 
   clearAoeTemplates(): void {
+    if (this.prepScene()) {
+      this.prepScene.update((ps) => (ps ? { ...ps, aoe_templates: [] } : ps));
+      return;
+    }
     this.wsService.sendVttAoeClear();
   }
 
   undoAnnotation(): void {
+    if (this.prepScene()) {
+      this.prepScene.update((ps) =>
+        ps ? { ...ps, annotations: (ps.annotations || []).slice(0, -1) } : ps
+      );
+      return;
+    }
     this.wsService.sendVttAnnotationUndo();
   }
 
   clearAnnotations(): void {
+    if (this.prepScene()) {
+      this.prepScene.update((ps) => (ps ? { ...ps, annotations: [] } : ps));
+      return;
+    }
     this.wsService.sendVttAnnotationClear();
   }
 
   onVibeShift(preset: VTTVibePreset | null): void {
-    if (this.role !== 'dm') return;
+    if (this.role !== 'dm' || this.prepScene()) return;
     this.wsService.sendVibeShift(preset);
   }
 

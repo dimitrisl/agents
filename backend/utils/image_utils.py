@@ -288,9 +288,10 @@ async def stream_validated_image_upload(
             while chunk := await upload_file.read(chunk_size):
                 total_bytes += len(chunk)
                 if total_bytes > max_bytes:
+                    max_mb = max(1, max_bytes // (1024 * 1024))
                     raise HTTPException(
                         status_code=status.HTTP_413_CONTENT_TOO_LARGE,
-                        detail="Uploaded image exceeds the 10 MB limit.",
+                        detail=f"Uploaded image exceeds the {max_mb} MB limit.",
                     )
                 if first_chunk:
                     first_chunk = False

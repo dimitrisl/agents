@@ -1249,13 +1249,42 @@ class VTTTokenSchema(BaseModel):
     hp: Optional[int] = None
     max_hp: Optional[int] = None
     is_hidden: bool = False
+    vision_ft: int = Field(default=60, ge=0, le=300)
+    darkvision_ft: int = Field(default=0, ge=0, le=300)
+    light_bright_ft: int = Field(default=0, ge=0, le=300)
+    light_dim_ft: int = Field(default=0, ge=0, le=600)
 
 
 class VTTGridSchema(BaseModel):
-    width: int = 30
-    height: int = 30
+    width: int = Field(default=30, ge=5, le=200)
+    height: int = Field(default=30, ge=5, le=200)
     background_image_url: Optional[str] = None
-    cell_size: int = 50  # pixels per cell for frontend rendering
+    cell_size: int = Field(default=50, ge=20, le=200)  # pixels per cell for frontend rendering
+
+
+class VTTWallSchema(BaseModel):
+    id: str = Field(default_factory=lambda: str(uuid.uuid4()), max_length=64)
+    x1: float = Field(..., ge=-10000.0, le=100000.0, allow_inf_nan=False)
+    y1: float = Field(..., ge=-10000.0, le=100000.0, allow_inf_nan=False)
+    x2: float = Field(..., ge=-10000.0, le=100000.0, allow_inf_nan=False)
+    y2: float = Field(..., ge=-10000.0, le=100000.0, allow_inf_nan=False)
+    blocks_light: bool = True
+    is_door: bool = False
+    is_open: bool = False
+
+
+class VTTLightSourceSchema(BaseModel):
+    id: str = Field(default_factory=lambda: str(uuid.uuid4()), max_length=64)
+    x: float = Field(..., ge=-10000.0, le=100000.0, allow_inf_nan=False)
+    y: float = Field(..., ge=-10000.0, le=100000.0, allow_inf_nan=False)
+    bright_ft: float = Field(default=20.0, ge=0.0, le=300.0, allow_inf_nan=False)
+    dim_ft: float = Field(default=40.0, ge=0.0, le=600.0, allow_inf_nan=False)
+    color: str = "#fbbf24"
+
+    @field_validator("color")
+    @classmethod
+    def validate_light_color(cls, v: Optional[str]) -> str:
+        return _sanitize_vtt_color(v, "#fbbf24")
 
 
 VTTAoeShape = Literal["sphere", "cone", "cube", "line"]
@@ -1329,6 +1358,10 @@ class VTTSceneSchema(BaseModel):
     fog: VTTFogSchema = Field(default_factory=VTTFogSchema)
     aoe_templates: List[VTTAoeTemplateSchema] = Field(default_factory=list)
     annotations: List[VTTAnnotationSchema] = Field(default_factory=list)
+    walls: List[VTTWallSchema] = Field(default_factory=list)
+    lights: List[VTTLightSourceSchema] = Field(default_factory=list)
+    dynamic_lighting_enabled: bool = False
+    global_darkness: bool = False
     order: int = 0
     is_active_scene: bool = False
     created_at: Optional[datetime] = None
@@ -1449,6 +1482,10 @@ class VTTStateSchema(BaseModel):
     fog: VTTFogSchema = Field(default_factory=VTTFogSchema)
     aoe_templates: List[VTTAoeTemplateSchema] = Field(default_factory=list)
     annotations: List[VTTAnnotationSchema] = Field(default_factory=list)
+    walls: List[VTTWallSchema] = Field(default_factory=list)
+    lights: List[VTTLightSourceSchema] = Field(default_factory=list)
+    dynamic_lighting_enabled: bool = False
+    global_darkness: bool = False
     vibe_preset: Optional[VTTVibePreset] = None
 
 

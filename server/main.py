@@ -36,6 +36,7 @@ from server.routers import (
     session_router,
     settings_router,
     story_scenes_router,
+    vtt_scenes_router,
     websocket_router,
 )
 
@@ -110,6 +111,7 @@ app.include_router(story_scenes_router.router, prefix=settings.API_V1_STR)
 app.include_router(encounter_presets_router.router, prefix=settings.API_V1_STR)
 app.include_router(campaign_loot_router.router, prefix=settings.API_V1_STR)
 app.include_router(chronicle_router.router, prefix=settings.API_V1_STR)
+app.include_router(vtt_scenes_router.router, prefix=settings.API_V1_STR)
 app.include_router(websocket_router.router)
 
 # Expose effective mount prefix on included router objects for test suite introspection

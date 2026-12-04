@@ -47,6 +47,7 @@ export interface InitiativeCombatant {
   /** Only ever set for a player at 0 HP; cleared the moment they are healed. */
   deathSaves?: DeathSaves;
   stats?: MonsterStats;
+  senses?: string | string[];
   traits?: MonsterTrait[];
   actions?: MonsterAction[];
   legendary_actions?: MonsterAction[];
