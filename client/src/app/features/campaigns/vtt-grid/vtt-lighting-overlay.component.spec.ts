@@ -115,4 +115,35 @@ describe('VttLightingOverlayComponent (#279)', () => {
 
     expect(() => component.ngOnDestroy()).not.toThrow();
   });
+
+  it('fills full unobstructed LOS with solid clear cutout in Lit mode (no corner vignette)', () => {
+    component.dynamicLightingEnabled = true;
+    component.globalDarkness = false;
+    component.role = 'player';
+    component.widthPx = 800;
+    component.heightPx = 800;
+    component.tokens = [
+      {
+        id: 'h1',
+        name: 'Aelar',
+        x: 50,
+        y: 50,
+        size: 1,
+        is_enemy: false,
+        is_hidden: false,
+        vision_ft: 60,
+        darkvision_ft: 60,
+      },
+    ];
+    fixture.detectChanges();
+
+    const canvas = fixture.nativeElement.querySelector('canvas') as HTMLCanvasElement;
+    const { ctx } = mockCanvasContext(canvas);
+
+    component.renderLighting();
+
+    // Expect solid rgba(0, 0, 0, 1) fill instead of radial gradient vignette for normal-sight player in Lit mode
+    expect(ctx.fill).toHaveBeenCalled();
+    expect(ctx.createRadialGradient).not.toHaveBeenCalled();
+  });
 });
