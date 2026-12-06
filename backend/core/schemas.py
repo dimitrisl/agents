@@ -869,6 +869,8 @@ class LevelUpBuildRecommendation(BaseModel):
     build_name: str
     theme: str
     playstyle_summary: str
+    personal_rationale: Optional[str] = None
+    synergy_tags: List[str] = Field(default_factory=list)
     pros: List[str] = Field(default_factory=list)
     cons: List[str] = Field(default_factory=list)
     recommended_subclass: Optional[str] = None
@@ -882,6 +884,8 @@ class LevelUpRecommendationsRequest(BaseModel):
     character: CharacterSchema
     target_class: Optional[str] = None
     target_level: Optional[int] = None
+    player_goal: Optional[str] = Field(default=None, max_length=300)
+    force_refresh: bool = False
 
 
 class LevelUpRecommendationsResponse(BaseModel):
@@ -889,6 +893,7 @@ class LevelUpRecommendationsResponse(BaseModel):
     target_class: str
     target_level: int
     builds: List[LevelUpBuildRecommendation] = Field(default_factory=list)
+    cached: bool = False
 
 
 class BuildValidationSchema(BaseModel):

@@ -1,13 +1,12 @@
 """Deterministic level-up progression analysis, HP delta previewing, and choice generation."""
 
-import re
 from typing import Any
 
 from backend.services.forge.choices import (
     _build_level_up_class_choices,
     _build_level_up_order_choices,
 )
-from backend.services.forge.core import _STAT_KEYS
+from backend.services.forge.core import collect_eligible_feats_for_character
 from backend.services.forge.level_up_spell_skill_choices import _append_spell_and_skill_choices
 from backend.services.forge.spell_swaps import resolve_spell_list_class
 from backend.services.forge.subclasses import resolve_level_up_automatic_features
@@ -317,106 +316,16 @@ def analyze_level_up(char_data: dict, user_choices: dict = None) -> dict:
     spell_list_class = resolve_spell_list_class(char_class, subclass_to_use)
 
     if is_asi_level:
-        from backend.services.validation_service import (
-            get_character_armor_proficiencies,
-            get_character_weapon_proficiencies,
+        allowed_feats, feat_metadata, _ = collect_eligible_feats_for_character(
+            rules_repo=rules_repo,
+            char_data=char_data,
+            char_class=char_class,
+            subclass_name=subclass_to_use,
+            target_class_level=target_level,
+            target_total_level=target_total_level,
+            edition=edition,
+            owned_non_repeatable=owned_non_repeatable,
         )
-
-        char_race = char_data.get("race", "").lower()
-        char_stats = char_data.get("stats") or {}
-        target_class_prog = rules_repo.get_class_progression(char_class, edition)
-        char_armor_profs = get_character_armor_proficiencies(char_data, target_class_prog)
-        char_weapon_profs = get_character_weapon_proficiencies(char_data, target_class_prog)
-        has_spellcasting = bool(
-            spell_list_class
-            and (spell_list_class not in ("paladin", "ranger") or is_2024 or target_level >= 2)
-        ) or any(
-            k in str(f.get("name") if isinstance(f, dict) else f).lower()
-            for f in (char_data.get("features_traits") or [])
-            for k in ("spellcasting", "pact magic", "magic initiate", "ritual caster")
-        )
-
-        def _meets_stat_reqs(stat_reqs: dict) -> bool:
-            for rk, req_val in (stat_reqs or {}).items():
-                rk_up = str(rk).strip().upper()
-                try:
-                    needed = int(req_val)
-                except (TypeError, ValueError):
-                    continue
-                if "_OR_" in rk_up:
-                    options_ab = [p.strip()[:3] for p in rk_up.split("_OR_") if p.strip()]
-                    if not any(int(char_stats.get(ab, 10) or 10) >= needed for ab in options_ab):
-                        return False
-                elif rk_up[:3] in _STAT_KEYS:
-                    if int(char_stats.get(rk_up[:3], 10) or 10) < needed:
-                        return False
-            return True
-
-        def _meets_other_req(req_str: str) -> bool:
-            r_low = str(req_str or "").strip().lower()
-            if not r_low:
-                return True
-            if "strength 13+" in r_low and int(char_stats.get("STR", 10) or 10) < 13:
-                return False
-            if r_low == "spellcasting":
-                return has_spellcasting
-            if "proficiency with light armor" in r_low or "light armor proficiency" in r_low:
-                return "light armor" in char_armor_profs or "all armor" in char_armor_profs
-            if "proficiency with medium armor" in r_low or "medium armor proficiency" in r_low:
-                return "medium armor" in char_armor_profs or "all armor" in char_armor_profs
-            if "proficiency with heavy armor" in r_low or "heavy armor proficiency" in r_low:
-                return "heavy armor" in char_armor_profs or "all armor" in char_armor_profs
-            if "proficiency with shields" in r_low or "shield proficiency" in r_low:
-                return "shields" in char_armor_profs or "all armor" in char_armor_profs
-            if "proficiency with martial weapons" in r_low or "martial weapon" in r_low:
-                return "martial weapons" in char_weapon_profs
-            if r_low == "elf":
-                return (
-                    bool(re.search(r"\b(?:elf|high elf|wood elf|dark elf|drow)\b", char_race))
-                    and "half-elf" not in char_race
-                )
-            if r_low == "half-elf":
-                return "half-elf" in char_race
-            if r_low == "human":
-                return bool(re.search(r"\bhuman\b", char_race)) and "half" not in char_race
-            return bool(re.search(rf"\b{re.escape(r_low)}\b", char_race)) or (r_low in char_race)
-
-        allowed_feats = []
-        feat_metadata: dict[str, dict[str, Any]] = {}
-        for f in rules_repo.get_all_feats(edition):
-            f_name = str(f.get("name") or "").strip()
-            f_low = f_name.lower()
-            if not f_name or f_low == "ability score improvement":
-                continue
-            if not is_feat_repeatable(f, f_low) and f_low in owned_non_repeatable:
-                continue
-            prereqs = f.get("prerequisites") or {}
-            try:
-                min_req_level = int(prereqs.get("min_level") or 0)
-            except (TypeError, ValueError):
-                min_req_level = 0
-            if min_req_level > target_total_level:
-                continue
-            if not _meets_stat_reqs(prereqs.get("stat_requirements") or {}):
-                continue
-            reqs = prereqs.get("other", [])
-            if not reqs or any(_meets_other_req(r) for r in reqs):
-                allowed_feats.append(f_name)
-                stat_opts = [
-                    str(opt).strip().upper()[:3]
-                    for opt in (f.get("stat_choice_options") or [])
-                    if str(opt).strip()
-                ]
-                stat_bonus = {
-                    str(k).upper()[:3]: int(v) for k, v in (f.get("stat_bonus") or {}).items() if v
-                }
-                feat_metadata[f_name] = {
-                    "has_stat_choice": bool(f.get("has_stat_choice")),
-                    "stat_choice_options": stat_opts,
-                    "stat_bonus": stat_bonus,
-                    "hp_bonus_per_level": int(f.get("hp_bonus_per_level") or 0),
-                    "flat_hp_bonus": int(f.get("flat_hp_bonus") or 0),
-                }
 
         choices.append(
             {
