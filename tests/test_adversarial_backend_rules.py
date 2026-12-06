@@ -581,22 +581,25 @@ class TestAdversarialCombatStateSync:
         assert concentration_dc(100) == 50
 
     def test_client_player_component_concentration_rules_fidelity(self):
-        """Verifies player.component.ts strictly implements:
+        """Verifies player combat/sync services strictly implement:
 
         1. DC = Math.max(10, Math.floor(damage / 2))
         2. HP == 0 drops concentration immediately.
         """
-        player_ts_path = (
+        player_services_dir = (
             Path(__file__).resolve().parent.parent
             / "client"
             / "src"
             / "app"
             / "features"
             / "player"
-            / "player.component.ts"
+            / "services"
         )
-        assert player_ts_path.exists()
-        code = player_ts_path.read_text()
+        combat_ts = player_services_dir / "player-combat-roll.service.ts"
+        sync_ts = player_services_dir / "player-campaign-sync.service.ts"
+        assert combat_ts.exists()
+        assert sync_ts.exists()
+        code = combat_ts.read_text() + "\n" + sync_ts.read_text()
 
         # Rule 1: DC formula Math.max(10, Math.floor(damage / 2))
         assert "Math.max(10, Math.floor(" in code
