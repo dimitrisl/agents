@@ -152,7 +152,7 @@ def rate_limit_exceeded_handler(request: Request, exc: RateLimitExceeded) -> Res
 
 def custom_find_route_handler(routes: Iterable[BaseRoute], scope: dict) -> Optional[Callable]:
     """
-    Route handler lookup that supports both Starlette routes and arbitrarily nested
+    Route handler lookup that supports Starlette routes, Mounts, and arbitrarily nested
     FastAPI _IncludedRouter wrappers.
     """
     for route in routes:
@@ -160,27 +160,38 @@ def custom_find_route_handler(routes: Iterable[BaseRoute], scope: dict) -> Optio
             try:
                 res = route._match(scope)
                 if res and res[0] == Match.FULL:
+                    child_scope = res[1] or {}
                     matched = res[2]
+                    seen = {id(route)}
                     while (
                         matched is not None
+                        and id(matched) not in seen
                         and not hasattr(matched, "endpoint")
                         and hasattr(matched, "_match")
                     ):
+                        seen.add(id(matched))
                         sub_res = matched._match(scope)
                         if not sub_res or sub_res[0] != Match.FULL:
                             matched = None
                             break
+                        child_scope = sub_res[1] or {}
                         matched = sub_res[2]
                     if matched is not None and hasattr(matched, "endpoint"):
                         return matched.endpoint
-            except Exception:
-                pass
-        match, _ = route.matches(scope)
+                    if matched is not None and hasattr(matched, "routes"):
+                        nested_scope = {**scope, **child_scope} if child_scope else scope
+                        handler = custom_find_route_handler(matched.routes, nested_scope)
+                        if handler:
+                            return handler
+            except Exception as exc:
+                logger.warning("Rate-limiter nested route lookup failed: %s", exc)
+        match, child_scope = route.matches(scope)
         if match == Match.FULL:
             if hasattr(route, "endpoint"):
                 return route.endpoint
             if hasattr(route, "routes"):
-                handler = custom_find_route_handler(route.routes, scope)
+                nested_scope = {**scope, **(child_scope or {})} if child_scope else scope
+                handler = custom_find_route_handler(route.routes, nested_scope)
                 if handler:
                     return handler
     return None
