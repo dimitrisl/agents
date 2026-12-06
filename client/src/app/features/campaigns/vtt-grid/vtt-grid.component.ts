@@ -178,7 +178,6 @@ export class VttGridComponent implements AfterViewInit, OnChanges {
   private set cachedCanvasRect(v: DOMRect | null) { this.fog.cachedCanvasRect = v; }
 
   constructor() {
-    this.mapAssets.initLifecycle();
     this.tactical.initPingListener(() => this.cdr.markForCheck());
 
     effect(() => {
@@ -218,8 +217,21 @@ export class VttGridComponent implements AfterViewInit, OnChanges {
       (changes['campaignName'] && !changes['campaignName'].firstChange) ||
       (changes['role'] && !changes['role'].firstChange)
     ) {
-      this.exitPrepMode();
+      this.resetForContextChange();
     }
+  }
+
+  private resetForContextChange(): void {
+    this.scenePrep.resetContext();
+    this.fog.resetContext();
+    this.mapAssets.resetContext();
+    this.tactical.resetContext();
+    this.rulerMode = false;
+    this.rulerResult = null;
+    this.isMeasuringRuler = false;
+    this.rulerStartCell = null;
+    this.cachedStageRect = null;
+    this.cdr.markForCheck();
   }
 
   getCanvasWidth(): number {

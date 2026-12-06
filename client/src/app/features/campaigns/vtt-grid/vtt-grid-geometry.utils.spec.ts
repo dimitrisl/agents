@@ -101,9 +101,17 @@ describe('vtt-grid-geometry.utils', () => {
 
     const gob1 = buildCombatantToken(goblin, [firstHero!], undefined, true)!;
     const gob2 = buildCombatantToken(goblin, [firstHero!, gob1], undefined, true)!;
+    const gob3 = buildCombatantToken(goblin, [firstHero!, gob1, gob2], undefined, true)!;
     expect(gob1.is_hidden).toBe(true);
     expect(gob1.size).toBe(2);
     expect(gob2.id).toBe('g1_2');
     expect(gob2.name).toBe('Goblin #2');
+    expect(gob3.id).toBe('g1_3');
+    expect(gob3.name).toBe('Goblin #3');
+
+    // Removing intermediate duplicate `g1_2` must not collide with existing `g1_3` / `Goblin #3`
+    const gobAfterDelete = buildCombatantToken(goblin, [firstHero!, gob1, gob3], undefined, true)!;
+    expect(gobAfterDelete.id).toBe('g1_4');
+    expect(gobAfterDelete.name).toBe('Goblin #4');
   });
 });

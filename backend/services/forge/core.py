@@ -14,22 +14,30 @@ _DEFAULT_GENERATE_AI_RESPONSE = generate_ai_response
 
 
 def resolve_generate_ai_json(local_fn):
-    """Honor `patch("backend.services.forge_service.generate_ai_json")` and direct submodule patches."""
+    """Resolve `generate_ai_json`, prioritizing direct submodule patches, then facade, then `core`."""
+    if local_fn is not _DEFAULT_GENERATE_AI_JSON:
+        return local_fn
     facade = sys.modules.get("backend.services.forge_service")
     if facade is not None:
         facade_obj = getattr(facade, "generate_ai_json", _DEFAULT_GENERATE_AI_JSON)
         if facade_obj is not _DEFAULT_GENERATE_AI_JSON:
             return facade_obj
+    if generate_ai_json is not _DEFAULT_GENERATE_AI_JSON:
+        return generate_ai_json
     return local_fn
 
 
 def resolve_generate_ai_response(local_fn):
-    """Honor `patch("backend.services.forge_service.generate_ai_response")` and direct submodule patches."""
+    """Resolve `generate_ai_response`, prioritizing direct submodule patches, then facade, then `core`."""
+    if local_fn is not _DEFAULT_GENERATE_AI_RESPONSE:
+        return local_fn
     facade = sys.modules.get("backend.services.forge_service")
     if facade is not None:
         facade_obj = getattr(facade, "generate_ai_response", _DEFAULT_GENERATE_AI_RESPONSE)
         if facade_obj is not _DEFAULT_GENERATE_AI_RESPONSE:
             return facade_obj
+    if generate_ai_response is not _DEFAULT_GENERATE_AI_RESPONSE:
+        return generate_ai_response
     return local_fn
 
 

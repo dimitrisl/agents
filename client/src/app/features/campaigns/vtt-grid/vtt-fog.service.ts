@@ -34,6 +34,17 @@ export class VttFogService {
   lastGridHeight?: number;
   lastGridCellSize?: number;
 
+  resetContext(): void {
+    this.fogBrushMode = null;
+    this.isPaintingFog = false;
+    this.paintedFogCells.clear();
+    this.rectStartCol = null;
+    this.rectStartRow = null;
+    this.rectCurrentCol = null;
+    this.rectCurrentRow = null;
+    this.cachedCanvasRect = null;
+  }
+
   hasFogRevealedChanged(current?: number[]): boolean {
     if (!current && !this.lastFogRevealed) return false;
     if (!current || !this.lastFogRevealed) return true;

@@ -18,7 +18,7 @@ LLMs know FastAPI and Python generically. This file covers the **repo-specific t
 | `backend/repositories/` | Static `data/rules/` JSON lookup (`RulesRepository`) | Business mutations |
 | `backend/core/schemas.py` | Pydantic v2 models (`CharacterSchema`, etc.) | DB queries |
 
-**Watch the mega-files:** `campaign_router.py` (~86 KB), `stats_service.py` (~87 KB), `forge_service.py` (~72 KB), `character_router.py` (~40 KB), `schemas.py` (1,200+ lines). **Search inside them before implementing** — e.g. `POST /characters` must route derived stats through `stats_service` rather than inventing inline fallbacks.
+**Watch modularized packages & large schemas:** `campaign_router.py` (`server/routers/campaign/`), `stats_service.py` (`backend/services/stats/`), and `forge_service.py` (`backend/services/forge/`) are thin facades over domain packages (`#280`), while `character_router.py` (~40 KB) and `schemas.py` (1,200+ lines) remain large. **Search inside them before implementing** — e.g. `POST /characters` must route derived stats through `stats_service` rather than inventing inline fallbacks.
 
 ---
 

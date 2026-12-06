@@ -68,6 +68,13 @@ export class VttTacticalService {
     this.clearDrafts();
   }
 
+  resetContext(): void {
+    this.clearActiveToolsAndDrafts();
+    for (const t of this.pingTimers) clearTimeout(t);
+    this.pingTimers.clear();
+    this.activePings = [];
+  }
+
   clearDrafts(): void {
     this.draftAoe = null;
     this.draftStroke = [];

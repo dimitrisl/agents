@@ -500,6 +500,58 @@ def test_custom_find_route_handler_resolves_mounts_and_guards_cycles():
 
     assert custom_find_route_handler([_CycleRoute()], {"type": "http", "path": "/loop"}) is None
 
+    # 4. Cyclic Mount whose `.routes` points back to itself must terminate without RecursionError
+    class _CyclicMount:
+        def __init__(self):
+            self.routes = [self]
+            self.match_calls = 0
+
+        def _match(self, scope):
+            self.match_calls += 1
+            return Match.FULL, {"root_path": "/cyc"}, self
+
+        def matches(self, scope):
+            self.match_calls += 1
+            return Match.FULL, {"root_path": "/cyc"}
+
+    cyc_mount = _CyclicMount()
+    assert custom_find_route_handler([cyc_mount], {"type": "http", "path": "/cyc/x"}) is None
+    # Checked once via `_match`, skipped on `matches` fallback (no double traversal)
+    assert cyc_mount.match_calls == 1
+
+    # 5. Nested `_match` wrapper chain merges `child_scope` cleanly across hops
+    class _ScopeHop:
+        def __init__(self, target, extra_scope):
+            self._target = target
+            self._extra = extra_scope
+
+        def _match(self, scope):
+            return Match.FULL, self._extra, self._target
+
+        def matches(self, scope):
+            return Match.NONE, {}
+
+    hop_mount = Mount("/sub", app=sub_app)
+    chained = _ScopeHop(_ScopeHop(hop_mount, {"path": "/api/sub/ping"}), {"root_path": "/api"})
+    assert (
+        custom_find_route_handler([chained], {"type": "http", "method": "GET", "path": "/ignored"})
+        is mounted_ping
+    )
+
+
+def test_roll_dice_direct_roll_helpers_patch_overrides_outer_facade_patch():
+    """Specific patch on `roll_helpers.roll_dice` takes precedence over outer facade patch."""
+    facade_mock = MagicMock(return_value={"total": 1, "raw_result": 1, "rolls": [1]})
+    direct_mock = MagicMock(return_value={"total": 20, "raw_result": 20, "rolls": [20]})
+    with (
+        patch("server.routers.campaign_router.roll_dice", facade_mock),
+        patch("server.routers.campaign.roll_helpers.roll_dice", direct_mock),
+    ):
+        res = roll_helpers._roll_in_secret(None, "skill", "Stealth")
+    assert res["raw"] == 20
+    direct_mock.assert_called_once()
+    facade_mock.assert_not_called()
+
 
 def test_load_campaign_homebrew_logs_warning_on_failure(caplog):
     """DB errors in `_load_campaign_homebrew` must log a warning and return `[]`."""

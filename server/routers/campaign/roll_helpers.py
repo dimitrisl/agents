@@ -22,8 +22,10 @@ _DEFAULT_ROLL_DICE = roll_dice
 
 
 def _get_roll_dice():
-    """Resolve `roll_dice` via facade or `rolls` when patched, honoring direct patches too."""
-    for mod_name in ("server.routers.campaign_router", "server.routers.campaign.rolls"):
+    """Resolve `roll_dice`, prioritizing direct `roll_helpers` patches over `rolls` and facade patches."""
+    if roll_dice is not _DEFAULT_ROLL_DICE:
+        return roll_dice
+    for mod_name in ("server.routers.campaign.rolls", "server.routers.campaign_router"):
         mod = sys.modules.get(mod_name)
         if mod is not None:
             patched = getattr(mod, "roll_dice", _DEFAULT_ROLL_DICE)

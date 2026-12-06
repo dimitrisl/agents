@@ -33,11 +33,17 @@ export class VttMapAssetsService {
   uploadingMap = false;
   mapUploadError: string | null = null;
 
-  initLifecycle(): void {
+  constructor() {
     this.destroyRef.onDestroy(() => {
       this.mapLoadSub?.unsubscribe();
       this.revokeMapBlob();
     });
+  }
+
+  resetContext(): void {
+    this.showMapModal = false;
+    this.uploadingMap = false;
+    this.mapUploadError = null;
   }
 
   revokeMapBlob(): void {

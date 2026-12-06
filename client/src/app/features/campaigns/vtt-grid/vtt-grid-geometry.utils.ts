@@ -9,7 +9,8 @@ export function buildCombatantToken(
   grid: { width?: number; height?: number; cell_size?: number } | undefined,
   spawnEnemiesHidden: boolean
 ): VTTToken | null {
-  const alreadyExists = existingTokens.some((t) => t.id === combatant.id);
+  const existingIds = new Set(existingTokens.map((t) => t.id));
+  const alreadyExists = existingIds.has(combatant.id);
   if (alreadyExists && combatant.is_player) {
     return null;
   }
@@ -17,14 +18,26 @@ export function buildCombatantToken(
   let tokenName = combatant.name;
   const escapedName = combatant.name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
   const suffixRe = new RegExp(`^${escapedName}\\s*#\\d+$`, 'i');
+  const existingNames = new Set(existingTokens.map((t) => t.name.toLowerCase()));
   const sameNameTokens = existingTokens.filter(
     (t) => t.name.toLowerCase() === combatant.name.toLowerCase() || suffixRe.test(t.name)
   );
   if (sameNameTokens.length > 0 && !/(\s+\d+|\s*#\d+)$/.test(combatant.name)) {
-    tokenName = `${combatant.name} #${sameNameTokens.length + 1}`;
+    let nameSuffix = sameNameTokens.length + 1;
+    while (existingNames.has(`${combatant.name.toLowerCase()} #${nameSuffix}`)) {
+      nameSuffix++;
+    }
+    tokenName = `${combatant.name} #${nameSuffix}`;
   }
 
-  const tokenId = alreadyExists ? `${combatant.id}_${sameNameTokens.length + 1}` : combatant.id;
+  let tokenId = combatant.id;
+  if (alreadyExists) {
+    let idSuffix = Math.max(2, sameNameTokens.length + 1);
+    while (existingIds.has(`${combatant.id}_${idSuffix}`)) {
+      idSuffix++;
+    }
+    tokenId = `${combatant.id}_${idSuffix}`;
+  }
   const cellSize = grid?.cell_size || 50;
   const gridCols = grid?.width || 30;
   const gridRows = grid?.height || 30;
