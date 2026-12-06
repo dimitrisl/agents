@@ -65,12 +65,14 @@ export class DmLootToolkitService {
   private pendingContainersReady: Array<{ camp: string; cb: () => void }> = [];
   private loadedPresetsCampaign: string | null = null;
   private presetBestiaryReqSeq = 0;
+  private opEpoch = 0;
 
   bindHost(host: DmLootToolkitHost): void {
     this.host = host;
   }
 
   reset(campaignName: string | null): void {
+    this.opEpoch += 1;
     this.homebrewItems = [];
     this.showLootModal = false;
     this.showEncounterPresetsModal = false;
@@ -86,6 +88,12 @@ export class DmLootToolkitService {
     this.loadedPresetsCampaign = null;
     this.presetBestiaryReqSeq += 1;
     this.campaignLootService.reset(campaignName);
+  }
+
+  private clearBusyKeyIfCurrent(epoch: number, camp: string, key: string): void {
+    if (this.opEpoch === epoch && this.host.getCampaignName() === camp && this.lootVaultBusyKey === key) {
+      this.lootVaultBusyKey = null;
+    }
   }
 
   openLootModal(): void {
@@ -389,13 +397,12 @@ export class DmLootToolkitService {
     if (!camp) return;
     const key = 'treasury-add';
     if (this.lootVaultBusyKey === key) return;
+    const epoch = this.opEpoch;
     this.lootVaultBusyKey = key;
     this.campaignLootService
       .depositTreasury(camp, payload)
       .pipe(
-        finalize(() => {
-          if (this.lootVaultBusyKey === key) this.lootVaultBusyKey = null;
-        }),
+        finalize(() => this.clearBusyKeyIfCurrent(epoch, camp, key)),
         takeUntilDestroyed(this.destroyRef)
       )
       .subscribe({
@@ -419,13 +426,12 @@ export class DmLootToolkitService {
     if (!camp) return;
     const key = `assign:${event.itemId}`;
     if (this.lootVaultBusyKey === key) return;
+    const epoch = this.opEpoch;
     this.lootVaultBusyKey = key;
     this.campaignLootService
       .claimTreasuryItem(camp, event.itemId, event.charId)
       .pipe(
-        finalize(() => {
-          if (this.lootVaultBusyKey === key) this.lootVaultBusyKey = null;
-        }),
+        finalize(() => this.clearBusyKeyIfCurrent(epoch, camp, key)),
         takeUntilDestroyed(this.destroyRef)
       )
       .subscribe({
@@ -456,13 +462,12 @@ export class DmLootToolkitService {
     if (!ok || this.host.getCampaignName() !== camp) return;
     const key = `delete-item:${item.item_id}`;
     if (this.lootVaultBusyKey === key) return;
+    const epoch = this.opEpoch;
     this.lootVaultBusyKey = key;
     this.campaignLootService
       .deleteTreasuryItem(camp, item.item_id)
       .pipe(
-        finalize(() => {
-          if (this.lootVaultBusyKey === key) this.lootVaultBusyKey = null;
-        }),
+        finalize(() => this.clearBusyKeyIfCurrent(epoch, camp, key)),
         takeUntilDestroyed(this.destroyRef)
       )
       .subscribe({
@@ -485,13 +490,12 @@ export class DmLootToolkitService {
     if (!camp) return;
     const key = 'container-save';
     if (this.lootVaultBusyKey === key) return;
+    const epoch = this.opEpoch;
     this.lootVaultBusyKey = key;
     this.campaignLootService
       .createContainer(camp, payload)
       .pipe(
-        finalize(() => {
-          if (this.lootVaultBusyKey === key) this.lootVaultBusyKey = null;
-        }),
+        finalize(() => this.clearBusyKeyIfCurrent(epoch, camp, key)),
         takeUntilDestroyed(this.destroyRef)
       )
       .subscribe({
@@ -529,13 +533,12 @@ export class DmLootToolkitService {
       key = `update:${event.containerId}`;
     }
     if (this.lootVaultBusyKey === key) return;
+    const epoch = this.opEpoch;
     this.lootVaultBusyKey = key;
     this.campaignLootService
       .updateContainer(camp, event.containerId, event.payload)
       .pipe(
-        finalize(() => {
-          if (this.lootVaultBusyKey === key) this.lootVaultBusyKey = null;
-        }),
+        finalize(() => this.clearBusyKeyIfCurrent(epoch, camp, key)),
         takeUntilDestroyed(this.destroyRef)
       )
       .subscribe({
@@ -584,13 +587,12 @@ export class DmLootToolkitService {
     if (!ok || this.host.getCampaignName() !== camp) return;
     const key = `delete-container:${container.container_id}`;
     if (this.lootVaultBusyKey === key) return;
+    const epoch = this.opEpoch;
     this.lootVaultBusyKey = key;
     this.campaignLootService
       .deleteContainer(camp, container.container_id)
       .pipe(
-        finalize(() => {
-          if (this.lootVaultBusyKey === key) this.lootVaultBusyKey = null;
-        }),
+        finalize(() => this.clearBusyKeyIfCurrent(epoch, camp, key)),
         takeUntilDestroyed(this.destroyRef)
       )
       .subscribe({

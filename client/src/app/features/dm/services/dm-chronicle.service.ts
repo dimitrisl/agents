@@ -29,12 +29,14 @@ export class DmChronicleService {
   chronicleBusyKeys: ReadonlySet<string> = new Set();
   chronicleSaveSuccessSeq = 0;
   private loadedChronicleCampaign: string | null = null;
+  private opEpoch = 0;
 
   bindHost(host: DmChronicleHost): void {
     this.host = host;
   }
 
   reset(campaignName: string | null): void {
+    this.opEpoch += 1;
     this.chronicleBusyKeys = new Set();
     this.loadedChronicleCampaign = null;
     this.chronicleService.reset(campaignName);
@@ -51,6 +53,13 @@ export class DmChronicleService {
     if (busy) next.add(key);
     else next.delete(key);
     this.chronicleBusyKeys = next;
+  }
+
+  private clearChronicleBusyIfCurrent(epoch: number, camp: string, ...keys: string[]): void {
+    if (this.opEpoch !== epoch || this.host.getCampaignName() !== camp) return;
+    for (const key of keys) {
+      this.setChronicleBusy(key, false);
+    }
   }
 
   ensureChronicleLoaded(force = false): void {
@@ -84,11 +93,12 @@ export class DmChronicleService {
   onDmCreateQuest(payload: QuestCreateRequest): void {
     const camp = this.host.getCampaignName();
     if (!camp || this.chronicleBusyKeys.has('save-quest')) return;
+    const epoch = this.opEpoch;
     this.setChronicleBusy('save-quest', true);
     this.chronicleService
       .createQuest(camp, payload)
       .pipe(
-        finalize(() => this.setChronicleBusy('save-quest', false)),
+        finalize(() => this.clearChronicleBusyIfCurrent(epoch, camp, 'save-quest')),
         takeUntilDestroyed(this.destroyRef)
       )
       .subscribe({
@@ -109,15 +119,13 @@ export class DmChronicleService {
     if (!camp) return;
     const key = `quest:${event.questId}`;
     if (this.chronicleBusyKeys.has(key)) return;
+    const epoch = this.opEpoch;
     this.setChronicleBusy(key, true);
     this.setChronicleBusy('save-quest', true);
     this.chronicleService
       .updateQuest(camp, event.questId, event.payload)
       .pipe(
-        finalize(() => {
-          this.setChronicleBusy(key, false);
-          this.setChronicleBusy('save-quest', false);
-        }),
+        finalize(() => this.clearChronicleBusyIfCurrent(epoch, camp, key, 'save-quest')),
         takeUntilDestroyed(this.destroyRef)
       )
       .subscribe({
@@ -143,12 +151,13 @@ export class DmChronicleService {
       tone: 'danger',
     });
     if (!ok || this.host.getCampaignName() !== camp) return;
+    const epoch = this.opEpoch;
     const key = `del-quest:${questId}`;
     this.setChronicleBusy(key, true);
     this.chronicleService
       .deleteQuest(camp, questId)
       .pipe(
-        finalize(() => this.setChronicleBusy(key, false)),
+        finalize(() => this.clearChronicleBusyIfCurrent(epoch, camp, key)),
         takeUntilDestroyed(this.destroyRef)
       )
       .subscribe({
@@ -166,11 +175,12 @@ export class DmChronicleService {
   onDmCreateSession(payload: SessionCreateRequest): void {
     const camp = this.host.getCampaignName();
     if (!camp || this.chronicleBusyKeys.has('save-session')) return;
+    const epoch = this.opEpoch;
     this.setChronicleBusy('save-session', true);
     this.chronicleService
       .createSession(camp, payload)
       .pipe(
-        finalize(() => this.setChronicleBusy('save-session', false)),
+        finalize(() => this.clearChronicleBusyIfCurrent(epoch, camp, 'save-session')),
         takeUntilDestroyed(this.destroyRef)
       )
       .subscribe({
@@ -191,15 +201,13 @@ export class DmChronicleService {
     if (!camp) return;
     const key = `session:${event.sessionId}`;
     if (this.chronicleBusyKeys.has(key)) return;
+    const epoch = this.opEpoch;
     this.setChronicleBusy(key, true);
     this.setChronicleBusy('save-session', true);
     this.chronicleService
       .updateSession(camp, event.sessionId, event.payload)
       .pipe(
-        finalize(() => {
-          this.setChronicleBusy(key, false);
-          this.setChronicleBusy('save-session', false);
-        }),
+        finalize(() => this.clearChronicleBusyIfCurrent(epoch, camp, key, 'save-session')),
         takeUntilDestroyed(this.destroyRef)
       )
       .subscribe({
@@ -225,12 +233,13 @@ export class DmChronicleService {
       tone: 'danger',
     });
     if (!ok || this.host.getCampaignName() !== camp) return;
+    const epoch = this.opEpoch;
     const key = `del-session:${sessionId}`;
     this.setChronicleBusy(key, true);
     this.chronicleService
       .deleteSession(camp, sessionId)
       .pipe(
-        finalize(() => this.setChronicleBusy(key, false)),
+        finalize(() => this.clearChronicleBusyIfCurrent(epoch, camp, key)),
         takeUntilDestroyed(this.destroyRef)
       )
       .subscribe({
@@ -248,12 +257,13 @@ export class DmChronicleService {
   onDmToggleEntityReveal(event: { entityId: string; isRevealed: boolean }): void {
     const camp = this.host.getCampaignName();
     if (!camp) return;
+    const epoch = this.opEpoch;
     const key = `entity:${event.entityId}`;
     this.setChronicleBusy(key, true);
     this.chronicleService
       .toggleEntityReveal(camp, event.entityId, event.isRevealed)
       .pipe(
-        finalize(() => this.setChronicleBusy(key, false)),
+        finalize(() => this.clearChronicleBusyIfCurrent(epoch, camp, key)),
         takeUntilDestroyed(this.destroyRef)
       )
       .subscribe({
@@ -274,11 +284,12 @@ export class DmChronicleService {
   onDmCreateChronicleNote(payload: ChronicleNoteCreateRequest): void {
     const camp = this.host.getCampaignName();
     if (!camp || this.chronicleBusyKeys.has('save-note')) return;
+    const epoch = this.opEpoch;
     this.setChronicleBusy('save-note', true);
     this.chronicleService
       .createNote(camp, payload)
       .pipe(
-        finalize(() => this.setChronicleBusy('save-note', false)),
+        finalize(() => this.clearChronicleBusyIfCurrent(epoch, camp, 'save-note')),
         takeUntilDestroyed(this.destroyRef)
       )
       .subscribe({
@@ -299,15 +310,13 @@ export class DmChronicleService {
     if (!camp) return;
     const key = `pin-note:${event.noteId}`;
     if (this.chronicleBusyKeys.has(key)) return;
+    const epoch = this.opEpoch;
     this.setChronicleBusy(key, true);
     this.setChronicleBusy('save-note', true);
     this.chronicleService
       .updateNote(camp, event.noteId, event.payload)
       .pipe(
-        finalize(() => {
-          this.setChronicleBusy(key, false);
-          this.setChronicleBusy('save-note', false);
-        }),
+        finalize(() => this.clearChronicleBusyIfCurrent(epoch, camp, key, 'save-note')),
         takeUntilDestroyed(this.destroyRef)
       )
       .subscribe({
@@ -333,12 +342,13 @@ export class DmChronicleService {
       tone: 'danger',
     });
     if (!ok || this.host.getCampaignName() !== camp) return;
+    const epoch = this.opEpoch;
     const key = `del-note:${noteId}`;
     this.setChronicleBusy(key, true);
     this.chronicleService
       .deleteNote(camp, noteId)
       .pipe(
-        finalize(() => this.setChronicleBusy(key, false)),
+        finalize(() => this.clearChronicleBusyIfCurrent(epoch, camp, key)),
         takeUntilDestroyed(this.destroyRef)
       )
       .subscribe({

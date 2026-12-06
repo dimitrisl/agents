@@ -6,6 +6,7 @@ import {
   formatLootSummary,
   isRollRequestForCharacter,
   isWhisperForCharacter,
+  mergePartyUpdateFields,
   resolveEffectiveRoll,
   resolveRollTarget,
   senderInitials,
@@ -81,6 +82,41 @@ describe('player-sheet.utils', () => {
 
       const eff = resolveEffectiveRoll(char, 'save', 'normal', 'DEX');
       expect(eff.noteSuffix).toContain('[AUTO-FAIL CONDITION]');
+    });
+
+    it('applies 2024 Revision exhaustion penalties (-2/level) on saves/checks and merges party fields', () => {
+      const char2024 = makeChar({
+        dnd_edition: '2024 Revision (5.5e)',
+        exhaustion_level: 3,
+        conditions: ['Invisible'],
+      });
+      const saveTarget = resolveRollTarget(char2024, ALL_SKILLS, 'saving_throw', 'DEX');
+      expect(saveTarget?.modifier).toBe(2 - 6); // +2 DEX - 6 exhaustion
+      const deathTarget = resolveRollTarget(char2024, ALL_SKILLS, 'death_save', 'Death Save');
+      expect(deathTarget?.modifier).toBe(-6);
+
+      const initEff = resolveEffectiveRoll(char2024, 'initiative', 'normal');
+      expect(initEff.resolved.mode).toBe('advantage');
+
+      const merged = makeChar({ dnd_edition: '2024 Revision (5.5e)', exhaustion_level: 1 });
+      mergePartyUpdateFields(
+        merged,
+        {
+          exhaustion_level: 4,
+          exhaustion_bypass: true,
+          magic_items_suppressed: true,
+          dm_short_rest_unlocked: true,
+          hp_current: 20,
+          ac: 19,
+        },
+        true
+      );
+      expect(merged.exhaustion_level).toBe(4);
+      expect(merged.exhaustion_bypass).toBe(true);
+      expect(merged.magic_items_suppressed).toBe(true);
+      expect(merged.dm_short_rest_unlocked).toBe(true);
+      expect(merged.hp_current).toBe(20);
+      expect(merged.armor_class).toBe(19);
     });
   });
 

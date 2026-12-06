@@ -29,6 +29,7 @@ import {
   PartyStateChanges,
   PartyStatePayload,
   findPartyTarget,
+  formatApiError,
   formatRollSummary,
   isSameMember,
   mapServerPartyMember,
@@ -63,7 +64,6 @@ export class DmPartyCommsService {
   private host!: DmPartyCommsHost;
 
   partyStatus: LoadStatus = 'ready';
-  campaignParties: { [campaignName: string]: PartyMember[] } = {};
   partyMembers: PartyMember[] = [];
   onlineCharacters = new Set<string>();
 
@@ -116,6 +116,7 @@ export class DmPartyCommsService {
     this.inboxRollLogs = [];
     this.unreadInboxMessages = 0;
     this.showDmInbox = false;
+    this.isSendingInboxReply = false;
     this.showModifiersModal = false;
     this.selectedModifierMember = null;
     this.showWhisperModal = false;
@@ -126,6 +127,7 @@ export class DmPartyCommsService {
     this.showDmInbox = false;
     this.inboxReplyMessage = '';
     this.inboxReplyRecipient = 'All';
+    this.isSendingInboxReply = false;
   }
 
   get partyAverageLevel(): number {
@@ -205,7 +207,6 @@ export class DmPartyCommsService {
           );
           const customMembers = readCustomPartyMembers(requestedCampaign);
           this.partyMembers = [...serverMembers, ...customMembers];
-          this.campaignParties[requestedCampaign] = [...this.partyMembers];
           this.partyStatus = 'ready';
           this.rollTargetMember = this.partyMembers[0]?.char_id || this.partyMembers[0]?.name || '';
           this.host.onPartyLoaded();
@@ -248,7 +249,6 @@ export class DmPartyCommsService {
     };
 
     this.partyMembers = [...this.partyMembers, paperHero];
-    this.campaignParties[camp] = [...this.partyMembers];
     saveCustomPartyMembers(camp, this.partyMembers);
     this.host.onCustomMemberAdded();
     this.rollToast.showMessage('📝 PAPER HERO ADDED', `${name} added to the table roster.`);
@@ -292,7 +292,6 @@ export class DmPartyCommsService {
 
     if (!member.char_id) {
       this.partyMembers = this.partyMembers.filter((m) => !isSameMember(m, member));
-      this.campaignParties[camp] = [...this.partyMembers];
       saveCustomPartyMembers(camp, this.partyMembers);
       this.rollToast.showMessage('👋 MEMBER REMOVED', `${member.name} has been removed from the roster.`);
       return;
@@ -402,7 +401,7 @@ export class DmPartyCommsService {
         },
         error: (err) => {
           if (!this.host.handleAuthFailure(err)) {
-            this.rollToast.showMessage('❌ ERROR', err?.error?.detail || 'Failed to update party state.');
+            this.rollToast.showMessage('❌ ERROR', formatApiError(err, 'Failed to update party state.'));
           }
         },
       });
@@ -614,6 +613,7 @@ export class DmPartyCommsService {
       .pipe(takeUntilDestroyed(this.destroyRef))
       .subscribe({
       next: (res) => {
+        if (camp !== this.host.getCampaignName()) return;
         this.isSendingInboxReply = false;
         this.inboxReplyMessage = '';
         if (res?.whisper) {
@@ -621,6 +621,7 @@ export class DmPartyCommsService {
         }
       },
       error: () => {
+        if (camp !== this.host.getCampaignName()) return;
         this.isSendingInboxReply = false;
         this.rollToast.showMessage('⚠️ WHISPER NOT SENT', 'The whisper did not reach the table.');
       },
@@ -648,13 +649,15 @@ export class DmPartyCommsService {
       .pipe(takeUntilDestroyed(this.destroyRef))
       .subscribe({
         next: () => {
+          if (requestedCampaign !== this.host.getCampaignName()) return;
           this.inboxWhispers = this.inboxWhispers.map((w) =>
             w.id === whisper.id ? { ...w, has_open_report: true } : w
           );
           this.rollToast.showMessage('REPORT SUBMITTED', 'Whisper has been reported to moderators.');
         },
         error: (err) => {
-          const detail = err.error?.detail || 'Failed to submit report.';
+          if (requestedCampaign !== this.host.getCampaignName()) return;
+          const detail = formatApiError(err, 'Failed to submit report.');
           this.rollToast.showMessage('REPORT FAILED', detail);
         },
       });
