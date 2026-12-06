@@ -85,9 +85,16 @@ class TestF2VTTTouchPointerEvents:
 
     @pytest.fixture(autouse=True)
     def vtt_source(self):
-        vtt_ts = CLIENT_APP_ROOT / "features" / "campaigns" / "vtt-grid" / "vtt-grid.component.ts"
-        assert vtt_ts.is_file()
-        self.code = vtt_ts.read_text(encoding="utf-8")
+        vtt_dir = CLIENT_APP_ROOT / "features" / "campaigns" / "vtt-grid"
+        files = [
+            vtt_dir / "vtt-grid.component.ts",
+            vtt_dir / "vtt-grid.component.html",
+            vtt_dir / "vtt-grid.component.css",
+            vtt_dir / "vtt-fog.service.ts",
+        ]
+        for f in files:
+            assert f.is_file(), f"Missing decomposed VTT source: {f}"
+        self.code = "\n".join(f.read_text(encoding="utf-8") for f in files)
 
     def test_f2_canvas_template_declares_pointer_listeners(self):
         """fogCanvas must bind pointerdown, pointermove, pointerup for tablet support."""

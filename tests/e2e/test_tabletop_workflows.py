@@ -168,9 +168,11 @@ class TestTier3CrossFeatureCombinations:
 
     def test_t3_08_vtt_pointer_events_with_dm_navbar_status(self):
         """T3-08 (F2 + F6): DM visits /dm, navbar shows Dungeon Master, and VTT responds to pointer events."""
-        vtt_ts = CLIENT_APP_ROOT / "features" / "campaigns" / "vtt-grid" / "vtt-grid.component.ts"
+        vtt_html = (
+            CLIENT_APP_ROOT / "features" / "campaigns" / "vtt-grid" / "vtt-grid.component.html"
+        )
         nav_html = CLIENT_APP_ROOT / "shared" / "components" / "navbar" / "navbar.component.html"
-        assert "(pointerdown)=" in vtt_ts.read_text(encoding="utf-8")
+        assert "(pointerdown)=" in vtt_html.read_text(encoding="utf-8")
         assert "userRoleLabel" in nav_html.read_text(encoding="utf-8")
 
     def test_t3_09_auto_equipped_baseline_ac_and_damage_deduction(self):

@@ -1,0 +1,310 @@
+<forge-modal
+  [open]="open"
+  (openChange)="openChange.emit($event)"
+  title="🗺️ Campaign Scenes & Maps"
+  maxWidth="680px">
+  <div class="flex flex-col gap-4 p-2">
+    @if (sceneError) {
+      <div class="rounded-lg border border-crimson/40 bg-crimson/10 p-3 text-body text-crimson">
+        ⚠️ {{ sceneError }}
+      </div>
+    }
+
+    <!-- Tab Selector -->
+    <div class="flex gap-2 border-b border-hairline pb-2">
+      <button
+        forgeButton
+        [variant]="activeTab === 'scenes' ? 'primary' : 'ghost'"
+        size="sm"
+        type="button"
+        (click)="tabChange.emit('scenes')"
+      >
+        🗺️ Scenes ({{ scenes.length }})
+      </button>
+      <button
+        forgeButton
+        [variant]="activeTab === 'history' ? 'primary' : 'ghost'"
+        size="sm"
+        type="button"
+        (click)="tabChange.emit('history')"
+      >
+        📜 Scene History
+      </button>
+    </div>
+
+    <!-- Scenes Tab Content -->
+    @if (activeTab === 'scenes') {
+      @if (loadingScenes) {
+        <div class="flex justify-center py-6">
+          <forge-spinner size="md" label="Loading scenes" />
+        </div>
+      } @else {
+        <div class="flex flex-col gap-2 max-h-70 overflow-y-auto">
+          @for (scene of scenes; track scene.scene_id) {
+            <div
+              class="flex flex-col p-3 rounded-lg border border-hairline bg-surface/40 hover:bg-surface/70 transition-colors"
+              [class.border-gold]="scene.is_active_scene"
+            >
+              <div class="flex items-center justify-between">
+                <div class="flex flex-col gap-1 min-w-0">
+                  <div class="flex items-center gap-2">
+                    <span class="font-semibold text-ink truncate">{{ scene.name }}</span>
+                    @if (scene.is_active_scene) {
+                      <span class="text-micro font-bold px-1.5 py-0.5 rounded bg-gold/20 text-gold border border-gold/40">
+                        ACTIVE
+                      </span>
+                    }
+                  </div>
+                  <div class="text-micro text-muted">
+                    Grid: {{ scene.grid.width }}x{{ scene.grid.height }} ({{ scene.grid.cell_size }}px) · Tokens: {{ scene.tokens.length || 0 }} · Fog: {{ scene.fog.enabled ? 'Enabled' : 'Disabled' }}
+                  </div>
+                </div>
+
+                <div class="flex items-center gap-1.5 shrink-0">
+                  @if (!scene.is_active_scene) {
+                    <button
+                      forgeButton
+                      variant="secondary"
+                      size="sm"
+                      type="button"
+                      (click)="openPrep.emit(scene)"
+                      title="Edit this scene offline (walls, hidden creatures, lighting) without showing players"
+                    >
+                      🛠️ Prep
+                    </button>
+                    <button
+                      forgeButton
+                      variant="primary"
+                      size="sm"
+                      (click)="activateScene.emit(scene)"
+                      title="Activate this scene for players"
+                    >
+                      Activate
+                    </button>
+                  }
+                  <button
+                    forgeButton
+                    [variant]="expandedSceneNotesId === scene.scene_id ? 'primary' : 'ghost'"
+                    size="sm"
+                    type="button"
+                    (click)="toggleNotes.emit(scene)"
+                    title="Edit Scene Name & DM Notes"
+                  >
+                    📝 Notes
+                  </button>
+                  <button
+                    forgeButton
+                    variant="ghost"
+                    size="sm"
+                    (click)="duplicateScene.emit(scene)"
+                    title="Duplicate scene"
+                  >
+                    📑 Clone
+                  </button>
+                  @if (!scene.is_active_scene) {
+                    <button
+                      forgeButton
+                      variant="danger"
+                      size="sm"
+                      (click)="deleteScene.emit(scene)"
+                      title="Delete scene"
+                    >
+                      🗑️
+                    </button>
+                  }
+                </div>
+              </div>
+
+              @if (expandedSceneNotesId === scene.scene_id) {
+                <div class="mt-3 pt-3 border-t border-hairline flex flex-col gap-2">
+                  <div>
+                    <label class="block text-micro font-semibold text-muted mb-1">Scene Name</label>
+                    <input
+                      forgeInput
+                      type="text"
+                      [(ngModel)]="scene.name"
+                      class="w-full text-body"
+                    />
+                  </div>
+                  <div>
+                    <label class="block text-micro font-semibold text-muted mb-1">DM Notes (Secret)</label>
+                    <textarea
+                      forgeInput
+                      rows="3"
+                      [(ngModel)]="scene.dm_notes"
+                      placeholder="DM notes, secrets, monster tactics, traps..."
+                      class="w-full text-body font-sans"
+                    ></textarea>
+                  </div>
+                  <div class="flex justify-end gap-2 mt-1">
+                    <button
+                      forgeButton
+                      variant="secondary"
+                      size="sm"
+                      type="button"
+                      (click)="cancelNotes.emit()"
+                    >
+                      Cancel
+                    </button>
+                    <button
+                      forgeButton
+                      variant="primary"
+                      size="sm"
+                      type="button"
+                      (click)="saveNotes.emit(scene)"
+                    >
+                      💾 Save Notes
+                    </button>
+                  </div>
+                </div>
+              }
+            </div>
+          }
+        </div>
+      }
+
+      <!-- Import Universal VTT (.dd2vtt / .uvtt) (#279) -->
+      <div class="border-t border-hairline pt-3 mt-1 flex flex-wrap items-center justify-between gap-2">
+        <div class="min-w-0">
+          <h4 class="font-semibold text-label text-ink">📦 Import Universal VTT (.dd2vtt / .uvtt)</h4>
+          <p class="text-micro text-muted">
+            Import Dungeon Alchemist or Dungeondraft maps with auto-grid, walls, doors &amp; lights as an offline prep scene.
+          </p>
+        </div>
+        <div class="inline-flex items-center">
+          <input
+            #uvttFileInput
+            type="file"
+            accept=".dd2vtt,.uvtt,.json"
+            class="sr-only"
+            [disabled]="importingUvtt"
+            (change)="uvttFileSelected.emit($event)"
+          />
+          <button
+            forgeButton
+            variant="secondary"
+            size="sm"
+            type="button"
+            [loading]="importingUvtt"
+            (click)="uvttFileInput.click()"
+          >
+            📦 Upload .dd2vtt
+          </button>
+        </div>
+      </div>
+
+      <!-- Create New Scene Form -->
+      <div class="border-t border-hairline pt-3 mt-1 flex flex-col gap-3">
+        <h4 class="font-semibold text-title text-ink">Create New Scene</h4>
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          <div>
+            <label class="block text-label text-muted font-semibold mb-1">Scene Name</label>
+            <input
+              forgeInput
+              type="text"
+              placeholder="e.g. Dungeon Level 2"
+              [ngModel]="newSceneName"
+              (ngModelChange)="newSceneNameChange.emit($event)"
+              class="w-full text-body"
+            />
+          </div>
+          <div>
+            <label class="block text-label text-muted font-semibold mb-1">Map Image URL (Optional)</label>
+            <input
+              forgeInput
+              type="text"
+              placeholder="https://..."
+              [ngModel]="newSceneMapUrl"
+              (ngModelChange)="newSceneMapUrlChange.emit($event)"
+              class="w-full text-body"
+            />
+          </div>
+        </div>
+        <div class="grid grid-cols-3 gap-3">
+          <div>
+            <label class="block text-label text-muted font-semibold mb-1">Width (Cells)</label>
+            <input
+              forgeInput
+              type="number"
+              min="5"
+              max="150"
+              [ngModel]="newSceneWidth"
+              (ngModelChange)="newSceneWidthChange.emit($event)"
+              class="w-full text-body"
+            />
+          </div>
+          <div>
+            <label class="block text-label text-muted font-semibold mb-1">Height (Cells)</label>
+            <input
+              forgeInput
+              type="number"
+              min="5"
+              max="150"
+              [ngModel]="newSceneHeight"
+              (ngModelChange)="newSceneHeightChange.emit($event)"
+              class="w-full text-body"
+            />
+          </div>
+          <div>
+            <label class="block text-label text-muted font-semibold mb-1">Cell Size (px)</label>
+            <input
+              forgeInput
+              type="number"
+              min="20"
+              max="200"
+              [ngModel]="newSceneCellSize"
+              (ngModelChange)="newSceneCellSizeChange.emit($event)"
+              class="w-full text-body"
+            />
+          </div>
+        </div>
+        <div class="flex justify-end gap-2 mt-1">
+          <button
+            forgeButton
+            variant="primary"
+            size="sm"
+            type="button"
+            [disabled]="!newSceneName.trim()"
+            (click)="createScene.emit()"
+          >
+            + Create Scene
+          </button>
+        </div>
+      </div>
+    }
+
+    <!-- Scene History Tab Content -->
+    @if (activeTab === 'history') {
+      <div class="flex flex-col gap-2 max-h-87.5 overflow-y-auto">
+        @if (loadingHistory) {
+          <div class="flex justify-center py-6">
+            <forge-spinner size="md" label="Loading scene history" />
+          </div>
+        } @else if (sceneHistory.length === 0) {
+          <div class="text-micro text-muted p-4 text-center">
+            No scene activation history recorded yet.
+          </div>
+        } @else {
+          @for (h of sceneHistory; track h.scene_id + h.activated_at) {
+            <div class="flex items-center justify-between p-2.5 rounded-lg border border-hairline bg-surface/30 text-body">
+              <div class="flex flex-col gap-0.5">
+                <span class="font-semibold text-ink">🎬 {{ h.scene_name }}</span>
+                <span class="text-micro text-muted">Scene ID: {{ h.scene_id }}</span>
+              </div>
+              <div class="text-right text-micro text-muted">
+                <div>{{ h.activated_at | date:'medium' }}</div>
+                <div class="text-micro opacity-75">by user: {{ h.activated_by_user_id }}</div>
+              </div>
+            </div>
+          }
+        }
+      </div>
+    }
+
+    <div class="flex justify-end border-t border-hairline pt-3 mt-2">
+      <button forgeButton variant="secondary" size="sm" type="button" (click)="openChange.emit(false)">
+        Close
+      </button>
+    </div>
+  </div>
+</forge-modal>

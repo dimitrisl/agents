@@ -1,0 +1,253 @@
+import { InitiativeCombatant } from '../../../core/models/initiative.model';
+import { VTTToken } from '../../../core/models/vtt.model';
+import { extractDarkvisionFromSenses } from '../../../core/rules/vtt-lighting';
+
+/** Builds a new VTT token for a combatant with collision-safe naming/ID and grid slot placement. */
+export function buildCombatantToken(
+  combatant: InitiativeCombatant,
+  existingTokens: VTTToken[],
+  grid: { width?: number; height?: number; cell_size?: number } | undefined,
+  spawnEnemiesHidden: boolean
+): VTTToken | null {
+  const alreadyExists = existingTokens.some((t) => t.id === combatant.id);
+  if (alreadyExists && combatant.is_player) {
+    return null;
+  }
+
+  let tokenName = combatant.name;
+  const escapedName = combatant.name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const suffixRe = new RegExp(`^${escapedName}\\s*#\\d+$`, 'i');
+  const sameNameTokens = existingTokens.filter(
+    (t) => t.name.toLowerCase() === combatant.name.toLowerCase() || suffixRe.test(t.name)
+  );
+  if (sameNameTokens.length > 0 && !/(\s+\d+|\s*#\d+)$/.test(combatant.name)) {
+    tokenName = `${combatant.name} #${sameNameTokens.length + 1}`;
+  }
+
+  const tokenId = alreadyExists ? `${combatant.id}_${sameNameTokens.length + 1}` : combatant.id;
+  const cellSize = grid?.cell_size || 50;
+  const gridCols = grid?.width || 30;
+  const gridRows = grid?.height || 30;
+  const spanCols = Math.max(1, Math.min(8, gridCols - 2));
+  const slot = existingTokens.length;
+  const col = 2 + (slot % spanCols);
+  const row = 2 + (Math.floor(slot / spanCols) % Math.max(1, gridRows - 2));
+
+  const isEnemy = !combatant.is_player;
+  const extended = combatant as InitiativeCombatant & { senses?: string; creature_size?: unknown };
+  const darkvisionFt = extractDarkvisionFromSenses(extended.senses);
+  return {
+    id: tokenId,
+    name: tokenName,
+    x: col * cellSize,
+    y: row * cellSize,
+    size: parseCreatureSize(combatant.size || extended.creature_size),
+    is_enemy: isEnemy,
+    is_hidden: isEnemy && spawnEnemiesHidden,
+    hp: combatant.hp,
+    max_hp: combatant.max_hp,
+    image_url: combatant.portrait || '',
+    vision_ft: 60,
+    darkvision_ft: darkvisionFt,
+    light_bright_ft: 0,
+    light_dim_ft: 0,
+  };
+}
+
+/** Parses a D&D creature size value (numeric multiplier or string label) into grid cell span (1-6). */
+export function parseCreatureSize(rawSize: unknown): number {
+  if (typeof rawSize === 'number' && rawSize >= 1) {
+    return Math.min(6, Math.floor(rawSize));
+  }
+  if (typeof rawSize === 'string') {
+    const lower = rawSize.toLowerCase().trim();
+    if (lower.includes('gargantuan')) return 4;
+    if (lower.includes('huge')) return 3;
+    if (lower.includes('large')) return 2;
+  }
+  return 1;
+}
+
+/** Returns valid token cell scale (>= 1). */
+export function getTokenScale(token: VTTToken): number {
+  const s = Number(token?.size);
+  return Number.isFinite(s) && s >= 1 ? s : 1;
+}
+
+/** Pixel width/height occupied by a token on the VTT grid. */
+export function getTokenDimension(token: VTTToken, cellSize: number): number {
+  return (cellSize || 50) * getTokenScale(token);
+}
+
+/** Inner avatar pixel width/height for a VTT token. */
+export function getTokenInnerDimension(token: VTTToken, cellSize: number): number {
+  const dim = getTokenDimension(token, cellSize);
+  return Math.max(30, dim - 10);
+}
+
+/** Initials font size proportional to token cell span. */
+export function getTokenFontSize(token: VTTToken): number {
+  const scale = getTokenScale(token);
+  return Math.max(16, 14 * scale);
+}
+
+/** Resolves current/max HP for a token from live combatants first, then token snapshot fields. */
+export function getTokenHp(
+  token: VTTToken,
+  combatants: InitiativeCombatant[]
+): { hp: number; max_hp: number } | null {
+  const exact = combatants.find((c) => c.id === token.id);
+  if (exact && exact.max_hp) {
+    return { hp: exact.hp, max_hp: exact.max_hp };
+  }
+  if (!token.is_enemy && token.name) {
+    const lower = token.name.toLowerCase();
+    const byName = combatants.find(
+      (c) => c.name.toLowerCase() === lower && c.max_hp
+    );
+    if (byName) {
+      return { hp: byName.hp, max_hp: byName.max_hp };
+    }
+  }
+  if (token.max_hp && token.hp !== undefined) {
+    return { hp: token.hp, max_hp: token.max_hp };
+  }
+  return null;
+}
+
+/** Clamped 0-100 HP bar percentage. */
+export function getHpPercent(hpInfo: { hp: number; max_hp: number }): number {
+  if (!hpInfo.max_hp || hpInfo.max_hp <= 0) return 0;
+  return Math.max(0, Math.min(100, (hpInfo.hp / hpInfo.max_hp) * 100));
+}
+
+/** 5e grid Chebyshev distance in grid cells and 5-foot increments. */
+export function calculateGridDistanceFeet(
+  c1: number,
+  r1: number,
+  c2: number,
+  r2: number
+): { cells: number; feet: number } {
+  const cells = Math.max(Math.abs(c2 - c1), Math.abs(r2 - r1));
+  return { cells, feet: cells * 5 };
+}
+
+/** Clamps VTT canvas zoom to [0.5, 2.5] rounded to two decimal places. */
+export function clampZoomLevel(level: number): number {
+  return Math.max(0.5, Math.min(2.5, Math.round(level * 100) / 100));
+}
+
+/** Snaps pixel coordinates to the nearest grid cell clamped inside board boundaries. */
+export function snapTokenPosition(
+  scaledX: number,
+  scaledY: number,
+  tokenCells: number,
+  cellSize: number,
+  gridCols: number,
+  gridRows: number
+): { x: number; y: number } {
+  const maxX = Math.max(0, (gridCols - tokenCells) * cellSize);
+  const maxY = Math.max(0, (gridRows - tokenCells) * cellSize);
+  const rawSnappedX = Math.round(scaledX / cellSize) * cellSize;
+  const rawSnappedY = Math.round(scaledY / cellSize) * cellSize;
+  return {
+    x: Math.max(0, Math.min(rawSnappedX, maxX)),
+    y: Math.max(0, Math.min(rawSnappedY, maxY)),
+  };
+}
+
+/** Converts client pointer coordinates to clamped grid cell indices [0..gridW-1, 0..gridH-1]. */
+export function getClampedCellCoordsFromClient(
+  clientX: number,
+  clientY: number,
+  rect: Pick<DOMRect, 'left' | 'top'>,
+  scale: number,
+  cellSize: number,
+  gridW: number,
+  gridH: number
+): { cx: number; cy: number } {
+  const safeScale = scale || 1;
+  const localX = (clientX - rect.left) / safeScale;
+  const localY = (clientY - rect.top) / safeScale;
+  return {
+    cx: Math.max(0, Math.min(gridW - 1, Math.floor(localX / cellSize))),
+    cy: Math.max(0, Math.min(gridH - 1, Math.floor(localY / cellSize))),
+  };
+}
+
+/** Converts client pointer coordinates to unclamped grid cell indices for brush radius checks. */
+export function getRawCellCoordsFromClient(
+  clientX: number,
+  clientY: number,
+  rect: Pick<DOMRect, 'left' | 'top'>,
+  scale: number,
+  cellSize: number
+): { cx: number; cy: number } {
+  const safeScale = scale || 1;
+  const localX = (clientX - rect.left) / safeScale;
+  const localY = (clientY - rect.top) / safeScale;
+  return {
+    cx: Math.floor(localX / cellSize),
+    cy: Math.floor(localY / cellSize),
+  };
+}
+
+/** Converts client pointer coordinates to stage pixels clamped to [0..canvasW, 0..canvasH] (0.1px precision). */
+export function getStagePointFromClient(
+  clientX: number,
+  clientY: number,
+  rect: Pick<DOMRect, 'left' | 'top'>,
+  scale: number,
+  canvasW: number,
+  canvasH: number
+): { x: number; y: number } {
+  const safeScale = scale || 1;
+  const x = Math.max(0, Math.min(canvasW, (clientX - rect.left) / safeScale));
+  const y = Math.max(0, Math.min(canvasH, (clientY - rect.top) / safeScale));
+  return { x: Math.round(x * 10) / 10, y: Math.round(y * 10) / 10 };
+}
+
+/** Checks whether a map URL points to an auth-protected campaign asset endpoint. */
+export function isProtectedAssetUrl(url: string): boolean {
+  return /\/api\/v1\/campaigns\/[^/]+\/assets\//.test(url);
+}
+
+/** Rewrites relative `/api/v1/...` asset URLs against configured `environment.apiBaseUrl`. */
+export function resolveAssetRequestUrl(url: string, apiBaseUrl: string): string {
+  if (url.startsWith('/api/v1/') && apiBaseUrl !== '/api/v1') {
+    return `${apiBaseUrl}${url.slice('/api/v1'.length)}`;
+  }
+  return url;
+}
+
+/** Rejects unsafe CSS `url(...)` values while allowing safe http/https/blob/local asset paths. */
+export function isSafeCssImageUrl(url: string): boolean {
+  if (/[\n\r"\\()]/.test(url)) return false;
+  if (url.startsWith('/') || url.startsWith('assets/')) return true;
+  try {
+    const parsed = new URL(url, 'http://localhost');
+    return ['http:', 'https:', 'blob:'].includes(parsed.protocol);
+  } catch {
+    return false;
+  }
+}
+
+/** Reads a CSS custom property value from `document.documentElement`, returning `fallback` when absent. */
+export function getThemeColor(varName: string, fallback: string): string {
+  if (typeof document === 'undefined' || typeof getComputedStyle !== 'function') {
+    return fallback;
+  }
+  const raw = getComputedStyle(document.documentElement).getPropertyValue(varName).trim();
+  return raw || fallback;
+}
+
+/** Converts a 6-digit hex color string into `rgba(r, g, b, alpha)`, falling back cleanly on malformed inputs. */
+export function hexToRgba(hexColor: string, alpha: number, fallback: string): string {
+  const clean = hexColor.replace('#', '').trim();
+  if (clean.length !== 6) return fallback;
+  const r = parseInt(clean.slice(0, 2), 16);
+  const g = parseInt(clean.slice(2, 4), 16);
+  const b = parseInt(clean.slice(4, 6), 16);
+  if ([r, g, b].some((n) => Number.isNaN(n))) return fallback;
+  return `rgba(${r}, ${g}, ${b}, ${alpha})`;
+}

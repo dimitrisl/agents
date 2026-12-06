@@ -1,0 +1,549 @@
+@if (displayState()?.is_active) {
+  <div
+    class="vtt-container"
+    [class.minimized]="isMinimized && !fullscreen"
+    [class.vtt-fullscreen]="fullscreen"
+  >
+    <!-- Offline Scene Prep Banner (#279) -->
+    @if (prepScene(); as ps) {
+      <div
+        class="flex flex-wrap items-center justify-between gap-2 border-b border-hairline bg-surface px-3 py-2 text-micro"
+        data-testid="vtt-prep-mode-banner"
+        role="status"
+      >
+        <div class="flex items-center gap-2">
+          <span class="font-bold uppercase tracking-wide text-accent">🛠️ Scene Prep Mode (Offline)</span>
+          <span class="text-ink font-semibold">{{ ps.name }}</span>
+          <span class="text-muted">— Players do not see these edits until you Activate Scene.</span>
+        </div>
+        <div class="flex items-center gap-2">
+          <button
+            forgeButton
+            variant="primary"
+            size="sm"
+            type="button"
+            [loading]="scenePrep.isSavingPrep"
+            (click)="savePrepScene(false)"
+          >
+            💾 Save Prep
+          </button>
+          <button
+            forgeButton
+            variant="secondary"
+            size="sm"
+            type="button"
+            [loading]="scenePrep.isSavingPrep"
+            (click)="savePrepScene(true)"
+          >
+            🚀 Save &amp; Activate
+          </button>
+          <button
+            forgeButton
+            variant="ghost"
+            size="sm"
+            type="button"
+            (click)="exitPrepMode()"
+          >
+            Exit Prep
+          </button>
+        </div>
+        @if (scenePrep.sceneError) {
+          <div
+            class="w-full rounded border border-crimson/40 bg-crimson/10 px-2.5 py-1.5 text-micro text-crimson"
+            role="alert"
+          >
+            ⚠️ {{ scenePrep.sceneError }}
+          </div>
+        }
+      </div>
+    }
+
+    <!-- Controls -->
+    <div class="vtt-controls bg-panel border-b border-hairline p-2 flex gap-2 justify-between items-center z-10 relative">
+      <div class="flex gap-4 items-center flex-wrap">
+        <div class="flex items-center gap-2">
+          <h3 class="text-ink font-bold tracking-wider">VTT Grid</h3>
+          @if (displayState()?.scene_name) {
+            <span class="text-micro font-medium px-2 py-0.5 rounded bg-surface border border-hairline text-accent">
+              🎬 {{ displayState()?.scene_name }}
+            </span>
+          }
+          @if (activeVibeMeta; as vibe) {
+            <span
+              class="text-micro font-semibold px-2 py-0.5 rounded-full bg-surface border border-hairline text-accent"
+              [title]="vibe.tagline"
+              data-testid="vtt-active-vibe-badge"
+            >
+              {{ vibe.icon }} {{ vibe.label }}
+            </span>
+          }
+        </div>
+
+        @if (role === 'dm') {
+          <div class="flex items-center gap-2">
+            <select #combatantSelect forgeSelect>
+              <option value="">-- Select Combatant --</option>
+              @for (c of combatants; track c.id) {
+                <option [value]="c.id">{{ c.name }}</option>
+              }
+            </select>
+            <button forgeButton variant="primary" size="sm" (click)="addCombatantToken(combatantSelect.value)">Add Token</button>
+          </div>
+          <button forgeButton variant="secondary" size="sm" (click)="changeBackground()">Set Map</button>
+          <button forgeButton variant="secondary" size="sm" (click)="openSceneModal()">🗺️ Scenes</button>
+
+          <!-- Fog DM Toolbar (#157) -->
+          <div class="flex items-center gap-2 border-l border-hairline pl-3">
+            <button
+              forgeButton
+              [variant]="displayState()?.fog?.enabled ? 'primary' : 'secondary'"
+              size="sm"
+              (click)="toggleFog()"
+              [title]="displayState()?.fog?.enabled ? 'Disable Fog of War' : 'Enable Fog of War'"
+            >
+              🌫️ Fog: {{ displayState()?.fog?.enabled ? 'ON' : 'OFF' }}
+            </button>
+
+            @if (displayState()?.fog?.enabled) {
+              <button
+                forgeButton
+                [variant]="fogBrushMode === 'reveal' ? 'primary' : 'ghost'"
+                size="sm"
+                (click)="setFogBrush('reveal')"
+                title="Reveal Fog Brush (drag on canvas to clear fog)"
+              >
+                👁️ Reveal
+              </button>
+              <button
+                forgeButton
+                [variant]="fogBrushMode === 'hide' ? 'primary' : 'ghost'"
+                size="sm"
+                (click)="setFogBrush('hide')"
+                title="Hide Fog Brush (drag on canvas to conceal fog)"
+              >
+                🔒 Hide
+              </button>
+              <button
+                forgeButton
+                [variant]="fogBrushMode === 'rect_reveal' ? 'primary' : 'ghost'"
+                size="sm"
+                (click)="setFogBrush('rect_reveal')"
+                title="Box Reveal Fog (drag rectangle to clear fog)"
+              >
+                🔲 Box Reveal
+              </button>
+              <button
+                forgeButton
+                [variant]="fogBrushMode === 'rect_hide' ? 'primary' : 'ghost'"
+                size="sm"
+                (click)="setFogBrush('rect_hide')"
+                title="Box Hide Fog (drag rectangle to conceal fog)"
+              >
+                ⬛ Box Hide
+              </button>
+              @if (fogBrushMode === 'reveal' || fogBrushMode === 'hide') {
+                <button
+                  forgeButton
+                  variant="ghost"
+                  size="sm"
+                  (click)="toggleBrushSize()"
+                  title="Toggle Brush Size (1x1 or 3x3)"
+                >
+                  {{ fogBrushSize }}x{{ fogBrushSize }}
+                </button>
+              }
+              <button
+                forgeButton
+                variant="ghost"
+                size="sm"
+                (click)="revealAllFog()"
+                title="Reveal entire map to players"
+              >
+                Reveal All
+              </button>
+              <button
+                forgeButton
+                variant="ghost"
+                size="sm"
+                (click)="hideAllFog()"
+                title="Conceal entire map from players"
+              >
+                Hide All
+              </button>
+            }
+          </div>
+        }
+      </div>
+
+      <div class="flex gap-2 items-center flex-wrap">
+        <!-- Tactical Upgrades Toolbar (#265): AoE, Ping, Draw, Vibe Shift -->
+        <app-vtt-tactical-toolbar
+          [role]="role"
+          [activeTool]="tactical.tacticalTool"
+          [aoeShape]="tactical.aoeShape"
+          [aoeSizeFt]="tactical.aoeSizeFt"
+          [aoeColor]="tactical.aoeColor"
+          [drawColor]="tactical.drawColor"
+          [vibePreset]="wsService.activeVibePreset()"
+          (activeToolChange)="setTacticalTool($event)"
+          (aoeShapeChange)="tactical.aoeShape = $event"
+          (aoeSizeFtChange)="tactical.aoeSizeFt = $event"
+          (aoeColorChange)="tactical.aoeColor = $event"
+          (drawColorChange)="tactical.drawColor = $event"
+          (clearAoe)="clearAoeTemplates()"
+          (undoAnnotation)="undoAnnotation()"
+          (clearAnnotations)="clearAnnotations()"
+          (vibeChange)="onVibeShift($event)"
+        />
+
+        <!-- Dynamic Lighting, Walls/Doors & Prep Controls (#279) -->
+        <app-vtt-lighting-toolbar
+          [role]="role"
+          [dynamicLightingEnabled]="!!displayState()?.dynamic_lighting_enabled"
+          [globalDarkness]="!!displayState()?.global_darkness"
+          [lightingTool]="tactical.lightingTool"
+          [wallCount]="(displayState()?.walls || []).length"
+          [spawnEnemiesHidden]="scenePrep.spawnEnemiesHidden"
+          [canSetTokenLight]="!!getControlledLightToken()"
+          [tokens]="displayState()?.tokens || []"
+          [selectedTokenId]="getControlledLightToken()?.id || ''"
+          [activeLightPresetId]="getActiveLightPresetId()"
+          [activeDarkvisionFt]="getActiveDarkvisionFt()"
+          (toggleDynamicLighting)="toggleDynamicLighting()"
+          (toggleDarkness)="toggleGlobalDarkness()"
+          (lightingToolChange)="setLightingTool($event)"
+          (clearWalls)="clearWalls()"
+          (spawnEnemiesHiddenChange)="scenePrep.spawnEnemiesHidden = $event"
+          (hideAllEnemies)="setAllEnemiesHidden($event)"
+          (selectedTokenIdChange)="selectToken($event)"
+          (lightPresetSelected)="applyLightPreset($event)"
+          (darkvisionSelected)="applyDarkvisionPreset($event)"
+        />
+
+        <!-- Zoom & Ruler Tools (#200) -->
+        <div class="flex items-center gap-1 border-r border-hairline pr-2">
+          <button
+            forgeButton
+            [variant]="rulerMode ? 'primary' : 'secondary'"
+            size="sm"
+            type="button"
+            (click)="toggleRuler()"
+            title="Measure distance in 5ft grid squares"
+          >
+            📏 Ruler
+          </button>
+          @if (rulerResult; as r) {
+            <span class="text-micro font-semibold text-gold px-1.5">
+              {{ r.feet }} ft ({{ r.cells }} sq)
+            </span>
+          }
+        </div>
+
+        <div class="flex items-center gap-1 border-r border-hairline pr-2">
+          <button forgeButton variant="ghost" size="sm" type="button" (click)="adjustZoom(-0.25)" title="Zoom Out" aria-label="Zoom out">
+            −
+          </button>
+          <button forgeButton variant="ghost" size="sm" type="button" (click)="setZoom(1)" title="Reset Zoom (100%)" aria-label="Reset zoom">
+            {{ zoomPercent }}%
+          </button>
+          <button forgeButton variant="ghost" size="sm" type="button" (click)="adjustZoom(0.25)" title="Zoom In" aria-label="Zoom in">
+            +
+          </button>
+        </div>
+
+        @if (!fullscreen && campaignName) {
+          <button
+            forgeButton
+            variant="secondary"
+            size="sm"
+            type="button"
+            (click)="openInNewTab()"
+            title="Open tactical map with all utilities in a dedicated fullscreen browser tab"
+            data-testid="vtt-popout-btn"
+          >
+            ↗️ New Tab
+          </button>
+        }
+
+        @if (!fullscreen) {
+          <button forgeButton variant="secondary" size="sm" type="button" (click)="toggleMinimize()">
+            {{ isMinimized ? 'Expand' : 'Minimize' }}
+          </button>
+        }
+        @if (role === 'dm') {
+          <button forgeButton variant="danger" size="sm" type="button" (click)="closeGrid()">Close Grid</button>
+        }
+      </div>
+    </div>
+
+    <!-- The Grid Canvas -->
+    @if (!isMinimized || fullscreen) {
+      <div class="vtt-canvas" (wheel)="onCanvasWheel($event)">
+        <div
+          class="vtt-stage-wrapper"
+          [style.width.px]="getCanvasWidth() * zoomLevel"
+          [style.height.px]="getCanvasHeight() * zoomLevel"
+        >
+          <div
+            #vttStage
+            class="vtt-stage"
+            [class.touch-none]="tactical.tacticalTool === 'aoe' || tactical.tacticalTool === 'draw' || tactical.lightingTool !== 'none'"
+            [class.cursor-crosshair]="tactical.tacticalTool !== 'none' || tactical.lightingTool !== 'none'"
+            [style.width.px]="getCanvasWidth()"
+            [style.height.px]="getCanvasHeight()"
+            [style.transform]="'scale(' + zoomLevel + ')'"
+            [style.backgroundImage]="getBackgroundImageStyle()"
+            (pointerdown)="onStagePointerDown($event)"
+            (pointermove)="onStagePointerMove($event)"
+            (pointerup)="onStagePointerUp($event)"
+            (pointercancel)="onStagePointerCancel()"
+          >
+            <div class="grid-overlay"
+                 [style.backgroundSize]="(displayState()?.grid?.cell_size || 50) + 'px ' + (displayState()?.grid?.cell_size || 50) + 'px'">
+            </div>
+
+            <!-- Dynamic Lighting & Walls/Doors Overlay (#279) -->
+            <app-vtt-lighting-overlay
+              [widthPx]="getCanvasWidth()"
+              [heightPx]="getCanvasHeight()"
+              [cellSize]="displayState()?.grid?.cell_size || 50"
+              [role]="role"
+              [dynamicLightingEnabled]="!!displayState()?.dynamic_lighting_enabled"
+              [globalDarkness]="!!displayState()?.global_darkness"
+              [tokens]="displayState()?.tokens || []"
+              [walls]="displayState()?.walls || []"
+              [lights]="displayState()?.lights || []"
+              [wallEditMode]="tactical.lightingTool !== 'none'"
+              [draftWall]="tactical.draftWall"
+              (toggleDoor)="toggleDoor($event)"
+              (removeWall)="removeWall($event)"
+            />
+
+            <!-- Tactical Overlays (#265): AoE Templates, Freehand Annotations & Map Pings -->
+            <app-vtt-tactical-overlay
+              [widthPx]="getCanvasWidth()"
+              [heightPx]="getCanvasHeight()"
+              [cellSize]="displayState()?.grid?.cell_size || 50"
+              [role]="role"
+              [currentUserId]="currentUserId"
+              [aoeTemplates]="displayState()?.aoe_templates || []"
+              [draftAoe]="tactical.draftAoe"
+              [annotations]="displayState()?.annotations || []"
+              [draftStroke]="tactical.draftStroke"
+              [draftStrokeColor]="tactical.drawColor"
+              [pings]="activePings"
+              (removeAoe)="removeAoeTemplate($event)"
+            />
+
+            <!-- Fog of War HTML5 Canvas Overlay (#157) -->
+            <canvas
+              #fogCanvas
+              class="fog-canvas"
+              [class.paint-mode]="role === 'dm' && !!fogBrushMode && !rulerMode"
+              [width]="getCanvasWidth()"
+              [height]="getCanvasHeight()"
+              [style.width.px]="getCanvasWidth()"
+              [style.height.px]="getCanvasHeight()"
+              (pointerdown)="onFogPointerDown($event)"
+              (pointermove)="onFogPointerMove($event)"
+              (pointerup)="onFogPointerUp($event)"
+              (pointercancel)="onFogPointerUp($event)"
+              (pointerleave)="onFogPointerUp($event)"
+            ></canvas>
+
+            <!-- Distance Ruler Overlay (#200) -->
+            @if (rulerMode || rulerResult) {
+              <svg
+                class="ruler-overlay"
+                [class.ruler-active]="rulerMode"
+                [attr.viewBox]="'0 0 ' + getCanvasWidth() + ' ' + getCanvasHeight()"
+                [style.width.px]="getCanvasWidth()"
+                [style.height.px]="getCanvasHeight()"
+                (pointerdown)="onRulerPointerDown($event)"
+                (pointermove)="onRulerPointerMove($event)"
+                (pointerup)="onRulerPointerUp($event)"
+                (pointercancel)="onRulerPointerUp($event)"
+              >
+                @if (rulerResult; as r) {
+                  <g>
+                    <line
+                      [attr.x1]="r.startPx.x"
+                      [attr.y1]="r.startPx.y"
+                      [attr.x2]="r.endPx.x"
+                      [attr.y2]="r.endPx.y"
+                      class="ruler-line"
+                    />
+                    <circle [attr.cx]="r.startPx.x" [attr.cy]="r.startPx.y" r="4" class="ruler-endpoint" />
+                    <circle [attr.cx]="r.endPx.x" [attr.cy]="r.endPx.y" r="4" class="ruler-endpoint" />
+                  </g>
+                }
+              </svg>
+            }
+            @if (rulerResult; as r) {
+              <div
+                class="ruler-badge"
+                [style.left.px]="(r.startPx.x + r.endPx.x) / 2"
+                [style.top.px]="(r.startPx.y + r.endPx.y) / 2"
+                [style.transform]="'translate(-50%, -120%) scale(' + (1 / (zoomLevel || 1)) + ')'"
+              >
+                {{ r.feet }} ft ({{ r.cells }} sq)
+              </div>
+            }
+
+            <!-- Tokens -->
+            @for (token of displayState()?.tokens; track token.id) {
+              <div
+                class="vtt-token"
+                [class.hidden-token]="(token.is_hidden && role !== 'dm') || !isTokenVisibleByLighting(token)"
+                [class.active-turn-token]="isTokenActiveTurn(token)"
+                [class.aoe-affected-token]="isTokenAffectedByAoe(token)"
+                [class.ring-2]="role === 'dm' && scenePrep.selectedTokenId === token.id"
+                [class.ring-accent]="role === 'dm' && scenePrep.selectedTokenId === token.id"
+                [style.opacity]="token.is_hidden ? 0.5 : 1"
+                [style.width.px]="getTokenDimension(token)"
+                [style.height.px]="getTokenDimension(token)"
+                (click)="selectToken(token.id)"
+                cdkDrag
+                [cdkDragFreeDragPosition]="{x: token.x, y: token.y}"
+                (cdkDragEnded)="onDragEnded($event, token)"
+                [cdkDragDisabled]="!canMoveToken(token) || rulerMode || tactical.tacticalTool !== 'none' || tactical.lightingTool !== 'none'">
+
+                @if (token.image_url) {
+                  <img [src]="token.image_url" class="token-img"
+                       [style.width.px]="getTokenInnerDimension(token)"
+                       [style.height.px]="getTokenInnerDimension(token)"
+                       [class.enemy-border]="token.is_enemy" [class.player-border]="!token.is_enemy">
+                } @else {
+                  <div class="token-fallback"
+                       [style.width.px]="getTokenInnerDimension(token)"
+                       [style.height.px]="getTokenInnerDimension(token)"
+                       [style.fontSize.px]="getTokenFontSize(token)"
+                       [class.enemy-fallback]="token.is_enemy" [class.player-fallback]="!token.is_enemy">
+                    {{ token.name.charAt(0) }}
+                  </div>
+                }
+
+                <div class="token-label">
+                  {{ token.name }}
+                  @if (getTokenScale(token) > 1) {
+                    <span class="text-micro opacity-75">({{ getTokenScale(token) }}x{{ getTokenScale(token) }})</span>
+                  }
+                </div>
+
+                @if (role === 'dm') {
+                  <div class="token-actions">
+                    <button
+                      (click)="toggleTokenHidden(token, $event)"
+                      class="hide-token-btn"
+                      type="button"
+                      [title]="token.is_hidden ? 'Reveal Token to Players' : 'Hide Token from Players'"
+                      [attr.aria-label]="token.is_hidden ? 'Reveal token' : 'Hide token'"
+                    >
+                      {{ token.is_hidden ? '👁️' : '🙈' }}
+                    </button>
+                    <button (click)="cycleTokenSize(token, $event)" class="size-token-btn" type="button" title="Cycle Size (Medium/Large/Huge/Gargantuan)" aria-label="Cycle token size">
+                      {{ getTokenScale(token) }}x
+                    </button>
+                    <button (click)="removeToken(token.id)" class="remove-token-btn" type="button" title="Remove Token" aria-label="Remove token">
+                      <forge-icon name="close" size="xs" />
+                    </button>
+                  </div>
+                }
+
+                @if (getTokenHp(token); as hpInfo) {
+                  @if (role === 'dm' || !token.is_enemy) {
+                    <div class="token-hp-bar"
+                         [style.width.px]="getTokenInnerDimension(token)"
+                         role="meter" aria-label="Hit points" aria-valuemin="0" [attr.aria-valuemax]="hpInfo.max_hp" [attr.aria-valuenow]="hpInfo.hp">
+                      <div class="hp-fill" [style.width.%]="getHpPercent(hpInfo)"></div>
+                    </div>
+                  }
+                }
+              </div>
+            }
+          </div>
+        </div>
+      </div>
+    }
+  </div>
+}
+
+<!-- Map Background Modal -->
+<forge-modal
+  [open]="mapAssets.showMapModal"
+  (openChange)="mapAssets.showMapModal = $event"
+  title="Configure VTT Map"
+  maxWidth="480px">
+  <div class="flex flex-col gap-4 p-4">
+    <div>
+      <label class="block text-label font-semibold text-muted mb-1">Map Image URL</label>
+      <input
+        forgeInput
+        type="text"
+        placeholder="https://..."
+        [(ngModel)]="mapAssets.mapUrlInput"
+        class="w-full text-body"
+      />
+    </div>
+    <div>
+      <label class="block text-label font-semibold text-muted mb-1">Or Upload Battlemap Image</label>
+      <input
+        type="file"
+        accept="image/*"
+        [disabled]="mapAssets.uploadingMap || !campaignName"
+        (change)="onMapFileSelected($event)"
+        class="block w-full text-label text-muted file:mr-3 file:py-1.5 file:px-3 file:rounded-md file:border file:border-hairline file:bg-surface file:text-ink hover:file:border-accent"
+      />
+      @if (mapAssets.uploadingMap) {
+        <p class="text-micro text-gold mt-1">Uploading map asset...</p>
+      }
+      @if (mapAssets.mapUploadError) {
+        <p class="text-micro text-crimson mt-1">{{ mapAssets.mapUploadError }}</p>
+      }
+    </div>
+    <div>
+      <label class="block text-label font-semibold text-muted mb-1">Grid Cell Size (px)</label>
+      <input
+        forgeInput
+        type="number"
+        min="20"
+        max="200"
+        [(ngModel)]="mapAssets.gridSizeInput"
+        class="w-32 text-body"
+      />
+    </div>
+    <div class="flex justify-end gap-2 mt-4">
+      <button forgeButton variant="secondary" size="sm" type="button" (click)="mapAssets.showMapModal = false">Cancel</button>
+      <button forgeButton variant="primary" size="sm" type="button" (click)="applyMapBackground()">Apply Map</button>
+    </div>
+  </div>
+</forge-modal>
+
+<!-- Scene Manager Modal (#156) -->
+<app-vtt-scene-manager-modal
+  [open]="scenePrep.showSceneModal"
+  (openChange)="scenePrep.showSceneModal = $event"
+  [sceneError]="scenePrep.sceneError"
+  [activeTab]="scenePrep.sceneModalTab"
+  [scenes]="scenePrep.scenes"
+  [sceneHistory]="scenePrep.sceneHistory"
+  [loadingScenes]="scenePrep.loadingScenes"
+  [loadingHistory]="scenePrep.loadingHistory"
+  [importingUvtt]="scenePrep.importingUvtt"
+  [expandedSceneNotesId]="scenePrep.expandedSceneNotesId"
+  [(newSceneName)]="scenePrep.newSceneName"
+  [(newSceneMapUrl)]="scenePrep.newSceneMapUrl"
+  [(newSceneWidth)]="scenePrep.newSceneWidth"
+  [(newSceneHeight)]="scenePrep.newSceneHeight"
+  [(newSceneCellSize)]="scenePrep.newSceneCellSize"
+  (tabChange)="setSceneModalTab($event)"
+  (openPrep)="openPrepMode($event)"
+  (activateScene)="activateScene($event)"
+  (toggleNotes)="toggleSceneNotes($event)"
+  (cancelNotes)="scenePrep.expandedSceneNotesId = null"
+  (saveNotes)="saveSceneNotes($event)"
+  (duplicateScene)="duplicateScene($event)"
+  (deleteScene)="deleteScene($event)"
+  (uvttFileSelected)="onUvttFileSelected($event)"
+  (createScene)="createScene()"
+/>
