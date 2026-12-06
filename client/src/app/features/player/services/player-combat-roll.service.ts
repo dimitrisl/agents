@@ -913,14 +913,18 @@ export class PlayerCombatRollService {
     if (!ids.length) return [];
     const options = metamagicOptions(metamagicEdition(edition));
     const used: string[] = [];
+    let current = char;
     for (const id of ids) {
       const option = options.find((o) => o.id === id);
-      const resources = option && spendMetamagic(char, option, level);
+      const resources = option && spendMetamagic(current, option, level);
       if (!option || !resources) continue;
-      char.class_resources = resources;
+      current = { ...current, class_resources: resources };
       used.push(option.name);
     }
-    if (used.length) this.saveCoord.queueCharSave();
+    if (used.length) {
+      this.charState.activeCharacter.set(current);
+      this.saveCoord.queueCharSave();
+    }
     return used;
   }
 
@@ -1129,20 +1133,7 @@ export class PlayerCombatRollService {
       this.rollToast.showMessage('⭐ PROFICIENCY ADDED', `${skillName} is now proficient.`);
     }
 
-    char.skill_proficiencies = profs;
-    char.skill_expertise = exps;
-    if (char.skills) {
-      const skillDef = ALL_SKILLS.find((s) => s.name === skillName);
-      if (skillDef) {
-        const nextSkills = { ...char.skills };
-        delete nextSkills[skillName];
-        const recomputeChar = { ...char, skills: nextSkills };
-        nextSkills[skillName] = skillModifier(recomputeChar, skillDef);
-        char.skills = nextSkills;
-      }
-    }
-    this.charState.activeCharacter.set({ ...char });
-    this.saveCoord.saveCurrentChar();
+    this.commitSkillProficiencies(char, profs, exps, skillName);
   }
 
   toggleSkillExpertise(skillName: string): void {
@@ -1161,63 +1152,105 @@ export class PlayerCombatRollService {
       this.rollToast.showMessage('🌟 EXPERTISE ADDED', `${skillName} now has Expertise.`);
     }
 
-    char.skill_proficiencies = profs;
-    char.skill_expertise = exps;
-    if (char.skills) {
+    this.commitSkillProficiencies(char, profs, exps, skillName);
+  }
+
+  private commitSkillProficiencies(
+    char: CharacterSchema,
+    profs: string[],
+    exps: string[],
+    skillName: string
+  ): void {
+    let nextSkills = char.skills;
+    if (nextSkills) {
       const skillDef = ALL_SKILLS.find((s) => s.name === skillName);
       if (skillDef) {
-        const nextSkills = { ...char.skills };
-        delete nextSkills[skillName];
-        const recomputeChar = { ...char, skills: nextSkills };
-        nextSkills[skillName] = skillModifier(recomputeChar, skillDef);
-        char.skills = nextSkills;
+        const clonedSkills = { ...nextSkills };
+        delete clonedSkills[skillName];
+        const recomputeChar: CharacterSchema = {
+          ...char,
+          skill_proficiencies: profs,
+          skill_expertise: exps,
+          skills: clonedSkills,
+        };
+        clonedSkills[skillName] = skillModifier(recomputeChar, skillDef);
+        nextSkills = clonedSkills;
       }
     }
-    this.charState.activeCharacter.set({ ...char });
+    this.charState.activeCharacter.set({
+      ...char,
+      skill_proficiencies: profs,
+      skill_expertise: exps,
+      skills: nextSkills,
+    });
     this.saveCoord.saveCurrentChar();
   }
 
   addWeapon(): void {
     const char = this.charState.activeCharacter();
     if (!char) return;
-    if (!char.weapons) char.weapons = [];
-    char.weapons.push({
-      name: 'New Weapon',
-      attack_bonus: '+5',
-      damage_dice: '1d8',
-      damage_bonus: '+3',
-      is_custom: true,
-    });
+    const updated: CharacterSchema = {
+      ...char,
+      weapons: [
+        ...(char.weapons || []),
+        {
+          name: 'New Weapon',
+          attack_bonus: '+5',
+          damage_dice: '1d8',
+          damage_bonus: '+3',
+          is_custom: true,
+        },
+      ],
+    };
+    this.charState.activeCharacter.set(updated);
     this.saveCoord.saveCurrentChar();
   }
 
   deleteWeapon(index: number): void {
     const char = this.charState.activeCharacter();
     if (!char || !char.weapons) return;
-    char.weapons.splice(index, 1);
+    const updated: CharacterSchema = {
+      ...char,
+      weapons: char.weapons.filter((_, idx) => idx !== index),
+    };
+    this.charState.activeCharacter.set(updated);
     this.saveCoord.saveCurrentChar();
   }
 
   addEquipment(): void {
     const char = this.charState.activeCharacter();
     if (!char) return;
-    if (!char.equipment) char.equipment = [];
-    char.equipment.push({ name: 'New Item', equipped: false });
+    const updated: CharacterSchema = {
+      ...char,
+      equipment: [...(char.equipment || []), { name: 'New Item', equipped: false }],
+    };
+    this.charState.activeCharacter.set(updated);
     this.saveCoord.saveCurrentChar();
   }
 
   deleteEquipment(index: number): void {
     const char = this.charState.activeCharacter();
     if (!char || !char.equipment) return;
-    char.equipment.splice(index, 1);
-    invalidateEquipmentDerivedCache(char);
+    const updated: CharacterSchema = {
+      ...char,
+      equipment: char.equipment.filter((_, idx) => idx !== index),
+    };
+    invalidateEquipmentDerivedCache(updated);
+    this.charState.activeCharacter.set(updated);
     this.saveCoord.saveCurrentChar();
   }
 
   toggleEquipped(item: EquipmentItem): void {
-    item.equipped = !item.equipped;
     const char = this.charState.activeCharacter();
-    invalidateEquipmentDerivedCache(char);
+    if (!char) return;
+    const updated: CharacterSchema = {
+      ...char,
+      equipment: (char.equipment || []).map((eq) =>
+        eq === item ? { ...eq, equipped: !eq.equipped } : eq
+      ),
+    };
+    invalidateEquipmentDerivedCache(updated);
+    this.charState.activeCharacter.set(updated);
     this.saveCoord.saveCurrentChar();
   }
 }

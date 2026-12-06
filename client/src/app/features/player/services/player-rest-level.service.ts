@@ -162,6 +162,7 @@ export class PlayerRestLevelService implements OnDestroy {
 
   resetForHeroSwitch(): void {
     this.showShortRestModal.set(false);
+    this.isUpdatingPortrait.set(false);
     this.shortRestArcaneRecovery = {};
     this.shortRestNaturalRecovery = {};
     this.shortRestHarnessSlot = null;
@@ -318,35 +319,42 @@ export class PlayerRestLevelService implements OnDestroy {
       return;
     }
 
-    char.hp_current = rest.hpAfter;
-    char.hit_dice_used = rest.hitDiceUsed;
-
-    if (rest.pactDetails && char.spell_slots) {
-      char.spell_slots = restorePactSpellSlots(
-        char.spell_slots,
+    let nextSlots = char.spell_slots;
+    if (rest.pactDetails && nextSlots) {
+      nextSlots = restorePactSpellSlots(
+        nextSlots,
         rest.pactDetails.pactSlotLevel,
         rest.pactDetails.pactSlotCount
       );
     }
 
-    if (char.class_resources) {
-      char.class_resources = rechargeShortRestResources(
-        char.class_resources,
+    let nextResources = char.class_resources;
+    if (nextResources) {
+      nextResources = rechargeShortRestResources(
+        nextResources,
         char.dnd_edition || this.charState.dndEdition(),
         char
       );
     }
 
     if (arcCount > 0 || natCount > 0 || harnessSlot) {
-      const recovered = applyShortRestSlotRecovery(char.spell_slots, char.class_resources, {
+      const recovered = applyShortRestSlotRecovery(nextSlots, nextResources, {
         arcaneRecoverySlots: arcCount > 0 ? arcaneRecoverySlots : undefined,
         naturalRecoverySlots: natCount > 0 ? naturalRecoverySlots : undefined,
         harnessDivinePowerSlot: harnessSlot,
       });
-      char.spell_slots = recovered.spell_slots;
-      char.class_resources = recovered.class_resources;
+      nextSlots = recovered.spell_slots;
+      nextResources = recovered.class_resources;
     }
 
+    const updated: CharacterSchema = {
+      ...char,
+      hp_current: rest.hpAfter,
+      hit_dice_used: rest.hitDiceUsed,
+      spell_slots: nextSlots,
+      class_resources: nextResources,
+    };
+    this.charState.activeCharacter.set(updated);
     this.saveCoord.saveCurrentChar();
     this.showShortRestModal.set(false);
     announceShortRest();
@@ -697,12 +705,15 @@ export class PlayerRestLevelService implements OnDestroy {
       .pipe(takeUntilDestroyed(this.destroyRef))
       .subscribe({
         next: (res) => {
+          if (this.charState.activeCharacter()?.char_id !== char.char_id) return;
           this.isUpdatingPortrait.set(false);
           this.showPortraitModal.set(false);
           if (res.portrait_url) {
-            if (typeof res.version === 'number') char.version = res.version;
-            char.char_portrait = res.portrait_url;
-            const copy = { ...char };
+            const copy: CharacterSchema = {
+              ...char,
+              char_portrait: res.portrait_url,
+              ...(typeof res.version === 'number' ? { version: res.version } : {}),
+            };
             this.charState.activeCharacter.set(copy);
             this.charState.upsertCharacter(copy);
             this.saveCoord.saveCurrentChar();
@@ -710,6 +721,7 @@ export class PlayerRestLevelService implements OnDestroy {
           }
         },
         error: (err) => {
+          if (this.charState.activeCharacter()?.char_id !== char.char_id) return;
           this.isUpdatingPortrait.set(false);
           const detail = err?.error?.detail || 'Failed to generate AI portrait.';
           this.rollToast.showMessage('⚠️ GENERATION FAILED', detail);
@@ -723,8 +735,7 @@ export class PlayerRestLevelService implements OnDestroy {
     const cleanUrl = url.trim();
     this.isUpdatingPortrait.set(true);
 
-    char.char_portrait = cleanUrl || undefined;
-    const copy = { ...char };
+    const copy: CharacterSchema = { ...char, char_portrait: cleanUrl || undefined };
     this.charState.activeCharacter.set(copy);
     this.charState.upsertCharacter(copy);
 
@@ -733,6 +744,7 @@ export class PlayerRestLevelService implements OnDestroy {
       .pipe(takeUntilDestroyed(this.destroyRef))
       .subscribe({
         next: () => {
+          if (this.charState.activeCharacter()?.char_id !== char.char_id) return;
           this.isUpdatingPortrait.set(false);
           this.showPortraitModal.set(false);
           this.rollToast.showMessage(
@@ -743,6 +755,7 @@ export class PlayerRestLevelService implements OnDestroy {
           );
         },
         error: (err) => {
+          if (this.charState.activeCharacter()?.char_id !== char.char_id) return;
           this.isUpdatingPortrait.set(false);
           const detail = err?.error?.detail || 'Could not update portrait.';
           this.rollToast.showMessage('⚠️ SAVE FAILED', detail);
@@ -763,11 +776,14 @@ export class PlayerRestLevelService implements OnDestroy {
       .pipe(takeUntilDestroyed(this.destroyRef))
       .subscribe({
         next: (res) => {
+          if (this.charState.activeCharacter()?.char_id !== char.char_id) return;
           this.isUpdatingPortrait.set(false);
           if (res?.portrait_url) {
-            char.char_portrait = res.portrait_url;
-            if (typeof res.version === 'number') char.version = res.version;
-            const copy = { ...char };
+            const copy: CharacterSchema = {
+              ...char,
+              char_portrait: res.portrait_url,
+              ...(typeof res.version === 'number' ? { version: res.version } : {}),
+            };
             this.charState.activeCharacter.set(copy);
             this.charState.upsertCharacter(copy);
             this.showPortraitModal.set(false);
@@ -775,6 +791,7 @@ export class PlayerRestLevelService implements OnDestroy {
           }
         },
         error: (err) => {
+          if (this.charState.activeCharacter()?.char_id !== char.char_id) return;
           this.isUpdatingPortrait.set(false);
           const detail = err?.error?.detail || 'Failed to upload portrait.';
           this.rollToast.showMessage('⚠️ UPLOAD FAILED', detail);

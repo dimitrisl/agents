@@ -38,6 +38,7 @@ export class PlayerLootChronicleService implements OnDestroy {
 
   private chronicleEntityObjectUrls: string[] = [];
   private chronicleEntityImgSubs: Subscription[] = [];
+  private opEpoch = 0;
 
   ngOnDestroy(): void {
     this.campaignLootService.reset(null);
@@ -46,11 +47,13 @@ export class PlayerLootChronicleService implements OnDestroy {
   }
 
   resetForHeroSwitch(): void {
+    this.opEpoch += 1;
     this.partyLootBusyKey.set(null);
     this.recentLocalClaim = null;
   }
 
   resetAll(): void {
+    this.opEpoch += 1;
     this.campaignLootService.reset(null);
     this.loadedPlayerChronicleCampaign = null;
     this.chronicleBusyKeys.set(new Set());
@@ -60,6 +63,7 @@ export class PlayerLootChronicleService implements OnDestroy {
 
   resetChronicleForCampaign(campaignName: string, shouldLoadNow: boolean): void {
     if (this.loadedPlayerChronicleCampaign !== campaignName) {
+      this.opEpoch += 1;
       this.loadedPlayerChronicleCampaign = null;
       this.chronicleBusyKeys.set(new Set());
       this.chronicleService.reset(campaignName);
@@ -67,6 +71,24 @@ export class PlayerLootChronicleService implements OnDestroy {
       if (shouldLoadNow) {
         this.ensurePlayerChronicleLoaded(campaignName, true);
       }
+    }
+  }
+
+  private clearPartyLootBusyIfCurrent(epoch: number, camp: string, charId: string, key: string): void {
+    const active = this.charState.activeCharacter();
+    if (
+      this.opEpoch === epoch &&
+      active?.active_campaign === camp &&
+      active.char_id === charId &&
+      this.partyLootBusyKey() === key
+    ) {
+      this.partyLootBusyKey.set(null);
+    }
+  }
+
+  private clearChronicleBusyIfCurrent(epoch: number, camp: string, key: string): void {
+    if (this.opEpoch === epoch && this.charState.activeCharacter()?.active_campaign === camp) {
+      this.setChronicleBusy(key, false);
     }
   }
 
@@ -110,6 +132,7 @@ export class PlayerLootChronicleService implements OnDestroy {
     const charId = char.char_id;
     const key = 'deposit';
     if (this.partyLootBusyKey() === key) return;
+    const epoch = this.opEpoch;
     this.partyLootBusyKey.set(key);
     this.campaignLootService
       .depositTreasury(camp, {
@@ -120,9 +143,7 @@ export class PlayerLootChronicleService implements OnDestroy {
         reason: event.reason,
       })
       .pipe(
-        finalize(() => {
-          if (this.partyLootBusyKey() === key) this.partyLootBusyKey.set(null);
-        }),
+        finalize(() => this.clearPartyLootBusyIfCurrent(epoch, camp, charId, key)),
         takeUntilDestroyed(this.destroyRef)
       )
       .subscribe({
@@ -152,6 +173,7 @@ export class PlayerLootChronicleService implements OnDestroy {
     const charId = char.char_id;
     const key = 'withdraw';
     if (this.partyLootBusyKey() === key) return;
+    const epoch = this.opEpoch;
     this.partyLootBusyKey.set(key);
     this.campaignLootService
       .withdrawTreasury(camp, {
@@ -160,9 +182,7 @@ export class PlayerLootChronicleService implements OnDestroy {
         reason: event.reason,
       })
       .pipe(
-        finalize(() => {
-          if (this.partyLootBusyKey() === key) this.partyLootBusyKey.set(null);
-        }),
+        finalize(() => this.clearPartyLootBusyIfCurrent(epoch, camp, charId, key)),
         takeUntilDestroyed(this.destroyRef)
       )
       .subscribe({
@@ -192,14 +212,13 @@ export class PlayerLootChronicleService implements OnDestroy {
     const charId = char.char_id;
     const key = `treasury-claim:${item.item_id}`;
     if (this.partyLootBusyKey() === key) return;
+    const epoch = this.opEpoch;
     this.partyLootBusyKey.set(key);
     this.recentLocalClaim = { charId, at: Date.now() };
     this.campaignLootService
       .claimTreasuryItem(camp, item.item_id, charId)
       .pipe(
-        finalize(() => {
-          if (this.partyLootBusyKey() === key) this.partyLootBusyKey.set(null);
-        }),
+        finalize(() => this.clearPartyLootBusyIfCurrent(epoch, camp, charId, key)),
         takeUntilDestroyed(this.destroyRef)
       )
       .subscribe({
@@ -240,6 +259,7 @@ export class PlayerLootChronicleService implements OnDestroy {
     const charId = char.char_id;
     const key = `item:${event.container.container_id}:${event.item.item_id}:${event.target}`;
     if (this.partyLootBusyKey() === key) return;
+    const epoch = this.opEpoch;
     this.partyLootBusyKey.set(key);
     this.recentLocalClaim = { charId, at: Date.now() };
     this.campaignLootService
@@ -249,9 +269,7 @@ export class PlayerLootChronicleService implements OnDestroy {
         char_id: charId,
       })
       .pipe(
-        finalize(() => {
-          if (this.partyLootBusyKey() === key) this.partyLootBusyKey.set(null);
-        }),
+        finalize(() => this.clearPartyLootBusyIfCurrent(epoch, camp, charId, key)),
         takeUntilDestroyed(this.destroyRef)
       )
       .subscribe({
@@ -297,6 +315,7 @@ export class PlayerLootChronicleService implements OnDestroy {
     const charId = char.char_id;
     const key = `coins:${event.container.container_id}:${event.target}`;
     if (this.partyLootBusyKey() === key) return;
+    const epoch = this.opEpoch;
     this.partyLootBusyKey.set(key);
     this.recentLocalClaim = { charId, at: Date.now() };
     this.campaignLootService
@@ -306,9 +325,7 @@ export class PlayerLootChronicleService implements OnDestroy {
         take_all: true,
       })
       .pipe(
-        finalize(() => {
-          if (this.partyLootBusyKey() === key) this.partyLootBusyKey.set(null);
-        }),
+        finalize(() => this.clearPartyLootBusyIfCurrent(epoch, camp, charId, key)),
         takeUntilDestroyed(this.destroyRef)
       )
       .subscribe({
@@ -428,11 +445,12 @@ export class PlayerLootChronicleService implements OnDestroy {
   onPlayerCreateChronicleNote(payload: ChronicleNoteCreateRequest): void {
     const camp = this.charState.activeCharacter()?.active_campaign;
     if (!camp || this.chronicleBusyKeys().has('save-note')) return;
+    const epoch = this.opEpoch;
     this.setChronicleBusy('save-note', true);
     this.chronicleService
       .createNote(camp, payload)
       .pipe(
-        finalize(() => this.setChronicleBusy('save-note', false)),
+        finalize(() => this.clearChronicleBusyIfCurrent(epoch, camp, 'save-note')),
         takeUntilDestroyed(this.destroyRef)
       )
       .subscribe({
@@ -450,11 +468,12 @@ export class PlayerLootChronicleService implements OnDestroy {
   onPlayerUpdateChronicleNote(event: { noteId: string; payload: ChronicleNoteUpdateRequest }): void {
     const camp = this.charState.activeCharacter()?.active_campaign;
     if (!camp || this.chronicleBusyKeys().has('save-note')) return;
+    const epoch = this.opEpoch;
     this.setChronicleBusy('save-note', true);
     this.chronicleService
       .updateNote(camp, event.noteId, event.payload)
       .pipe(
-        finalize(() => this.setChronicleBusy('save-note', false)),
+        finalize(() => this.clearChronicleBusyIfCurrent(epoch, camp, 'save-note')),
         takeUntilDestroyed(this.destroyRef)
       )
       .subscribe({
@@ -479,12 +498,13 @@ export class PlayerLootChronicleService implements OnDestroy {
       tone: 'danger',
     });
     if (!ok || this.charState.activeCharacter()?.active_campaign !== camp) return;
+    const epoch = this.opEpoch;
     const key = `del-note:${noteId}`;
     this.setChronicleBusy(key, true);
     this.chronicleService
       .deleteNote(camp, noteId)
       .pipe(
-        finalize(() => this.setChronicleBusy(key, false)),
+        finalize(() => this.clearChronicleBusyIfCurrent(epoch, camp, key)),
         takeUntilDestroyed(this.destroyRef)
       )
       .subscribe({
