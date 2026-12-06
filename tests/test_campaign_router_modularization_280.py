@@ -538,6 +538,77 @@ def test_custom_find_route_handler_resolves_mounts_and_guards_cycles():
         is mounted_ping
     )
 
+    # 6. Already-matched Mount whose `_match` already stripped `root_path` still resolves
+    already_matched = _ScopeHop(Mount("/sub", app=sub_app), {"root_path": "/api/sub"})
+    assert (
+        custom_find_route_handler(
+            [already_matched],
+            {"type": "http", "method": "GET", "path": "/api/sub/ping", "root_path": "/api"},
+        )
+        is mounted_ping
+    )
+
+    # 7. Mismatched Mount returned from `_match` must NOT descend into its child routes
+    mismatched_mount = Mount("/other", app=sub_app)
+    mismatched_hop_same_scope = _ScopeHop(mismatched_mount, {})
+    assert (
+        custom_find_route_handler(
+            [mismatched_hop_same_scope],
+            {"type": "http", "method": "GET", "path": "/ping", "root_path": ""},
+        )
+        is None
+    )
+    mismatched_hop_new_root = _ScopeHop(mismatched_mount, {"root_path": "/api"})
+    assert (
+        custom_find_route_handler(
+            [mismatched_hop_new_root],
+            {"type": "http", "method": "GET", "path": "/api/ping", "root_path": ""},
+        )
+        is None
+    )
+
+    # 8. Intermediate `_match` hop in `seen` cannot be re-entered when `matched.routes` loops back
+    class _LoopingHop:
+        def __init__(self):
+            self.target = None
+            self.calls = 0
+
+        def _match(self, scope):
+            self.calls += 1
+            return Match.FULL, {}, self.target
+
+        def matches(self, scope):
+            return Match.NONE, {}
+
+    class _BackEdgeMount:
+        def __init__(self, routes):
+            self.routes = routes
+
+        def matches(self, scope):
+            return Match.FULL, {}
+
+    hop_mid = _LoopingHop()
+    hop_outer = _LoopingHop()
+    back_mount = _BackEdgeMount([hop_mid])
+    hop_outer.target = hop_mid
+    hop_mid.target = back_mount
+    assert (
+        custom_find_route_handler([hop_outer], {"type": "http", "method": "GET", "path": "/loop"})
+        is None
+    )
+    assert hop_mid.calls == 1
+
+
+def test_session_service_direct_chronicle_patch_overrides_outer_facade_patch():
+    """Specific patch on `chronicle_entities.session_service` takes precedence over outer facade patch."""
+    facade_mock = MagicMock(name="facade_session_service")
+    direct_mock = MagicMock(name="direct_session_service")
+    with (
+        patch("server.routers.campaign_router.session_service", facade_mock),
+        patch("server.routers.campaign.chronicle_entities.session_service", direct_mock),
+    ):
+        assert chronicle_entities._get_session_service() is direct_mock
+
 
 def test_roll_dice_direct_roll_helpers_patch_overrides_outer_facade_patch():
     """Specific patch on `roll_helpers.roll_dice` takes precedence over outer facade patch."""
