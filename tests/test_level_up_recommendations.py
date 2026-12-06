@@ -271,34 +271,47 @@ def test_ai_prompt_dynamic_parameters():
 
 @pytest.mark.parametrize("edition", [EDITION_2014, EDITION_2024])
 def test_personalized_prompt_includes_sheet_identity_and_filters_owned(edition):
+    from backend.core.schemas import CharacterSchema
+
     clear_recommendation_cache()
-    hero = {
-        "char_id": "hero-personal-1",
-        "char_name": "Kaelen",
-        "char_class": "Paladin",
-        "char_level": 3,
-        "subclass": "Oath of Devotion",
-        "race": "Half-Elf",
-        "background": "Noble",
-        "alignment": "Lawful Good",
-        "dnd_edition": edition,
-        "stats": {"STR": 17, "DEX": 10, "CON": 14, "INT": 8, "WIS": 13, "CHA": 16},
-        "saving_throws": ["WIS", "CHA"],
-        "weapons": [{"name": "Sun Blade", "damage": "1d8+5", "properties": "Finesse"}],
-        "weapon_masteries": ["Sap", "Topple"],
-        "equipment": [
+    hero_model = CharacterSchema(
+        char_id="hero-personal-1",
+        char_name="Kaelen",
+        char_class="Paladin",
+        char_level=3,
+        subclass="Oath of Devotion",
+        race="Half-Elf",
+        background="Noble",
+        alignment="Lawful Good",
+        dnd_edition=edition,
+        stats={"STR": 17, "DEX": 10, "CON": 14, "INT": 8, "WIS": 13, "CHA": 16},
+        saving_throws=["WIS", "CHA"],
+        weapons=[{"name": "Sun Blade", "damage": "1d8+5", "properties": "Finesse"}],
+        weapon_masteries=["Sap", "Topple"],
+        equipment=[
             {"name": "Plate Armor", "equipped": True},
             {"name": "Amulet of Health", "attuned": True},
         ],
-        "features_traits": [{"name": "Feat: War Caster", "source": "Feat"}],
-        "prepared_spells": ["Bless"],
-        "always_prepared_spells": ["Protection from Evil and Good"],
-        "spells": {"1": [{"name": "Shield of Faith"}]},
-        "companions": [{"name": "celestial_steed", "companion_type": "Mount"}],
-        "personality_traits": "Never breaks a sworn oath",
-        "backstory": "Exiled temple guardian hunting shadow cultists",
-        "playstyle_guide": "Hold chokepoints with smites and aura control",
-    }
+        features_traits=[
+            {
+                "name": "Feat: War Caster",
+                "source": "Feat",
+                "description": "Advantage on concentration saves.",
+            }
+        ],
+        prepared_spells=["Bless"],
+        always_prepared_spells=["Protection from Evil and Good"],
+        spells={"1": [{"name": "Shield of Faith"}]},
+        companions=[
+            {"name": "Celestial Steed", "kind": "steed", "is_active": True},
+            {"name": "Dormant Familiar", "kind": "familiar", "is_active": False},
+        ],
+        wild_shape={"active": True, "beast_name": "Dire Wolf"},
+        personality_traits="Never breaks a sworn oath",
+        backstory="Exiled temple guardian hunting shadow cultists",
+        playstyle_guide="Hold chokepoints with smites and aura control",
+    )
+    hero = hero_model.model_dump()
 
     captured_prompt = None
 
@@ -338,9 +351,14 @@ def test_personalized_prompt_includes_sheet_identity_and_filters_owned(edition):
     assert "Plate Armor [Equipped]" in captured_prompt
     assert "Amulet of Health [Attuned]" in captured_prompt
     assert "Sap, Topple" in captured_prompt
+    assert "Celestial Steed (steed)" in captured_prompt
+    assert "Dormant Familiar" not in captured_prompt
+    assert "Wild Shape active: Dire Wolf" in captured_prompt
     assert "Crush undead bosses and round odd stats" in captured_prompt
     assert "Exiled temple guardian" in captured_prompt
     assert "Already Owned Non-Repeatable Feats (NEVER Re-Suggest): War Caster" in captured_prompt
+    # Core feats like Tough must not be buried by unsorted Dragonmark slicing in 2014/2024
+    assert "Tough" in captured_prompt
     assert recs["cached"] is False
     # Known spell "Bless" is stripped; unlearned "Aid" remains
     assert recs["builds"][0]["recommended_spells"] == ["Aid"]

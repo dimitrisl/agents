@@ -564,12 +564,38 @@ def build_character_optimization_profile(
         owned_non_repeatable=owned_non_repeatable,
     )
     odd_set = set(odd_stat_codes)
-    annotated_feats: list[str] = []
+    core_tactical_feats = {
+        "alert",
+        "crossbow expert",
+        "dual wielder",
+        "elemental adept",
+        "fey touched",
+        "great weapon master",
+        "heavy armor master",
+        "lucky",
+        "mage slayer",
+        "magic initiate",
+        "mobile",
+        "observant",
+        "polearm master",
+        "resilient",
+        "sentinel",
+        "shadow touched",
+        "sharpshooter",
+        "skill expert",
+        "speedy",
+        "telekinetic",
+        "tough",
+        "war caster",
+    }
+    prioritized_feats: list[tuple[int, str, str]] = []
     half_feat_matches: list[str] = []
     for f_entry in eligible_feat_entries:
         f_name = str(f_entry.get("name") or "").strip()
         if not f_name:
             continue
+        f_low = f_name.lower()
+        base_low = f_low.split("(")[0].strip()
         stat_opts = {
             str(o).strip().upper()[:3] for o in (f_entry.get("stat_choice_options") or []) if o
         }
@@ -579,17 +605,29 @@ def build_character_optimization_profile(
         matching_odds = sorted((stat_opts | stat_bonus) & odd_set)
         if matching_odds:
             half_feat_matches.append(f_name)
-            annotated_feats.append(f"{f_name} (+1 {'/'.join(matching_odds)})")
+            label = f"{f_name} (+1 {'/'.join(matching_odds)})"
+            bucket = 0
+        elif f_low in core_tactical_feats or base_low in core_tactical_feats:
+            label = f_name
+            bucket = 1
+        elif "dragonmark" in f_low or f_low.startswith("mark of "):
+            label = f_name
+            bucket = 3
         else:
-            annotated_feats.append(f_name)
+            label = f_name
+            bucket = 2
+        prioritized_feats.append((bucket, f_low, label))
+
+    prioritized_feats.sort(key=lambda item: (item[0], item[1]))
+    annotated_feats = [label for _, _, label in prioritized_feats]
 
     companions = [
-        f"{c['name']} ({c.get('companion_type', 'Companion')})"
+        f"{c['name']} ({c.get('kind') or c.get('companion_type') or 'Companion'})"
         for c in (char_data.get("companions") or [])
-        if isinstance(c, dict) and c.get("name")
+        if isinstance(c, dict) and c.get("name") and c.get("is_active", True)
     ]
     ws = char_data.get("wild_shape") or {}
-    if isinstance(ws, dict) and ws.get("is_active") and ws.get("beast_name"):
+    if isinstance(ws, dict) and (ws.get("active") or ws.get("is_active")) and ws.get("beast_name"):
         companions.append(f"Wild Shape active: {ws['beast_name']}")
 
     return {
@@ -614,7 +652,7 @@ def build_character_optimization_profile(
         "known_spell_keys": known_spell_keys,
         "known_spells_str": ", ".join(known_spells) or "None",
         "eligible_feats": eligible_feats,
-        "eligible_feats_str": ", ".join(annotated_feats[:40]) or "ASI Only",
+        "eligible_feats_str": ", ".join(annotated_feats[:55]) or "ASI Only",
         "half_feat_matches": half_feat_matches,
         "legal_spell_candidates_str": ", ".join(legal_spell_labels) or "None unlocked",
         "companions_summary": ", ".join(companions) or "None",

@@ -221,6 +221,8 @@ async def _load_verified_campaign_context(
 
         allies: List[str] = []
         for c in party_docs:
+            if c.get("is_npc"):
+                continue
             if current_char_id and c.get("char_id") == current_char_id:
                 continue
             cls_list = c.get("classes") or []

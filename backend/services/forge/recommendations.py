@@ -120,18 +120,30 @@ def _build_cache_key(
         "char_id": char_data.get("char_id") or char_data.get("char_name") or "",
         "version": char_data.get("version"),
         "edition": edition,
+        "race": char_data.get("race") or "",
+        "background": char_data.get("background") or "",
         "target_class": target_class,
         "target_class_level": target_class_level,
         "target_total_level": target_total_level,
         "class_summary": profile["class_summary"],
         "stats": char_data.get("stats") or {},
         "saves": sorted(profile["proficient_saves"]),
+        "skills": profile["skills_summary"],
         "weapons": profile["weapons_str"],
         "masteries": profile["weapon_masteries_str"],
         "equipment": profile["equipment_str"],
+        "features": profile["features_str"],
+        "companions": profile["companions_summary"],
         "owned_feats": sorted(profile["owned_non_repeatable"]),
         "known_spells": sorted(profile["known_spell_keys"]),
-        "backstory": profile["backstory"][:200],
+        "rp": (
+            profile["personality_traits"],
+            profile["ideals"],
+            profile["bonds"],
+            profile["flaws"],
+            profile["backstory"][:200],
+            profile["playstyle_guide"][:200],
+        ),
         "player_goal": sanitize_player_goal(player_goal).lower(),
         "campaign_context": campaign_context or {},
     }
@@ -253,18 +265,6 @@ def _get_fallback_level_up_recommendations(
     """Generate 3 character-tailored deterministic paths when AI is unavailable or returns empty."""
     prim_stat = _PRIMARY_STATS.get(target_class, "STR")
     repo = _get_rules_repo()
-    if profile is None:
-        profile = build_character_optimization_profile(
-            char_data=char_data,
-            target_class=target_class,
-            target_class_level=target_class_level,
-            target_total_level=target_total_level,
-            current_subclass=current_subclass,
-            edition=edition,
-            repo=repo,
-            max_spell_level=max_spell_level,
-        )
-
     spell_list_cls = resolve_spell_list_class(target_class, current_subclass) or target_class
     if profile is None:
         profile = build_character_optimization_profile(
@@ -478,7 +478,7 @@ def generate_level_up_build_recommendations(
 ) -> dict:
     """Analyze character, campaign context, and player goal to return 3 personalized build paths (cached)."""
     repo = _get_rules_repo()
-    edition = char_data.get("dnd_edition", EDITION_2014)
+    edition = char_data.get("dnd_edition") or char_data.get("ruleset_version") or EDITION_2014
     classes = char_data.get("classes", [])
     current_total_level = char_data.get("char_level", 1)
     target_class = target_class or char_data.get("char_class", "Fighter")

@@ -979,14 +979,18 @@ describe('LevelUpModalComponent', () => {
     expect(component.playerGoal).toBe('');
   });
 
-  it('quick-applies recommended subclass and feat picks into userChoices', () => {
+  it('quick-applies recommended subclass and feat picks into userChoices without substring collision', () => {
     fixture.componentRef.setInput('levelUpAnalysis', {
       hp_increase: 9,
       new_total_hp: 37,
       automatic_changes: [],
       choices_required: [
         { type: 'subclass', label: 'Choose Martial Archetype', options: ['Battle Master', 'Champion'] },
-        { type: 'feat', label: 'Choose Feat / ASI', options: ['Sentinel', 'War Caster', '+2 to one Stat'] },
+        {
+          type: 'feat',
+          label: 'Choose Feat / ASI',
+          options: ['Sentinel', 'Dragonmark of Sentinel', 'War Caster', '+2 to one Stat'],
+        },
       ],
     });
     fixture.componentRef.setInput('open', true);
@@ -1000,7 +1004,7 @@ describe('LevelUpModalComponent', () => {
       pros: ['Smart'],
       cons: ['Complex'],
       recommended_subclass: 'Battle Master',
-      recommended_feat_or_asi: 'Sentinel (+1 reaction)',
+      recommended_feat_or_asi: 'Dragonmark of Sentinel (+1 DEX)',
       recommended_spells: [],
       key_tactics: ['Lock foes down'],
     };
@@ -1009,7 +1013,14 @@ describe('LevelUpModalComponent', () => {
     component.applyBuildPicks(build);
 
     expect(component.userChoices['subclass_0']).toBe('Battle Master');
-    expect(component.userChoices['feat_1']).toBe('Sentinel');
+    expect(component.userChoices['feat_1']).toBe('Dragonmark of Sentinel');
     expect(emitSpy).toHaveBeenCalled();
+
+    // Also verifies invalidation when local weapon changes (even at same version)
+    component.character = { ...mockCharacter, weapons: [{ name: 'Greataxe' } as any] };
+    component.fetchRecommendations(false);
+    const invReq = httpMock.expectOne(`${environment.apiBaseUrl}/forge/level-up-recommendations`);
+    expect(invReq.request.body.character.weapons[0].name).toBe('Greataxe');
+    invReq.flush({ character_name: 'Thorin', target_class: 'Fighter', target_level: 4, builds: [] });
   });
 });

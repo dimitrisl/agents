@@ -183,8 +183,8 @@
           @for (lvl of upcomingLevelOptions; track lvl) {
             <button
               type="button"
-              class="px-2.5 py-1 rounded-md text-micro font-semibold transition-all border"
-              [ngClass]="lvl === planningClassLevel ? 'border-gold bg-gold text-surface shadow-sm' : 'border-hairline bg-surface/70 text-muted hover:text-ink hover:border-gold/40'"
+              class="min-h-[32px] px-2.5 py-1 rounded-md text-micro font-semibold transition-all border focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 focus-visible:ring-offset-deep"
+              [ngClass]="lvl === planningClassLevel ? 'border-accent bg-accent text-surface shadow-sm' : 'border-hairline bg-surface/70 text-muted hover:text-ink hover:border-accent/40'"
               (click)="selectPlanningLevel(lvl)">
               Lvl {{ lvl }}{{ lvl === targetClassLevel ? ' (Next)' : '' }}
             </button>
@@ -194,13 +194,16 @@
         <div class="flex flex-col gap-1.5">
           <div class="flex flex-col sm:flex-row gap-2">
             <input
+              forgeInput
+              dense
               type="text"
               [(ngModel)]="playerGoal"
               maxlength="300"
               data-testid="level-up-goal-input"
+              aria-label="Optional level-up build goal"
               placeholder="Optional goal (e.g., boss killer, concentration tank, social face...)"
               (keydown.enter)="fetchRecommendations(false)"
-              class="flex-1 rounded-md border border-hairline bg-tile px-2.5 py-1.5 text-micro text-ink placeholder:text-muted/70 focus:border-gold focus:outline-none" />
+              class="flex-1" />
             <button
               forgeButton
               variant="secondary"
@@ -217,8 +220,8 @@
             @for (preset of goalPresets; track preset) {
               <button
                 type="button"
-                class="rounded border px-2 py-0.5 text-micro transition-colors"
-                [ngClass]="playerGoal.trim() === preset ? 'border-accent bg-accent/15 text-accent font-semibold' : 'border-hairline bg-tile/70 text-muted hover:border-gold/40 hover:text-ink'"
+                class="min-h-[32px] rounded border px-2.5 py-1 text-micro transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 focus-visible:ring-offset-deep"
+                [ngClass]="playerGoal.trim() === preset ? 'border-accent bg-accent/15 text-accent font-semibold' : 'border-hairline bg-tile/70 text-muted hover:border-accent/40 hover:text-ink'"
                 (click)="selectGoalPreset(preset)">
                 {{ preset }}
               </button>
@@ -254,13 +257,15 @@
           <div class="flex items-center gap-2">
             <span class="text-micro font-semibold uppercase tracking-wider text-muted">Suggested Build Paths:</span>
             @if (recommendationsFromCache) {
-              <forge-badge tone="gold" size="sm" data-testid="recommendations-cached-badge">Cached</forge-badge>
+              <forge-badge tone="accent" size="sm" data-testid="recommendations-cached-badge">Cached</forge-badge>
             }
           </div>
           <button
+            forgeButton
+            variant="ghost"
+            size="sm"
             type="button"
             data-testid="refresh-recommendations-btn"
-            class="text-micro text-gold hover:underline disabled:opacity-50"
             [disabled]="isLoadingRecommendations"
             (click)="fetchRecommendations(true)">
             🔄 Refresh Suggestions
@@ -269,7 +274,7 @@
 
         <div class="grid grid-cols-1 md:grid-cols-3 gap-3">
           @for (build of buildRecommendations; track build.build_name; let idx = $index) {
-            <div class="flex flex-col rounded-lg border border-hairline bg-tile p-3.5 transition-all hover:border-gold/50 shadow-sm">
+            <div class="flex flex-col rounded-lg border border-hairline bg-tile p-3.5 transition-all hover:border-accent/50 shadow-sm">
               <!-- Card Header -->
               <div class="mb-2 pb-2 border-b border-hairline">
                 <div class="flex items-center gap-1.5 mb-1">
@@ -377,6 +382,7 @@
                     size="sm"
                     type="button"
                     data-testid="quick-apply-build-btn"
+                    [disabled]="isAnalyzing || isApplying"
                     (click)="applyBuildPicks(build)">
                     ⚡ Apply Recommended Picks
                   </button>

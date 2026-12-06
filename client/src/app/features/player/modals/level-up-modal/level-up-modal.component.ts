@@ -6,16 +6,23 @@ import {
   EventEmitter,
   Input,
   OnChanges,
+  Optional,
   Output,
   SimpleChanges,
-  inject,
 } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { HttpClient } from '@angular/common/http';
 import { EMPTY, Subject, catchError, map, switchMap, takeUntil } from 'rxjs';
-import { ForgeBadgeComponent, ForgeButtonDirective, ForgeModalComponent, ForgeSelectDirective, ForgeSpinnerComponent } from '../../../../shared/ui';
+import {
+  ForgeBadgeComponent,
+  ForgeButtonDirective,
+  ForgeInputDirective,
+  ForgeModalComponent,
+  ForgeSelectDirective,
+  ForgeSpinnerComponent,
+} from '../../../../shared/ui';
 import {
   LevelUpAnalysis,
   LevelUpBuildRecommendation,
@@ -44,6 +51,7 @@ interface CachedRecommendationEntry {
     FormsModule,
     ForgeBadgeComponent,
     ForgeButtonDirective,
+    ForgeInputDirective,
     ForgeModalComponent,
     ForgeSelectDirective,
     ForgeSpinnerComponent,
@@ -56,8 +64,6 @@ export class LevelUpModalComponent implements OnChanges {
   private static readonly CACHE_MAX_ENTRIES = 20;
   private static readonly CACHE_STORAGE_PREFIX = 'pf_lvl_recs_v1::';
 
-  private readonly destroyRef = inject(DestroyRef);
-  private readonly auth = inject(AuthService, { optional: true });
   private readonly recommendationsTrigger$ = new Subject<{ forceRefresh: boolean }>();
   private readonly cancelRecommendations$ = new Subject<void>();
   private readonly recommendationsCache = new Map<string, CachedRecommendationEntry>();
@@ -72,7 +78,9 @@ export class LevelUpModalComponent implements OnChanges {
   constructor(
     private dice: DiceService,
     private http: HttpClient,
-    private cdr: ChangeDetectorRef
+    private cdr: ChangeDetectorRef,
+    private destroyRef: DestroyRef,
+    @Optional() private auth?: AuthService
   ) {
     this.recommendationsTrigger$
       .pipe(
@@ -427,22 +435,30 @@ export class LevelUpModalComponent implements OnChanges {
   ): { key: string; value: string } | null {
     const rec = String(recommendation || '').trim().toLowerCase();
     if (!rec) return null;
+    const strippedRec = rec.replace(/\s*\([^)]*\)\s*$/, '').trim();
     const choices = this.levelUpAnalysis?.choices_required ?? [];
     for (let i = 0; i < choices.length; i++) {
       const choice = choices[i];
       if (this.siblingGroup(choice.type) !== targetGroup) continue;
-      const options = this.availableOptionsFor(choice, i);
-      const exact = options.find((opt) => opt.trim().toLowerCase() === rec);
+      // Sort longest option first so specific variants (e.g. "Dragonmark of Sentinel") beat substrings ("Sentinel")
+      const options = [...this.availableOptionsFor(choice, i)].sort(
+        (a, b) => b.trim().length - a.trim().length
+      );
+      const exact = options.find((opt) => {
+        const optNorm = opt.trim().toLowerCase();
+        return optNorm === rec || (Boolean(strippedRec) && optNorm === strippedRec);
+      });
       if (exact) {
         return { key: `${choice.type}_${i}`, value: exact };
       }
-      // Match cleanly when recommendation includes bonus notes e.g. "War Caster (+1 WIS)"
-      const partial = options.find((opt) => {
+      const boundaryMatch = options.find((opt) => {
         const optNorm = opt.trim().toLowerCase();
-        return optNorm.length > 2 && !optNorm.startsWith('+') && rec.includes(optNorm);
+        if (optNorm.length <= 2 || optNorm.startsWith('+')) return false;
+        const escaped = optNorm.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+        return new RegExp(`(?:^|[^a-z0-9])${escaped}(?:$|[^a-z0-9])`).test(rec);
       });
-      if (partial) {
-        return { key: `${choice.type}_${i}`, value: partial };
+      if (boundaryMatch) {
+        return { key: `${choice.type}_${i}`, value: boundaryMatch };
       }
     }
     return null;
@@ -450,20 +466,32 @@ export class LevelUpModalComponent implements OnChanges {
 
   private buildRecommendationsCacheKey(): string | null {
     if (!this.character) return null;
+    const c = this.character;
     const userId = this.auth?.currentUser()?.id || 'anon';
-    const charKey = (this.character.char_id || this.character.char_name || 'unknown').trim().toLowerCase();
-    const version = this.character.version ?? 0;
-    const level = this.character.char_level ?? 1;
-    const edition = is2024Edition(this.character) ? '2024' : '2014';
-    const campaign = (this.character.active_campaign || '').trim().toLowerCase();
-    const stats = this.character.stats;
+    const charKey = (c.char_id || c.char_name || 'unknown').trim().toLowerCase();
+    const version = c.version ?? 0;
+    const level = c.char_level ?? 1;
+    const edition = is2024Edition(c) ? '2024' : '2014';
+    const campaign = (c.active_campaign || '').trim().toLowerCase();
+    const stats = c.stats;
     const statsSig = stats
       ? `${stats.STR ?? 10}-${stats.DEX ?? 10}-${stats.CON ?? 10}-${stats.INT ?? 10}-${stats.WIS ?? 10}-${stats.CHA ?? 10}`
       : 'default';
-    const featCount = (this.character.features_traits || []).length;
+    const weaponSig = (c.weapons || []).map((w) => w.name).filter(Boolean).join(',').toLowerCase();
+    const eqSig = (c.equipment || [])
+      .map((e) => (typeof e === 'string' ? e : `${e.name}:${e.equipped ? 1 : 0}:${e.attuned ? 1 : 0}`))
+      .join(',')
+      .toLowerCase();
+    const featSig = (c.features_traits || []).map((f) => f.name).filter(Boolean).join(',').toLowerCase();
+    const prepSig = [...(c.prepared_spells || []), ...(c.always_prepared_spells || [])].join(',').toLowerCase();
+    const spellCount = Object.values(c.spells || {}).reduce(
+      (sum, arr) => sum + (Array.isArray(arr) ? arr.length : 0),
+      0
+    );
+    const companionSig = `${(c.companions || []).map((comp) => `${comp.name}:${comp.is_active}`).join(',')}|${c.wild_shape?.active ? c.wild_shape.beast_name : ''}`;
     const targetClass = this.levelUpClass.trim().toLowerCase();
     const goal = this.playerGoal.trim().toLowerCase();
-    return `${userId}::${charKey}::v${version}::c${level}::${edition}::${campaign}::${statsSig}::f${featCount}::${targetClass}::${this.planningClassLevel}::${goal}`;
+    return `${userId}::${charKey}::v${version}::c${level}::${edition}::${campaign}::${statsSig}::w${weaponSig}::e${eqSig}::f${featSig}::s${spellCount}:${prepSig}::p${companionSig}::${targetClass}::${this.planningClassLevel}::${goal}`;
   }
 
   private readRecommendationsCache(key: string): LevelUpBuildRecommendation[] | null {
