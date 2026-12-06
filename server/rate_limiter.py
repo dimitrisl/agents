@@ -152,16 +152,27 @@ def rate_limit_exceeded_handler(request: Request, exc: RateLimitExceeded) -> Res
 
 def custom_find_route_handler(routes: Iterable[BaseRoute], scope: dict) -> Optional[Callable]:
     """
-    Route handler lookup that supports both Starlette routes and modern FastAPI _IncludedRouter wrappers.
+    Route handler lookup that supports both Starlette routes and arbitrarily nested
+    FastAPI _IncludedRouter wrappers.
     """
     for route in routes:
         if hasattr(route, "_match"):
             try:
                 res = route._match(scope)
                 if res and res[0] == Match.FULL:
-                    matched_route = res[2]
-                    if hasattr(matched_route, "endpoint"):
-                        return matched_route.endpoint
+                    matched = res[2]
+                    while (
+                        matched is not None
+                        and not hasattr(matched, "endpoint")
+                        and hasattr(matched, "_match")
+                    ):
+                        sub_res = matched._match(scope)
+                        if not sub_res or sub_res[0] != Match.FULL:
+                            matched = None
+                            break
+                        matched = sub_res[2]
+                    if matched is not None and hasattr(matched, "endpoint"):
+                        return matched.endpoint
             except Exception:
                 pass
         match, _ = route.matches(scope)
