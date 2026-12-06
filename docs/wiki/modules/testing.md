@@ -38,6 +38,7 @@ tests/
 ├── test_polish_backlog_268.py        # Ticket #268 2024 Tiefling Thaumaturgy lineage grant, schemas.py url_safety layering check, and stale combat TODO removal
 ├── test_vtt_tactical_265.py          # Ticket #265 VTT AoE templates, freehand annotations, map ping validation, DM Vibe Shift & hidden-token redaction
 ├── test_vtt_lighting_prep_279.py     # Ticket #279 Scene Prep offline isolation, walls/doors, Dynamic Lighting RBAC, .dd2vtt/.uvtt import & hidden-enemy redaction
+├── test_campaign_router_modularization_280.py # Issue #280 PR 1 OpenAPI 39-route contract parity, facade re-export identity, nested `_IncludedRouter` global rate-limit resolution, 2014/2024 `roll_dice` mock forwarding, and <= 800 line module ceiling
 ├── test_mechanics*.py                # AC math, spell slots, saving throws, and conditions
 ├── test_dnd_rules_audit_fixes*.py    # 2014 vs. 2024 rule audit verifications
 ├── test_audit_critical_p0_p1_fixes.py # Regression suite for 17 code review & security audit fixes

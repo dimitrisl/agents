@@ -86,7 +86,7 @@ Security in **Phyrexian Forge** relies on standard JWT bearer tokens, database-b
 - File uploads for character portraits and campaign battle map assets wrap file stream writes in `try/except Exception` blocks.
 - If the upload stream is truncated, the client disconnects, or subsequent database operations fail, any partially written file on disk is immediately unlinked (`os.remove`), preventing disk exhaustion from abandoned artifacts.
 
-### 10. Whisper Privacy & MongoDB Query-Level Isolation (`server/routers/campaign_router.py`)
+### 10. Whisper Privacy & MongoDB Query-Level Isolation ([`server/routers/campaign/whispers.py`](../../../server/routers/campaign/whispers.py) via [`campaign_router.py`](../../../server/routers/campaign_router.py))
 - Retrieval of campaign messages and whispers via `/campaigns/{name}/messages` enforces privacy checks directly inside the MongoDB query filter, matching authenticated `user_id` (`sender_user_id`, `recipient_user_id`), DM broadcast flags, and all enrolled `character_ids` owned by the user (`sender_character_id` / `recipient_character_id`), while scoping legacy name fallbacks to un-keyed legacy rows (`user_id: None`).
 - Pushing whisper authorization down to the database query prevents homonym character collisions across users, prevents confidential whispers from leaking over the wire, and eliminates post-query pagination starvation where players could receive empty message batches.
 
@@ -120,7 +120,7 @@ To protect the server from credential brute-forcing and safeguard the Gemini API
 - **AI Endpoints (`/forge/*`, `/rules/query`, `/rules/compare`, `/rules/autofix`, `/dm/*`, `/homebrew/forge`):** 10 requests / minute per authenticated user.
 - **Session Audio AI Processing (`/campaigns/{name}/sessions/audio`):** 2 requests / minute per DM.
 - **Universal VTT Scene Import (`/campaigns/{name}/vtt/scenes/import-uvtt`):** 10 requests / minute per DM (`get_user_or_ip_key`).
-- **Global Fallback:** 100 requests / minute per user/IP.
+- **Global Fallback:** 100 requests / minute per user/IP (`custom_find_route_handler()` recursively unwraps nested FastAPI `_IncludedRouter` wrappers so sub-router endpoints under `/campaigns/*` retain global rate limiting and `X-RateLimit-*` headers).
 
 ### 3. Standard 429 Responses & Headers
 - On limit exhaustion, returns `HTTP 429 Too Many Requests` with:
