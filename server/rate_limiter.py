@@ -150,19 +150,28 @@ def rate_limit_exceeded_handler(request: Request, exc: RateLimitExceeded) -> Res
     return response
 
 
-def custom_find_route_handler(routes: Iterable[BaseRoute], scope: dict) -> Optional[Callable]:
+def custom_find_route_handler(
+    routes: Iterable[BaseRoute],
+    scope: dict,
+    _visited: Optional[frozenset[int]] = None,
+) -> Optional[Callable]:
     """
     Route handler lookup that supports Starlette routes, Mounts, and arbitrarily nested
     FastAPI _IncludedRouter wrappers.
     """
+    visited = _visited if _visited is not None else frozenset()
     for route in routes:
+        route_id = id(route)
+        if route_id in visited:
+            continue
+        checked_nested_routes = False
         if hasattr(route, "_match"):
             try:
                 res = route._match(scope)
                 if res and res[0] == Match.FULL:
-                    child_scope = res[1] or {}
+                    cur_scope = {**scope, **(res[1] or {})} if res[1] else scope
                     matched = res[2]
-                    seen = {id(route)}
+                    seen = {route_id}
                     while (
                         matched is not None
                         and id(matched) not in seen
@@ -170,28 +179,46 @@ def custom_find_route_handler(routes: Iterable[BaseRoute], scope: dict) -> Optio
                         and hasattr(matched, "_match")
                     ):
                         seen.add(id(matched))
-                        sub_res = matched._match(scope)
+                        sub_res = matched._match(cur_scope)
                         if not sub_res or sub_res[0] != Match.FULL:
                             matched = None
                             break
-                        child_scope = sub_res[1] or {}
+                        if sub_res[1]:
+                            cur_scope = {**cur_scope, **sub_res[1]}
                         matched = sub_res[2]
                     if matched is not None and hasattr(matched, "endpoint"):
                         return matched.endpoint
                     if matched is not None and hasattr(matched, "routes"):
-                        nested_scope = {**scope, **child_scope} if child_scope else scope
-                        handler = custom_find_route_handler(matched.routes, nested_scope)
-                        if handler:
-                            return handler
+                        matched_id = id(matched)
+                        checked_nested_routes = matched is route
+                        if matched_id not in visited:
+                            nested_scope = cur_scope
+                            if matched is not route and hasattr(matched, "matches"):
+                                m_status, m_child = matched.matches(cur_scope)
+                                if m_status == Match.FULL and m_child:
+                                    nested_scope = {**cur_scope, **m_child}
+                            handler = custom_find_route_handler(
+                                matched.routes,
+                                nested_scope,
+                                _visited=visited | {route_id, matched_id},
+                            )
+                            if handler:
+                                return handler
             except Exception as exc:
                 logger.warning("Rate-limiter nested route lookup failed: %s", exc)
+        if checked_nested_routes:
+            continue
         match, child_scope = route.matches(scope)
         if match == Match.FULL:
             if hasattr(route, "endpoint"):
                 return route.endpoint
             if hasattr(route, "routes"):
                 nested_scope = {**scope, **(child_scope or {})} if child_scope else scope
-                handler = custom_find_route_handler(route.routes, nested_scope)
+                handler = custom_find_route_handler(
+                    route.routes,
+                    nested_scope,
+                    _visited=visited | {route_id},
+                )
                 if handler:
                     return handler
     return None

@@ -181,6 +181,11 @@ export class VttScenePrepService {
       .subscribe({
         next: (updated) => {
           this.isMutatingScene = false;
+          this.scenes = this.scenes.map((s) =>
+            s.scene_id === updated.scene_id
+              ? { ...s, name: updated.name, dm_notes: updated.dm_notes }
+              : s
+          );
           scene.name = updated.name;
           scene.dm_notes = updated.dm_notes;
           this.expandedSceneNotesId = null;
@@ -302,24 +307,35 @@ export class VttScenePrepService {
     onDone: () => void,
     onClearPrep: () => void
   ): Promise<void> {
-    if (!campaignName) return;
+    if (!campaignName || this.isMutatingScene) return;
     if (scene.is_active_scene) {
       this.sceneError = 'Cannot delete active scene. Switch to another scene first.';
+      onDone();
       return;
     }
-    const confirmed = await this.confirmDialog.ask({
-      title: 'Delete scene?',
-      message: `"${scene.name}" and its map, tokens and fog will be removed.`,
-      confirmLabel: 'Delete scene',
-      tone: 'danger',
-    });
-    if (!confirmed) return;
+    this.isMutatingScene = true;
+    try {
+      const confirmed = await this.confirmDialog.ask({
+        title: 'Delete scene?',
+        message: `"${scene.name}" and its map, tokens and fog will be removed.`,
+        confirmLabel: 'Delete scene',
+        tone: 'danger',
+      });
+      if (!confirmed) {
+        this.isMutatingScene = false;
+        return;
+      }
+    } catch {
+      this.isMutatingScene = false;
+      return;
+    }
 
     this.http
       .delete(`${this.sceneBaseUrl(campaignName)}/${encodeURIComponent(scene.scene_id)}`)
       .pipe(takeUntilDestroyed(this.destroyRef))
       .subscribe({
         next: () => {
+          this.isMutatingScene = false;
           if (this.prepScene()?.scene_id === scene.scene_id) {
             onClearPrep();
           }
@@ -327,10 +343,27 @@ export class VttScenePrepService {
           onDone();
         },
         error: (err) => {
+          this.isMutatingScene = false;
           this.sceneError = err.error?.detail || 'Failed to delete scene.';
           onDone();
         },
       });
+  }
+
+  resetContext(): void {
+    this.prepScene.set(null);
+    this.showSceneModal = false;
+    this.sceneModalTab = 'scenes';
+    this.scenes = [];
+    this.sceneHistory = [];
+    this.loadingScenes = false;
+    this.loadingHistory = false;
+    this.isMutatingScene = false;
+    this.isSavingPrep = false;
+    this.importingUvtt = false;
+    this.sceneError = null;
+    this.expandedSceneNotesId = null;
+    this.selectedTokenId = null;
   }
 
   openPrepMode(scene: VTTScene, role: 'dm' | 'player'): boolean {

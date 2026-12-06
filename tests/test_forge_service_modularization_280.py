@@ -119,7 +119,8 @@ def test_forge_signatures_lru_cache_and_logger_preserved():
 
 def test_forge_submodules_import_standalone_without_cycles():
     """Package root and every submodule under `backend/services/forge/` import cleanly in isolation."""
-    root = pathlib.Path(__file__).resolve().parent.parent / "backend" / "services" / "forge"
+    repo_root = pathlib.Path(__file__).resolve().parent.parent
+    root = repo_root / "backend" / "services" / "forge"
     module_names = [
         "backend.services.forge",
         *[
@@ -131,6 +132,7 @@ def test_forge_submodules_import_standalone_without_cycles():
     for mod in module_names:
         proc = subprocess.run(
             [sys.executable, "-c", f"import {mod}"],
+            cwd=str(repo_root),
             capture_output=True,
             text=True,
             check=False,
@@ -154,6 +156,7 @@ def test_forge_service_modules_respect_line_ceiling():
     [
         "backend.services.forge_service.generate_ai_json",
         "backend.services.forge.ai_forge.generate_ai_json",
+        "backend.services.forge.core.generate_ai_json",
     ],
 )
 def test_dual_ai_patch_forwarding_for_forge_character(edition, patch_target):
@@ -181,6 +184,7 @@ def test_dual_ai_patch_forwarding_for_forge_character(edition, patch_target):
     [
         "backend.services.forge_service.generate_ai_response",
         "backend.services.forge.manual_forge.generate_ai_response",
+        "backend.services.forge.core.generate_ai_response",
     ],
 )
 def test_dual_ai_response_patch_forwarding_for_playstyle_guide(edition, patch_target):
@@ -228,6 +232,48 @@ def test_dual_ai_patch_forwarding_for_manual_forge(edition, patch_target):
         mock_ai.assert_called_once()
         assert hero["char_name"] == "Aldric"
         assert hero["char_class"] == "Fighter"
+        if edition == EDITION_2024:
+            assert "2024" in str(hero["dnd_edition"])
+        else:
+            assert hero["dnd_edition"] == EDITION_2014
+
+
+def test_submodule_ai_patch_takes_precedence_over_outer_facade_patch():
+    """Inner submodule patches override outer `forge_service` facade patches."""
+    with (
+        patch("backend.services.forge_service.generate_ai_json", return_value=None) as facade_mock,
+        patch("backend.services.forge.ai_forge.generate_ai_json", return_value=None) as sub_mock,
+    ):
+        forge_service.forge_character(
+            target_level=1,
+            forge_race="Human",
+            forge_class="Fighter",
+            forge_background="Soldier",
+            concept="Sentinel",
+            edition=EDITION_2024,
+        )
+    sub_mock.assert_called_once()
+    facade_mock.assert_not_called()
+
+    sample_hero = {
+        "char_name": "Lyra",
+        "char_class": "Wizard",
+        "char_level": 3,
+        "dnd_edition": EDITION_2024,
+        "stats": {"STR": 8, "DEX": 14, "CON": 14, "INT": 16, "WIS": 12, "CHA": 10},
+    }
+    with (
+        patch(
+            "backend.services.forge_service.generate_ai_response", return_value="outer"
+        ) as outer_r,
+        patch(
+            "backend.services.forge.manual_forge.generate_ai_response", return_value="inner"
+        ) as inner_r,
+    ):
+        guide = forge_service.generate_playstyle_guide(sample_hero)
+    assert guide == "inner"
+    inner_r.assert_called_once()
+    outer_r.assert_not_called()
 
 
 @pytest.mark.parametrize("edition", [EDITION_2014, EDITION_2024])
@@ -291,3 +337,50 @@ def test_analyze_level_up_non_caster_and_multiclass_caster_parity(edition):
     assert "tool" in choice_types
     assert "spell" in choice_types
     assert any("Cantrip" in c.get("label", "") for c in bard_plan["choices_required"])
+
+    # Known-caster (Bard L1 -> L2) exercises non-empty replaceable_spells / spell_swap_options
+    known_bard = {
+        "char_name": "Sera",
+        "char_class": "Bard",
+        "char_level": 1,
+        "dnd_edition": edition,
+        "ruleset_version": edition,
+        "stats": {"STR": 8, "DEX": 14, "CON": 12, "INT": 10, "WIS": 10, "CHA": 16},
+        "classes": [{"class_name": "Bard", "level": 1}],
+        "hp_max": 9,
+        "hp_current": 9,
+        "features_traits": [],
+        "spells": {
+            "cantrips": ["Vicious Mockery", "Minor Illusion"],
+            "level_1": ["Healing Word", "Faerie Fire"],
+        },
+    }
+    bard_l2 = forge_service.analyze_level_up(known_bard, {"level_up_class": "Bard"})
+    assert "Healing Word" in bard_l2["replaceable_spells"]
+    assert len(bard_l2["spell_swap_options"]) > 0
+
+
+def test_analyze_level_up_2024_thaumaturge_pending_cantrip_bonus():
+    """Verify pending 2024 Cleric Thaumaturge choice plumbs `pending_choice_vals_low` (+1 cantrip)."""
+    fighter_mc = {
+        "char_name": "Elowen",
+        "char_class": "Fighter",
+        "char_level": 1,
+        "dnd_edition": EDITION_2024,
+        "ruleset_version": EDITION_2024,
+        "stats": {"STR": 14, "DEX": 12, "CON": 14, "INT": 10, "WIS": 16, "CHA": 10},
+        "classes": [{"class_name": "Fighter", "level": 1}],
+        "hp_max": 12,
+        "hp_current": 12,
+        "features_traits": [],
+        "spells": {"cantrips": []},
+    }
+    base_plan = forge_service.analyze_level_up(fighter_mc, {"level_up_class": "Cleric"})
+    thau_plan = forge_service.analyze_level_up(
+        fighter_mc,
+        {"level_up_class": "Cleric", "divine_order": "Thaumaturge"},
+    )
+    base_cantrips = [c for c in base_plan["choices_required"] if "Cantrip" in c.get("label", "")]
+    thau_cantrips = [c for c in thau_plan["choices_required"] if "Cantrip" in c.get("label", "")]
+    assert len(base_cantrips) == 3
+    assert len(thau_cantrips) == 4

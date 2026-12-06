@@ -848,4 +848,77 @@ describe('VttGridComponent', () => {
     );
     openSpy.mockRestore();
   });
+
+  it('resets scene, fog, map, tactical, and ruler state when campaignName or role changes', () => {
+    component.campaignName = 'Campaign A';
+    component.role = 'dm';
+    component.scenePrep.scenes = [
+      {
+        scene_id: 's1',
+        name: 'Old Scene',
+        is_active_scene: true,
+        grid: { width: 20, height: 20, cell_size: 50 },
+        tokens: [],
+        fog: { enabled: false, revealed: [] },
+      },
+    ];
+    component.scenePrep.sceneHistory = [
+      { scene_id: 's1', scene_name: 'Old Scene', activated_at: '2026-12-06T00:00:00Z', activated_by_user_id: 'dm1' },
+    ];
+    component.scenePrep.showSceneModal = true;
+    component.scenePrep.selectedTokenId = 'tok-1';
+    component.mapAssets.showMapModal = true;
+    component.fog.fogBrushMode = 'reveal';
+    component.tactical.tacticalTool = 'ping';
+    component.rulerMode = true;
+    component.rulerResult = { startPx: { x: 0, y: 0 }, endPx: { x: 50, y: 0 }, cells: 1, feet: 5 };
+
+    component.ngOnChanges({
+      campaignName: {
+        previousValue: 'Campaign A',
+        currentValue: 'Campaign B',
+        firstChange: false,
+        isFirstChange: () => false,
+      },
+    });
+
+    expect(component.scenePrep.scenes).toEqual([]);
+    expect(component.scenePrep.sceneHistory).toEqual([]);
+    expect(component.scenePrep.showSceneModal).toBe(false);
+    expect(component.scenePrep.selectedTokenId).toBeNull();
+    expect(component.mapAssets.showMapModal).toBe(false);
+    expect(component.fog.fogBrushMode).toBeNull();
+    expect(component.tactical.tacticalTool).toBe('none');
+    expect(component.rulerMode).toBe(false);
+    expect(component.rulerResult).toBeNull();
+  });
+
+  it('guards deleteScene against active scenes and concurrent mutations while invoking onDone', async () => {
+    const onDone = jest.fn();
+    const onClearPrep = jest.fn();
+    const activeScene = {
+      scene_id: 'active-1',
+      name: 'Active Room',
+      is_active_scene: true,
+      grid: { width: 20, height: 20, cell_size: 50 },
+      tokens: [],
+      fog: { enabled: false, revealed: [] },
+    };
+
+    await component.scenePrep.deleteScene(activeScene, 'TestCamp', onDone, onClearPrep);
+    expect(component.scenePrep.sceneError).toContain('Cannot delete active scene');
+    expect(onDone).toHaveBeenCalledTimes(1);
+
+    // Re-entrant call while a mutation is in flight must return immediately
+    component.scenePrep.isMutatingScene = true;
+    component.scenePrep.sceneError = null;
+    await component.scenePrep.deleteScene(
+      { ...activeScene, scene_id: 'inactive-1', is_active_scene: false },
+      'TestCamp',
+      onDone,
+      onClearPrep
+    );
+    expect(component.scenePrep.sceneError).toBeNull();
+    component.scenePrep.isMutatingScene = false;
+  });
 });

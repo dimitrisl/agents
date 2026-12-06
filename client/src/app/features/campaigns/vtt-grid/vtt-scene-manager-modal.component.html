@@ -76,6 +76,7 @@
                       forgeButton
                       variant="primary"
                       size="sm"
+                      type="button"
                       (click)="activateScene.emit(scene)"
                       title="Activate this scene for players"
                     >
@@ -96,6 +97,7 @@
                     forgeButton
                     variant="ghost"
                     size="sm"
+                    type="button"
                     (click)="duplicateScene.emit(scene)"
                     title="Duplicate scene"
                   >
@@ -106,10 +108,13 @@
                       forgeButton
                       variant="danger"
                       size="sm"
+                      iconOnly
+                      type="button"
+                      aria-label="Delete scene"
                       (click)="deleteScene.emit(scene)"
                       title="Delete scene"
                     >
-                      🗑️
+                      <forge-icon name="close" size="sm" />
                     </button>
                   }
                 </div>
@@ -122,16 +127,16 @@
                     <input
                       forgeInput
                       type="text"
-                      [(ngModel)]="scene.name"
+                      [(ngModel)]="draftName"
                       class="w-full text-body"
                     />
                   </div>
                   <div>
                     <label class="block text-micro font-semibold text-muted mb-1">DM Notes (Secret)</label>
                     <textarea
-                      forgeInput
+                      forgeTextarea
                       rows="3"
-                      [(ngModel)]="scene.dm_notes"
+                      [(ngModel)]="draftNotes"
                       placeholder="DM notes, secrets, monster tactics, traps..."
                       class="w-full text-body font-sans"
                     ></textarea>
@@ -142,7 +147,7 @@
                       variant="secondary"
                       size="sm"
                       type="button"
-                      (click)="cancelNotes.emit()"
+                      (click)="onCancelNotes()"
                     >
                       Cancel
                     </button>
@@ -151,7 +156,7 @@
                       variant="primary"
                       size="sm"
                       type="button"
-                      (click)="saveNotes.emit(scene)"
+                      (click)="onSaveNotes(scene)"
                     >
                       💾 Save Notes
                     </button>
