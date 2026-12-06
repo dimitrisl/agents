@@ -1,0 +1,150 @@
+import { DestroyRef, Injectable, inject } from '@angular/core';
+import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
+import { HttpClient } from '@angular/common/http';
+import { DomSanitizer, SafeStyle } from '@angular/platform-browser';
+import { Subscription } from 'rxjs';
+import { AssetService } from '../../../core/services/asset.service';
+import { WebSocketService } from '../../../core/services/websocket.service';
+import { VttScenePrepService } from './vtt-scene-prep.service';
+import {
+  isProtectedAssetUrl,
+  isSafeCssImageUrl,
+  resolveAssetRequestUrl,
+} from './vtt-grid-geometry.utils';
+import { environment } from '../../../../environments/environment';
+
+/** Component-scoped manager for battlemap image URLs, authenticated blob loading, and map upload modal state. */
+@Injectable()
+export class VttMapAssetsService {
+  private readonly http = inject(HttpClient);
+  private readonly assetService = inject(AssetService);
+  private readonly sanitizer = inject(DomSanitizer);
+  private readonly wsService = inject(WebSocketService);
+  private readonly scenePrep = inject(VttScenePrepService);
+  private readonly destroyRef = inject(DestroyRef);
+
+  private mapBlobUrl: string | null = null;
+  private loadedMapSourceUrl: string | null = null;
+  private mapLoadSub?: Subscription;
+
+  showMapModal = false;
+  mapUrlInput = '';
+  gridSizeInput = 50;
+  uploadingMap = false;
+  mapUploadError: string | null = null;
+
+  initLifecycle(): void {
+    this.destroyRef.onDestroy(() => {
+      this.mapLoadSub?.unsubscribe();
+      this.revokeMapBlob();
+    });
+  }
+
+  revokeMapBlob(): void {
+    if (this.mapBlobUrl && typeof URL !== 'undefined' && typeof URL.revokeObjectURL === 'function') {
+      URL.revokeObjectURL(this.mapBlobUrl);
+    }
+    this.mapBlobUrl = null;
+  }
+
+  syncMapBackgroundUrl(url: string | undefined, onLoaded: () => void): void {
+    const clean = (url || '').trim();
+    if (!clean || !isProtectedAssetUrl(clean)) {
+      if (this.loadedMapSourceUrl !== null || this.mapBlobUrl !== null) {
+        this.mapLoadSub?.unsubscribe();
+        this.loadedMapSourceUrl = null;
+        this.revokeMapBlob();
+        onLoaded();
+      }
+      return;
+    }
+    if (clean === this.loadedMapSourceUrl) return;
+
+    this.loadedMapSourceUrl = clean;
+    this.mapLoadSub?.unsubscribe();
+    this.revokeMapBlob();
+
+    const requestUrl = resolveAssetRequestUrl(clean, environment.apiBaseUrl);
+    this.mapLoadSub = this.http
+      .get(requestUrl, { responseType: 'blob' })
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe({
+        next: (blob) => {
+          if (typeof URL === 'undefined' || typeof URL.createObjectURL !== 'function') return;
+          this.revokeMapBlob();
+          this.mapBlobUrl = URL.createObjectURL(blob);
+          onLoaded();
+        },
+        error: () => {
+          this.revokeMapBlob();
+          onLoaded();
+        },
+      });
+  }
+
+  getBackgroundImageStyle(): SafeStyle | string {
+    const url = (this.scenePrep.displayState()?.grid?.background_image_url || '').trim();
+    if (!url) return 'none';
+    if (isProtectedAssetUrl(url)) {
+      return this.mapBlobUrl
+        ? this.sanitizer.bypassSecurityTrustStyle(`url("${this.mapBlobUrl}")`)
+        : 'none';
+    }
+    if (!isSafeCssImageUrl(url)) {
+      return 'none';
+    }
+    const safeUrl = url.replace(/["\\()\n\r]/g, '');
+    return `url("${safeUrl}")`;
+  }
+
+  openMapModal(role: 'dm' | 'player'): void {
+    if (role !== 'dm') return;
+    const grid = this.scenePrep.displayState()?.grid;
+    this.mapUrlInput = grid?.background_image_url || 'https://i.imgur.com/G4hXqD7.jpg';
+    this.gridSizeInput = grid?.cell_size || 50;
+    this.mapUploadError = null;
+    this.showMapModal = true;
+  }
+
+  onMapFileSelected(event: Event, campaignName: string | undefined, onDone: () => void): void {
+    const input = event.target as HTMLInputElement | null;
+    const file = input?.files?.[0];
+    if (!file || !campaignName) return;
+    this.uploadingMap = true;
+    this.mapUploadError = null;
+    this.assetService
+      .uploadAsset(campaignName, file)
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe({
+        next: (res) => {
+          this.mapUrlInput = res.url;
+          this.uploadingMap = false;
+          onDone();
+        },
+        error: (err) => {
+          this.mapUploadError = err.error?.detail || 'Failed to upload map image.';
+          this.uploadingMap = false;
+          onDone();
+        },
+      });
+  }
+
+  applyMapBackground(): void {
+    const url = this.mapUrlInput.trim();
+    const cellSize = Math.max(20, Math.min(200, Number(this.gridSizeInput) || 50));
+    if (url) {
+      if (this.scenePrep.prepScene()) {
+        this.scenePrep.prepScene.update((ps) =>
+          ps ? { ...ps, grid: { ...ps.grid, background_image_url: url, cell_size: cellSize } } : ps
+        );
+        this.showMapModal = false;
+        return;
+      }
+      this.wsService.vttState.update((s) =>
+        s ? { ...s, grid: { ...s.grid, background_image_url: url, cell_size: cellSize } } : s
+      );
+      this.wsService.sendVttUpdateGrid({ background_image_url: url, cell_size: cellSize });
+    }
+    this.showMapModal = false;
+  }
+}
