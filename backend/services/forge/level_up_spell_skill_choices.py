@@ -1,0 +1,356 @@
+"""Level-up spell, cantrip, spell-swap, multiclass skill/instrument, and expertise choice builders."""
+
+from typing import Any
+
+from backend.services.forge.core import _norm_spell_key
+from backend.services.forge.spell_swaps import get_spell_swap_candidates
+from backend.services.stats_service import calculate_max_spell_slots
+from backend.services.validation_service import (
+    get_multiclass_instrument_options,
+    get_multiclass_skill_options,
+)
+
+
+def _append_spell_and_skill_choices(
+    *,
+    char_data: dict,
+    char_class: str,
+    c_lower: str,
+    sub_lower: str,
+    current_subclass: str | None,
+    subclass_to_use: str | None,
+    class_current_level: int,
+    target_level: int,
+    edition: str,
+    is_2024: bool,
+    is_new_multiclass: bool,
+    spell_list_class: str | None,
+    rules_repo: Any,
+    choices: list[dict],
+    owned_ft_names_low: set[str],
+    pending_choice_vals_low: set[str],
+) -> tuple[list[str], list[str]]:
+    """Populate spell/cantrip/swap, multiclass skill/instrument, and expertise choices."""
+    # Explicit init guards non-caster builds that skip `if spell_list_class:` against UnboundLocalError.
+    replaceable_spells: list[str] = []
+    spell_swap_options: list[str] = []
+
+    def _has_order_extra_cantrip(cls_low: str, names_low: set[str]) -> bool:
+        if not is_2024:
+            return False
+        if cls_low == "cleric":
+            return any("thaumaturge" in fn and "protector" not in fn for fn in names_low)
+        if cls_low == "druid":
+            return any(
+                "warden" not in fn
+                and (
+                    "primal order: magician" in fn
+                    or fn == "magician"
+                    or ("magician" in fn and ("primal" in fn or "druid" in fn))
+                )
+                for fn in names_low
+            )
+        return False
+
+    def _expected_cantrips(
+        cls_low: str, lvl: int, sub_low: str, include_pending: bool = False
+    ) -> int:
+        if lvl <= 0:
+            return 0
+        extra = 0
+        check_names = (
+            owned_ft_names_low | pending_choice_vals_low if include_pending else owned_ft_names_low
+        )
+        if _has_order_extra_cantrip(cls_low, check_names):
+            extra = 1
+        if cls_low in ("wizard", "cleric"):
+            return (3 if lvl < 4 else (4 if lvl < 10 else 5)) + extra
+        if cls_low == "sorcerer":
+            return 4 if lvl < 4 else (5 if lvl < 10 else 6)
+        if cls_low in ("bard", "druid", "warlock"):
+            return (2 if lvl < 4 else (3 if lvl < 10 else 4)) + extra
+        if cls_low == "artificer":
+            return 2 if lvl < 10 else (3 if lvl < 14 else 4)
+        if cls_low == "fighter" and "eldritch knight" in sub_low:
+            return 0 if lvl < 3 else (2 if lvl < 10 else 3)
+        if cls_low == "rogue" and "arcane trickster" in sub_low:
+            return 0 if lvl < 3 else (3 if lvl < 10 else 4)
+        return 0
+
+    if spell_list_class:
+        max_slots = calculate_max_spell_slots(
+            char_class, target_level, subclass_to_use, edition=edition
+        )
+        max_spell_level = 0
+        for i in range(1, 10):
+            if max_slots.get(f"level_{i}", 0) > 0:
+                max_spell_level = i
+
+        # Warlock Pact slots cap at level 5; Mystic Arcanum unlocks 1 spell each at L11/13/15/17
+        warlock_arcanum_map = {11: 6, 13: 7, 15: 8, 17: 9}
+        arcanum_lvl = warlock_arcanum_map.get(target_level) if c_lower == "warlock" else None
+
+        # Collect all spells already known by the character to exclude them
+        known_spells_lower = set()
+        sp_dict = char_data.get("spells") or {}
+        if isinstance(sp_dict, dict):
+            for lvl_list in sp_dict.values():
+                if isinstance(lvl_list, list):
+                    for s in lvl_list:
+                        name = s.get("name") if isinstance(s, dict) else str(s)
+                        if name:
+                            known_spells_lower.add(_norm_spell_key(name))
+        elif isinstance(sp_dict, list):
+            for s in sp_dict:
+                name = s.get("name") if isinstance(s, dict) else str(s)
+                if name:
+                    known_spells_lower.add(_norm_spell_key(name))
+
+        all_spells = rules_repo.get_all_spells(edition)
+        spells_level_map = {s["name"]: s.get("level", 0) for s in all_spells if "name" in s}
+
+        spells = []
+        cantrip_options = []
+        arcanum_options = []
+        magical_secrets_spells = []
+        for s in all_spells:
+            s_name = s.get("name", "")
+            if not s_name or _norm_spell_key(s_name) in known_spells_lower:
+                continue
+            s_level = s.get("level", 0)
+            s_classes = [str(c).lower() for c in s.get("classes", [])]
+            matches_class = not s_classes or spell_list_class in s_classes
+            if s_level == 0 and matches_class:
+                cantrip_options.append(s_name)
+            elif 0 < s_level <= max_spell_level:
+                magical_secrets_spells.append(s_name)
+                if matches_class:
+                    spells.append(s_name)
+            elif arcanum_lvl and s_level == arcanum_lvl and matches_class:
+                arcanum_options.append(s_name)
+
+        # Sort spells: highest level (newest tier) first, then alphabetical
+        spells.sort(key=lambda n: (-spells_level_map.get(n, 0), n))
+        magical_secrets_spells.sort(key=lambda n: (-spells_level_map.get(n, 0), n))
+        cantrip_options.sort()
+        arcanum_options.sort()
+
+        # Grant newly unlocked Cantrip choice(s) when expected cantrip count increases
+        prev_cantrips = _expected_cantrips(
+            c_lower, class_current_level, str(current_subclass or "").lower(), include_pending=False
+        )
+        new_cantrips = _expected_cantrips(c_lower, target_level, sub_lower, include_pending=True)
+        gained_cantrips = max(0, new_cantrips - prev_cantrips)
+        if gained_cantrips > 0 and cantrip_options:
+            for idx_c in range(min(gained_cantrips, 4)):
+                choices.append(
+                    {
+                        "type": "spell",
+                        "label": f"Learn a {spell_list_class.title()} Cantrip"
+                        if gained_cantrips == 1
+                        else f"Learn {spell_list_class.title()} Cantrip #{idx_c + 1}",
+                        "options": cantrip_options,
+                        "ai_recommendation": f"Choose a signature cantrip like {cantrip_options[0]}.",
+                    }
+                )
+
+        # Grant Mystic Arcanum choice specifically at Warlock L11/13/15/17
+        if arcanum_lvl and arcanum_options:
+            choices.append(
+                {
+                    "type": "spell",
+                    "label": f"Mystic Arcanum: Choose a Level {arcanum_lvl} Warlock Spell",
+                    "options": arcanum_options,
+                    "ai_recommendation": f"Choose one Level {arcanum_lvl} spell you can cast once per Long Rest without a Pact slot.",
+                }
+            )
+
+        # Dynamic AI recommendation focused on the highest unlocked tier
+        top_candidates = [s for s in spells if spells_level_map.get(s, 0) == max_spell_level][:3]
+        if top_candidates:
+            ai_spell_rec = f"Top new choices for Tier {max_spell_level} (Level {target_level}+): {', '.join(top_candidates)}."
+        elif spells:
+            ai_spell_rec = f"Consider high-synergy picks like {spells[0]}."
+        else:
+            ai_spell_rec = f"Explore unlearned spells for your {char_class}."
+
+        # Bard Magical Secrets overrides
+        if char_class == "Bard" and target_level in [10, 14, 18]:
+            choices.append(
+                {
+                    "type": "spell_secret_1",
+                    "label": "Magical Secrets: Choose 1st Spell (Any Class)",
+                    "options": magical_secrets_spells,
+                    "ai_recommendation": f"Pick high-impact spells up to Level {max_spell_level} from any class list.",
+                }
+            )
+            choices.append(
+                {
+                    "type": "spell_secret_2",
+                    "label": "Magical Secrets: Choose 2nd Spell (Any Class)",
+                    "options": magical_secrets_spells,
+                    "ai_recommendation": f"Pick high-impact spells up to Level {max_spell_level} from any class list.",
+                }
+            )
+        elif char_class == "Bard" and target_level == 6 and current_subclass == "College of Lore":
+            choices.append(
+                {
+                    "type": "spell_secret_1",
+                    "label": "Additional Magical Secrets: Choose 1st Spell (Any Class)",
+                    "options": magical_secrets_spells,
+                    "ai_recommendation": f"Lore Bards get Magical Secrets early! Choose up to Level {max_spell_level} spells.",
+                }
+            )
+            choices.append(
+                {
+                    "type": "spell_secret_2",
+                    "label": "Additional Magical Secrets: Choose 2nd Spell (Any Class)",
+                    "options": magical_secrets_spells,
+                    "ai_recommendation": f"Lore Bards get Magical Secrets early! Choose up to Level {max_spell_level} spells.",
+                }
+            )
+        elif max_spell_level >= 1 and spells:
+            choices.append(
+                {
+                    "type": "spell",
+                    "label": f"Learn/Prepare a {spell_list_class.title()} Spell",
+                    "options": spells,
+                    "ai_recommendation": ai_spell_rec,
+                }
+            )
+
+        if max_spell_level >= 1 and spells:
+            replaceable_spells, _ = get_spell_swap_candidates(
+                char_data,
+                char_class,
+                subclass_to_use,
+                target_level,
+                max_spell_level,
+                edition,
+                rules_repo,
+                all_spells=all_spells,
+            )
+            if replaceable_spells:
+                spell_swap_options = list(spells)
+
+    if is_new_multiclass and char_class.strip().lower() in ("bard", "ranger", "rogue"):
+        mc_skills = get_multiclass_skill_options(
+            char_class, char_data.get("skill_proficiencies") or []
+        )
+        if mc_skills:
+            choices.append(
+                {
+                    "type": "skill",
+                    "label": f"Multiclass {char_class}: Choose 1 Bonus Skill Proficiency",
+                    "options": mc_skills,
+                    "ai_recommendation": f"Choose {mc_skills[0]} to complement your multiclass build.",
+                }
+            )
+    if is_new_multiclass and char_class.strip().lower() == "bard":
+        mc_instruments = get_multiclass_instrument_options(
+            char_data.get("tool_proficiencies") or []
+        )
+        if mc_instruments:
+            choices.append(
+                {
+                    "type": "tool",
+                    "label": "Multiclass Bard: Choose 1 Musical Instrument",
+                    "options": mc_instruments,
+                    "ai_recommendation": "Choose Lute or Flute as your Bardic spellcasting focus.",
+                }
+            )
+
+    # 4. Expertise
+    skills = [
+        "Acrobatics",
+        "Animal Handling",
+        "Arcana",
+        "Athletics",
+        "Deception",
+        "History",
+        "Insight",
+        "Intimidation",
+        "Investigation",
+        "Medicine",
+        "Nature",
+        "Perception",
+        "Performance",
+        "Persuasion",
+        "Religion",
+        "Sleight of Hand",
+        "Stealth",
+        "Survival",
+    ]
+    if char_class == "Bard" and (
+        (is_2024 and target_level in [2, 9]) or (not is_2024 and target_level in [3, 10])
+    ):
+        choices.append(
+            {
+                "type": "expertise_1",
+                "label": "Choose 1st skill for Expertise",
+                "options": skills,
+                "ai_recommendation": "Pick a skill you are already proficient in.",
+            }
+        )
+        choices.append(
+            {
+                "type": "expertise_2",
+                "label": "Choose 2nd skill for Expertise",
+                "options": skills,
+                "ai_recommendation": "Pick another skill for Expertise.",
+            }
+        )
+    elif char_class == "Rogue" and target_level in [1, 6]:
+        choices.append(
+            {
+                "type": "expertise_1",
+                "label": "Choose 1st skill for Expertise",
+                "options": skills,
+                "ai_recommendation": "Pick a skill you are already proficient in.",
+            }
+        )
+        choices.append(
+            {
+                "type": "expertise_2",
+                "label": "Choose 2nd skill for Expertise",
+                "options": skills,
+                "ai_recommendation": "Pick another skill for Expertise.",
+            }
+        )
+    elif is_2024 and char_class == "Ranger" and target_level == 2:
+        choices.append(
+            {
+                "type": "expertise_1",
+                "label": "Deft Explorer: Choose a skill for Expertise",
+                "options": skills,
+                "ai_recommendation": "Pick Stealth, Perception, or Survival for your Ranger Expertise.",
+            }
+        )
+    elif is_2024 and char_class == "Ranger" and target_level == 9:
+        choices.append(
+            {
+                "type": "expertise_1",
+                "label": "Expertise (Level 9): Choose 1st skill for Expertise",
+                "options": skills,
+                "ai_recommendation": "Pick a skill you are already proficient in.",
+            }
+        )
+        choices.append(
+            {
+                "type": "expertise_2",
+                "label": "Expertise (Level 9): Choose 2nd skill for Expertise",
+                "options": skills,
+                "ai_recommendation": "Pick another skill for Expertise.",
+            }
+        )
+    elif is_2024 and char_class == "Wizard" and target_level == 2:
+        choices.append(
+            {
+                "type": "expertise_1",
+                "label": "Scholar: Choose an Academic Skill for Expertise",
+                "options": ["Arcana", "History", "Investigation", "Medicine", "Nature", "Religion"],
+                "ai_recommendation": "Arcana or Investigation synergizes best with Wizard INT.",
+            }
+        )
+
+    return replaceable_spells, spell_swap_options
