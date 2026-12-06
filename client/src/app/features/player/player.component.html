@@ -1251,6 +1251,7 @@
           (applyDamage)="applyDamage($event)"
           (damageImmuneApplied)="onDamageImmuneApplied($event)"
           (applyHeal)="applyHeal($event)"
+          (rollHeal)="rollAndApplyHeal($event)"
           (setTempHp)="setTempHp($event)"
           (abilityCheck)="rollAbilityCheck($event)"
           (savingThrow)="rollSavingThrow($event)"
@@ -1554,6 +1555,7 @@
           [damageImmunities]="char.damage_immunities || []"
           [damageVulnerabilities]="char.damage_vulnerabilities || []"
           [activeConditions]="char.conditions || []"
+          [edition]="char.dnd_edition || charState.dndEdition()"
           (hpChange)="adjustHp($event)"
           (tempChange)="adjustTempHp($event)"
           (deathSaveChange)="setDeathSave($event.type, $event.value)"
@@ -1561,6 +1563,7 @@
           (applyDamage)="applyDamage($event)"
           (damageImmuneApplied)="onDamageImmuneApplied($event)"
           (applyHeal)="applyHeal($event)"
+          (rollHeal)="rollAndApplyHeal($event)"
           (setTempHp)="setTempHp($event)"
         ></app-hit-points-control>
 

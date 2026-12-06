@@ -49,6 +49,7 @@ import { WebSocketService, WsMessage } from '../../core/services/websocket.servi
 import { WakeLockService } from '../../core/services/wake-lock.service';
 import { HapticsService } from '../../core/services/haptics.service';
 import { CharacterSchema, Companion, EquipmentItem } from '../../core/models/character.model';
+import type { HealRollRequest } from '../../core/models/heal-roll.model';
 import {
   CampaignMessages,
   CampaignRollLog,
@@ -3619,6 +3620,73 @@ export class PlayerComponent implements OnInit, OnDestroy, AfterViewChecked {
     };
     this.charState.activeCharacter.set(updated);
     this.enqueueDebouncedSave(updated);
+  }
+
+  rollAndApplyHeal(request: HealRollRequest) {
+    const char = this.charState.activeCharacter();
+    if (!char || isDeceasedByExhaustion(char)) return;
+
+    let remainingDice = 50;
+    const validParts: Array<{ sides: number; count: number }> = [];
+    for (const part of request.dice || []) {
+      const sides = Math.floor(Number(part.sides) || 0);
+      const count = Math.min(remainingDice, Math.floor(Number(part.count) || 0));
+      if (sides >= 2 && count > 0) {
+        validParts.push({ sides, count });
+        remainingDice -= count;
+      }
+      if (remainingDice <= 0) break;
+    }
+
+    if (validParts.length === 0) return;
+    const modifier = Math.max(-99, Math.min(99, Math.trunc(Number(request.modifier) || 0)));
+
+    const allRolls: number[] = [];
+    const allDiceSides: number[] = [];
+    const partStrings: string[] = [];
+    let raw = 0;
+
+    for (const part of validParts) {
+      const rolled = this.dice.roll({ numDice: part.count, sides: part.sides });
+      allRolls.push(...rolled.rolls);
+      for (let i = 0; i < rolled.rolls.length; i++) {
+        allDiceSides.push(part.sides);
+      }
+      raw += rolled.raw;
+      partStrings.push(`${part.count}d${part.sides} (${rolled.rolls.join('+')})`);
+    }
+
+    const total = Math.max(0, raw + modifier);
+    if (total > 0) {
+      this.applyHeal(total);
+    } else {
+      this.haptics.lightTap();
+    }
+
+    const modExpr = modifier !== 0 ? this.dice.signed(modifier) : '';
+    const detailedExpr = `${partStrings.join(' + ')}${modExpr ? ' ' + modExpr : ''}`;
+    const compactExpr = `${validParts.map((part) => `${part.count}d${part.sides}`).join(' + ')}${modExpr ? ' ' + modExpr : ''}`;
+    const expression = (detailedExpr.length <= 120 ? detailedExpr : compactExpr).slice(0, 120);
+
+    const cleanLabel = request.label?.trim().toUpperCase();
+    const rawTitle = cleanLabel
+      ? total > 0
+        ? `💚 ${cleanLabel} · HEALED`
+        : `💚 ${cleanLabel} · 0 HEALED`
+      : '💚 HEAL ROLL';
+
+    this.rollToast.showRoll({
+      title: rawTitle.slice(0, 200),
+      expression,
+      raw,
+      rolls: allRolls,
+      sides: allDiceSides[0],
+      diceSides: allDiceSides,
+      modifier,
+      total,
+      mode: 'normal',
+      rollType: 'healing',
+    });
   }
 
   setTempHp(amount: number) {
