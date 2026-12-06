@@ -6,11 +6,11 @@ import {
   ElementRef,
   Input,
   OnChanges,
-  OnInit,
   SimpleChanges,
   ViewChild,
   effect,
   inject,
+  signal,
 } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { SafeStyle } from '@angular/platform-browser';
@@ -81,7 +81,7 @@ import {
   templateUrl: './vtt-grid.component.html',
   styleUrl: './vtt-grid.component.css',
 })
-export class VttGridComponent implements OnInit, AfterViewInit, OnChanges {
+export class VttGridComponent implements AfterViewInit, OnChanges {
   @Input() role: 'dm' | 'player' = 'player';
   @Input() characterName?: string;
   @Input() combatants: InitiativeCombatant[] = [];
@@ -115,7 +115,16 @@ export class VttGridComponent implements OnInit, AfterViewInit, OnChanges {
   readonly prepScene = this.scenePrep.prepScene;
   readonly displayState = this.scenePrep.displayState;
 
-  isMinimized = false;
+  private readonly _isMinimized = signal(false);
+  get isMinimized(): boolean { return this._isMinimized(); }
+  set isMinimized(v: boolean) {
+    if (this._isMinimized() === v) return;
+    this._isMinimized.set(v);
+    this.cdr.markForCheck();
+    if (!v) {
+      requestAnimationFrame(() => this.renderFogCanvas());
+    }
+  }
   zoomLevel = 1;
   rulerMode = false;
   rulerResult: {
@@ -200,8 +209,6 @@ export class VttGridComponent implements OnInit, AfterViewInit, OnChanges {
     });
   }
 
-  ngOnInit(): void {}
-
   ngAfterViewInit(): void {
     this.renderFogCanvas();
   }
@@ -231,9 +238,6 @@ export class VttGridComponent implements OnInit, AfterViewInit, OnChanges {
 
   toggleMinimize(): void {
     this.isMinimized = !this.isMinimized;
-    if (!this.isMinimized) {
-      requestAnimationFrame(() => this.renderFogCanvas());
-    }
   }
 
   canMoveToken(token: VTTToken): boolean {
@@ -443,7 +447,11 @@ export class VttGridComponent implements OnInit, AfterViewInit, OnChanges {
     }
   }
 
-  removeToken(tokenId: string): void {
+  removeToken(tokenId: string, event?: Event): void {
+    event?.stopPropagation();
+    if (this.scenePrep.selectedTokenId === tokenId) {
+      this.scenePrep.selectedTokenId = null;
+    }
     if (!this.scenePrep.updateActiveTokens((tokens) => tokens.filter((t) => t.id !== tokenId))) {
       this.wsService.sendVttRemoveToken(tokenId);
     }

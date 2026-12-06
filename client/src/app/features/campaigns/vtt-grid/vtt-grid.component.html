@@ -444,7 +444,7 @@
                     <button (click)="cycleTokenSize(token, $event)" class="size-token-btn" type="button" title="Cycle Size (Medium/Large/Huge/Gargantuan)" aria-label="Cycle token size">
                       {{ getTokenScale(token) }}x
                     </button>
-                    <button (click)="removeToken(token.id)" class="remove-token-btn" type="button" title="Remove Token" aria-label="Remove token">
+                    <button (click)="removeToken(token.id, $event)" class="remove-token-btn" type="button" title="Remove Token" aria-label="Remove token">
                       <forge-icon name="close" size="xs" />
                     </button>
                   </div>
