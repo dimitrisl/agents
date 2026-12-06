@@ -11,7 +11,7 @@ In **Phyrexian Forge**, game mechanics and AI are strictly decoupled:
 ---
 
 ## 🏛️ Calculation Authority: `stats_service.py`
-[`backend/services/stats_service.py`](../../../backend/services/stats_service.py) is the sole authority for all derived character statistics:
+[`backend/services/stats_service.py`](../../../backend/services/stats_service.py) (thin facade delegating to the [`backend/services/stats/`](../../../backend/services/stats/__init__.py) package) is the sole authority for all derived character statistics:
 
 1. **Armor Class (AC) Breakdown & Equipment Invariants:**
    - Computes base AC from equipped armor (Light: Base + Full DEX; Medium: Base + min(DEX, 2); Heavy: Base, no DEX).
