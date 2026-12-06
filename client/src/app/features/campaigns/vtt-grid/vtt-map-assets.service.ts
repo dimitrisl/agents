@@ -2,7 +2,7 @@ import { DestroyRef, Injectable, inject } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { HttpClient } from '@angular/common/http';
 import { DomSanitizer, SafeStyle } from '@angular/platform-browser';
-import { Subscription } from 'rxjs';
+import { Subject, Subscription, finalize, takeUntil } from 'rxjs';
 import { AssetService } from '../../../core/services/asset.service';
 import { WebSocketService } from '../../../core/services/websocket.service';
 import { VttScenePrepService } from './vtt-scene-prep.service';
@@ -23,6 +23,7 @@ export class VttMapAssetsService {
   private readonly scenePrep = inject(VttScenePrepService);
   private readonly destroyRef = inject(DestroyRef);
 
+  private readonly contextReset$ = new Subject<void>();
   private mapBlobUrl: string | null = null;
   private loadedMapSourceUrl: string | null = null;
   private mapLoadSub?: Subscription;
@@ -35,13 +36,23 @@ export class VttMapAssetsService {
 
   constructor() {
     this.destroyRef.onDestroy(() => {
+      this.contextReset$.next();
+      this.contextReset$.complete();
       this.mapLoadSub?.unsubscribe();
+      this.mapLoadSub = undefined;
       this.revokeMapBlob();
     });
   }
 
   resetContext(): void {
+    this.contextReset$.next();
+    this.mapLoadSub?.unsubscribe();
+    this.mapLoadSub = undefined;
+    this.loadedMapSourceUrl = null;
+    this.revokeMapBlob();
     this.showMapModal = false;
+    this.mapUrlInput = '';
+    this.gridSizeInput = 50;
     this.uploadingMap = false;
     this.mapUploadError = null;
   }
@@ -73,7 +84,7 @@ export class VttMapAssetsService {
     const requestUrl = resolveAssetRequestUrl(clean, environment.apiBaseUrl);
     this.mapLoadSub = this.http
       .get(requestUrl, { responseType: 'blob' })
-      .pipe(takeUntilDestroyed(this.destroyRef))
+      .pipe(takeUntil(this.contextReset$), takeUntilDestroyed(this.destroyRef))
       .subscribe({
         next: (blob) => {
           if (typeof URL === 'undefined' || typeof URL.createObjectURL !== 'function') return;
@@ -120,7 +131,13 @@ export class VttMapAssetsService {
     this.mapUploadError = null;
     this.assetService
       .uploadAsset(campaignName, file)
-      .pipe(takeUntilDestroyed(this.destroyRef))
+      .pipe(
+        takeUntil(this.contextReset$),
+        takeUntilDestroyed(this.destroyRef),
+        finalize(() => {
+          if (input) input.value = '';
+        })
+      )
       .subscribe({
         next: (res) => {
           this.mapUrlInput = res.url;

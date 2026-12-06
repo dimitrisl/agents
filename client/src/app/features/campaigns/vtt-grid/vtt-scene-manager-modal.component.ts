@@ -76,12 +76,15 @@ export class VttSceneManagerModalComponent implements OnChanges {
   draftNotes = '';
 
   ngOnChanges(changes: SimpleChanges): void {
-    if ((changes['open'] && !this.open) || !this.expandedSceneNotesId) {
+    if (!this.open || !this.expandedSceneNotesId) {
       this.clearDraft();
       return;
     }
 
-    if (changes['expandedSceneNotesId'] || (changes['scenes'] && this.draftSceneId !== this.expandedSceneNotesId)) {
+    if (
+      changes['expandedSceneNotesId'] ||
+      ((changes['open'] || changes['scenes']) && this.draftSceneId !== this.expandedSceneNotesId)
+    ) {
       const target = this.scenes.find((s) => s.scene_id === this.expandedSceneNotesId);
       if (target) {
         this.draftSceneId = target.scene_id;

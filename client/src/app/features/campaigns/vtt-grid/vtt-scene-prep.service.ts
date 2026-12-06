@@ -1,6 +1,7 @@
 import { DestroyRef, Injectable, computed, inject, signal } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { HttpClient } from '@angular/common/http';
+import { Subject, finalize, takeUntil } from 'rxjs';
 import { WebSocketService } from '../../../core/services/websocket.service';
 import {
   VTTLightPreset,
@@ -22,6 +23,16 @@ export class VttScenePrepService {
   private readonly http = inject(HttpClient);
   private readonly confirmDialog = inject(ForgeConfirmService);
   private readonly destroyRef = inject(DestroyRef);
+  private readonly contextReset$ = new Subject<void>();
+  private contextVersion = 0;
+
+  constructor() {
+    this.destroyRef.onDestroy(() => {
+      this.contextVersion++;
+      this.contextReset$.next();
+      this.contextReset$.complete();
+    });
+  }
 
   showSceneModal = false;
   sceneModalTab: 'scenes' | 'history' = 'scenes';
@@ -156,7 +167,7 @@ export class VttScenePrepService {
     this.loadingHistory = true;
     this.http
       .get<VTTSceneHistory[]>(`${this.sceneBaseUrl(campaignName)}/history`)
-      .pipe(takeUntilDestroyed(this.destroyRef))
+      .pipe(takeUntil(this.contextReset$), takeUntilDestroyed(this.destroyRef))
       .subscribe({
         next: (history) => {
           this.sceneHistory = history;
@@ -177,7 +188,7 @@ export class VttScenePrepService {
     const body = { name: scene.name, dm_notes: scene.dm_notes };
     this.http
       .put<VTTScene>(`${this.sceneBaseUrl(campaignName)}/${encodeURIComponent(scene.scene_id)}`, body)
-      .pipe(takeUntilDestroyed(this.destroyRef))
+      .pipe(takeUntil(this.contextReset$), takeUntilDestroyed(this.destroyRef))
       .subscribe({
         next: (updated) => {
           this.isMutatingScene = false;
@@ -205,7 +216,7 @@ export class VttScenePrepService {
     this.loadingScenes = true;
     this.http
       .get<VTTScene[]>(this.sceneBaseUrl(campaignName))
-      .pipe(takeUntilDestroyed(this.destroyRef))
+      .pipe(takeUntil(this.contextReset$), takeUntilDestroyed(this.destroyRef))
       .subscribe({
         next: (scenes) => {
           this.scenes = scenes;
@@ -234,7 +245,7 @@ export class VttScenePrepService {
     };
     this.http
       .post<VTTScene>(this.sceneBaseUrl(campaignName), body)
-      .pipe(takeUntilDestroyed(this.destroyRef))
+      .pipe(takeUntil(this.contextReset$), takeUntilDestroyed(this.destroyRef))
       .subscribe({
         next: () => {
           this.isMutatingScene = false;
@@ -262,7 +273,7 @@ export class VttScenePrepService {
     this.isMutatingScene = true;
     this.http
       .post(`${this.sceneBaseUrl(campaignName)}/${encodeURIComponent(scene.scene_id)}/activate`, {})
-      .pipe(takeUntilDestroyed(this.destroyRef))
+      .pipe(takeUntil(this.contextReset$), takeUntilDestroyed(this.destroyRef))
       .subscribe({
         next: () => {
           this.isMutatingScene = false;
@@ -286,7 +297,7 @@ export class VttScenePrepService {
     this.isMutatingScene = true;
     this.http
       .post(`${this.sceneBaseUrl(campaignName)}/${encodeURIComponent(scene.scene_id)}/duplicate`, {})
-      .pipe(takeUntilDestroyed(this.destroyRef))
+      .pipe(takeUntil(this.contextReset$), takeUntilDestroyed(this.destroyRef))
       .subscribe({
         next: () => {
           this.isMutatingScene = false;
@@ -313,6 +324,7 @@ export class VttScenePrepService {
       onDone();
       return;
     }
+    const version = this.contextVersion;
     this.isMutatingScene = true;
     try {
       const confirmed = await this.confirmDialog.ask({
@@ -321,18 +333,23 @@ export class VttScenePrepService {
         confirmLabel: 'Delete scene',
         tone: 'danger',
       });
+      if (version !== this.contextVersion) {
+        return;
+      }
       if (!confirmed) {
         this.isMutatingScene = false;
         return;
       }
     } catch {
-      this.isMutatingScene = false;
+      if (version === this.contextVersion) {
+        this.isMutatingScene = false;
+      }
       return;
     }
 
     this.http
       .delete(`${this.sceneBaseUrl(campaignName)}/${encodeURIComponent(scene.scene_id)}`)
-      .pipe(takeUntilDestroyed(this.destroyRef))
+      .pipe(takeUntil(this.contextReset$), takeUntilDestroyed(this.destroyRef))
       .subscribe({
         next: () => {
           this.isMutatingScene = false;
@@ -351,6 +368,8 @@ export class VttScenePrepService {
   }
 
   resetContext(): void {
+    this.contextVersion++;
+    this.contextReset$.next();
     this.prepScene.set(null);
     this.showSceneModal = false;
     this.sceneModalTab = 'scenes';
@@ -364,6 +383,11 @@ export class VttScenePrepService {
     this.sceneError = null;
     this.expandedSceneNotesId = null;
     this.selectedTokenId = null;
+    this.newSceneName = '';
+    this.newSceneMapUrl = '';
+    this.newSceneCellSize = 50;
+    this.newSceneWidth = 30;
+    this.newSceneHeight = 30;
   }
 
   openPrepMode(scene: VTTScene, role: 'dm' | 'player'): boolean {
@@ -403,7 +427,7 @@ export class VttScenePrepService {
     };
     this.http
       .put<VTTScene>(`${this.vttScenesBaseUrl(campaignName)}/${encodeURIComponent(ps.scene_id)}/prep`, body)
-      .pipe(takeUntilDestroyed(this.destroyRef))
+      .pipe(takeUntil(this.contextReset$), takeUntilDestroyed(this.destroyRef))
       .subscribe({
         next: (saved) => {
           this.isSavingPrep = false;
@@ -439,17 +463,21 @@ export class VttScenePrepService {
     formData.append('file', file);
     this.http
       .post<VTTScene>(`${this.vttScenesBaseUrl(campaignName)}/import-uvtt`, formData)
-      .pipe(takeUntilDestroyed(this.destroyRef))
+      .pipe(
+        takeUntil(this.contextReset$),
+        takeUntilDestroyed(this.destroyRef),
+        finalize(() => {
+          if (input) input.value = '';
+        })
+      )
       .subscribe({
         next: () => {
           this.importingUvtt = false;
-          if (input) input.value = '';
           this.loadScenes(campaignName, onDone);
           onDone();
         },
         error: (err) => {
           this.importingUvtt = false;
-          if (input) input.value = '';
           this.sceneError = err.error?.detail || 'Failed to import Universal VTT file.';
           onDone();
         },
@@ -482,13 +510,18 @@ export class VttScenePrepService {
 
   async clearWalls(role: 'dm' | 'player'): Promise<void> {
     if (role !== 'dm') return;
-    const confirmed = await this.confirmDialog.ask({
-      title: 'Clear all walls & doors?',
-      message: 'This removes every wall and door segment from the current scene.',
-      confirmLabel: 'Clear Walls',
-      tone: 'danger',
-    });
-    if (!confirmed) return;
+    const version = this.contextVersion;
+    try {
+      const confirmed = await this.confirmDialog.ask({
+        title: 'Clear all walls & doors?',
+        message: 'This removes every wall and door segment from the current scene.',
+        confirmLabel: 'Clear Walls',
+        tone: 'danger',
+      });
+      if (!confirmed || version !== this.contextVersion) return;
+    } catch {
+      return;
+    }
     if (!this.updateActiveWalls(() => [])) {
       this.wsService.sendVttWallsClear();
     }

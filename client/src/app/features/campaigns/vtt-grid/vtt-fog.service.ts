@@ -43,6 +43,12 @@ export class VttFogService {
     this.rectCurrentCol = null;
     this.rectCurrentRow = null;
     this.cachedCanvasRect = null;
+    this.lastFogEnabled = undefined;
+    this.lastFogRevealed = undefined;
+    this.lastFogRevealedSet = undefined;
+    this.lastGridWidth = undefined;
+    this.lastGridHeight = undefined;
+    this.lastGridCellSize = undefined;
   }
 
   hasFogRevealedChanged(current?: number[]): boolean {

@@ -28,7 +28,9 @@ _DEFAULT_SESSION_SERVICE = session_service
 
 
 def _get_session_service() -> SessionService:
-    """Resolve `session_service` via facade when patched, while honoring direct submodule patches."""
+    """Resolve `session_service`, preferring direct submodule patches over facade patches."""
+    if session_service is not _DEFAULT_SESSION_SERVICE:
+        return session_service
     facade = sys.modules.get("server.routers.campaign_router")
     if facade is not None:
         facade_service = getattr(facade, "session_service", _DEFAULT_SESSION_SERVICE)

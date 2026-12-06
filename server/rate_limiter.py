@@ -169,12 +169,14 @@ def custom_find_route_handler(
             try:
                 res = route._match(scope)
                 if res and res[0] == Match.FULL:
+                    prev_scope = scope
                     cur_scope = {**scope, **(res[1] or {})} if res[1] else scope
                     matched = res[2]
                     seen = {route_id}
                     while (
                         matched is not None
                         and id(matched) not in seen
+                        and id(matched) not in visited
                         and not hasattr(matched, "endpoint")
                         and hasattr(matched, "_match")
                     ):
@@ -183,6 +185,7 @@ def custom_find_route_handler(
                         if not sub_res or sub_res[0] != Match.FULL:
                             matched = None
                             break
+                        prev_scope = cur_scope
                         if sub_res[1]:
                             cur_scope = {**cur_scope, **sub_res[1]}
                         matched = sub_res[2]
@@ -193,17 +196,25 @@ def custom_find_route_handler(
                         checked_nested_routes = matched is route
                         if matched_id not in visited:
                             nested_scope = cur_scope
+                            should_descend = True
                             if matched is not route and hasattr(matched, "matches"):
                                 m_status, m_child = matched.matches(cur_scope)
-                                if m_status == Match.FULL and m_child:
-                                    nested_scope = {**cur_scope, **m_child}
-                            handler = custom_find_route_handler(
-                                matched.routes,
-                                nested_scope,
-                                _visited=visited | {route_id, matched_id},
-                            )
-                            if handler:
-                                return handler
+                                if m_status == Match.FULL:
+                                    if m_child:
+                                        nested_scope = {**cur_scope, **m_child}
+                                elif (
+                                    cur_scope is prev_scope
+                                    or matched.matches(prev_scope)[0] != Match.FULL
+                                ):
+                                    should_descend = False
+                            if should_descend:
+                                handler = custom_find_route_handler(
+                                    matched.routes,
+                                    nested_scope,
+                                    _visited=visited | seen | {matched_id},
+                                )
+                                if handler:
+                                    return handler
             except Exception as exc:
                 logger.warning("Rate-limiter nested route lookup failed: %s", exc)
         if checked_nested_routes:

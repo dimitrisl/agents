@@ -86,4 +86,33 @@ describe('VttSceneManagerModalComponent', () => {
     expect(deleteBtn).toBeTruthy();
     expect(deleteBtn?.getAttribute('type')).toBe('button');
   });
+
+  it('re-hydrates draft fields when reopened with unchanged expandedSceneNotesId', () => {
+    const scene = makeScene();
+    fixture.componentRef.setInput('open', true);
+    fixture.componentRef.setInput('scenes', [scene]);
+    fixture.componentRef.setInput('expandedSceneNotesId', 'sc-1');
+    fixture.detectChanges();
+
+    expect(component.draftName).toBe('Shadow Crypt');
+    expect(component.draftNotes).toBe('Hidden pressure plate at B4');
+
+    // Close modal -> clears local draft
+    fixture.componentRef.setInput('open', false);
+    fixture.detectChanges();
+    expect(component.draftName).toBe('');
+    expect(component.draftNotes).toBe('');
+
+    // Updating scenes while closed must keep drafts empty
+    fixture.componentRef.setInput('scenes', [makeScene({ name: 'Updated Crypt' })]);
+    fixture.detectChanges();
+    expect(component.draftName).toBe('');
+    expect(component.draftNotes).toBe('');
+
+    // Reopen modal while expandedSceneNotesId is still 'sc-1' -> must re-hydrate drafts
+    fixture.componentRef.setInput('open', true);
+    fixture.detectChanges();
+    expect(component.draftName).toBe('Updated Crypt');
+    expect(component.draftNotes).toBe('Hidden pressure plate at B4');
+  });
 });

@@ -1,8 +1,11 @@
 import { TestBed } from '@angular/core/testing';
 import { provideHttpClient } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
+import { Subject } from 'rxjs';
 import { VttGridComponent } from './vtt-grid.component';
+import { AssetService } from '../../../core/services/asset.service';
 import { WebSocketService } from '../../../core/services/websocket.service';
+import { ForgeConfirmService } from '../../../shared/ui';
 import { VTTScene, VTTSceneHistory } from '../../../core/models/vtt.model';
 import { environment } from '../../../../environments/environment';
 
@@ -849,13 +852,30 @@ describe('VttGridComponent', () => {
     openSpy.mockRestore();
   });
 
-  it('resets scene, fog, map, tactical, and ruler state when campaignName or role changes', () => {
+  it('resets scene, fog, map, tactical, and ruler state and cancels in-flight async work on campaign change', async () => {
+    const confirmService = TestBed.inject(ForgeConfirmService);
+    const assetService = TestBed.inject(AssetService);
+    const sendWallsClearSpy = jest.spyOn(wsService, 'sendVttWallsClear').mockReturnValue(true);
+
+    let resolveDeleteConfirm!: (val: boolean) => void;
+    let resolveWallsConfirm!: (val: boolean) => void;
+    const askSpy = jest
+      .spyOn(confirmService, 'ask')
+      .mockImplementationOnce(() => new Promise<boolean>((resolve) => { resolveDeleteConfirm = resolve; }))
+      .mockImplementationOnce(() => new Promise<boolean>((resolve) => { resolveWallsConfirm = resolve; }));
+
+    const uploadSubject = new Subject<{ url: string; filename: string }>();
+    jest.spyOn(assetService, 'uploadAsset').mockReturnValue(uploadSubject.asObservable());
+
     component.campaignName = 'Campaign A';
     component.role = 'dm';
     component.scenePrep.scenes = [
       {
         scene_id: 's1',
+        campaign_name: 'Campaign A',
         name: 'Old Scene',
+        dm_notes: '',
+        order: 0,
         is_active_scene: true,
         grid: { width: 20, height: 20, cell_size: 50 },
         tokens: [],
@@ -863,16 +883,58 @@ describe('VttGridComponent', () => {
       },
     ];
     component.scenePrep.sceneHistory = [
-      { scene_id: 's1', scene_name: 'Old Scene', activated_at: '2026-12-06T00:00:00Z', activated_by_user_id: 'dm1' },
+      {
+        campaign_name: 'Campaign A',
+        scene_id: 's1',
+        scene_name: 'Old Scene',
+        activated_at: '2026-12-06T00:00:00Z',
+        activated_by_user_id: 'dm1',
+      },
     ];
     component.scenePrep.showSceneModal = true;
     component.scenePrep.selectedTokenId = 'tok-1';
+    component.scenePrep.newSceneName = 'Draft Crypt';
+    component.scenePrep.newSceneMapUrl = 'https://example.com/draft.png';
+    component.scenePrep.newSceneCellSize = 75;
+    component.scenePrep.newSceneWidth = 40;
+    component.scenePrep.newSceneHeight = 40;
     component.mapAssets.showMapModal = true;
+    component.mapAssets.mapUrlInput = 'https://example.com/old-map.png';
+    component.mapAssets.gridSizeInput = 80;
     component.fog.fogBrushMode = 'reveal';
     component.tactical.tacticalTool = 'ping';
     component.rulerMode = true;
     component.rulerResult = { startPx: { x: 0, y: 0 }, endPx: { x: 50, y: 0 }, cells: 1, feet: 5 };
 
+    // Launch in-flight HTTP, map blob fetch, map upload, and confirm-gated mutations for Campaign A
+    component.loadScenes();
+    const scenesReq = http.expectOne(`${environment.apiBaseUrl}/campaigns/Campaign%20A/scenes`);
+
+    component.mapAssets.syncMapBackgroundUrl('/api/v1/campaigns/Campaign%20A/assets/camp-a.png', jest.fn());
+    const blobReq = http.expectOne(`${environment.apiBaseUrl}/campaigns/Campaign%20A/assets/camp-a.png`);
+
+    const fakeFile = new File(['img'], 'map.png', { type: 'image/png' });
+    const fakeInput = { files: [fakeFile], value: 'C:\\fakepath\\map.png' };
+    component.onMapFileSelected({ target: fakeInput } as unknown as Event);
+    expect(uploadSubject.observed).toBe(true);
+
+    const inactiveScene: VTTScene = {
+      scene_id: 's2',
+      campaign_name: 'Campaign A',
+      name: 'Inactive Room',
+      dm_notes: '',
+      order: 1,
+      is_active_scene: false,
+      grid: { width: 20, height: 20, cell_size: 50 },
+      tokens: [],
+      fog: { enabled: false, revealed: [] },
+    };
+    const deletePromise = component.deleteScene(inactiveScene);
+    const clearWallsPromise = component.clearWalls();
+    expect(askSpy).toHaveBeenCalledTimes(2);
+
+    // Switch campaign while requests & confirm modals are still pending
+    component.campaignName = 'Campaign B';
     component.ngOnChanges({
       campaignName: {
         previousValue: 'Campaign A',
@@ -882,43 +944,157 @@ describe('VttGridComponent', () => {
       },
     });
 
+    expect(scenesReq.cancelled).toBe(true);
+    expect(blobReq.cancelled).toBe(true);
+    expect(uploadSubject.observed).toBe(false);
+    expect(fakeInput.value).toBe('');
+
     expect(component.scenePrep.scenes).toEqual([]);
     expect(component.scenePrep.sceneHistory).toEqual([]);
     expect(component.scenePrep.showSceneModal).toBe(false);
     expect(component.scenePrep.selectedTokenId).toBeNull();
+    expect(component.scenePrep.newSceneName).toBe('');
+    expect(component.scenePrep.newSceneMapUrl).toBe('');
+    expect(component.scenePrep.newSceneCellSize).toBe(50);
+    expect(component.scenePrep.newSceneWidth).toBe(30);
+    expect(component.scenePrep.newSceneHeight).toBe(30);
     expect(component.mapAssets.showMapModal).toBe(false);
+    expect(component.mapAssets.mapUrlInput).toBe('');
+    expect(component.mapAssets.gridSizeInput).toBe(50);
     expect(component.fog.fogBrushMode).toBeNull();
     expect(component.tactical.tacticalTool).toBe('none');
     expect(component.rulerMode).toBe(false);
     expect(component.rulerResult).toBeNull();
+
+    // Resolving stale Campaign A confirm dialogs after context switch must be a no-op
+    resolveDeleteConfirm(true);
+    resolveWallsConfirm(true);
+    await Promise.all([deletePromise, clearWallsPromise]);
+
+    http.expectNone(`${environment.apiBaseUrl}/campaigns/Campaign%20A/scenes/s2`);
+    expect(component.scenePrep.isMutatingScene).toBe(false);
+    expect(sendWallsClearSpy).not.toHaveBeenCalled();
   });
 
-  it('guards deleteScene against active scenes and concurrent mutations while invoking onDone', async () => {
+  it('clears fog diff cache, redraws fog canvas, and re-syncs protected battlemap when role changes from dm to player', () => {
+    wsService.vttState.set({
+      is_active: true,
+      grid: {
+        width: 10,
+        height: 10,
+        cell_size: 50,
+        background_image_url: '/api/v1/campaigns/TestCampaign/assets/live-map.png',
+      },
+      tokens: [],
+      fog: { enabled: true, revealed: [0, 1] },
+    });
+
+    const canvas = document.createElement('canvas');
+    const rafSpy = jest.spyOn(window, 'requestAnimationFrame').mockImplementation((cb) => {
+      cb(0);
+      return 1;
+    });
+    component.fogCanvasRef = { nativeElement: canvas };
+
+    // Populate diff cache as if effect had rendered under DM role
+    component.fog.lastFogEnabled = true;
+    component.fog.lastFogRevealed = [0, 1];
+    component.fog.lastFogRevealedSet = new Set([0, 1]);
+    component.fog.lastGridWidth = 10;
+    component.fog.lastGridHeight = 10;
+    component.fog.lastGridCellSize = 50;
+
+    const renderSpy = jest.spyOn(component, 'renderFogCanvas');
+    mockCtx.fillRect.mockClear();
+
+    component.role = 'player';
+    component.ngOnChanges({
+      role: {
+        previousValue: 'dm',
+        currentValue: 'player',
+        firstChange: false,
+        isFirstChange: () => false,
+      },
+    });
+
+    // Role-only switch must re-fetch the protected live battlemap blob for the same campaign
+    const resyncedBlobReq = http.expectOne(
+      `${environment.apiBaseUrl}/campaigns/TestCampaign/assets/live-map.png`
+    );
+    resyncedBlobReq.flush(new Blob(['png'], { type: 'image/png' }));
+
+    expect(component.fog.lastFogEnabled).toBeUndefined();
+    expect(component.fog.lastFogRevealed).toBeUndefined();
+    expect(component.fog.lastFogRevealedSet).toBeUndefined();
+    expect(component.fog.lastGridWidth).toBeUndefined();
+    expect(component.fog.lastGridHeight).toBeUndefined();
+    expect(component.fog.lastGridCellSize).toBeUndefined();
+    expect(renderSpy).toHaveBeenCalledTimes(1);
+    expect(mockCtx.fillRect).toHaveBeenCalledWith(0, 0, 500, 500);
+    // Player fog uses opaque --bg-deep fallback (#09090c), not translucent DM rgba(...)
+    expect(mockCtx.fillStyle).toBe('#09090c');
+    rafSpy.mockRestore();
+  });
+
+  it('guards deleteScene against active scenes, re-entrancy, confirm cancel/rejection, and HTTP errors', async () => {
+    const confirmService = TestBed.inject(ForgeConfirmService);
+    const askSpy = jest.spyOn(confirmService, 'ask');
     const onDone = jest.fn();
     const onClearPrep = jest.fn();
-    const activeScene = {
+    const activeScene: VTTScene = {
       scene_id: 'active-1',
+      campaign_name: 'TestCamp',
       name: 'Active Room',
+      dm_notes: '',
+      order: 0,
       is_active_scene: true,
       grid: { width: 20, height: 20, cell_size: 50 },
       tokens: [],
       fog: { enabled: false, revealed: [] },
     };
+    const inactiveScene: VTTScene = {
+      ...activeScene,
+      scene_id: 'inactive-1',
+      name: 'Inactive Room',
+      is_active_scene: false,
+    };
 
+    // 1. Active scene rejected without prompting confirm dialog
     await component.scenePrep.deleteScene(activeScene, 'TestCamp', onDone, onClearPrep);
     expect(component.scenePrep.sceneError).toContain('Cannot delete active scene');
     expect(onDone).toHaveBeenCalledTimes(1);
+    expect(askSpy).not.toHaveBeenCalled();
 
-    // Re-entrant call while a mutation is in flight must return immediately
+    // 2. Re-entrant call while a mutation is in flight returns immediately without prompting
     component.scenePrep.isMutatingScene = true;
     component.scenePrep.sceneError = null;
-    await component.scenePrep.deleteScene(
-      { ...activeScene, scene_id: 'inactive-1', is_active_scene: false },
-      'TestCamp',
-      onDone,
-      onClearPrep
-    );
+    await component.scenePrep.deleteScene(inactiveScene, 'TestCamp', onDone, onClearPrep);
+    expect(askSpy).not.toHaveBeenCalled();
+    expect(onDone).toHaveBeenCalledTimes(1);
     expect(component.scenePrep.sceneError).toBeNull();
     component.scenePrep.isMutatingScene = false;
+
+    // 3. Confirm cancel resets isMutatingScene and skips DELETE request
+    askSpy.mockResolvedValueOnce(false);
+    await component.scenePrep.deleteScene(inactiveScene, 'TestCamp', onDone, onClearPrep);
+    expect(askSpy).toHaveBeenCalledTimes(1);
+    expect(component.scenePrep.isMutatingScene).toBe(false);
+    http.expectNone(`${environment.apiBaseUrl}/campaigns/TestCamp/scenes/inactive-1`);
+
+    // 4. Confirm rejection resets isMutatingScene safely
+    askSpy.mockRejectedValueOnce(new Error('dialog dismissed'));
+    await component.scenePrep.deleteScene(inactiveScene, 'TestCamp', onDone, onClearPrep);
+    expect(component.scenePrep.isMutatingScene).toBe(false);
+
+    // 5. Confirmed DELETE error resets isMutatingScene and reports error via onDone
+    askSpy.mockResolvedValueOnce(true);
+    await component.scenePrep.deleteScene(inactiveScene, 'TestCamp', onDone, onClearPrep);
+    expect(component.scenePrep.isMutatingScene).toBe(true);
+    const delReq = http.expectOne(`${environment.apiBaseUrl}/campaigns/TestCamp/scenes/inactive-1`);
+    expect(delReq.request.method).toBe('DELETE');
+    delReq.flush({ detail: 'Scene locked' }, { status: 409, statusText: 'Conflict' });
+    expect(component.scenePrep.isMutatingScene).toBe(false);
+    expect(component.scenePrep.sceneError).toBe('Scene locked');
+    expect(onDone).toHaveBeenCalledTimes(2);
   });
 });

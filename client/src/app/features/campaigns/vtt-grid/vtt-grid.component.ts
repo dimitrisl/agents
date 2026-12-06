@@ -213,15 +213,14 @@ export class VttGridComponent implements AfterViewInit, OnChanges {
   }
 
   ngOnChanges(changes: SimpleChanges): void {
-    if (
-      (changes['campaignName'] && !changes['campaignName'].firstChange) ||
-      (changes['role'] && !changes['role'].firstChange)
-    ) {
-      this.resetForContextChange();
+    const campaignChanged = !!(changes['campaignName'] && !changes['campaignName'].firstChange);
+    const roleChanged = !!(changes['role'] && !changes['role'].firstChange);
+    if (campaignChanged || roleChanged) {
+      this.resetForContextChange(campaignChanged);
     }
   }
 
-  private resetForContextChange(): void {
+  private resetForContextChange(campaignChanged: boolean): void {
     this.scenePrep.resetContext();
     this.fog.resetContext();
     this.mapAssets.resetContext();
@@ -231,7 +230,14 @@ export class VttGridComponent implements AfterViewInit, OnChanges {
     this.isMeasuringRuler = false;
     this.rulerStartCell = null;
     this.cachedStageRect = null;
+    if (!campaignChanged) {
+      this.mapAssets.syncMapBackgroundUrl(
+        this.displayState()?.grid?.background_image_url,
+        () => this.cdr.markForCheck()
+      );
+    }
     this.cdr.markForCheck();
+    requestAnimationFrame(() => this.renderFogCanvas());
   }
 
   getCanvasWidth(): number {
