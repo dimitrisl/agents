@@ -1284,6 +1284,20 @@ describe('PlayerComponent — WebSocket stability (#235)', () => {
     expect(connect).toHaveBeenCalledTimes(1);
     expect(disconnect).not.toHaveBeenCalled();
 
+    // Switching desktop tabs or mobile Table sub-tabs must never tear down or reconnect the live socket.
+    fixture.componentInstance.selectSheetSubTab('combat');
+    fixture.detectChanges();
+    TestBed.flushEffects();
+    fixture.componentInstance.selectSheetSubTab('chronicle');
+    fixture.detectChanges();
+    TestBed.flushEffects();
+    fixture.componentInstance.selectMobileTableSubTab('lore');
+    fixture.detectChanges();
+    TestBed.flushEffects();
+
+    expect(connect).toHaveBeenCalledTimes(1);
+    expect(disconnect).not.toHaveBeenCalled();
+
     // Switching to another owned character sharing the same char_name MUST update wsConnectionKey.
     charState.activeCharacter.set({ ...HERO, char_id: 'lyra_homonym_2' } as CharacterSchema);
     fixture.detectChanges();
@@ -1292,7 +1306,9 @@ describe('PlayerComponent — WebSocket stability (#235)', () => {
     expect(connect).toHaveBeenCalledTimes(2);
     expect(disconnect).toHaveBeenCalled();
 
-    http.match(() => true).forEach((req) => req.flush({}));
+    http.match(() => true).forEach((req) => {
+      if (!req.cancelled) req.flush({});
+    });
     fixture.destroy();
     jest.useRealTimers();
   });
@@ -1403,7 +1419,9 @@ describe('PlayerComponent — DM party_update long_rest & Exhaustion sync QA Fix
     expect(charState.activeCharacter()!.exhaustion_level).toBe(1);
     expect(charState.activeCharacter()!.speed).toBe(25);
 
-    http.match(() => true).forEach((req) => req.flush({}));
+    http.match(() => true).forEach((req) => {
+      if (!req.cancelled) req.flush({});
+    });
     fixture.destroy();
     jest.useRealTimers();
   });
