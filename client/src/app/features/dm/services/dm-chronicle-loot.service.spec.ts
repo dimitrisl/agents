@@ -1,7 +1,7 @@
 import { TestBed } from '@angular/core/testing';
 import { provideHttpClient } from '@angular/common/http';
 import { provideHttpClientTesting } from '@angular/common/http/testing';
-import { Subject } from 'rxjs';
+import { Subject, of } from 'rxjs';
 import { DmChronicleService } from './dm-chronicle.service';
 import { DmLootToolkitService } from './dm-loot-toolkit.service';
 import { ChronicleService } from '../../../core/services/chronicle.service';
@@ -46,7 +46,7 @@ describe('DmChronicleService & DmLootToolkitService finalize campaign guards', (
           },
         },
         { provide: HomebrewService, useValue: { loadHomebrew: jest.fn() } },
-        { provide: BestiaryService, useValue: { searchMonsters: jest.fn() } },
+        { provide: BestiaryService, useValue: { getMonsters: jest.fn().mockReturnValue(of([])) } },
         { provide: RollToastService, useValue: { showMessage: jest.fn() } },
         { provide: ForgeConfirmService, useValue: { ask: jest.fn().mockResolvedValue(true) } },
       ],

@@ -1133,20 +1133,7 @@ export class PlayerCombatRollService {
       this.rollToast.showMessage('⭐ PROFICIENCY ADDED', `${skillName} is now proficient.`);
     }
 
-    char.skill_proficiencies = profs;
-    char.skill_expertise = exps;
-    if (char.skills) {
-      const skillDef = ALL_SKILLS.find((s) => s.name === skillName);
-      if (skillDef) {
-        const nextSkills = { ...char.skills };
-        delete nextSkills[skillName];
-        const recomputeChar = { ...char, skills: nextSkills };
-        nextSkills[skillName] = skillModifier(recomputeChar, skillDef);
-        char.skills = nextSkills;
-      }
-    }
-    this.charState.activeCharacter.set({ ...char });
-    this.saveCoord.saveCurrentChar();
+    this.commitSkillProficiencies(char, profs, exps, skillName);
   }
 
   toggleSkillExpertise(skillName: string): void {
@@ -1165,19 +1152,37 @@ export class PlayerCombatRollService {
       this.rollToast.showMessage('🌟 EXPERTISE ADDED', `${skillName} now has Expertise.`);
     }
 
-    char.skill_proficiencies = profs;
-    char.skill_expertise = exps;
-    if (char.skills) {
+    this.commitSkillProficiencies(char, profs, exps, skillName);
+  }
+
+  private commitSkillProficiencies(
+    char: CharacterSchema,
+    profs: string[],
+    exps: string[],
+    skillName: string
+  ): void {
+    let nextSkills = char.skills;
+    if (nextSkills) {
       const skillDef = ALL_SKILLS.find((s) => s.name === skillName);
       if (skillDef) {
-        const nextSkills = { ...char.skills };
-        delete nextSkills[skillName];
-        const recomputeChar = { ...char, skills: nextSkills };
-        nextSkills[skillName] = skillModifier(recomputeChar, skillDef);
-        char.skills = nextSkills;
+        const clonedSkills = { ...nextSkills };
+        delete clonedSkills[skillName];
+        const recomputeChar: CharacterSchema = {
+          ...char,
+          skill_proficiencies: profs,
+          skill_expertise: exps,
+          skills: clonedSkills,
+        };
+        clonedSkills[skillName] = skillModifier(recomputeChar, skillDef);
+        nextSkills = clonedSkills;
       }
     }
-    this.charState.activeCharacter.set({ ...char });
+    this.charState.activeCharacter.set({
+      ...char,
+      skill_proficiencies: profs,
+      skill_expertise: exps,
+      skills: nextSkills,
+    });
     this.saveCoord.saveCurrentChar();
   }
 

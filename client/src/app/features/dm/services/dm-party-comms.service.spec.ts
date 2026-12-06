@@ -22,6 +22,7 @@ describe('DmPartyCommsService', () => {
     projectMemberOntoCombatants: () => {},
     dropConditionFromCombatants: () => {},
     addConditionToCombatants: () => {},
+    ensurePartyMembersInCombat: () => {},
   });
 
   beforeEach(() => {

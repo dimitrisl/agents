@@ -162,6 +162,7 @@ export class PlayerRestLevelService implements OnDestroy {
 
   resetForHeroSwitch(): void {
     this.showShortRestModal.set(false);
+    this.isUpdatingPortrait.set(false);
     this.shortRestArcaneRecovery = {};
     this.shortRestNaturalRecovery = {};
     this.shortRestHarnessSlot = null;
@@ -704,8 +705,8 @@ export class PlayerRestLevelService implements OnDestroy {
       .pipe(takeUntilDestroyed(this.destroyRef))
       .subscribe({
         next: (res) => {
-          this.isUpdatingPortrait.set(false);
           if (this.charState.activeCharacter()?.char_id !== char.char_id) return;
+          this.isUpdatingPortrait.set(false);
           this.showPortraitModal.set(false);
           if (res.portrait_url) {
             const copy: CharacterSchema = {
@@ -720,6 +721,7 @@ export class PlayerRestLevelService implements OnDestroy {
           }
         },
         error: (err) => {
+          if (this.charState.activeCharacter()?.char_id !== char.char_id) return;
           this.isUpdatingPortrait.set(false);
           const detail = err?.error?.detail || 'Failed to generate AI portrait.';
           this.rollToast.showMessage('⚠️ GENERATION FAILED', detail);
@@ -742,6 +744,7 @@ export class PlayerRestLevelService implements OnDestroy {
       .pipe(takeUntilDestroyed(this.destroyRef))
       .subscribe({
         next: () => {
+          if (this.charState.activeCharacter()?.char_id !== char.char_id) return;
           this.isUpdatingPortrait.set(false);
           this.showPortraitModal.set(false);
           this.rollToast.showMessage(
@@ -752,6 +755,7 @@ export class PlayerRestLevelService implements OnDestroy {
           );
         },
         error: (err) => {
+          if (this.charState.activeCharacter()?.char_id !== char.char_id) return;
           this.isUpdatingPortrait.set(false);
           const detail = err?.error?.detail || 'Could not update portrait.';
           this.rollToast.showMessage('⚠️ SAVE FAILED', detail);
@@ -772,8 +776,8 @@ export class PlayerRestLevelService implements OnDestroy {
       .pipe(takeUntilDestroyed(this.destroyRef))
       .subscribe({
         next: (res) => {
-          this.isUpdatingPortrait.set(false);
           if (this.charState.activeCharacter()?.char_id !== char.char_id) return;
+          this.isUpdatingPortrait.set(false);
           if (res?.portrait_url) {
             const copy: CharacterSchema = {
               ...char,
@@ -787,6 +791,7 @@ export class PlayerRestLevelService implements OnDestroy {
           }
         },
         error: (err) => {
+          if (this.charState.activeCharacter()?.char_id !== char.char_id) return;
           this.isUpdatingPortrait.set(false);
           const detail = err?.error?.detail || 'Failed to upload portrait.';
           this.rollToast.showMessage('⚠️ UPLOAD FAILED', detail);

@@ -20,10 +20,8 @@ describe('DmCombatEngineService', () => {
     getEditionShort: () => '2024',
     getPartyMembers: () => [],
     setPartyMembers: () => {},
+    setPartyHp: () => {},
     pushPartyState: () => {},
-    getSelectedStatblockCombatant: () => null,
-    isLiveTabActive: () => true,
-    onCombatantsChanged: () => {},
   });
 
   beforeEach(() => {
@@ -53,7 +51,7 @@ describe('DmCombatEngineService', () => {
   it('posts debounced encounter state once sync pipeline is initialized', fakeAsync(() => {
     service.initSyncPipeline();
     service.combatants = [
-      { id: 'g1', name: 'Goblin', initiative: 12, hp: 7, max_hp: 7, ac: 15, is_player: false, conditions: [] },
+      { id: 'g1', name: 'Goblin', initiative: 12, hp: 7, max_hp: 7, ac: 15, dex: 14, is_player: false, conditions: [] },
     ];
     service.round = 1;
     service.persistEncounter();
@@ -67,7 +65,7 @@ describe('DmCombatEngineService', () => {
   it('cancels pending encounter sync across campaign switch / generation bump', fakeAsync(() => {
     service.initSyncPipeline();
     service.combatants = [
-      { id: 'g1', name: 'Goblin', initiative: 12, hp: 7, max_hp: 7, ac: 15, is_player: false, conditions: [] },
+      { id: 'g1', name: 'Goblin', initiative: 12, hp: 7, max_hp: 7, ac: 15, dex: 14, is_player: false, conditions: [] },
     ];
     service.persistEncounter();
 

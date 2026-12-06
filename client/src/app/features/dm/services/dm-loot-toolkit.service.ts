@@ -258,6 +258,7 @@ export class DmLootToolkitService {
   onSaveEncounterPreset(event: SavePresetSubmitEvent): void {
     const camp = this.host.getCampaignName();
     if (!camp || this.savingEncounterPreset) return;
+    const epoch = this.opEpoch;
     this.savingEncounterPreset = true;
     const req$ = event.presetId
       ? this.campaignLootService.updatePreset(camp, event.presetId, {
@@ -273,22 +274,29 @@ export class DmLootToolkitService {
           combatants: event.combatants,
         });
 
-    req$.pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
-      next: (saved) => {
-        if (this.host.getCampaignName() !== camp) return;
-        this.savingEncounterPreset = false;
-        this.presetSaveSuccessSeq += 1;
-        this.rollToast.showMessage('📚 PRESET SAVED', `Saved encounter preset "${saved.name}".`);
-      },
-      error: (err) => {
-        if (this.host.getCampaignName() !== camp) return;
-        this.savingEncounterPreset = false;
-        this.rollToast.showMessage(
-          '⚠️ SAVE FAILED',
-          formatApiError(err, 'Could not save encounter preset.')
-        );
-      },
-    });
+    req$
+      .pipe(
+        finalize(() => {
+          if (this.opEpoch === epoch && this.host.getCampaignName() === camp) {
+            this.savingEncounterPreset = false;
+          }
+        }),
+        takeUntilDestroyed(this.destroyRef)
+      )
+      .subscribe({
+        next: (saved) => {
+          if (this.opEpoch !== epoch || this.host.getCampaignName() !== camp) return;
+          this.presetSaveSuccessSeq += 1;
+          this.rollToast.showMessage('📚 PRESET SAVED', `Saved encounter preset "${saved.name}".`);
+        },
+        error: (err) => {
+          if (this.opEpoch !== epoch || this.host.getCampaignName() !== camp) return;
+          this.rollToast.showMessage(
+            '⚠️ SAVE FAILED',
+            formatApiError(err, 'Could not save encounter preset.')
+          );
+        },
+      });
   }
 
   async onDeleteEncounterPreset(preset: EncounterPreset): Promise<void> {
@@ -322,15 +330,26 @@ export class DmLootToolkitService {
   onLoadEncounterPreset(event: LoadPresetEvent): void {
     const camp = this.host.getCampaignName();
     if (!camp || this.loadingPresetId) return;
+    const epoch = this.opEpoch;
     this.host.onPresetEncounterBeforeLoad();
     this.loadingPresetId = event.preset.preset_id;
     this.campaignLootService
       .loadPresetIntoEncounter(camp, event.preset.preset_id, event.mode, event.includeParty)
-      .pipe(takeUntilDestroyed(this.destroyRef))
+      .pipe(
+        finalize(() => {
+          if (
+            this.opEpoch === epoch &&
+            this.host.getCampaignName() === camp &&
+            this.loadingPresetId === event.preset.preset_id
+          ) {
+            this.loadingPresetId = null;
+          }
+        }),
+        takeUntilDestroyed(this.destroyRef)
+      )
       .subscribe({
         next: (res) => {
-          if (this.host.getCampaignName() !== camp) return;
-          this.loadingPresetId = null;
+          if (this.opEpoch !== epoch || this.host.getCampaignName() !== camp) return;
           this.host.onPresetEncounterLoaded(camp, res);
           if (res.spawned_containers_count > 0) {
             this.campaignLootService
@@ -349,8 +368,7 @@ export class DmLootToolkitService {
           );
         },
         error: (err) => {
-          if (this.host.getCampaignName() !== camp) return;
-          this.loadingPresetId = null;
+          if (this.opEpoch !== epoch || this.host.getCampaignName() !== camp) return;
           this.rollToast.showMessage(
             '⚠️ LOAD FAILED',
             formatApiError(err, 'Could not load encounter preset.')
