@@ -404,6 +404,24 @@ async def distribute_loot(
     updated_character_names: List[str] = []
     per_character_awards: Dict[str, Dict[str, Any]] = {}
 
+    if valid_chars:
+        from backend.repositories.rules_repository import RulesRepository
+        from backend.services.inventory_service import (
+            resolve_item_unit_weight_lb,
+            resolve_weapon_unit_weight_lb,
+            sync_character_inventory,
+        )
+        from backend.services.stats_service import (
+            _merge_homebrew_items,
+            _merge_homebrew_weapons,
+        )
+
+        loot_repo = RulesRepository()
+        camp_homebrew = await _load_campaign_homebrew(db, name)
+        merged_loot_hb = list(camp_homebrew) + list(awarded_items)
+        catalog_items = _merge_homebrew_items(loot_repo.get_all_items(), merged_loot_hb)
+        catalog_weapons = _merge_homebrew_weapons(loot_repo.get_all_weapons(), merged_loot_hb)
+
     for idx, char in enumerate(valid_chars):
         char_id = char["char_id"]
         update_ops: Dict[str, Any] = {}
@@ -441,23 +459,7 @@ async def distribute_loot(
             elif kind == "spell":
                 char_spells_to_push.append(validated_data)
 
-        # Compute per-character weapon stats and hydrate weights
-        from backend.repositories.rules_repository import RulesRepository
-        from backend.services.inventory_service import (
-            resolve_item_unit_weight_lb,
-            resolve_weapon_unit_weight_lb,
-            sync_character_inventory,
-        )
-        from backend.services.stats_service import (
-            _merge_homebrew_items,
-            _merge_homebrew_weapons,
-        )
-
-        loot_repo = RulesRepository()
-        camp_homebrew = await _load_campaign_homebrew(db, name)
-        merged_loot_hb = list(camp_homebrew) + list(awarded_items)
-        catalog_items = _merge_homebrew_items(loot_repo.get_all_items(), merged_loot_hb)
-        catalog_weapons = _merge_homebrew_weapons(loot_repo.get_all_weapons(), merged_loot_hb)
+        # Hydrate weights and compute per-character weapon stats
         for eq_item in char_equip_to_push:
             if isinstance(eq_item, dict):
                 eq_item["quantity"] = max(1, int(eq_item.get("quantity") or 1))

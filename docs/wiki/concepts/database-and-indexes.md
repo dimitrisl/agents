@@ -104,8 +104,8 @@ INDEX_DEFINITIONS = [
 
 2. **DuplicateKeyError Handling:**
    - `auth_router.register`: Catches `DuplicateKeyError` and returns `HTTP 400 Bad Request`.
-   - `campaign_router.save_campaign`: Uses `insert_one` for new campaigns and catches `DuplicateKeyError` to return `HTTP 409 Conflict`.
-   - `campaign_router.join_campaign_by_code`: Checks existing membership in `campaign_members`. If the user has not joined yet, it executes `insert_one` with `character_id` and `character_ids` **before** updating `campaigns.party` or `characters.active_campaign` (catching `DuplicateKeyError` on races -> `HTTP 409 Conflict`). If the user is already a member and supplies a different owned character, it atomically enrolls the additional `char_id` via `$addToSet` on `character_ids` (rejecting duplicate enrollment of the *same* character with `HTTP 409 Conflict`).
+   - `campaign/crud.save_campaign` (re-exported via `campaign_router`): Uses `insert_one` for new campaigns and catches `DuplicateKeyError` to return `HTTP 409 Conflict`.
+   - `campaign/crud.join_campaign_by_code` (re-exported via `campaign_router`): Checks existing membership in `campaign_members`. If the user has not joined yet, it executes `insert_one` with `character_id` and `character_ids` **before** updating `campaigns.party` or `characters.active_campaign` (catching `DuplicateKeyError` on races -> `HTTP 409 Conflict`). If the user is already a member and supplies a different owned character, it atomically enrolls the additional `char_id` via `$addToSet` on `character_ids` (rejecting duplicate enrollment of the *same* character with `HTTP 409 Conflict`).
 
 3. **Optimistic Locking on Character Edits:**
    - Characters include an integer `version` field.

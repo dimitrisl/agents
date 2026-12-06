@@ -2,7 +2,6 @@
 
 from fastapi import APIRouter
 
-from backend.services.dice_service import roll_dice
 from server.routers.campaign import (
     chronicle_entities,
     crud,
@@ -55,7 +54,7 @@ from server.routers.campaign.party_state import (
     unlock_party_action,
     update_party_member_state,
 )
-from server.routers.campaign.rolls import (
+from server.routers.campaign.roll_helpers import (
     _ATTACK_TYPES,
     _SAVE_TYPES,
     _SKILL_TYPES,
@@ -64,6 +63,9 @@ from server.routers.campaign.rolls import (
     _find_campaign_character,
     _roll_in_secret,
     _sheet_modifier,
+    roll_dice,
+)
+from server.routers.campaign.rolls import (
     add_roll_request,
     miss_roll_request,
     publish_sheet_roll,

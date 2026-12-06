@@ -18,6 +18,7 @@ from server.routers.campaign import (
     crud,
     encounters_loot,
     party_state,
+    roll_helpers,
     rolls,
     schemas,
     shared,
@@ -235,9 +236,9 @@ def test_campaign_facade_reexports_match_canonical_symbols():
         ("join_campaign_by_code", crud.join_campaign_by_code),
         ("get_campaign_party", party_state.get_campaign_party),
         ("update_party_member_state", party_state.update_party_member_state),
-        ("_sheet_modifier", rolls._sheet_modifier),
-        ("_roll_in_secret", rolls._roll_in_secret),
-        ("_authorize_roll_request_target", rolls._authorize_roll_request_target),
+        ("_sheet_modifier", roll_helpers._sheet_modifier),
+        ("_roll_in_secret", roll_helpers._roll_in_secret),
+        ("_authorize_roll_request_target", roll_helpers._authorize_roll_request_target),
         ("get_campaign_messages", whispers.get_campaign_messages),
         ("send_whisper", whispers.send_whisper),
         ("_compute_health_status", encounters_loot._compute_health_status),
@@ -250,6 +251,24 @@ def test_campaign_facade_reexports_match_canonical_symbols():
     ]
     for name, canonical_obj in expected_pairs:
         assert getattr(campaign_router, name) is canonical_obj
+    # Also ensure all 9 roll_helpers re-exports stay identical on `rolls`
+    for helper_name in (
+        "_ATTACK_TYPES",
+        "_SAVE_TYPES",
+        "_SKILL_TYPES",
+        "_authorize_roll_request_target",
+        "_broadcast_roll_event",
+        "_find_campaign_character",
+        "_roll_in_secret",
+        "_sheet_modifier",
+        "roll_dice",
+    ):
+        assert helper_name in rolls.__all__
+        assert getattr(rolls, helper_name) is getattr(roll_helpers, helper_name)
+    # Verify every single entry declared in `campaign_router.__all__` resolves cleanly
+    assert len(campaign_router.__all__) >= 80
+    for sym in campaign_router.__all__:
+        assert hasattr(campaign_router, sym), f"Missing __all__ export: {sym}"
 
 
 def test_nested_included_router_rate_limit_handler_lookup():
@@ -326,10 +345,14 @@ def test_nested_campaign_route_injects_global_rate_limit_headers():
 @pytest.mark.parametrize("edition", [EDITION_2014, EDITION_2024])
 @pytest.mark.parametrize(
     "patch_target",
-    ["server.routers.campaign_router.roll_dice", "server.routers.campaign.rolls.roll_dice"],
+    [
+        "server.routers.campaign_router.roll_dice",
+        "server.routers.campaign.rolls.roll_dice",
+        "server.routers.campaign.roll_helpers.roll_dice",
+    ],
 )
 def test_patch_facade_and_submodule_roll_dice_intercepts_secret_roll(edition, patch_target):
-    """Patching either facade or submodule `roll_dice` intercepts 2014 & 2024 secret rolls."""
+    """Patching facade, `rolls`, or `roll_helpers` `roll_dice` intercepts 2014 & 2024 secret rolls."""
     char = sync_character_stats(
         {
             "char_id": "hero_1",
@@ -355,11 +378,238 @@ def test_patch_facade_and_submodule_roll_dice_intercepts_secret_roll(edition, pa
         assert result["total"] == 15
 
 
+@pytest.mark.parametrize(
+    "patch_target",
+    [
+        "server.routers.campaign_router.session_service",
+        "server.routers.campaign.chronicle_entities.session_service",
+    ],
+)
+def test_patch_facade_and_submodule_session_service_intercepts_generate_outlines(patch_target):
+    """Patching either facade or submodule `session_service` intercepts `generate_campaign_outlines`."""
+    orig_overrides = app.dependency_overrides.copy()
+    prev_enabled = limiter.enabled
+    limiter.enabled = False
+    limiter.reset()
+
+    class _SkeletonCol:
+        async def find_one(self, *args, **kwargs):
+            return {
+                "_id": "sk_1",
+                "campaign_name": "TestCamp",
+                "concept": "Shadows over Waterdeep",
+                "tone": "Dark Fantasy",
+                "max_sessions": 6,
+                "generated_outlines": [],
+            }
+
+        async def update_one(self, *args, **kwargs):
+            return MagicMock(modified_count=1)
+
+    class _MembersCol:
+        async def find_one(self, *args, **kwargs):
+            return {"campaign_id": "TestCamp", "user_id": "dm_1", "role": "dm"}
+
+    mock_db = MagicMock()
+    mock_db.campaign_skeletons = _SkeletonCol()
+    mock_db.__getitem__.side_effect = lambda key: (
+        _MembersCol() if key == "campaign_members" else _SkeletonCol()
+    )
+
+    app.dependency_overrides[get_database] = lambda: mock_db
+    app.dependency_overrides[get_current_user] = lambda: {"id": "dm_1", "username": "dm"}
+
+    fake_service = MagicMock()
+    fake_service.generate_campaign_outlines.return_value = []
+
+    try:
+        with patch(patch_target, fake_service):
+            client = TestClient(app)
+            resp = client.post("/api/v1/campaigns/TestCamp/skeleton/generate-outlines")
+            assert resp.status_code == 200, resp.text
+            fake_service.generate_campaign_outlines.assert_called_once()
+    finally:
+        app.dependency_overrides = orig_overrides
+        limiter.reset()
+        limiter.enabled = prev_enabled
+
+
+def test_custom_find_route_handler_logs_unexpected_match_error(caplog):
+    """Unexpected errors inside nested `_match` wrappers must be logged, not silently swallowed."""
+    from starlette.routing import Match
+
+    class _BrokenRoute:
+        def _match(self, scope):
+            raise RuntimeError("boom-match")
+
+        def matches(self, scope):
+            return Match.NONE, {}
+
+    with caplog.at_level("WARNING", logger="PhyrexianForge.RateLimiter"):
+        res = custom_find_route_handler([_BrokenRoute()], {"type": "http", "path": "/x"})
+    assert res is None
+    assert "boom-match" in caplog.text
+
+
+def test_custom_find_route_handler_resolves_mounts_and_guards_cycles():
+    """Verify `child_scope` merging for direct & nested `Mount` routes plus cycle guard."""
+    from fastapi import APIRouter, FastAPI
+    from starlette.routing import Match, Mount
+
+    sub_app = FastAPI()
+
+    @sub_app.get("/ping")
+    def mounted_ping():
+        return {"ok": True}
+
+    # 1. Direct Mount on FastAPI app
+    direct_app = FastAPI()
+    direct_app.mount("/mounted", sub_app)
+    direct_scope = {
+        "type": "http",
+        "method": "GET",
+        "path": "/mounted/ping",
+        "root_path": "",
+        "headers": [],
+    }
+    assert custom_find_route_handler(direct_app.routes, direct_scope) is mounted_ping
+
+    # 2. Doubly-nested APIRouter -> APIRouter -> Mount
+    inner = APIRouter()
+    inner.routes.append(Mount("/sub", app=sub_app))
+    outer = APIRouter(prefix="/v1")
+    outer.include_router(inner)
+    nested_app = FastAPI()
+    nested_app.include_router(outer, prefix="/api")
+    nested_scope = {
+        "type": "http",
+        "method": "GET",
+        "path": "/api/v1/sub/ping",
+        "root_path": "",
+        "headers": [],
+    }
+    assert custom_find_route_handler(nested_app.routes, nested_scope) is mounted_ping
+
+    # 3. Self-returning `_match` wrapper must terminate cleanly without hanging
+    class _CycleRoute:
+        def _match(self, scope):
+            return Match.FULL, {}, self
+
+        def matches(self, scope):
+            return Match.NONE, {}
+
+    assert custom_find_route_handler([_CycleRoute()], {"type": "http", "path": "/loop"}) is None
+
+
+def test_load_campaign_homebrew_logs_warning_on_failure(caplog):
+    """DB errors in `_load_campaign_homebrew` must log a warning and return `[]`."""
+    import asyncio
+
+    class _FailingDb:
+        def __getitem__(self, key):
+            raise RuntimeError("mongo-unavailable")
+
+    with caplog.at_level("WARNING", logger="server.routers.campaign.shared"):
+        result = asyncio.run(shared._load_campaign_homebrew(_FailingDb(), "BrokenCamp"))
+    assert result == []
+    assert "BrokenCamp" in caplog.text
+    assert "mongo-unavailable" in caplog.text
+
+
+def test_distribute_loot_loads_campaign_homebrew_once_for_multiple_recipients():
+    """Hoisted homebrew/catalog lookup executes once per request instead of N+1 per hero."""
+    from unittest.mock import AsyncMock
+
+    orig_overrides = app.dependency_overrides.copy()
+    prev_enabled = limiter.enabled
+    limiter.enabled = False
+    limiter.reset()
+
+    heroes = [
+        {
+            "char_id": "c1",
+            "char_name": "Aria",
+            "owner_id": "p1",
+            "active_campaign": "HoistCamp",
+            "currency": {"pp": 0, "gp": 0, "ep": 0, "sp": 0, "cp": 0},
+            "equipment": [],
+            "weapons": [],
+            "stats": {"STR": 12, "DEX": 14, "CON": 12, "INT": 10, "WIS": 10, "CHA": 10},
+        },
+        {
+            "char_id": "c2",
+            "char_name": "Bram",
+            "owner_id": "p2",
+            "active_campaign": "HoistCamp",
+            "currency": {"pp": 0, "gp": 0, "ep": 0, "sp": 0, "cp": 0},
+            "equipment": [],
+            "weapons": [],
+            "stats": {"STR": 14, "DEX": 12, "CON": 14, "INT": 10, "WIS": 10, "CHA": 10},
+        },
+    ]
+
+    class _ListCursor:
+        def __init__(self, docs):
+            self._docs = docs
+
+        async def to_list(self, length=None):
+            return list(self._docs)
+
+    homebrew_col = MagicMock()
+    homebrew_col.find.return_value = _ListCursor([])
+
+    hero_by_id = {h["char_id"]: h for h in heroes}
+    chars_col = MagicMock()
+    chars_col.find.return_value = _ListCursor(heroes)
+    chars_col.find_one = AsyncMock(side_effect=lambda q: hero_by_id.get(q.get("char_id")))
+    chars_col.update_one = AsyncMock(return_value=MagicMock(modified_count=1))
+
+    camps_col = MagicMock()
+    camps_col.find_one = AsyncMock(
+        return_value={"campaign_name": "HoistCamp", "owner_id": "dm1", "party": []}
+    )
+
+    members_col = MagicMock()
+    members_col.find_one = AsyncMock(
+        return_value={"campaign_id": "HoistCamp", "user_id": "dm1", "role": "dm"}
+    )
+
+    col_map = {
+        "campaigns": camps_col,
+        "campaign_members": members_col,
+        "characters": chars_col,
+        "homebrew_content": homebrew_col,
+    }
+    mock_db = MagicMock()
+    mock_db.__getitem__.side_effect = lambda key: col_map[key]
+
+    app.dependency_overrides[get_database] = lambda: mock_db
+    app.dependency_overrides[get_current_user] = lambda: {"id": "dm1", "username": "dm"}
+
+    try:
+        with patch("server.routers.websocket_router.manager.broadcast", new=AsyncMock()):
+            client = TestClient(app)
+            resp = client.post(
+                "/api/v1/campaigns/HoistCamp/loot/distribute",
+                json={
+                    "character_ids": ["c1", "c2"],
+                    "currency": {"gp": 10},
+                    "items": [],
+                },
+            )
+            assert resp.status_code == 200, resp.text
+            assert homebrew_col.find.call_count == 1
+    finally:
+        app.dependency_overrides = orig_overrides
+        limiter.reset()
+        limiter.enabled = prev_enabled
+
+
 def test_campaign_router_modules_respect_line_ceiling():
     """Every file in the modularized campaign router package must stay <= 800 lines."""
     root = pathlib.Path(__file__).resolve().parent.parent / "server" / "routers"
     targets = [root / "campaign_router.py", *sorted((root / "campaign").glob("*.py"))]
-    assert len(targets) == 11
+    assert len(targets) == 12
     for file_path in targets:
         line_count = len(file_path.read_text(encoding="utf-8").splitlines())
         assert line_count <= 800, f"{file_path.name} exceeded 800 lines ({line_count})"

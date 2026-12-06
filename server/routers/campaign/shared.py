@@ -1,6 +1,9 @@
 """Cross-submodule helpers shared by campaign sub-routers."""
 
+import logging
 from typing import Any, Dict, List, Optional
+
+logger = logging.getLogger(__name__)
 
 
 def _member_character_ids(member: Optional[dict]) -> List[str]:
@@ -46,6 +49,6 @@ async def _load_campaign_homebrew(db: Any, campaign_name: str) -> List[Dict[str,
         if hasattr(cursor, "to_list"):
             docs = await cursor.to_list(length=500)
             return [d for d in docs if isinstance(d, dict)]
-    except Exception:
-        pass
+    except Exception as exc:
+        logger.warning("Failed to load campaign homebrew for %s: %s", campaign_name, exc)
     return []
