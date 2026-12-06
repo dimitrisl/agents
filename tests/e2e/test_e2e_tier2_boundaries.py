@@ -29,6 +29,9 @@ from tests.e2e.conftest import (
 MONSTERS_2014_PATH = PROJECT_ROOT / "data" / "rules" / "monsters_2014.json"
 MONSTERS_2024_PATH = PROJECT_ROOT / "data" / "rules" / "monsters_2024.json"
 DM_COMPONENT_TS = CLIENT_APP_ROOT / "features" / "dm" / "dm.component.ts"
+DM_SERVICES_DIR = CLIENT_APP_ROOT / "features" / "dm" / "services"
+DM_COMBAT_ENGINE_TS = DM_SERVICES_DIR / "dm-combat-engine.service.ts"
+DM_GENERATORS_TS = DM_SERVICES_DIR / "dm-generators.service.ts"
 DM_COMPONENT_HTML = CLIENT_APP_ROOT / "features" / "dm" / "dm.component.html"
 INITIATIVE_TS = (
     CLIENT_APP_ROOT
@@ -846,26 +849,35 @@ class TestF10ToF15Boundaries:
 
     def test_f12_b03_generate_encounter_zero_party(self):
         """TC-B12-03: Generating encounter with 0 party members halts and alerts with NO PARTY toast."""
-        ts_content = DM_COMPONENT_TS.read_text(encoding="utf-8")
-        assert "generateEncounter()" in ts_content
-        encounter_fn = ts_content.split("generateEncounter()")[1].split("}")[0]
-        assert "this.partyMembers.length === 0" in encounter_fn
+        dm_ts = DM_COMPONENT_TS.read_text(encoding="utf-8")
+        gen_ts = DM_GENERATORS_TS.read_text(encoding="utf-8")
+        assert "generateEncounter()" in dm_ts
+        assert "generateEncounter(" in gen_ts
+        encounter_fn = gen_ts.split("generateEncounter(")[1].split(
+            "this.isGeneratingEncounter = true"
+        )[0]
+        assert "partyMembers.length === 0" in encounter_fn
         assert "NO PARTY" in encounter_fn
 
     def test_f12_b04_generate_npc_empty_concept(self):
-        """TC-B12-04: NPC concept has default fallback value in dm.component.ts."""
-        ts_content = DM_COMPONENT_TS.read_text(encoding="utf-8")
-        assert "generateNpc()" in ts_content
-        assert "npcConcept" in ts_content
-        assert "Shady underworld broker" in ts_content
+        """TC-B12-04: NPC concept has default fallback value in DmGeneratorsService."""
+        dm_ts = DM_COMPONENT_TS.read_text(encoding="utf-8")
+        gen_ts = DM_GENERATORS_TS.read_text(encoding="utf-8")
+        assert "generateNpc()" in dm_ts
+        assert "generateNpc(" in gen_ts
+        assert "npcConcept" in gen_ts
+        assert "Shady underworld broker" in gen_ts
 
     def test_f12_b05_campaign_switch_clears_prep_state(self):
-        """TC-B12-05: clearWorkspace resets active riddle and prep generator results."""
-        ts_content = DM_COMPONENT_TS.read_text(encoding="utf-8")
-        assert "clearWorkspace() {" in ts_content
-        clear_fn = ts_content.split("clearWorkspace() {")[1].split("onCampaignSelect()")[0]
-        assert "this.riddleResult = ''" in clear_fn
-        assert "this.prepResult = ''" in clear_fn
+        """TC-B12-05: clearWorkspace resets active riddle and generator results."""
+        dm_ts = DM_COMPONENT_TS.read_text(encoding="utf-8")
+        gen_ts = DM_GENERATORS_TS.read_text(encoding="utf-8")
+        assert "clearWorkspace(): void {" in dm_ts
+        clear_fn = dm_ts.split("clearWorkspace(): void {")[1].split("onCampaignSelect()")[0]
+        assert "this.generators.reset()" in clear_fn
+        reset_fn = gen_ts.split("reset(): void {")[1].split("generateEncounter(")[0]
+        assert "this.riddleResult = ''" in reset_fn
+        assert "this.npcResult = ''" in reset_fn
 
     def test_f13_b01_rapid_tab_switch_vtt_mount_clean(self):
         """TC-B13-01: VTT tab conditionally mounts app-vtt-grid and preserves combatants binding."""
@@ -934,14 +946,16 @@ class TestF10ToF15Boundaries:
         """TC-B14-05: Incoming whisper message triggers rollToast and routes to inbox."""
         ts_content = DM_COMPONENT_TS.read_text(encoding="utf-8")
         assert "msg.type === 'whisper'" in ts_content
-        assert "this.addInboxWhisper(" in ts_content
+        assert "addInboxWhisper(" in ts_content
         assert "this.rollToast.showMessage(" in ts_content
 
     def test_f15_b01_active_combatant_removed_advances_turn(self):
         """TC-B15-01: Removing combatant safely adjusts activeCombatant pointer."""
-        ts_content = DM_COMPONENT_TS.read_text(encoding="utf-8")
-        assert "removeCombatant(" in ts_content
-        remove_fn = ts_content.split("removeCombatant(")[1].split("}")[0]
+        dm_ts = DM_COMPONENT_TS.read_text(encoding="utf-8")
+        combat_ts = DM_COMBAT_ENGINE_TS.read_text(encoding="utf-8")
+        assert "removeCombatant(" in dm_ts
+        assert "removeCombatant(" in combat_ts
+        remove_fn = combat_ts.split("removeCombatant(")[1].split("rollAllInitiative(")[0]
         assert "activeCombatant" in remove_fn
 
     def test_f15_b02_all_combatants_cleared_unmounts_strip(self):
@@ -959,9 +973,11 @@ class TestF10ToF15Boundaries:
 
     def test_f15_b04_round_zero_prev_disabled(self):
         """TC-B15-04: Round cannot decrement below 1 in previousTurn."""
-        ts_content = DM_COMPONENT_TS.read_text(encoding="utf-8")
-        assert "previousTurn(" in ts_content
-        prev_fn = ts_content.split("previousTurn(")[1].split("}")[0]
+        dm_ts = DM_COMPONENT_TS.read_text(encoding="utf-8")
+        combat_ts = DM_COMBAT_ENGINE_TS.read_text(encoding="utf-8")
+        assert "previousTurn(" in dm_ts
+        assert "previousTurn(" in combat_ts
+        prev_fn = combat_ts.split("previousTurn(")[1].split("endCombat(")[0]
         assert "this.round" in prev_fn
         assert "Math.max(1" in prev_fn or "round <= 1" in prev_fn or "round > 1" in prev_fn
 
