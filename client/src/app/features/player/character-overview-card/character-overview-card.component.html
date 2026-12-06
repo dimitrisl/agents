@@ -74,6 +74,7 @@
       [damageImmunities]="char.damage_immunities || []"
       [damageVulnerabilities]="char.damage_vulnerabilities || []"
       [activeConditions]="char.conditions || []"
+      [edition]="char.dnd_edition || edition"
       (hpChange)="hpChange.emit($event)"
       (tempChange)="tempChange.emit($event)"
       (deathSaveChange)="deathSaveChange.emit($event)"
@@ -81,6 +82,7 @@
       (applyDamage)="applyDamage.emit($event)"
       (damageImmuneApplied)="damageImmuneApplied.emit($event)"
       (applyHeal)="applyHeal.emit($event)"
+      (rollHeal)="rollHeal.emit($event)"
       (setTempHp)="setTempHp.emit($event)"
     ></app-hit-points-control>
 

@@ -2,6 +2,7 @@ import { Component, EventEmitter, Input, OnChanges, Output, SimpleChanges } from
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import type { CharacterSchema } from '../../../core/models/character.model';
+import type { HealRollRequest } from '../../../core/models/heal-roll.model';
 import { getSubclassUnlockLevel } from '../../../core/rules/recommendations';
 import {
   DamageMitigationMode,
@@ -122,6 +123,7 @@ export class CharacterOverviewCardComponent implements OnChanges {
     mode?: DamageMitigationMode;
   }>();
   @Output() applyHeal = new EventEmitter<number>();
+  @Output() rollHeal = new EventEmitter<HealRollRequest>();
   @Output() setTempHp = new EventEmitter<number>();
   @Output() manageConditions = new EventEmitter<void>();
   @Output() removeCondition = new EventEmitter<string>();

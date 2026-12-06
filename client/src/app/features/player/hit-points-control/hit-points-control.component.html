@@ -1,20 +1,35 @@
 <section class="py-3" aria-labelledby="hit-points-heading">
-  <div class="flex items-center justify-between">
+  <div class="flex items-center justify-between gap-2">
     <p
       id="hit-points-heading"
-      class="text-micro font-semibold uppercase"
+      class="min-w-0 truncate text-micro font-semibold uppercase"
       [ngClass]="isDeceasedByExhaustion ? 'text-crimson font-bold' : 'text-muted'"
     >
       {{ isDeceasedByExhaustion ? '💀 Deceased (Exhaustion 6)' : (current === 0 ? '⚠️ Unconscious' : 'Hit Points') }}
     </p>
-    <button
-      type="button"
-      (click)="openQuickPad()"
-      class="-mr-1.5 flex items-center gap-1 rounded-md px-1.5 py-0.5 text-micro font-bold uppercase tracking-wider text-accent transition-colors hover:bg-accent/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 focus-visible:ring-offset-deep"
-      title="Open touch HP numpad"
-    >
-      <span>⚡ Quick Pad</span>
-    </button>
+    <div class="flex shrink-0 items-center gap-1">
+      <button
+        type="button"
+        data-testid="hp-heal-dice-trigger"
+        [disabled]="isDeceasedByExhaustion"
+        [title]="isDeceasedByExhaustion ? 'Deceased at Exhaustion 6 (managed by DM)' : 'Roll dice to heal'"
+        aria-label="Roll dice to heal"
+        (click)="openQuickPad(0, 'dice')"
+        class="flex min-h-7 items-center gap-1 rounded-md px-2 py-1 text-micro font-bold uppercase tracking-wider text-emerald transition-colors hover:bg-emerald/10 disabled:cursor-not-allowed disabled:opacity-40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 focus-visible:ring-offset-deep"
+      >
+        <span aria-hidden="true">🎲</span>
+        <span>Roll Heal</span>
+      </button>
+      <button
+        type="button"
+        (click)="openQuickPad()"
+        class="-mr-2 flex min-h-7 items-center gap-1 rounded-md px-2 py-1 text-micro font-bold uppercase tracking-wider text-accent transition-colors hover:bg-accent/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 focus-visible:ring-offset-deep"
+        title="Open touch HP numpad"
+      >
+        <span aria-hidden="true">⚡</span>
+        <span>Quick Pad</span>
+      </button>
+    </div>
   </div>
 
   <!-- Damage · HP · Heal share one row so the two buttons always line up -->
@@ -54,7 +69,7 @@
       class="w-full max-w-24 justify-self-start"
       aria-label="Increase hit points"
       [disabled]="isDeceasedByExhaustion"
-      [title]="isDeceasedByExhaustion ? 'Deceased at Exhaustion 6 (managed by DM)' : 'Increase hit points'"
+      [title]="isDeceasedByExhaustion ? 'Deceased at Exhaustion 6 (managed by DM)' : 'Increase hit points (+1)'"
       (click)="applyHpChange(1)"
     >
       <forge-icon name="plus" size="xs" />
@@ -197,9 +212,9 @@
     [open]="showQuickPad()"
     (closed)="closeQuickPad()"
     title="⚡ Touch HP Calculator"
-    maxWidth="380px"
+    maxWidth="400px"
   >
-    <div class="flex flex-col gap-4 p-2">
+    <div class="flex flex-col gap-4">
       <!-- Current State Summary -->
       <div class="flex items-center justify-between px-3 py-2 bg-tile/70 rounded-lg text-body">
         <span class="text-muted">Current Status:</span>
@@ -209,6 +224,44 @@
         </span>
       </div>
 
+      <!-- Mode Switcher: Numeric Calculator vs Dice Heal Roller -->
+      <div
+        class="grid grid-cols-2 rounded-full border border-hairline bg-panel p-1"
+        role="tablist"
+        aria-label="HP calculator mode"
+      >
+        <button
+          id="hp-calc-tab-number"
+          type="button"
+          role="tab"
+          aria-controls="hp-calc-panel-number"
+          [attr.aria-selected]="quickPadMode() === 'number'"
+          data-testid="hp-mode-number"
+          (click)="setQuickPadMode('number')"
+          class="min-h-8 rounded-full px-3 py-1 text-label font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 focus-visible:ring-offset-deep"
+          [ngClass]="quickPadMode() === 'number' ? 'bg-tile text-ink' : 'text-muted hover:text-ink'"
+        >
+          123 Number
+        </button>
+        <button
+          id="hp-calc-tab-dice"
+          type="button"
+          role="tab"
+          aria-controls="hp-calc-panel-dice"
+          [attr.aria-selected]="quickPadMode() === 'dice'"
+          data-testid="hp-mode-dice"
+          [disabled]="isDeceasedByExhaustion"
+          [title]="isDeceasedByExhaustion ? 'Deceased at Exhaustion 6 (managed by DM)' : 'Roll healing dice'"
+          (click)="setQuickPadMode('dice')"
+          class="min-h-8 rounded-full px-3 py-1 text-label font-semibold transition-colors disabled:opacity-40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 focus-visible:ring-offset-deep"
+          [ngClass]="quickPadMode() === 'dice' ? 'bg-emerald/15 text-emerald' : 'text-muted hover:text-ink'"
+        >
+          <span aria-hidden="true">🎲</span> Roll Heal
+        </button>
+      </div>
+
+      @if (quickPadMode() === 'number') {
+      <div id="hp-calc-panel-number" role="tabpanel" aria-labelledby="hp-calc-tab-number" class="flex flex-col gap-4">
       <!-- Big Number Display -->
       <div class="flex flex-col items-center justify-center p-3 bg-surface rounded-xl border border-hairline">
         <span class="text-micro font-semibold uppercase text-muted mb-1">Adjustment Amount</span>
@@ -349,6 +402,182 @@
           <span class="text-micro opacity-80">{{ numpadValue() }}</span>
         </button>
       </div>
+      </div>
+      } @else {
+        <div id="hp-calc-panel-dice" role="tabpanel" aria-labelledby="hp-calc-tab-dice" class="flex flex-col gap-4">
+        <!-- Dice Heal Formula Display -->
+        <div
+          class="flex flex-col items-center justify-center rounded-xl border border-hairline bg-panel p-3"
+          data-testid="hp-heal-dice-panel"
+        >
+          <div class="flex w-full items-center justify-between gap-2">
+            <span class="text-micro font-semibold uppercase text-muted">
+              {{ healPresetLabel() ? healPresetLabel() + ' · Heal Dice' : 'Heal Dice Formula' }}
+            </span>
+            @if (!isHealDiceEmpty) {
+              <button
+                forgeButton
+                variant="ghost"
+                size="sm"
+                type="button"
+                data-testid="hp-heal-dice-clear"
+                (click)="clearHealDice()"
+              >
+                Clear
+              </button>
+            }
+          </div>
+          <span
+            class="mt-1 text-metric font-bold tracking-wider tabular-nums"
+            [ngClass]="canRollHeal ? 'text-emerald' : 'text-muted'"
+            data-testid="hp-heal-dice-formula"
+          >
+            {{ healDiceExpression || 'Pick dice...' }}
+          </span>
+        </div>
+
+        <!-- Edition-Aware Healing Presets -->
+        <div class="flex flex-col gap-2">
+          <span class="text-micro font-semibold uppercase text-muted">Quick Presets</span>
+          <div class="grid grid-cols-2 gap-2">
+            @for (preset of healPresets; track preset.id) {
+              <button
+                forgeButton
+                variant="secondary"
+                size="sm"
+                type="button"
+                [attr.data-testid]="'hp-heal-preset-' + preset.id"
+                class="w-full min-w-0"
+                (click)="applyHealPreset(preset)"
+              >
+                <span class="min-w-0 flex-1 truncate text-left">{{ preset.label }}</span>
+                <span class="shrink-0 font-mono text-micro text-emerald">{{ preset.notation }}</span>
+              </button>
+            }
+          </div>
+        </div>
+
+        <!-- Tap-to-Add Dice Pool -->
+        <div class="flex flex-col gap-2">
+          <span class="text-micro font-semibold uppercase text-muted">Add Healing Dice</span>
+          <div class="grid grid-cols-5 gap-2">
+            @for (sides of healDiceSides; track sides) {
+              <div class="flex min-w-0 flex-col items-center gap-1">
+                <button
+                  type="button"
+                  [attr.data-testid]="'hp-heal-die-d' + sides"
+                  [attr.aria-label]="'Add one d' + sides + ' healing die'"
+                  class="flex min-h-11 w-full flex-col items-center justify-center rounded-xl border px-1 py-1.5 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 focus-visible:ring-offset-deep"
+                  [ngClass]="
+                    (healDicePool()[sides] || 0) > 0
+                      ? 'border-emerald/40 bg-emerald/15 text-emerald hover:bg-emerald/20'
+                      : 'border-hairline bg-panel text-ink hover:bg-tile'
+                  "
+                  (click)="addHealDie(sides)"
+                  (contextmenu)="removeHealDie(sides, $event)"
+                >
+                  <span class="text-label font-bold">d{{ sides }}</span>
+                  @if ((healDicePool()[sides] || 0) > 0) {
+                    <span class="text-micro font-bold tabular-nums text-emerald">×{{ healDicePool()[sides] }}</span>
+                  }
+                </button>
+                @if ((healDicePool()[sides] || 0) > 0) {
+                  <button
+                    forgeButton
+                    variant="ghost"
+                    size="sm"
+                    iconOnly
+                    type="button"
+                    [attr.data-testid]="'hp-heal-die-remove-d' + sides"
+                    [attr.aria-label]="'Remove one d' + sides + ' healing die'"
+                    (click)="removeHealDie(sides, $event)"
+                  >
+                    <forge-icon name="minus" size="xs" />
+                  </button>
+                }
+              </div>
+            }
+          </div>
+        </div>
+
+        <!-- Flat Bonus Stepper -->
+        <div class="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-tile px-3 py-2">
+          <span class="text-micro font-semibold uppercase text-muted">Bonus / Mod</span>
+          <div class="flex items-center gap-1" role="group" aria-label="Healing bonus modifier">
+            <button
+              forgeButton
+              variant="secondary"
+              size="sm"
+              type="button"
+              aria-label="Decrease healing bonus by 5"
+              data-testid="hp-heal-mod-minus-5"
+              (click)="adjustHealModifier(-5)"
+            >
+              -5
+            </button>
+            <button
+              forgeButton
+              variant="secondary"
+              size="sm"
+              iconOnly
+              type="button"
+              aria-label="Decrease healing bonus by 1"
+              data-testid="hp-heal-mod-minus-1"
+              (click)="adjustHealModifier(-1)"
+            >
+              <forge-icon name="minus" size="xs" />
+            </button>
+            <span
+              class="min-w-10 text-center text-body font-bold tabular-nums text-ink"
+              data-testid="hp-heal-mod-value"
+            >
+              {{ healDiceModifier() >= 0 ? '+' + healDiceModifier() : healDiceModifier() }}
+            </span>
+            <button
+              forgeButton
+              variant="secondary"
+              size="sm"
+              iconOnly
+              type="button"
+              aria-label="Increase healing bonus by 1"
+              data-testid="hp-heal-mod-plus-1"
+              (click)="adjustHealModifier(1)"
+            >
+              <forge-icon name="plus" size="xs" />
+            </button>
+            <button
+              forgeButton
+              variant="secondary"
+              size="sm"
+              type="button"
+              aria-label="Increase healing bonus by 5"
+              data-testid="hp-heal-mod-plus-5"
+              (click)="adjustHealModifier(5)"
+            >
+              +5
+            </button>
+          </div>
+        </div>
+
+        <!-- Roll & Heal Action -->
+        <div class="border-t border-hairline pt-2">
+          <button
+            forgeButton
+            variant="secondary"
+            tone="success"
+            size="lg"
+            [fullWidth]="true"
+            type="button"
+            data-testid="hp-execute-roll-heal"
+            [disabled]="!canRollHeal || isDeceasedByExhaustion"
+            (click)="executeRollHeal()"
+          >
+            <span aria-hidden="true">🎲</span>
+            <span>{{ canRollHeal ? 'Roll & Heal (' + healDiceExpression + ')' : 'Select Dice to Heal' }}</span>
+          </button>
+        </div>
+        </div>
+      }
     </div>
   </forge-modal>
 </section>

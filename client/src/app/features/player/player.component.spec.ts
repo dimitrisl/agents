@@ -3096,4 +3096,184 @@ describe('PlayerComponent — Campaign Locks, Rests, Exhaustion 6 Death & Athas 
 
     fixture.destroy();
   });
+
+  it('rolls dice to heal via DiceService, resets death saves from 0 HP, clamps at max HP, and publishes healing RollToast with diceSides', () => {
+    const { comp, http, charState, fixture } = setupPlayer({
+      hp_current: 0,
+      hp_max: 20,
+      death_saves: { successes: 2, failures: 1 },
+      exhaustion_level: 0,
+    });
+
+    const diceService = TestBed.inject(DiceService);
+    const toastSpy = jest.spyOn(TestBed.inject(RollToastService), 'showRoll');
+    const rollSpy = jest
+      .spyOn(diceService, 'roll')
+      .mockReturnValueOnce({
+        expression: '1d8 (6) +0',
+        numDice: 1,
+        sides: 8,
+        modifier: 0,
+        rolls: [6],
+        raw: 6,
+        total: 6,
+        mode: 'normal',
+        isNat20: false,
+        isNat1: false,
+      })
+      .mockReturnValueOnce({
+        expression: '2d4 (5) +0',
+        numDice: 2,
+        sides: 4,
+        modifier: 0,
+        rolls: [2, 3],
+        raw: 5,
+        total: 5,
+        mode: 'normal',
+        isNat20: false,
+        isNat1: false,
+      });
+
+    comp.rollAndApplyHeal({
+      dice: [
+        { sides: 8, count: 1 },
+        { sides: 4, count: 2 },
+      ],
+      modifier: 3,
+      expression: '1d8 + 2d4 + 3',
+      label: 'Cure Wounds',
+    });
+
+    expect(rollSpy).toHaveBeenCalledTimes(2);
+    const healed = charState.activeCharacter()!;
+    expect(healed.hp_current).toBe(14);
+    expect(healed.death_saves).toEqual({ successes: 0, failures: 0 });
+    expect(toastSpy).toHaveBeenCalledWith(
+      expect.objectContaining({
+        title: '💚 CURE WOUNDS · HEALED',
+        expression: '1d8 (6) + 2d4 (2+3) +3',
+        raw: 11,
+        rolls: [6, 2, 3],
+        sides: 8,
+        diceSides: [8, 4, 4],
+        modifier: 3,
+        total: 14,
+        rollType: 'healing',
+      })
+    );
+
+    // Overheal clamps cleanly at hp_max (20)
+    rollSpy.mockReturnValueOnce({
+      expression: '2d8 (15) +0',
+      numDice: 2,
+      sides: 8,
+      modifier: 0,
+      rolls: [8, 7],
+      raw: 15,
+      total: 15,
+      mode: 'normal',
+      isNat20: false,
+      isNat1: false,
+    });
+    comp.rollAndApplyHeal({
+      dice: [{ sides: 8, count: 2 }],
+      modifier: 0,
+      expression: '2d8',
+    });
+    expect(charState.activeCharacter()!.hp_current).toBe(20);
+
+    // Exhaustion L6 deceased character is blocked from rolled healing
+    toastSpy.mockClear();
+    charState.activeCharacter.set({
+      ...charState.activeCharacter()!,
+      hp_current: 0,
+      exhaustion_level: 6,
+      exhaustion_bypass: false,
+    });
+    comp.rollAndApplyHeal({
+      dice: [{ sides: 4, count: 2 }],
+      modifier: 2,
+      expression: '2d4 + 2',
+      label: 'Potion',
+    });
+    expect(charState.activeCharacter()!.hp_current).toBe(0);
+    expect(toastSpy).not.toHaveBeenCalled();
+
+    // Flat-only request (no dice) is ignored so no phantom 3D die or fabricated roll is created
+    charState.activeCharacter.set({
+      ...charState.activeCharacter()!,
+      hp_current: 0,
+      death_saves: { successes: 1, failures: 1 },
+      exhaustion_level: 0,
+    });
+    comp.rollAndApplyHeal({ dice: [], modifier: 5, expression: '+5' });
+    expect(charState.activeCharacter()!.hp_current).toBe(0);
+    expect(toastSpy).not.toHaveBeenCalled();
+
+    // Negative net heal (1d4 - 5 rolling 1) clamps total to 0 without healing or resetting death saves
+    rollSpy.mockReturnValueOnce({
+      expression: '1d4 (1) +0',
+      numDice: 1,
+      sides: 4,
+      modifier: 0,
+      rolls: [1],
+      raw: 1,
+      total: 1,
+      mode: 'normal',
+      isNat20: false,
+      isNat1: false,
+    });
+    comp.rollAndApplyHeal({ dice: [{ sides: 4, count: 1 }], modifier: -5, expression: '1d4 - 5' });
+    expect(charState.activeCharacter()!.hp_current).toBe(0);
+    expect(charState.activeCharacter()!.death_saves).toEqual({ successes: 1, failures: 1 });
+    expect(toastSpy).toHaveBeenCalledWith(
+      expect.objectContaining({
+        total: 0,
+        raw: 1,
+        modifier: -5,
+        rollType: 'healing',
+      })
+    );
+
+    // Large cumulative pool caps at 50 dice and compacts formula <= 120 chars for campaign roll log
+    rollSpy.mockRestore();
+    const compactRollSpy = jest.spyOn(diceService, 'roll').mockImplementation(({ numDice = 1, sides }) => {
+      const rolls = Array.from({ length: numDice }, () => sides);
+      const raw = rolls.reduce((a, b) => a + b, 0);
+      return {
+        expression: `${numDice}d${sides}`,
+        numDice,
+        sides,
+        modifier: 0,
+        rolls,
+        raw,
+        total: raw,
+        mode: 'normal',
+        isNat20: false,
+        isNat1: false,
+      };
+    });
+    comp.rollAndApplyHeal({
+      dice: [
+        { sides: 12, count: 30 },
+        { sides: 10, count: 30 },
+      ],
+      modifier: 5,
+      expression: '30d12 + 30d10 + 5',
+    });
+    expect(compactRollSpy).toHaveBeenCalledWith({ numDice: 30, sides: 12 });
+    expect(compactRollSpy).toHaveBeenCalledWith({ numDice: 20, sides: 10 });
+
+    const rollPosts = http.match((r) => r.method === 'POST' && r.url.includes('/rolls'));
+    expect(rollPosts.length).toBeGreaterThan(0);
+    const lastRollPost = rollPosts[rollPosts.length - 1];
+    expect(lastRollPost.request.body.roll_type).toBe('healing');
+    expect(lastRollPost.request.body.formula).toBe('30d12 + 20d10 +5');
+    expect(lastRollPost.request.body.formula.length).toBeLessThanOrEqual(120);
+    expect(lastRollPost.request.body.rolls.length).toBe(50);
+
+    rollPosts.forEach((r) => r.flush({}));
+    http.match(() => true).forEach((r) => r.flush(charState.activeCharacter()!));
+    fixture.destroy();
+  });
 });
