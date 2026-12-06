@@ -16,7 +16,7 @@ The system is designed with a strict **layered architecture** and a clear separa
 | **Persistence** | MongoDB Atlas (via Motor async driver) | Persistent storage for users, characters, campaigns, members, entities, and logs. |
 | **Deployment** | Docker Compose (`Dockerfile.backend`, `Dockerfile.frontend`, `client/nginx.conf`, `docker-compose.yml`) | Multi-container production topology (MongoDB 7, non-root Python 3.13 Uvicorn API, Nginx reverse-proxy serving built Angular PWA + `/api/` & `/ws/` upgrades with persistent media volumes). |
 | **Rules Engine** | Static JSON (`data/rules/`) + `RulesRepository` | Immutable source of truth for D&D 2014 & 2024 classes, spells, feats, and items. |
-| **Calculation Engine** | `backend/services/stats_service.py` | Single source of truth for derived statistics (AC, HP, Save DCs, Proficiencies). |
+| **Calculation Engine** | `backend/services/stats_service.py` (facade over `backend/services/stats/`) | Single source of truth for derived statistics (AC, HP, Save DCs, Proficiencies). |
 | **AI Engine** | Google GenAI SDK (`gemini-3.5-flash` default) & optional Anthropic Claude | Thematic generation, backstory enrichment, DM session recap extraction, and voice session processing. |
 
 ---
