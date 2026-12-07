@@ -15,6 +15,9 @@ import {
   Companion,
   CompanionAttack,
   CompanionKind,
+  OfficialSidekickDoc,
+  SidekickClass,
+  SidekickRole,
   WildShapeState,
 } from '../../../../core/models/character.model';
 import {
@@ -23,6 +26,8 @@ import {
   buildCompanionTemplates,
   canWildShapeFly,
   canWildShapeSwim,
+  computeSidekickState,
+  inferHitDieFromSize,
   instantiateCompanionFromBeast,
   instantiateCompanionFromTemplate,
   is2024Edition,
@@ -31,7 +36,11 @@ import {
   isDruid,
   isMoonDruid,
   normalizeStatBlock,
+  promoteCreatureToSidekick,
   revertWildShape,
+  SIDEKICK_STARTER_PRESETS,
+  SidekickStarterPreset,
+  toggleSidekickSpellSlot,
   wildShapeMaxCr,
 } from '../../../../core/rules';
 import {
@@ -49,7 +58,7 @@ import {
   ForgeToggleComponent,
 } from '../../../../shared/ui';
 
-type AddCompanionMode = 'templates' | 'bestiary' | 'custom';
+type AddCompanionMode = 'templates' | 'sidekicks' | 'bestiary' | 'custom';
 
 export interface CompanionRollRequest {
   sourceName: string;
@@ -84,12 +93,16 @@ export class CompanionPanelComponent implements OnChanges {
   @Input() compactMobile = false;
   @Input() beastsLoading = false;
   @Input() bestiaryLoading = false;
+  @Input() companionCatalogLoading = false;
   @Input() exportingPdfKey: string | null = null;
   @Input() wildShapeBeasts: BeastPreset[] = [];
   @Input() bestiaryCreatures: BeastPreset[] = [];
+  @Input() sidekickCatalog: OfficialSidekickDoc[] = [];
+  @Input() dbCompanionTemplates: Companion[] = [];
 
   @Output() requestBeasts = new EventEmitter<void>();
   @Output() requestBestiary = new EventEmitter<void>();
+  @Output() requestSidekickCatalog = new EventEmitter<void>();
   @Output() charPatch = new EventEmitter<Partial<CharacterSchema>>();
   @Output() charPatchDebounced = new EventEmitter<Partial<CharacterSchema>>();
   @Output() deleteCompanion = new EventEmitter<Companion>();
@@ -107,12 +120,30 @@ export class CompanionPanelComponent implements OnChanges {
 
   beastSearch = '';
   bestiarySearch = '';
+  sidekickBestiarySearch = '';
   wildShapeDamageInput = 5;
+
+  // Sidekick Builder state (zero CR limit)
+  readonly starterSidekicks: SidekickStarterPreset[] = SIDEKICK_STARTER_PRESETS;
+  readonly sidekickHitDieOptions = [4, 6, 8, 10, 12, 20];
+  skSourceMode: 'starter' | 'bestiary' = 'starter';
+  selectedStarterId = 'starter_guard';
+  selectedSidekickBeast: BeastPreset | null = null;
+  skClass: SidekickClass = 'warrior';
+  skRole: SidekickRole = 'attacker';
+  skAutoScale = true;
+  skLevel = 1;
+  skHitDie = 8;
+  skCustomName = '';
 
   // Custom / Edit companion draft
   draftName = '';
   draftKind: CompanionKind = 'custom';
   draftAutoScale = false;
+  draftSidekickClass: SidekickClass = 'warrior';
+  draftSidekickRole: SidekickRole = 'attacker';
+  draftSidekickLevel = 1;
+  draftHitDie = 8;
   draftCreatureType = 'Beast';
   draftSize = 'Medium';
   draftAc = 13;
@@ -129,11 +160,13 @@ export class CompanionPanelComponent implements OnChanges {
 
   readonly addModeTabs: ForgeTab[] = [
     { id: 'templates', label: 'Class Templates' },
+    { id: 'sidekicks', label: 'Sidekicks' },
     { id: 'bestiary', label: 'Bestiary' },
     { id: 'custom', label: 'Custom' },
   ];
 
   readonly kindOptions: { value: CompanionKind; label: string }[] = [
+    { value: 'sidekick', label: 'Sidekick (Warrior / Expert / Spellcaster)' },
     { value: 'familiar', label: 'Familiar' },
     { value: 'primal_companion', label: 'Primal Companion' },
     { value: 'steel_defender', label: 'Steel Defender' },
@@ -142,6 +175,12 @@ export class CompanionPanelComponent implements OnChanges {
     { value: 'steed', label: 'Bonded Steed' },
     { value: 'summon', label: 'Summon' },
     { value: 'custom', label: 'Custom Ally' },
+  ];
+
+  readonly sidekickClassOptions: { value: SidekickClass; label: string }[] = [
+    { value: 'warrior', label: 'Warrior (Martial)' },
+    { value: 'expert', label: 'Expert (Utility / Skill)' },
+    { value: 'spellcaster', label: 'Spellcaster (Half-Caster)' },
   ];
 
   readonly attackKindOptions: { value: 'attack' | 'save' | 'utility'; label: string }[] = [
@@ -162,6 +201,8 @@ export class CompanionPanelComponent implements OnChanges {
         this.editingHasTemplate.set(false);
         this.beastSearch = '';
         this.bestiarySearch = '';
+        this.sidekickBestiarySearch = '';
+        this.selectedSidekickBeast = null;
       }
       this.lastHeroId = nextId;
     }
@@ -218,6 +259,9 @@ export class CompanionPanelComponent implements OnChanges {
   }
 
   get templates(): Companion[] {
+    if (this.dbCompanionTemplates && this.dbCompanionTemplates.length > 0) {
+      return this.dbCompanionTemplates;
+    }
     return this.char ? buildCompanionTemplates(this.char) : [];
   }
 
@@ -247,6 +291,46 @@ export class CompanionPanelComponent implements OnChanges {
         );
       })
       .slice(0, 40);
+  }
+
+  get filteredSidekickBestiaryCreatures(): BeastPreset[] {
+    const q = this.sidekickBestiarySearch.trim().toLowerCase();
+    const list = this.bestiaryCreatures || [];
+    return list
+      .filter((m) => {
+        if (!q) return true;
+        return (
+          m.name.toLowerCase().includes(q) ||
+          String(m.type || '').toLowerCase().includes(q) ||
+          String(m.cr || '').toLowerCase().includes(q)
+        );
+      })
+      .slice(0, 40);
+  }
+
+  sidekickRoleOptions(skClass: SidekickClass): { value: string; label: string }[] {
+    if (skClass === 'warrior') {
+      return [
+        { value: 'attacker', label: 'Attacker (+2 Hit)' },
+        { value: 'defender', label: 'Defender (Protect Ally)' },
+      ];
+    }
+    if (skClass === 'spellcaster') {
+      return [
+        { value: 'mage', label: 'Mage (Wizard · INT)' },
+        { value: 'healer', label: 'Healer (Cleric/Druid · WIS)' },
+        { value: 'prodigy', label: 'Prodigy (Bard/Warlock · CHA)' },
+      ];
+    }
+    return [];
+  }
+
+  sidekickClassSummary(skClass: SidekickClass): string {
+    const catalogDoc = (this.sidekickCatalog || []).find((d) => d.sidekick_class === skClass);
+    if (catalogDoc?.summary) return catalogDoc.summary;
+    if (skClass === 'warrior') return 'Frontline martial scaling in attacks, critical range, Extra Attack, and AC (no CR cap).';
+    if (skClass === 'expert') return 'Bonus-action Help specialist with Expertise, Evasion, and Reliable Talent (no CR cap).';
+    return 'Half-caster scaling spell slots up to 5th level, cantrips, and Spell Save DC (no CR cap).';
   }
 
   isAttackAction(atk: CompanionAttack): boolean {
@@ -308,6 +392,12 @@ export class CompanionPanelComponent implements OnChanges {
     this.editingHasTemplate.set(false);
     this.addMode.set('templates');
     this.bestiarySearch = '';
+    this.sidekickBestiarySearch = '';
+    this.selectedSidekickBeast = null;
+    this.skSourceMode = 'starter';
+    this.skAutoScale = true;
+    this.skLevel = Math.max(1, Math.min(20, this.char?.char_level || 1));
+    this.skCustomName = '';
     this.resetCustomDraft();
     this.showAddModal.set(true);
   }
@@ -318,6 +408,142 @@ export class CompanionPanelComponent implements OnChanges {
     if (mode === 'bestiary' && !this.bestiaryCreatures.length) {
       this.requestBestiary.emit();
     }
+    if (mode === 'sidekicks') {
+      if (!this.sidekickCatalog.length) {
+        this.requestSidekickCatalog.emit();
+      }
+      if (this.skSourceMode === 'bestiary' && !this.bestiaryCreatures.length) {
+        this.requestBestiary.emit();
+      }
+    }
+  }
+
+  setSidekickSourceMode(mode: 'starter' | 'bestiary'): void {
+    this.skSourceMode = mode;
+    if (mode === 'bestiary' && !this.bestiaryCreatures.length) {
+      this.requestBestiary.emit();
+    }
+  }
+
+  selectSidekickClass(skClass: SidekickClass, isDraft = false): void {
+    const defaultRole = skClass === 'warrior' ? 'attacker' : skClass === 'spellcaster' ? 'mage' : '';
+    if (isDraft) {
+      this.draftSidekickClass = skClass;
+      this.draftSidekickRole = defaultRole;
+    } else {
+      this.skClass = skClass;
+      this.skRole = defaultRole;
+    }
+  }
+
+  selectStarterSidekick(preset: SidekickStarterPreset): void {
+    this.selectedStarterId = preset.id;
+    this.skClass = preset.defaultClass;
+    this.skRole = preset.defaultRole || '';
+    this.skHitDie = inferHitDieFromSize(preset.creature.size);
+  }
+
+  promoteBeastFromBestiary(beast: BeastPreset): void {
+    this.skSourceMode = 'bestiary';
+    this.selectedSidekickBeast = beast;
+    this.skHitDie = inferHitDieFromSize(beast.size);
+    this.skCustomName = '';
+    this.addMode.set('sidekicks');
+    if (!this.sidekickCatalog.length) {
+      this.requestSidekickCatalog.emit();
+    }
+  }
+
+  promoteExistingToSidekick(comp: Companion): void {
+    this.openEditCompanion(comp);
+    this.draftKind = 'sidekick';
+    this.draftAutoScale = true;
+    this.draftSidekickClass = comp.sidekick_class || 'warrior';
+    this.draftSidekickRole =
+      comp.sidekick_subclass || (this.draftSidekickClass === 'spellcaster' ? 'mage' : 'attacker');
+    this.draftSidekickLevel = comp.sidekick_level || Math.max(1, Math.min(20, this.char?.char_level || 1));
+    this.draftHitDie = comp.hit_die || inferHitDieFromSize(comp.size);
+    if (!this.sidekickCatalog.length) {
+      this.requestSidekickCatalog.emit();
+    }
+  }
+
+  createSidekickFromBuilder(): void {
+    const starter =
+      this.starterSidekicks.find((s) => s.id === this.selectedStarterId) ||
+      this.starterSidekicks[0];
+    const baseCreature =
+      this.skSourceMode === 'bestiary' && this.selectedSidekickBeast
+        ? this.selectedSidekickBeast
+        : starter.creature;
+    const customName = this.skCustomName.trim();
+    const namedCreature = customName ? { ...baseCreature, name: customName } : baseCreature;
+
+    const created = promoteCreatureToSidekick(
+      namedCreature,
+      {
+        sidekickClass: this.skClass,
+        sidekickSubclass: this.skClass === 'expert' ? null : this.skRole || null,
+        autoScale: this.skAutoScale,
+        sidekickLevel: this.skLevel,
+        hitDie: this.skHitDie,
+      },
+      this.char,
+      this.sidekickCatalog
+    );
+    this.charPatch.emit({ companions: [...this.companions, created] });
+    this.showAddModal.set(false);
+  }
+
+  adjustSidekickLevel(comp: Companion, delta: number): void {
+    if (comp.kind !== 'sidekick') return;
+    const curr = comp.sidekick_level || this.char?.char_level || 1;
+    const nextLvl = Math.max(1, Math.min(20, curr + delta));
+    if (nextLvl === curr) return;
+    const updated = computeSidekickState(
+      { ...comp, auto_scale: false, sidekick_level: nextLvl },
+      this.char,
+      undefined,
+      this.sidekickCatalog
+    );
+    const next = this.companions.map((c) => (c.id === comp.id ? updated : c));
+    this.charPatch.emit({ companions: next });
+  }
+
+  toggleSidekickSlot(comp: Companion, levelKey: string, pipIndex: number): void {
+    const currentUsed = comp.spell_slots?.[levelKey]?.used || 0;
+    const nextUsed = pipIndex < currentUsed ? pipIndex : pipIndex + 1;
+    const updated = toggleSidekickSpellSlot(comp, levelKey, nextUsed);
+    const next = this.companions.map((c) => (c.id === comp.id ? updated : c));
+    this.charPatchDebounced.emit({ companions: next });
+  }
+
+  sidekickSlotEntries(
+    comp: Companion
+  ): Array<{
+    level: string;
+    label: string;
+    max: number;
+    used: number;
+    pips: Array<{ index: number; isUsed: boolean }>;
+  }> {
+    const slots = comp.spell_slots || {};
+    return Object.keys(slots)
+      .sort((a, b) => Number(a) - Number(b))
+      .map((lvl) => {
+        const entry = slots[lvl];
+        const max = Math.max(0, Number(entry?.max || 0));
+        const used = Math.max(0, Math.min(max, Number(entry?.used || 0)));
+        const n = Number(lvl);
+        const suffix = n === 1 ? '1st' : n === 2 ? '2nd' : n === 3 ? '3rd' : `${n}th`;
+        return {
+          level: lvl,
+          label: suffix,
+          max,
+          used,
+          pips: Array.from({ length: max }, (_, i) => ({ index: i, isUsed: i < used })),
+        };
+      });
   }
 
   addFromTemplate(tpl: Companion): void {
@@ -339,6 +565,12 @@ export class CompanionPanelComponent implements OnChanges {
     this.draftName = comp.name;
     this.draftKind = comp.kind;
     this.draftAutoScale = !!comp.auto_scale;
+    this.draftSidekickClass = comp.sidekick_class || 'warrior';
+    this.draftSidekickRole =
+      comp.sidekick_subclass ||
+      (this.draftSidekickClass === 'spellcaster' ? 'mage' : this.draftSidekickClass === 'warrior' ? 'attacker' : '');
+    this.draftSidekickLevel = comp.sidekick_level || Math.max(1, Math.min(20, this.char?.char_level || 1));
+    this.draftHitDie = comp.hit_die || inferHitDieFromSize(comp.size);
     this.draftCreatureType = comp.creature_type || 'Beast';
     this.draftSize = comp.size || 'Medium';
     this.draftAc = comp.ac;
@@ -371,6 +603,29 @@ export class CompanionPanelComponent implements OnChanges {
     if (editId) {
       const next = this.companions.map((c) => {
         if (c.id !== editId) return c;
+        if (this.draftKind === 'sidekick') {
+          const skLevel = Math.max(1, Math.min(20, Math.floor(Number(this.draftSidekickLevel) || 1)));
+          const hitDie = Math.max(4, Math.min(20, Math.floor(Number(this.draftHitDie) || 8)));
+          const candidate: Companion = {
+            ...c,
+            name,
+            kind: 'sidekick',
+            auto_scale: this.draftAutoScale,
+            creature_type: this.draftCreatureType.trim() || c.creature_type || 'Humanoid',
+            size: this.draftSize.trim() || c.size || 'Medium',
+            speed: this.draftSpeed.trim() || c.speed || '30 ft.',
+            sidekick_class: this.draftSidekickClass,
+            sidekick_subclass:
+              this.draftSidekickClass === 'expert' ? null : this.draftSidekickRole || null,
+            sidekick_level: skLevel,
+            hit_die: hitDie,
+            base_hp_max: c.base_hp_max ?? c.hp_max,
+            base_ac: c.base_ac ?? c.ac,
+            base_stats: c.base_stats ? { ...c.base_stats } : { ...c.stats },
+            notes: this.draftNotes.trim(),
+          };
+          return computeSidekickState(candidate, this.char, undefined, this.sidekickCatalog);
+        }
         const keepAutoScale = !!c.template_id && this.draftAutoScale;
         if (keepAutoScale) {
           return {
@@ -412,11 +667,11 @@ export class CompanionPanelComponent implements OnChanges {
       typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
         ? crypto.randomUUID()
         : `comp-${Date.now()}`;
-    const created: Companion = {
+    const rawCreated: Companion = {
       id,
       name,
       kind: this.draftKind,
-      auto_scale: false,
+      auto_scale: this.draftKind === 'sidekick' ? this.draftAutoScale : false,
       creature_type: this.draftCreatureType.trim() || 'Beast',
       size: this.draftSize.trim() || 'Medium',
       ac,
@@ -430,7 +685,23 @@ export class CompanionPanelComponent implements OnChanges {
       traits: [],
       is_active: true,
       notes: this.draftNotes.trim(),
+      ...(this.draftKind === 'sidekick'
+        ? {
+            sidekick_class: this.draftSidekickClass,
+            sidekick_subclass:
+              this.draftSidekickClass === 'expert' ? null : this.draftSidekickRole || null,
+            sidekick_level: Math.max(1, Math.min(20, Math.floor(Number(this.draftSidekickLevel) || 1))),
+            hit_die: Math.max(4, Math.min(20, Math.floor(Number(this.draftHitDie) || 8))),
+            base_hp_max: hpMax,
+            base_ac: ac,
+            base_stats: normalizeStatBlock(null),
+          }
+        : {}),
     };
+    const created =
+      this.draftKind === 'sidekick'
+        ? computeSidekickState(rawCreated, this.char, undefined, this.sidekickCatalog)
+        : rawCreated;
     this.charPatch.emit({ companions: [...this.companions, created] });
     this.showAddModal.set(false);
   }
@@ -463,6 +734,16 @@ export class CompanionPanelComponent implements OnChanges {
   }
 
   kindLabel(comp: Companion): string {
+    if (comp.kind === 'sidekick') {
+      const cls = comp.sidekick_class || 'warrior';
+      const clsTitle = cls.charAt(0).toUpperCase() + cls.slice(1);
+      const rolePart = comp.sidekick_subclass
+        ? ` · ${comp.sidekick_subclass.charAt(0).toUpperCase() + comp.sidekick_subclass.slice(1)}`
+        : '';
+      const lvlPart = ` · Lv ${comp.sidekick_level || this.char?.char_level || 1}`;
+      const syncPart = comp.auto_scale ? ' · Synced' : '';
+      return `Sidekick · ${clsTitle}${rolePart}${lvlPart}${syncPart}`;
+    }
     if (comp.auto_scale) {
       return `${comp.kind.replace(/_/g, ' ')} · Auto-Scaled`;
     }
@@ -477,6 +758,10 @@ export class CompanionPanelComponent implements OnChanges {
     this.draftName = '';
     this.draftKind = 'custom';
     this.draftAutoScale = false;
+    this.draftSidekickClass = 'warrior';
+    this.draftSidekickRole = 'attacker';
+    this.draftSidekickLevel = Math.max(1, Math.min(20, this.char?.char_level || 1));
+    this.draftHitDie = 8;
     this.draftCreatureType = 'Beast';
     this.draftSize = 'Medium';
     this.draftAc = 13;

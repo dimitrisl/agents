@@ -111,6 +111,10 @@ async def delete_campaign_cascade(
     await _maybe_await(db["campaign_quests"].delete_many({"campaign_name": campaign_name}))
     await _maybe_await(db["campaign_chronicle_notes"].delete_many({"campaign_name": campaign_name}))
 
+    from backend.services.companion_service import cleanup_companions_for_campaign
+
+    await cleanup_companions_for_campaign(db, campaign_name)
+
     # 5. Delete campaign document
     await _maybe_await(db["campaigns"].delete_one({"campaign_name": campaign_name}))
 

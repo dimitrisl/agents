@@ -1057,6 +1057,10 @@ async def apply_level_up(
             detail="Conflict: Character was modified concurrently during level up. Please refresh.",
         )
 
+    from backend.services.companion_service import sync_character_companions_to_db
+
+    await sync_character_companions_to_db(db, synced_char)
+
     active_camp = synced_char.get("active_campaign")
     if active_camp:
         from backend.services.encounter_service import calculate_danger_indicator

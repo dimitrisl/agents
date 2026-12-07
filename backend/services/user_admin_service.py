@@ -363,7 +363,10 @@ async def delete_user_cascade(db: Any, user_id: str, admin_user: dict) -> UserDe
         except Exception as e:
             logger.warning("Failed removing portrait %s: %s", fname, e)
 
-    # 5. Delete characters
+    # 5. Delete characters & owned companions/sidekicks
+    from backend.services.companion_service import cleanup_companions_for_user
+
+    await cleanup_companions_for_user(db, actual_user_id)
     await _maybe_await(db["characters"].delete_many({"owner_id": actual_user_id}))
 
     # 6. Disconnect WebSockets for this user

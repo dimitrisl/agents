@@ -8,6 +8,7 @@ import type {
   Companion,
   LevelUpAnalysis,
   LevelUpApplyRequest,
+  OfficialSidekickDoc,
 } from '../../../core/models/character.model';
 import {
   BeastPreset,
@@ -25,6 +26,7 @@ import {
   resolveLongRest,
   resolveShortRest,
   restoreAllSpellSlots,
+  restoreCompanionsOnLongRest,
   restorePactSpellSlots,
   songOfRestDie,
 } from '../../../core/rules';
@@ -34,6 +36,7 @@ import {
   PhotoImportPayload,
 } from '../../../core/services/character-import.service';
 import { CharacterStateService } from '../../../core/services/character-state.service';
+import { CompanionService } from '../../../core/services/companion.service';
 import { DiceRoll, DiceService } from '../../../core/services/dice.service';
 import { RollToastService } from '../../../core/services/roll-toast.service';
 import { ForgeConfirmService } from '../../../shared/ui';
@@ -56,6 +59,7 @@ export class PlayerRestLevelService implements OnDestroy {
   private readonly confirmDialog = inject(ForgeConfirmService);
   private readonly importer = inject(CharacterImportService);
   private readonly saveCoord = inject(PlayerSaveCoordinatorService);
+  private readonly companionApi = inject(CompanionService);
 
   // Short Rest state
   showShortRestModal = signal(false);
@@ -98,11 +102,15 @@ export class PlayerRestLevelService implements OnDestroy {
 
   wildShapeBeasts = signal<BeastPreset[]>([]);
   bestiaryCreatures = signal<BeastPreset[]>([]);
+  sidekickCatalog = signal<OfficialSidekickDoc[]>([]);
+  dbCompanionTemplates = signal<Companion[]>([]);
   beastsLoading = signal(false);
   bestiaryLoading = signal(false);
+  companionCatalogLoading = signal(false);
 
   private wildShapeReqSeq = 0;
   private bestiaryReqSeq = 0;
+  private companionCatalogReqSeq = 0;
 
   private readonly levelUpAnalysis$ = new Subject<{
     char: CharacterSchema;
@@ -179,6 +187,13 @@ export class PlayerRestLevelService implements OnDestroy {
     this.bestiaryReqSeq++;
     this.bestiaryLoading.set(false);
     this.bestiaryCreatures.set([]);
+  }
+
+  resetCompanionCatalogCache(): void {
+    this.companionCatalogReqSeq++;
+    this.companionCatalogLoading.set(false);
+    this.sidekickCatalog.set([]);
+    this.dbCompanionTemplates.set([]);
   }
 
   // --- Short & Long Rest ---
@@ -416,11 +431,7 @@ export class PlayerRestLevelService implements OnDestroy {
             beast_hp_current: updated.wild_shape.beast_hp_max,
           }
         : updated.wild_shape,
-      companions: updated.companions
-        ? updated.companions.map((c) =>
-            c.is_active ? { ...c, hp_current: c.hp_max, hp_temp: 0 } : c
-          )
-        : updated.companions,
+      companions: restoreCompanionsOnLongRest(updated.companions),
     };
     this.charState.activeCharacter.set(updated);
     this.saveCoord.saveCurrentChar();
@@ -968,6 +979,33 @@ export class PlayerRestLevelService implements OnDestroy {
         error: () => {
           if (seq === this.bestiaryReqSeq) {
             this.rollToast.showMessage('⚠️ LOAD FAILED', 'Could not load SRD Bestiary creatures.');
+          }
+        },
+      });
+  }
+
+  loadCompanionCatalog(): void {
+    const char = this.charState.activeCharacter();
+    const seq = ++this.companionCatalogReqSeq;
+    this.companionCatalogLoading.set(true);
+    this.companionApi
+      .fetchCatalog(char)
+      .pipe(
+        finalize(() => {
+          if (seq === this.companionCatalogReqSeq) this.companionCatalogLoading.set(false);
+        }),
+        takeUntilDestroyed(this.destroyRef)
+      )
+      .subscribe({
+        next: (res) => {
+          if (seq === this.companionCatalogReqSeq) {
+            this.sidekickCatalog.set(res.official_sidekicks || []);
+            this.dbCompanionTemplates.set(res.companion_templates || []);
+          }
+        },
+        error: () => {
+          if (seq === this.companionCatalogReqSeq) {
+            this.rollToast.showMessage('⚠️ LOAD FAILED', 'Could not load Sidekick catalog from MongoDB.');
           }
         },
       });

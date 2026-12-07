@@ -28,6 +28,9 @@ Phyrexian Forge uses **MongoDB Atlas** accessed asynchronously via **Motor** (`A
 | `homebrew_content` | `campaign_name`, `creator_dm_id`, `type`, `item_data` | Custom weapons, spells, and items scoped to a campaign. |
 | `custom_monsters` | `id`, `name`, `creator_dm_id`, `is_public`, `cr_numeric`, `edition` | Custom DM and community homebrew monsters. |
 | `official_monsters` | `id`, `name`, `edition`, `cr_numeric`, `type`, `stats`, `actions` | Scaled database vault of official 2014 & 2024 monsters. |
+| `companions` | `id`, `owner_id`, `char_id`, `campaign_name`, `kind`, `sidekick_class`, `sidekick_subclass`, `sidekick_level`, `base_hp_max`, `base_ac`, `base_stats`, `spell_slots`, `version` | Live Companions, Summons & D&D Sidekicks synced with `characters` (`expected_version` CAS, zero CR limit). |
+| `official_sidekicks` | `id`, `sidekick_class`, `edition`, `roles`, `asi_levels`, `features`, `slot_table` | Canonical 2014 & 2024 Sidekick classes (*Warrior*, *Expert*, *Spellcaster*) seeded in MongoDB (no static JSON in `data/rules/`). |
+| `companion_templates` | `id`, `template_id`, `edition`, `kind`, `required_class`, `required_subclass`, `auto_scale` | Class companion blueprints (*Primal Companion*, *Steel Defender*, *Drake Companion*, *Eldritch Cannon*, *Steed*, *Familiar*) seeded in MongoDB. |
 
 ---
 
@@ -92,6 +95,17 @@ INDEX_DEFINITIONS = [
     ("campaign_quests", [("campaign_name", 1), ("is_revealed", 1), ("status", 1)], {"name": "idx_campaign_quests_campaign_revealed_status"}),
     ("campaign_chronicle_notes", [("note_id", 1)], {"unique": True, "name": "uniq_campaign_chronicle_notes_note_id"}),
     ("campaign_chronicle_notes", [("campaign_name", 1), ("pinned", -1), ("created_at", -1)], {"name": "idx_campaign_chronicle_notes_campaign_pinned_created"}),
+
+    # Companions & Sidekicks (live instances + MongoDB-seeded catalogs)
+    ("companions", [("id", 1)], {"unique": True, "name": "uniq_companions_id"}),
+    ("companions", [("owner_id", 1)], {"name": "idx_companions_owner_id"}),
+    ("companions", [("char_id", 1)], {"name": "idx_companions_char_id"}),
+    ("companions", [("campaign_name", 1)], {"name": "idx_companions_campaign_name"}),
+    ("companions", [("char_id", 1), ("kind", 1)], {"name": "idx_companions_char_kind"}),
+    ("official_sidekicks", [("id", 1)], {"unique": True, "name": "uniq_official_sidekicks_id"}),
+    ("official_sidekicks", [("sidekick_class", 1), ("edition", 1)], {"name": "idx_official_sidekicks_class_edition"}),
+    ("companion_templates", [("id", 1)], {"unique": True, "name": "uniq_companion_templates_id"}),
+    ("companion_templates", [("template_id", 1), ("edition", 1)], {"name": "idx_companion_templates_tpl_edition"}),
 ]
 ```
 

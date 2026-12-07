@@ -441,6 +441,7 @@ class CompanionAttackSchema(BaseModel):
     name: str = "Strike"
     kind: Literal["attack", "save", "utility"] = "attack"
     attack_bonus: int = 0
+    base_attack_bonus: Optional[int] = None
     damage: str = "1d4"
     damage_type: str = "bludgeoning"
     notes: Optional[str] = ""
@@ -456,8 +457,15 @@ class CompanionAttackSchema(BaseModel):
             return 0
 
 
+SidekickClassType = Literal["warrior", "expert", "spellcaster"]
+SidekickRoleType = Literal["attacker", "defender", "mage", "healer", "prodigy"]
+
+
 class CompanionSchema(BaseModel):
     id: str = Field(default_factory=lambda: str(uuid.uuid4()))
+    owner_id: Optional[str] = None
+    char_id: Optional[str] = None
+    campaign_name: Optional[str] = None
     name: str = "Companion"
     kind: Literal[
         "beast_form",
@@ -468,10 +476,18 @@ class CompanionSchema(BaseModel):
         "drake_companion",
         "steed",
         "summon",
+        "sidekick",
         "custom",
     ] = "custom"
     template_id: Optional[str] = None
     auto_scale: bool = False
+    sidekick_class: Optional[SidekickClassType] = None
+    sidekick_subclass: Optional[SidekickRoleType] = None
+    sidekick_level: Optional[int] = Field(default=None, ge=1, le=20)
+    hit_die: Optional[int] = Field(default=None, ge=4, le=20)
+    base_hp_max: Optional[int] = Field(default=None, ge=1)
+    base_ac: Optional[int] = Field(default=None, ge=1, le=35)
+    base_stats: Optional[StatBlock] = None
     creature_type: str = "Beast"
     size: str = "Medium"
     cr: Optional[str] = None
@@ -485,12 +501,25 @@ class CompanionSchema(BaseModel):
     senses: List[str] = Field(default_factory=list)
     attacks: List[CompanionAttackSchema] = Field(default_factory=list)
     traits: List[FeatureTrait] = Field(default_factory=list)
+    spells: List[str] = Field(default_factory=list)
+    spell_slots: Dict[str, Dict[str, int]] = Field(default_factory=dict)
+    spell_ability: Optional[str] = None
+    spell_save_dc: Optional[int] = None
     is_active: bool = True
     notes: Optional[str] = ""
+    version: int = Field(default=1, ge=1)
+    updated_at: Optional[str] = None
 
     @field_validator("stats", mode="before")
     @classmethod
     def normalize_stats(cls, v: Any) -> Any:
+        return _normalize_stat_block_dict(v)
+
+    @field_validator("base_stats", mode="before")
+    @classmethod
+    def normalize_base_stats(cls, v: Any) -> Any:
+        if v is None:
+            return None
         return _normalize_stat_block_dict(v)
 
     @field_validator("hp_current", mode="before")
@@ -2260,3 +2289,115 @@ class ChronicleNoteUpdateRequest(BaseModel):
             if field_name in self.model_fields_set and getattr(self, field_name) is None:
                 raise ValueError(f"Field '{field_name}' cannot be null.")
         return self
+
+
+class CompanionCreateRequest(BaseModel):
+    """Create a companion or promote any creature/statblock into a Sidekick (no CR cap)."""
+
+    id: Optional[str] = Field(default=None, max_length=128)
+    char_id: Optional[str] = Field(default=None, max_length=128)
+    campaign_name: Optional[str] = Field(default=None, max_length=128)
+    name: str = Field(..., min_length=1, max_length=120)
+    kind: Literal[
+        "beast_form",
+        "familiar",
+        "primal_companion",
+        "steel_defender",
+        "eldritch_cannon",
+        "drake_companion",
+        "steed",
+        "summon",
+        "sidekick",
+        "custom",
+    ] = "custom"
+    template_id: Optional[str] = None
+    auto_scale: bool = False
+    sidekick_class: Optional[SidekickClassType] = None
+    sidekick_subclass: Optional[SidekickRoleType] = None
+    sidekick_level: Optional[int] = Field(default=None, ge=1, le=20)
+    hit_die: Optional[int] = Field(default=None, ge=4, le=20)
+    creature_type: str = "Beast"
+    size: str = "Medium"
+    cr: Optional[str] = None
+    ac: int = Field(default=12, ge=1, le=35)
+    hp_max: int = Field(default=10, ge=1)
+    hp_current: Optional[int] = Field(default=None, ge=0)
+    hp_temp: int = Field(default=0, ge=0)
+    speed: str = "30 ft."
+    stats: StatBlock = Field(default_factory=StatBlock)
+    saving_throws: List[str] = Field(default_factory=list)
+    senses: List[str] = Field(default_factory=list)
+    attacks: List[CompanionAttackSchema] = Field(default_factory=list)
+    traits: List[FeatureTrait] = Field(default_factory=list)
+    spells: List[str] = Field(default_factory=list)
+    spell_slots: Dict[str, Dict[str, int]] = Field(default_factory=dict)
+    is_active: bool = True
+    notes: Optional[str] = Field(default="", max_length=2000)
+
+    @field_validator("name")
+    @classmethod
+    def strip_companion_name(cls, v: str) -> str:
+        cleaned = v.strip()
+        if not cleaned:
+            raise ValueError("Companion name cannot be blank.")
+        return cleaned
+
+    @field_validator("stats", mode="before")
+    @classmethod
+    def normalize_create_stats(cls, v: Any) -> Any:
+        return _normalize_stat_block_dict(v)
+
+
+class CompanionUpdateRequest(BaseModel):
+    """Partial update for a persisted Companion / Sidekick in MongoDB."""
+
+    name: Optional[str] = Field(default=None, min_length=1, max_length=120)
+    kind: Optional[
+        Literal[
+            "beast_form",
+            "familiar",
+            "primal_companion",
+            "steel_defender",
+            "eldritch_cannon",
+            "drake_companion",
+            "steed",
+            "summon",
+            "sidekick",
+            "custom",
+        ]
+    ] = None
+    auto_scale: Optional[bool] = None
+    sidekick_class: Optional[SidekickClassType] = None
+    sidekick_subclass: Optional[SidekickRoleType] = None
+    sidekick_level: Optional[int] = Field(default=None, ge=1, le=20)
+    hit_die: Optional[int] = Field(default=None, ge=4, le=20)
+    creature_type: Optional[str] = Field(default=None, max_length=80)
+    size: Optional[str] = Field(default=None, max_length=40)
+    ac: Optional[int] = Field(default=None, ge=1, le=35)
+    hp_max: Optional[int] = Field(default=None, ge=1)
+    hp_current: Optional[int] = Field(default=None, ge=0)
+    hp_temp: Optional[int] = Field(default=None, ge=0)
+    speed: Optional[str] = Field(default=None, max_length=80)
+    stats: Optional[StatBlock] = None
+    saving_throws: Optional[List[str]] = None
+    senses: Optional[List[str]] = None
+    attacks: Optional[List[CompanionAttackSchema]] = None
+    traits: Optional[List[FeatureTrait]] = None
+    spells: Optional[List[str]] = None
+    spell_slots: Optional[Dict[str, Dict[str, int]]] = None
+    is_active: Optional[bool] = None
+    notes: Optional[str] = Field(default=None, max_length=2000)
+    expected_version: Optional[int] = Field(default=None, ge=1)
+
+    @field_validator("stats", mode="before")
+    @classmethod
+    def normalize_update_stats(cls, v: Any) -> Any:
+        if v is None:
+            return None
+        return _normalize_stat_block_dict(v)
+
+
+class CompanionCatalogResponse(BaseModel):
+    edition: str
+    official_sidekicks: List[Dict[str, Any]] = Field(default_factory=list)
+    companion_templates: List[Dict[str, Any]] = Field(default_factory=list)

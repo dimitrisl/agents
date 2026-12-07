@@ -293,8 +293,11 @@ export class PlayerComponent implements OnInit, OnDestroy, AfterViewChecked {
   readonly exportingPdfKey = this.restLevel.exportingPdfKey;
   readonly wildShapeBeasts = this.restLevel.wildShapeBeasts;
   readonly bestiaryCreatures = this.restLevel.bestiaryCreatures;
+  readonly sidekickCatalog = this.restLevel.sidekickCatalog;
+  readonly dbCompanionTemplates = this.restLevel.dbCompanionTemplates;
   readonly beastsLoading = this.restLevel.beastsLoading;
   readonly bestiaryLoading = this.restLevel.bestiaryLoading;
+  readonly companionCatalogLoading = this.restLevel.companionCatalogLoading;
 
   readonly partyLootBusyKey = this.lootChronicle.partyLootBusyKey;
   readonly partyLootSaveSuccessSeq = this.lootChronicle.partyLootSaveSuccessSeq;
@@ -398,6 +401,7 @@ export class PlayerComponent implements OnInit, OnDestroy, AfterViewChecked {
       const nextKey = bestiaryCacheKey();
       if (prevBestiaryCacheKey !== undefined && nextKey !== prevBestiaryCacheKey) {
         this.restLevel.resetBestiaryCache();
+        this.restLevel.resetCompanionCatalogCache();
       }
       prevBestiaryCacheKey = nextKey;
     });
@@ -638,6 +642,7 @@ export class PlayerComponent implements OnInit, OnDestroy, AfterViewChecked {
     } else {
       this.restLevel.resetWildShapeCache();
       this.restLevel.resetBestiaryCache();
+      this.restLevel.resetCompanionCatalogCache();
     }
   }
 
@@ -893,6 +898,7 @@ export class PlayerComponent implements OnInit, OnDestroy, AfterViewChecked {
   onDeleteCompanion(comp: Companion): Promise<void> { return this.restLevel.onDeleteCompanion(comp); }
   loadWildShapeBeasts(): void { this.restLevel.loadWildShapeBeasts(); }
   loadBestiaryCreatures(): void { this.restLevel.loadBestiaryCreatures(); }
+  loadCompanionCatalog(): void { this.restLevel.loadCompanionCatalog(); }
 
   onPlayerDepositTreasury(event: PlayerDepositEvent): void { this.lootChronicle.onPlayerDepositTreasury(event); }
   onPlayerWithdrawTreasury(event: PlayerWithdrawEvent): void { this.lootChronicle.onPlayerWithdrawTreasury(event); }

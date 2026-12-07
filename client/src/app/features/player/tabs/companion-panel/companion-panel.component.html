@@ -272,10 +272,16 @@
                       }
                     </div>
                     <div class="mt-1 flex flex-wrap items-center gap-2">
-                      <forge-badge [tone]="comp.auto_scale ? 'success' : 'muted'" size="sm">
+                      <forge-badge
+                        [tone]="comp.kind === 'sidekick' ? 'accent' : comp.auto_scale ? 'success' : 'muted'"
+                        size="sm"
+                      >
                         {{ kindLabel(comp) }}
                       </forge-badge>
                       <span class="text-micro uppercase text-muted">{{ comp.creature_type }}</span>
+                      @if (comp.cr) {
+                        <span class="text-micro uppercase text-muted">CR {{ comp.cr }}</span>
+                      }
                     </div>
                   </div>
 
@@ -360,6 +366,94 @@
                   </div>
                 </div>
 
+                <!-- Sidekick Progression & Spellcasting Bar -->
+                @if (comp.kind === 'sidekick') {
+                  <div
+                    class="flex flex-col gap-2 rounded-lg border border-hairline bg-deep/50 px-3 py-2"
+                    [attr.data-testid]="'sidekick-details-' + comp.id"
+                  >
+                    <div class="flex flex-wrap items-center justify-between gap-2">
+                      <div class="flex items-center gap-2 text-label text-ink">
+                        <span class="font-semibold">Sidekick Level {{ comp.sidekick_level || char.char_level || 1 }}</span>
+                        @if (comp.hit_die) {
+                          <forge-badge tone="muted" size="sm">d{{ comp.hit_die }}</forge-badge>
+                        }
+                      </div>
+                      @if (!comp.auto_scale) {
+                        <div class="flex items-center gap-1">
+                          <button
+                            forgeButton
+                            variant="ghost"
+                            iconOnly
+                            size="sm"
+                            type="button"
+                            [disabled]="(comp.sidekick_level || 1) <= 1"
+                            (click)="adjustSidekickLevel(comp, -1)"
+                            [attr.aria-label]="'Decrease ' + comp.name + ' Sidekick level'"
+                          >
+                            <forge-icon name="minus" size="xs" />
+                          </button>
+                          <button
+                            forgeButton
+                            variant="ghost"
+                            iconOnly
+                            size="sm"
+                            type="button"
+                            [disabled]="(comp.sidekick_level || 1) >= 20"
+                            (click)="adjustSidekickLevel(comp, 1)"
+                            [attr.aria-label]="'Increase ' + comp.name + ' Sidekick level'"
+                          >
+                            <forge-icon name="plus" size="xs" />
+                          </button>
+                        </div>
+                      } @else {
+                        <span class="text-micro uppercase text-muted">Synced to Hero Lv</span>
+                      }
+                    </div>
+
+                    @if (comp.sidekick_class === 'spellcaster' && comp.spell_save_dc) {
+                      <div class="flex flex-col gap-2 border-t border-hairline pt-2">
+                        <div class="flex flex-wrap items-center justify-between gap-2 text-label">
+                          <span class="font-semibold text-muted">
+                            Spellcasting ({{ comp.spell_ability || 'INT' }}) · Save DC
+                            <span class="font-bold tabular-nums text-accent">{{ comp.spell_save_dc }}</span>
+                          </span>
+                        </div>
+                        @if (sidekickSlotEntries(comp).length > 0) {
+                          <div class="flex flex-wrap items-center gap-3">
+                            @for (slot of sidekickSlotEntries(comp); track slot.level) {
+                              <div class="flex items-center gap-1.5">
+                                <span class="text-micro font-semibold uppercase text-muted">{{ slot.label }}</span>
+                                <div class="flex items-center gap-1">
+                                  @for (pip of slot.pips; track pip.index) {
+                                    <button
+                                      type="button"
+                                      class="inline-flex h-8 w-8 items-center justify-center rounded-md border transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+                                      [ngClass]="pip.isUsed ? 'border-hairline bg-tile text-muted' : 'border-accent bg-accent/20 text-accent'"
+                                      [attr.aria-pressed]="pip.isUsed"
+                                      [attr.aria-label]="comp.name + ' ' + slot.label + ' spell slot ' + (pip.index + 1) + (pip.isUsed ? ' (used)' : ' (available)')"
+                                      (click)="toggleSidekickSlot(comp, slot.level, pip.index)"
+                                    >
+                                      {{ pip.isUsed ? '○' : '✦' }}
+                                    </button>
+                                  }
+                                </div>
+                              </div>
+                            }
+                          </div>
+                        }
+                        @if ((comp.spells || []).length > 0) {
+                          <div class="flex flex-wrap gap-1">
+                            @for (sp of comp.spells; track sp) {
+                              <forge-badge tone="muted" size="sm">{{ sp }}</forge-badge>
+                            }
+                          </div>
+                        }
+                      </div>
+                    }
+                  </div>
+                }
+
                 <!-- Attacks & Actions (split Attack / Damage buttons so toasts never collide) -->
                 @if (comp.attacks.length > 0) {
                   <div class="flex flex-wrap gap-2">
@@ -414,15 +508,29 @@
                       <forge-badge tone="muted" size="sm" [title]="tr.description">{{ tr.name }}</forge-badge>
                     }
                   </div>
-                  <button
-                    forgeButton
-                    variant="ghost"
-                    size="sm"
-                    type="button"
-                    (click)="toggleCompanionActive(comp)"
-                  >
-                    {{ comp.is_active ? 'Dismiss' : 'Summon' }}
-                  </button>
+                  <div class="flex shrink-0 items-center gap-1">
+                    @if (comp.kind !== 'sidekick') {
+                      <button
+                        forgeButton
+                        variant="ghost"
+                        size="sm"
+                        type="button"
+                        (click)="promoteExistingToSidekick(comp)"
+                        [attr.data-testid]="'promote-sidekick-btn-' + comp.id"
+                      >
+                        🛡️ Sidekick
+                      </button>
+                    }
+                    <button
+                      forgeButton
+                      variant="ghost"
+                      size="sm"
+                      type="button"
+                      (click)="toggleCompanionActive(comp)"
+                    >
+                      {{ comp.is_active ? 'Dismiss' : 'Summon' }}
+                    </button>
+                  </div>
                 </div>
               </article>
             }
@@ -546,6 +654,187 @@
             </button>
           }
         </div>
+      } @else if (addMode() === 'sidekicks' && !editingCompanionId()) {
+        <div class="flex flex-col gap-3" data-testid="sidekick-builder-panel">
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <div class="flex items-center gap-2">
+              <button
+                forgeButton
+                [variant]="skSourceMode === 'starter' ? 'secondary' : 'ghost'"
+                [tone]="skSourceMode === 'starter' ? 'accent' : undefined"
+                size="sm"
+                type="button"
+                (click)="setSidekickSourceMode('starter')"
+              >
+                Starter Presets
+              </button>
+              <button
+                forgeButton
+                [variant]="skSourceMode === 'bestiary' ? 'secondary' : 'ghost'"
+                [tone]="skSourceMode === 'bestiary' ? 'accent' : undefined"
+                size="sm"
+                type="button"
+                (click)="setSidekickSourceMode('bestiary')"
+              >
+                Any Bestiary Creature
+              </button>
+            </div>
+            <forge-badge tone="accent" size="sm">No CR Limit</forge-badge>
+          </div>
+
+          @if (skSourceMode === 'starter') {
+            <div class="grid grid-cols-1 gap-2 sm:grid-cols-3">
+              @for (preset of starterSidekicks; track preset.id) {
+                <button
+                  type="button"
+                  class="flex min-h-10 flex-col items-start gap-1 rounded-xl border p-2.5 text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+                  [class.border-accent]="selectedStarterId === preset.id"
+                  [class.bg-tile]="true"
+                  [class.border-hairline]="selectedStarterId !== preset.id"
+                  (click)="selectStarterSidekick(preset)"
+                >
+                  <span class="font-display text-label font-bold text-ink">{{ preset.label }}</span>
+                  <span class="text-micro text-muted">
+                    AC {{ preset.creature.ac }} · HP {{ preset.creature.max_hp || preset.creature.hp }} · CR {{ preset.creature.cr }}
+                  </span>
+                </button>
+              }
+            </div>
+          } @else {
+            <div class="flex flex-col gap-2">
+              <input
+                forgeInput
+                dense
+                type="text"
+                placeholder="Search ANY creature (Wolf, Veteran, Giant, Dragon — zero CR cap)..."
+                [(ngModel)]="sidekickBestiarySearch"
+              />
+              @if (bestiaryLoading) {
+                <div class="flex items-center justify-center py-4">
+                  <forge-spinner label="Loading Bestiary creatures..." />
+                </div>
+              } @else if (filteredSidekickBestiaryCreatures.length === 0) {
+                <forge-empty-state
+                  icon="🛡️"
+                  title="No creatures found"
+                  description="Try a creature name, type, or CR."
+                />
+              } @else {
+                <div class="flex max-h-40 flex-col gap-1.5 overflow-y-auto pr-1">
+                  @for (beast of filteredSidekickBestiaryCreatures; track beast.id || beast.name) {
+                    @let isPicked = selectedSidekickBeast?.name === beast.name && (selectedSidekickBeast?.id || '') === (beast.id || '');
+                    <button
+                      type="button"
+                      class="flex w-full items-center justify-between gap-2 rounded-lg border px-3 py-2 text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+                      [class.border-accent]="isPicked"
+                      [class.border-hairline]="!isPicked"
+                      [class.bg-tile]="true"
+                      (click)="selectedSidekickBeast = beast; skHitDie = beast.size?.toLowerCase() === 'large' ? 10 : beast.size?.toLowerCase() === 'huge' ? 12 : beast.size?.toLowerCase() === 'small' ? 6 : 8"
+                    >
+                      <div class="min-w-0 flex-1">
+                        <span class="font-display text-label font-bold text-ink">{{ beast.name }}</span>
+                        <span class="ml-2 text-micro text-muted">
+                          {{ beast.type || 'Creature' }} · CR {{ beast.cr || '0' }} · AC {{ beast.ac }} · HP {{ beast.max_hp || beast.hp }}
+                        </span>
+                      </div>
+                      <span class="shrink-0 text-micro font-semibold text-accent">
+                        {{ isPicked ? 'Selected ✓' : 'Select' }}
+                      </span>
+                    </button>
+                  }
+                </div>
+              }
+            </div>
+          }
+
+          @if (companionCatalogLoading) {
+            <p class="text-label text-muted">Syncing Sidekick definitions from MongoDB...</p>
+          }
+
+          <div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
+            <label class="flex flex-col gap-1">
+              <span class="text-label font-semibold text-muted">Sidekick Class</span>
+              <select
+                forgeSelect
+                dense
+                [ngModel]="skClass"
+                (ngModelChange)="selectSidekickClass($event, false)"
+              >
+                @for (opt of sidekickClassOptions; track opt.value) {
+                  <option [value]="opt.value">{{ opt.label }}</option>
+                }
+              </select>
+            </label>
+
+            @if (sidekickRoleOptions(skClass).length > 0) {
+              <label class="flex flex-col gap-1">
+                <span class="text-label font-semibold text-muted">Sidekick Role</span>
+                <select forgeSelect dense [(ngModel)]="skRole">
+                  @for (r of sidekickRoleOptions(skClass); track r.value) {
+                    <option [value]="r.value">{{ r.label }}</option>
+                  }
+                </select>
+              </label>
+            } @else {
+              <div class="flex flex-col justify-center rounded-lg bg-tile px-3 py-2 text-label text-muted">
+                No subclass branch — gains Helpful, Cunning Action, Expertise, and Evasion.
+              </div>
+            }
+
+            <label class="flex flex-col gap-1">
+              <span class="text-label font-semibold text-muted">Custom Name (Optional)</span>
+              <input forgeInput dense type="text" [(ngModel)]="skCustomName" placeholder="Leave blank for creature name" />
+            </label>
+
+            <label class="flex flex-col gap-1">
+              <span class="text-label font-semibold text-muted">Hit Die Size</span>
+              <select forgeSelect dense [(ngModel)]="skHitDie">
+                @for (hd of sidekickHitDieOptions; track hd) {
+                  <option [ngValue]="hd">d{{ hd }}</option>
+                }
+              </select>
+            </label>
+          </div>
+
+          <p class="text-label text-muted">{{ sidekickClassSummary(skClass) }}</p>
+
+          <div class="flex flex-wrap items-center justify-between gap-3 rounded-xl bg-tile p-3">
+            <div class="min-w-0 flex-1">
+              <p class="text-label font-semibold text-ink">Sync Sidekick Level to Hero Level</p>
+              <p class="text-label text-muted">Automatically scales HP, PB, ASIs, Extra Attack / Spell Slots when your hero levels up.</p>
+            </div>
+            <forge-toggle
+              [checked]="skAutoScale"
+              (checkedChange)="skAutoScale = $event"
+              ariaLabel="Sync Sidekick level with Hero level"
+            />
+          </div>
+
+          @if (!skAutoScale) {
+            <label class="flex flex-col gap-1">
+              <span class="text-label font-semibold text-muted">Manual Sidekick Level (1–20)</span>
+              <input forgeInput dense type="number" min="1" max="20" [(ngModel)]="skLevel" />
+            </label>
+          }
+
+          <div class="flex justify-end gap-2 pt-1">
+            <button forgeButton variant="ghost" size="sm" type="button" (click)="showAddModal.set(false)">
+              Cancel
+            </button>
+            <button
+              forgeButton
+              variant="secondary"
+              tone="accent"
+              size="sm"
+              type="button"
+              [disabled]="skSourceMode === 'bestiary' && !selectedSidekickBeast"
+              (click)="createSidekickFromBuilder()"
+              data-testid="confirm-add-sidekick-btn"
+            >
+              + Add Sidekick
+            </button>
+          </div>
+        </div>
       } @else if (addMode() === 'bestiary' && !editingCompanionId()) {
         <div class="flex flex-col gap-2">
           <input
@@ -567,11 +856,7 @@
           } @else {
             <div class="flex max-h-72 flex-col gap-2 overflow-y-auto pr-1">
               @for (beast of filteredBestiaryCreatures; track beast.id || beast.name) {
-                <button
-                  type="button"
-                  class="flex w-full items-center justify-between gap-3 rounded-xl bg-tile p-3 text-left transition-colors hover:bg-surface-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 focus-visible:ring-offset-deep"
-                  (click)="addFromBestiary(beast)"
-                >
+                <div class="flex w-full items-center justify-between gap-2 rounded-xl bg-tile p-3">
                   <div class="min-w-0 flex-1">
                     <div class="flex items-center gap-2">
                       <span class="font-display text-body font-bold text-ink">{{ beast.name }}</span>
@@ -581,19 +866,43 @@
                       {{ beast.type || 'Beast' }} · AC {{ beast.ac }} · HP {{ beast.max_hp || beast.hp }} · {{ beast.speed }}
                     </p>
                   </div>
-                  <span class="shrink-0 text-label font-semibold text-accent">+ Add</span>
-                </button>
+                  <div class="flex shrink-0 items-center gap-1.5">
+                    <button
+                      forgeButton
+                      variant="ghost"
+                      size="sm"
+                      type="button"
+                      (click)="promoteBeastFromBestiary(beast)"
+                    >
+                      🛡️ Sidekick
+                    </button>
+                    <button
+                      forgeButton
+                      variant="secondary"
+                      tone="accent"
+                      size="sm"
+                      type="button"
+                      (click)="addFromBestiary(beast)"
+                    >
+                      + Summon
+                    </button>
+                  </div>
+                </div>
               }
             </div>
           }
         </div>
       } @else {
-        @if (editingCompanionId() && editingHasTemplate()) {
+        @if ((editingCompanionId() && editingHasTemplate()) || draftKind === 'sidekick') {
           <div class="flex items-center justify-between gap-3 rounded-xl bg-tile p-3">
             <div class="min-w-0 flex-1">
               <p class="text-label font-semibold text-ink">Auto-scale with hero level</p>
               <p class="text-label text-muted">
-                Turn off Auto-Scale to customize AC, HP, Speed, or Attacks manually.
+                @if (draftKind === 'sidekick') {
+                  Syncs Sidekick level, HP, PB, ASIs, and Spell Slots automatically with hero level.
+                } @else {
+                  Turn off Auto-Scale to customize AC, HP, Speed, or Attacks manually.
+                }
               </p>
             </div>
             <forge-toggle
@@ -611,58 +920,101 @@
           </label>
           <label class="flex flex-col gap-1">
             <span class="text-label font-semibold text-muted">Role / Kind</span>
-            <select forgeSelect dense [(ngModel)]="draftKind" [disabled]="draftAutoScale">
+            <select forgeSelect dense [(ngModel)]="draftKind" [disabled]="editingHasTemplate() && draftAutoScale && draftKind !== 'sidekick'">
               @for (opt of kindOptions; track opt.value) {
                 <option [value]="opt.value">{{ opt.label }}</option>
               }
             </select>
           </label>
+
+          @if (draftKind === 'sidekick') {
+            <label class="flex flex-col gap-1">
+              <span class="text-label font-semibold text-muted">Sidekick Class</span>
+              <select
+                forgeSelect
+                dense
+                [ngModel]="draftSidekickClass"
+                (ngModelChange)="selectSidekickClass($event, true)"
+              >
+                @for (opt of sidekickClassOptions; track opt.value) {
+                  <option [value]="opt.value">{{ opt.label }}</option>
+                }
+              </select>
+            </label>
+            @if (sidekickRoleOptions(draftSidekickClass).length > 0) {
+              <label class="flex flex-col gap-1">
+                <span class="text-label font-semibold text-muted">Sidekick Role</span>
+                <select forgeSelect dense [(ngModel)]="draftSidekickRole">
+                  @for (r of sidekickRoleOptions(draftSidekickClass); track r.value) {
+                    <option [value]="r.value">{{ r.label }}</option>
+                  }
+                </select>
+              </label>
+            }
+            <label class="flex flex-col gap-1">
+              <span class="text-label font-semibold text-muted">Hit Die Size</span>
+              <select forgeSelect dense [(ngModel)]="draftHitDie">
+                @for (hd of sidekickHitDieOptions; track hd) {
+                  <option [ngValue]="hd">d{{ hd }}</option>
+                }
+              </select>
+            </label>
+            @if (!draftAutoScale) {
+              <label class="flex flex-col gap-1">
+                <span class="text-label font-semibold text-muted">Sidekick Level (1–20)</span>
+                <input forgeInput dense type="number" min="1" max="20" [(ngModel)]="draftSidekickLevel" />
+              </label>
+            }
+          }
+
           <label class="flex flex-col gap-1">
             <span class="text-label font-semibold text-muted">Creature Type</span>
             <input forgeInput dense type="text" [(ngModel)]="draftCreatureType" [disabled]="draftAutoScale" placeholder="Beast / Construct / Fey" />
           </label>
           <label class="flex flex-col gap-1">
             <span class="text-label font-semibold text-muted">AC</span>
-            <input forgeInput dense type="number" min="1" max="35" [(ngModel)]="draftAc" [disabled]="draftAutoScale" />
+            <input forgeInput dense type="number" min="1" max="35" [(ngModel)]="draftAc" [disabled]="draftAutoScale || (!!editingCompanionId() && draftKind === 'sidekick')" />
           </label>
           <label class="flex flex-col gap-1">
             <span class="text-label font-semibold text-muted">Max HP</span>
-            <input forgeInput dense type="number" min="1" [(ngModel)]="draftHpMax" [disabled]="draftAutoScale" />
+            <input forgeInput dense type="number" min="1" [(ngModel)]="draftHpMax" [disabled]="draftAutoScale || (!!editingCompanionId() && draftKind === 'sidekick')" />
           </label>
           <label class="flex flex-col gap-1 sm:col-span-2">
             <span class="text-label font-semibold text-muted">Speed</span>
             <input forgeInput dense type="text" [(ngModel)]="draftSpeed" [disabled]="draftAutoScale" placeholder="30 ft., fly 60 ft." />
           </label>
-          <label class="flex flex-col gap-1">
-            <span class="text-label font-semibold text-muted">Primary Attack</span>
-            <input forgeInput dense type="text" [(ngModel)]="draftAttackName" [disabled]="draftAutoScale" />
-          </label>
-          <label class="flex flex-col gap-1">
-            <span class="text-label font-semibold text-muted">Action Type</span>
-            <select forgeSelect dense [(ngModel)]="draftAttackKind" [disabled]="draftAutoScale">
-              @for (opt of attackKindOptions; track opt.value) {
-                <option [value]="opt.value">{{ opt.label }}</option>
-              }
-            </select>
-          </label>
-          <label class="flex flex-col gap-1">
-            <span class="text-label font-semibold text-muted">To Hit (+)</span>
-            <input
-              forgeInput
-              dense
-              type="number"
-              [(ngModel)]="draftAttackBonus"
-              [disabled]="draftAutoScale || draftAttackKind !== 'attack'"
-            />
-          </label>
-          <label class="flex flex-col gap-1">
-            <span class="text-label font-semibold text-muted">Damage Dice</span>
-            <input forgeInput dense type="text" [(ngModel)]="draftAttackDamage" [disabled]="draftAutoScale" placeholder="1d8+3" />
-          </label>
-          <label class="flex flex-col gap-1 sm:col-span-2">
-            <span class="text-label font-semibold text-muted">Damage Type</span>
-            <input forgeInput dense type="text" [(ngModel)]="draftAttackType" [disabled]="draftAutoScale" placeholder="slashing" />
-          </label>
+          @if (draftKind !== 'sidekick') {
+            <label class="flex flex-col gap-1">
+              <span class="text-label font-semibold text-muted">Primary Attack</span>
+              <input forgeInput dense type="text" [(ngModel)]="draftAttackName" [disabled]="draftAutoScale" />
+            </label>
+            <label class="flex flex-col gap-1">
+              <span class="text-label font-semibold text-muted">Action Type</span>
+              <select forgeSelect dense [(ngModel)]="draftAttackKind" [disabled]="draftAutoScale">
+                @for (opt of attackKindOptions; track opt.value) {
+                  <option [value]="opt.value">{{ opt.label }}</option>
+                }
+              </select>
+            </label>
+            <label class="flex flex-col gap-1">
+              <span class="text-label font-semibold text-muted">To Hit (+)</span>
+              <input
+                forgeInput
+                dense
+                type="number"
+                [(ngModel)]="draftAttackBonus"
+                [disabled]="draftAutoScale || draftAttackKind !== 'attack'"
+              />
+            </label>
+            <label class="flex flex-col gap-1">
+              <span class="text-label font-semibold text-muted">Damage Dice</span>
+              <input forgeInput dense type="text" [(ngModel)]="draftAttackDamage" [disabled]="draftAutoScale" placeholder="1d8+3" />
+            </label>
+            <label class="flex flex-col gap-1 sm:col-span-2">
+              <span class="text-label font-semibold text-muted">Damage Type</span>
+              <input forgeInput dense type="text" [(ngModel)]="draftAttackType" [disabled]="draftAutoScale" placeholder="slashing" />
+            </label>
+          }
           <label class="flex flex-col gap-1 sm:col-span-2">
             <span class="text-label font-semibold text-muted">Notes</span>
             <textarea forgeTextarea rows="2" [(ngModel)]="draftNotes"></textarea>

@@ -33,6 +33,7 @@ from backend.services.validation_service import (
     deterministic_validate_build,
 )
 from server.config import settings
+from server.db_async import get_database
 from server.dependencies.auth import get_current_user
 from server.rate_limiter import limiter
 
@@ -410,8 +411,9 @@ async def get_companion_templates(
     intel: int = Query(14, ge=1, le=30),
     cha: int = Query(14, ge=1, le=30),
     current_user: dict = Depends(get_current_user),
+    db=Depends(get_database),
 ):
-    from backend.services.companion_service import get_available_companion_templates
+    from backend.services.companion_service import load_companion_templates_from_db
 
     char_stub = {
         "dnd_edition": edition,
@@ -421,4 +423,4 @@ async def get_companion_templates(
         "classes": [{"class_name": char_class, "level": char_level, "subclass": subclass}],
         "stats": {"STR": 10, "DEX": 14, "CON": 14, "INT": intel, "WIS": wis, "CHA": cha},
     }
-    return get_available_companion_templates(char_stub, edition=edition)
+    return await load_companion_templates_from_db(db, char_stub, edition=edition)

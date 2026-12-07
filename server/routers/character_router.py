@@ -35,6 +35,11 @@ from backend.services.character_import_service import (
     DndBeyondPrivateError,
     DndBeyondUpstreamError,
 )
+from backend.services.companion_service import (
+    cleanup_companions_for_character,
+    load_character_companions_from_db,
+    sync_character_companions_to_db,
+)
 from backend.services.forge_service import process_character_update
 from backend.services.homebrew_service import HomebrewService
 from backend.services.rest_service import (
@@ -106,6 +111,7 @@ async def list_characters(
                 if camp_id not in hb_cache:
                     hb_cache[camp_id] = await _get_homebrew_for_character(db, camp_id)
                 homebrew_items = hb_cache[camp_id]
+            await load_character_companions_from_db(db, doc)
             hydrate_character_spellcasting_and_resources(
                 doc, homebrew_content=homebrew_items or None
             )
@@ -212,6 +218,7 @@ async def create_character(
         char_dict["hp_current"] = char_dict.get("hp_max", 10)
 
     await _save_owned_character(db, char_dict, current_user["id"])
+    await sync_character_companions_to_db(db, char_dict)
 
     if old_preview_filename:
         try:
@@ -249,6 +256,7 @@ async def get_character(
     if not doc:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Character not found")
     doc.pop("_id", None)
+    await load_character_companions_from_db(db, doc)
     homebrew_items = await _get_homebrew_for_character(db, doc.get("active_campaign"))
     hydrate_character_spellcasting_and_resources(doc, homebrew_content=homebrew_items or None)
     return CharacterSchema.model_validate(doc, strict=False)
@@ -346,6 +354,8 @@ async def update_character(
             status_code=status.HTTP_409_CONFLICT,
             detail="Conflict: Character was modified concurrently during processing. Please refresh.",
         )
+
+    await sync_character_companions_to_db(db, char_dict)
 
     active_camp = char_dict.get("active_campaign")
     if active_camp:
@@ -484,6 +494,8 @@ async def player_long_rest(
             status_code=status.HTTP_409_CONFLICT,
             detail="Conflict: Character was modified concurrently during Long Rest.",
         )
+
+    await sync_character_companions_to_db(db, updated_doc)
 
     if active_camp:
         from server.routers.websocket_router import manager
@@ -1057,6 +1069,11 @@ async def delete_character(
         await _cleanup_character_portraits(db, char_id, char.get("char_portrait"))
     except Exception as e:
         logger.warning("Failed cascading portrait cleanup for %s: %s", char_id, e)
+
+    try:
+        await cleanup_companions_for_character(db, char_id)
+    except Exception as e:
+        logger.warning("Failed cascading companion cleanup for %s: %s", char_id, e)
 
     try:
         await _cleanup_campaign_references(db, char_id, char, current_user["id"])

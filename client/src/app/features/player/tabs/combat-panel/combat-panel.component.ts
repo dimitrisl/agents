@@ -22,6 +22,7 @@ import {
   CompanionAttack,
   EquipmentItem,
   FeatureTrait,
+  OfficialSidekickDoc,
   Weapon,
   WeaponEffect,
 } from '../../../../core/models/character.model';
@@ -134,9 +135,12 @@ export class CombatPanelComponent implements OnInit, OnChanges, OnDestroy {
   @Input() encounterState: any = null;
   @Input() beastsLoading = false;
   @Input() bestiaryLoading = false;
+  @Input() companionCatalogLoading = false;
   @Input() exportingPdfKey: string | null = null;
   @Input() wildShapeBeasts: BeastPreset[] = [];
   @Input() bestiaryCreatures: BeastPreset[] = [];
+  @Input() sidekickCatalog: OfficialSidekickDoc[] = [];
+  @Input() dbCompanionTemplates: Companion[] = [];
   @Input() partyTreasury: PartyTreasury | null = null;
   @Input() lootContainers: LootContainer[] = [];
   @Input() partyLootLoading = false;
@@ -169,6 +173,7 @@ export class CombatPanelComponent implements OnInit, OnChanges, OnDestroy {
   @Output() combatAction = new EventEmitter<'Dodge' | 'Dash' | 'Disengage' | 'Help'>();
   @Output() requestWildShapeBeasts = new EventEmitter<void>();
   @Output() requestBestiaryCreatures = new EventEmitter<void>();
+  @Output() requestSidekickCatalog = new EventEmitter<void>();
   @Output() charPatch = new EventEmitter<Partial<CharacterSchema>>();
   @Output() charPatchDebounced = new EventEmitter<Partial<CharacterSchema>>();
   @Output() deleteCompanion = new EventEmitter<Companion>();
