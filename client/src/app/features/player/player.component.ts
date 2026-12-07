@@ -389,12 +389,16 @@ export class PlayerComponent implements OnInit, OnDestroy, AfterViewChecked {
     const companionCatalogCacheKey = computed(() => {
       const char = this.charState.activeCharacter();
       const ed = char ? (is2024Edition(char) ? '2024' : '2014') : this.charState.dndEdition();
+      const classSig = (char?.classes || [])
+        .map((c) => `${c.class_name}:${c.level}:${c.subclass || ''}`)
+        .join(',');
       return [
         char?.char_id || '',
         ed,
         char?.char_class || '',
         char?.subclass || '',
         char?.char_level || 1,
+        classSig,
         char?.stats?.['INT'] || 10,
         char?.stats?.['WIS'] || 10,
         char?.stats?.['CHA'] || 10,

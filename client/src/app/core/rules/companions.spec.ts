@@ -342,6 +342,7 @@ describe('companions & wild shape rules (2014 vs 2024)', () => {
     expect(skGiant.cr).toBe('5');
     expect(skGiant.hit_die).toBe(12);
     expect(skGiant.base_hp_max).toBe(105);
+    expect(skGiant.stats.STR).toBe(21); // Base STR 21 above 20 must never be nerfed by ASI cap
     expect(skGiant.ac).toBe(14); // 13 + 1 at Lv 10 Improved Defense
     expect(skGiant.attacks[0].attack_bonus).toBe(12); // base 8 + (PB4 - 2) + 2 Attacker
 

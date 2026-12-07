@@ -412,7 +412,7 @@ export class CompanionPanelComponent implements OnChanges {
     if (mode === 'bestiary' && !this.bestiaryCreatures.length) {
       this.requestBestiary.emit();
     }
-    if ((mode === 'sidekicks' || mode === 'templates') && !this.sidekickCatalog.length) {
+    if ((mode === 'sidekicks' || mode === 'templates') && !this.sidekickCatalog.length && !this.companionCatalogLoading) {
       this.requestSidekickCatalog.emit();
     }
     if (mode === 'sidekicks' && this.skSourceMode === 'bestiary' && !this.bestiaryCreatures.length) {
@@ -456,7 +456,7 @@ export class CompanionPanelComponent implements OnChanges {
     this.skHitDie = inferHitDieFromSize(beast.size);
     this.skCustomName = '';
     this.addMode.set('sidekicks');
-    if (!this.sidekickCatalog.length) {
+    if (!this.sidekickCatalog.length && !this.companionCatalogLoading) {
       this.requestSidekickCatalog.emit();
     }
   }
@@ -470,7 +470,7 @@ export class CompanionPanelComponent implements OnChanges {
       comp.sidekick_subclass || (this.draftSidekickClass === 'spellcaster' ? 'mage' : 'attacker');
     this.draftSidekickLevel = comp.sidekick_level || Math.max(1, Math.min(20, this.char?.char_level || 1));
     this.draftHitDie = comp.hit_die || inferHitDieFromSize(comp.size);
-    if (!this.sidekickCatalog.length) {
+    if (!this.sidekickCatalog.length && !this.companionCatalogLoading) {
       this.requestSidekickCatalog.emit();
     }
   }
@@ -621,6 +621,7 @@ export class CompanionPanelComponent implements OnChanges {
             creature_type: this.draftCreatureType.trim() || c.creature_type || 'Humanoid',
             size: this.draftSize.trim() || c.size || 'Medium',
             speed: this.draftSpeed.trim() || c.speed || '30 ft.',
+            template_id: null,
             sidekick_class: this.draftSidekickClass,
             sidekick_subclass:
               this.draftSidekickClass === 'expert' ? null : this.draftSidekickRole || null,
@@ -633,7 +634,7 @@ export class CompanionPanelComponent implements OnChanges {
           };
           return computeSidekickState(candidate, this.char, undefined, this.sidekickCatalog);
         }
-        const keepAutoScale = !!c.template_id && this.draftAutoScale;
+        const keepAutoScale = !!c.template_id && this.draftAutoScale && c.kind === this.draftKind;
         if (keepAutoScale) {
           return {
             ...c,
@@ -656,6 +657,7 @@ export class CompanionPanelComponent implements OnChanges {
           ...editedBase,
           name,
           kind: this.draftKind,
+          template_id: c.kind === this.draftKind ? c.template_id : null,
           auto_scale: false,
           creature_type: this.draftCreatureType.trim() || 'Beast',
           size: this.draftSize.trim() || 'Medium',

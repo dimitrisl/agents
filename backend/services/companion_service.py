@@ -928,7 +928,7 @@ def compute_sidekick_state(
             primary_stat = "DEX"
         else:
             primary_stat = "STR" if stats["STR"] >= stats["DEX"] else "DEX"
-        cap = 22 if (is_2024 and eff_level >= 19) else 20
+        cap = max(stats[primary_stat], 22 if (is_2024 and eff_level >= 19) else 20)
         stats[primary_stat] = min(cap, stats[primary_stat] + 2 * asi_count)
     comp["stats"] = stats
 
@@ -1251,9 +1251,7 @@ async def sync_character_companions_to_db(db: Any, char_doc: Dict[str, Any]) -> 
             if existing_doc is not None:
                 ex_owner = existing_doc.get("owner_id")
                 ex_char = existing_doc.get("char_id")
-                if (ex_owner and owner_id and ex_owner != owner_id) or (
-                    ex_char and ex_char != char_id
-                ):
+                if (ex_owner and owner_id and ex_owner != owner_id) or (ex_char != char_id):
                     comp["id"] = str(uuid.uuid4())
 
         comp["char_id"] = char_id

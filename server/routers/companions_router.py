@@ -16,6 +16,7 @@ from backend.core.schemas import (
     CompanionUpdateRequest,
     SuccessResponseSchema,
 )
+from backend.services.campaign_service import build_party_update_payload
 from backend.services.companion_service import (
     _collect_cursor,
     _strip_sidekick_metadata,
@@ -79,13 +80,13 @@ async def _resync_linked_character_companion(
     char_id: Optional[str],
     updated_comp: Optional[Dict[str, Any]],
     remove_id: Optional[str] = None,
-) -> None:
+) -> Optional[Dict[str, Any]]:
     if not char_id:
-        return
+        return None
     for _attempt in range(3):
         char_doc = await db["characters"].find_one({"char_id": char_id})
         if not char_doc:
-            return
+            return None
         comps = [c for c in (char_doc.get("companions") or []) if isinstance(c, dict)]
         if remove_id:
             next_comps = [c for c in comps if str(c.get("id") or "") != remove_id]
@@ -102,16 +103,39 @@ async def _resync_linked_character_companion(
             if not replaced:
                 next_comps.append(updated_comp)
         else:
-            return
+            return None
 
         raw_ver = char_doc.get("version")
         ver_num = int(raw_ver or 0)
+        new_ver = ver_num + 1
         res = await db["characters"].update_one(
             _char_cas_filter(char_id, raw_ver),
-            {"$set": {"companions": next_comps, "version": ver_num + 1}},
+            {"$set": {"companions": next_comps, "version": new_ver}},
         )
         if getattr(res, "modified_count", 0) > 0 or getattr(res, "matched_count", 0) > 0:
-            return
+            next_doc = {**char_doc, "companions": next_comps, "version": new_ver}
+            next_doc.pop("_id", None)
+            return next_doc
+    raise HTTPException(
+        status_code=status.HTTP_409_CONFLICT,
+        detail="Conflict: Linked character was modified concurrently. Please refresh.",
+    )
+
+
+async def _broadcast_companion_party_update(
+    hero_doc: Optional[Dict[str, Any]], campaign_name: Optional[str]
+) -> None:
+    if not hero_doc or not campaign_name:
+        return
+    from server.routers.websocket_router import manager
+
+    await manager.broadcast(
+        campaign_name,
+        {
+            "type": "party_update",
+            "payload": build_party_update_payload(hero_doc, source="player"),
+        },
+    )
 
 
 @router.get("/catalog", response_model=CompanionCatalogResponse)
@@ -209,14 +233,11 @@ async def create_companion_or_sidekick(
     hero_camp = (hero_doc.get("active_campaign") if hero_doc else None) or None
     if hero_doc:
         if payload.campaign_name and payload.campaign_name != hero_camp:
-            if not await _is_campaign_dm(db, payload.campaign_name, user_id):
-                raise HTTPException(
-                    status_code=status.HTTP_403_FORBIDDEN,
-                    detail="Cannot attach companion to a campaign this hero is not enrolled in.",
-                )
-            campaign_name = payload.campaign_name
-        else:
-            campaign_name = hero_camp
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="Cannot attach companion to a campaign this hero is not enrolled in.",
+            )
+        campaign_name = hero_camp
     else:
         campaign_name = payload.campaign_name or None
         if campaign_name and not await _is_campaign_dm(db, campaign_name, user_id):
@@ -254,7 +275,8 @@ async def create_companion_or_sidekick(
         )
 
     if hero_doc:
-        await _resync_linked_character_companion(db, payload.char_id, validated)
+        updated_hero = await _resync_linked_character_companion(db, payload.char_id, validated)
+        await _broadcast_companion_party_update(updated_hero, campaign_name)
 
     return CompanionSchema.model_validate(validated, strict=False)
 
@@ -319,7 +341,8 @@ async def update_companion_or_sidekick(
         )
 
     if merged.get("char_id"):
-        await _resync_linked_character_companion(db, merged["char_id"], validated)
+        updated_hero = await _resync_linked_character_companion(db, merged["char_id"], validated)
+        await _broadcast_companion_party_update(updated_hero, merged.get("campaign_name"))
 
     return CompanionSchema.model_validate(validated, strict=False)
 
@@ -349,9 +372,10 @@ async def delete_companion_or_sidekick(
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Companion not found.")
 
     if existing.get("char_id"):
-        await _resync_linked_character_companion(
+        updated_hero = await _resync_linked_character_companion(
             db, existing["char_id"], None, remove_id=companion_id
         )
+        await _broadcast_companion_party_update(updated_hero, camp_name)
 
     return SuccessResponseSchema(success=True, message=f"Companion {companion_id} deleted.")
 

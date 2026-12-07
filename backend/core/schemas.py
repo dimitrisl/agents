@@ -2389,6 +2389,16 @@ class CompanionUpdateRequest(BaseModel):
     notes: Optional[str] = Field(default=None, max_length=2000)
     expected_version: Optional[int] = Field(default=None, ge=1)
 
+    @field_validator("name")
+    @classmethod
+    def strip_optional_companion_name(cls, v: Optional[str]) -> Optional[str]:
+        if v is None:
+            return None
+        cleaned = v.strip()
+        if not cleaned:
+            raise ValueError("Companion name cannot be blank.")
+        return cleaned
+
     @field_validator("stats", mode="before")
     @classmethod
     def normalize_update_stats(cls, v: Any) -> Any:

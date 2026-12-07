@@ -682,3 +682,68 @@ async def test_review_security_idor_campaign_injection_and_role_switch_hygiene(
     await sync_companions_campaign_for_character(mock_db, "hero-solo", None)
     doc_detached = await mock_db["companions"].find_one({"id": "sk-caster-switch"})
     assert doc_detached["campaign_name"] is None
+
+    # 6. Cross-campaign isolation even when caller is DM of AllyCamp2024
+    cross_camp_resp = client.post(
+        "/api/v1/companions",
+        json={
+            "char_id": "hero-solo",
+            "campaign_name": "AllyCamp2024",
+            "name": "Cross Camp Leak",
+            "kind": "custom",
+            "ac": 12,
+            "hp_max": 10,
+        },
+    )
+    assert cross_camp_resp.status_code == 403
+
+    # 7. Whitespace-only PATCH name is rejected cleanly (422)
+    blank_name_resp = client.patch(
+        "/api/v1/companions/sk-caster-switch",
+        json={"name": "   ", "expected_version": 3},
+    )
+    assert blank_name_resp.status_code == 422
+
+    # 8. Unattached campaign Sidekick (char_id: None, same owner) triggers UUID regen, never E11000
+    collided = await sync_character_companions_to_db(
+        mock_db,
+        {
+            "char_id": "hero-solo",
+            "owner_id": "user-hero-1",
+            "char_level": 5,
+            "dnd_edition": EDITION_2024,
+            "companions": [
+                {
+                    "id": "sk-camp-2024",
+                    "name": "Collide Guard",
+                    "kind": "custom",
+                    "ac": 15,
+                    "hp_max": 30,
+                    "hp_current": 30,
+                }
+            ],
+        },
+    )
+    assert collided["companions"][0]["id"] != "sk-camp-2024"
+    assert mock_db._db["companions"].find_one({"id": "sk-camp-2024"})["char_id"] is None
+
+    # 9. High-CR creature with STR 23 (> 20) keeps STR 23 even at Lv 5/20 ASI milestones
+    dragon_sk = compute_sidekick_state(
+        {
+            "id": "sk-str-23",
+            "name": "Cinderfang",
+            "kind": "sidekick",
+            "sidekick_class": "warrior",
+            "sidekick_subclass": "defender",
+            "auto_scale": False,
+            "sidekick_level": 12,
+            "size": "Huge",
+            "cr": "13",
+            "ac": 18,
+            "hp_max": 178,
+            "hp_current": 178,
+            "stats": {"STR": 23, "DEX": 10, "CON": 21, "INT": 14, "WIS": 11, "CHA": 19},
+        },
+        edition=EDITION_2014,
+    )
+    assert dragon_sk["stats"]["STR"] == 23

@@ -148,6 +148,7 @@ async def get_campaign_party(
     homebrew_items = await _load_campaign_homebrew(db, name)
     async for char in cursor:
         char.pop("_id", None)
+        await load_character_companions_from_db(db, char)
         hydrate_character_spellcasting_and_resources(
             char, repo=repo, homebrew_content=homebrew_items
         )
@@ -264,6 +265,7 @@ async def update_party_member_state(
 
         if needs_stat_sync and repo is not None:
             working = copy.deepcopy({k: v for k, v in current_char.items() if k != "_id"})
+            await load_character_companions_from_db(db, working)
             working.update(updates)
             edition = (
                 working.get("dnd_edition")
@@ -318,7 +320,7 @@ async def update_party_member_state(
             detail="Conflict: Character was modified concurrently. Please refresh.",
         )
 
-    if "companions" in updates:
+    if needs_stat_sync or "companions" in updates:
         await sync_character_companions_to_db(db, updated_doc)
 
     state = build_party_update_payload(updated_doc, source="dm")

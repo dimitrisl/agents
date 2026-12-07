@@ -1260,7 +1260,7 @@ export function computeSidekickState(
     } else {
       primaryStat = stats.STR >= stats.DEX ? 'STR' : 'DEX';
     }
-    const cap = is2024 && effLevel >= 19 ? 22 : 20;
+    const cap = Math.max(stats[primaryStat], is2024 && effLevel >= 19 ? 22 : 20);
     stats[primaryStat] = Math.min(cap, stats[primaryStat] + 2 * asiCount);
   }
   comp.stats = stats;

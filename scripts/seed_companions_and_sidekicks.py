@@ -29,7 +29,15 @@ async def seed_into_db(db: Any, backfill_characters: bool = False) -> dict[str, 
             char_id = char_doc.get("char_id")
             owner_id = char_doc.get("owner_id")
             campaign_name = char_doc.get("active_campaign")
+            had_missing_id = any(
+                isinstance(c, dict) and not c.get("id") for c in (char_doc.get("companions") or [])
+            )
             synced_char = sync_character_companions(char_doc)
+            if had_missing_id and char_id:
+                await db["characters"].update_one(
+                    {"char_id": char_id},
+                    {"$set": {"companions": synced_char.get("companions") or []}},
+                )
             for comp in synced_char.get("companions") or []:
                 if not comp.get("id"):
                     comp["id"] = str(uuid.uuid4())
@@ -39,12 +47,16 @@ async def seed_into_db(db: Any, backfill_characters: bool = False) -> dict[str, 
                     comp["campaign_name"] = campaign_name
                 comp["updated_at"] = comp.get("updated_at") or now_iso
                 validated = CompanionSchema.model_validate(comp, strict=False).model_dump()
-                await db["companions"].update_one(
+                res = await db["companions"].update_one(
                     {"id": validated["id"]},
-                    {"$set": validated},
+                    {"$setOnInsert": validated},
                     upsert=True,
                 )
-                backfilled += 1
+                if (
+                    getattr(res, "upserted_id", None) is not None
+                    or getattr(res, "matched_count", 0) == 0
+                ):
+                    backfilled += 1
         print(f"Backfilled {backfilled} companions across {len(chars)} characters.")
     return {
         "official_sidekicks": counts["official_sidekicks"],
