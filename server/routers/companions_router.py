@@ -230,16 +230,18 @@ async def create_companion_or_sidekick(
                     detail="Cannot add companions to another user's character.",
                 )
 
+    req_camp = payload.campaign_name.strip() if payload.campaign_name else ""
+    req_camp_or_none = req_camp or None
     hero_camp = (hero_doc.get("active_campaign") if hero_doc else None) or None
     if hero_doc:
-        if payload.campaign_name and payload.campaign_name != hero_camp:
+        if req_camp_or_none and req_camp_or_none != hero_camp:
             raise HTTPException(
                 status_code=status.HTTP_403_FORBIDDEN,
                 detail="Cannot attach companion to a campaign this hero is not enrolled in.",
             )
         campaign_name = hero_camp
     else:
-        campaign_name = payload.campaign_name or None
+        campaign_name = req_camp_or_none
         if campaign_name and not await _is_campaign_dm(db, campaign_name, user_id):
             raise HTTPException(
                 status_code=status.HTTP_403_FORBIDDEN,
@@ -247,7 +249,8 @@ async def create_companion_or_sidekick(
             )
 
     comp_dict = payload.model_dump()
-    comp_dict["id"] = comp_dict.get("id") or str(uuid.uuid4())
+    clean_id = str(comp_dict.get("id") or "").strip()
+    comp_dict["id"] = clean_id or str(uuid.uuid4())
     comp_dict["owner_id"] = (hero_doc or {}).get("owner_id") or user_id
     comp_dict["campaign_name"] = campaign_name
     if comp_dict.get("hp_current") is None:
@@ -303,7 +306,8 @@ async def update_companion_or_sidekick(
                 detail="Not authorized to modify this companion.",
             )
 
-    current_version = int(existing.get("version") or 1)
+    raw_version = existing.get("version")
+    current_version = int(raw_version or 1)
     if payload.expected_version is not None and payload.expected_version != current_version:
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
@@ -330,10 +334,12 @@ async def update_companion_or_sidekick(
         merged = _strip_sidekick_metadata(merged)
 
     validated = CompanionSchema.model_validate(merged, strict=False).model_dump()
-    res = await db["companions"].update_one(
-        {"id": companion_id, "version": current_version},
-        {"$set": validated},
+    cas_filter: Dict[str, Any] = (
+        {"id": companion_id, "$or": [{"version": None}, {"version": {"$exists": False}}]}
+        if raw_version is None
+        else {"id": companion_id, "version": raw_version}
     )
+    res = await db["companions"].update_one(cas_filter, {"$set": validated})
     if res.matched_count == 0 and res.modified_count == 0:
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,

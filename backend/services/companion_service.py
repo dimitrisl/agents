@@ -1243,25 +1243,41 @@ async def sync_character_companions_to_db(db: Any, char_doc: Dict[str, Any]) -> 
     update_fn = getattr(coll, "update_one", None)
     delete_many_fn = getattr(coll, "delete_many", None)
     keep_ids: List[str] = []
+    any_id_regenerated = False
 
     for comp in synced_char.get("companions") or []:
-        # Prevent cross-tenant or cross-hero overwrite if client passes a foreign companion ID
-        if callable(find_one_fn):
-            existing_doc = await find_one_fn({"id": comp["id"]})
-            if existing_doc is not None:
-                ex_owner = existing_doc.get("owner_id")
-                ex_char = existing_doc.get("char_id")
-                if (ex_owner and owner_id and ex_owner != owner_id) or (ex_char != char_id):
-                    comp["id"] = str(uuid.uuid4())
+        existing_doc = await find_one_fn({"id": comp["id"]}) if callable(find_one_fn) else None
+        if existing_doc is not None:
+            ex_owner = existing_doc.get("owner_id")
+            ex_char = existing_doc.get("char_id")
+            if (ex_owner and owner_id and ex_owner != owner_id) or (ex_char != char_id):
+                comp["id"] = str(uuid.uuid4())
+                existing_doc = None
+                any_id_regenerated = True
 
         comp["char_id"] = char_id
         comp["owner_id"] = owner_id
         comp["campaign_name"] = campaign_name or None
         comp["updated_at"] = now_iso
+        if existing_doc is not None:
+            comp["version"] = int(existing_doc.get("version") or comp.get("version") or 1) + 1
+        else:
+            comp["version"] = int(comp.get("version") or 1)
         keep_ids.append(comp["id"])
 
         if callable(update_fn):
             await update_fn({"id": comp["id"], "char_id": char_id}, {"$set": comp}, upsert=True)
+
+    if any_id_regenerated:
+        char_coll = _safe_coll(db, "characters")
+        char_upd = getattr(char_coll, "update_one", None) if char_coll is not None else None
+        if callable(char_upd):
+            await _await_if_needed(
+                char_upd(
+                    {"char_id": char_id},
+                    {"$set": {"companions": synced_char.get("companions") or []}},
+                )
+            )
 
     if callable(delete_many_fn):
         if keep_ids:

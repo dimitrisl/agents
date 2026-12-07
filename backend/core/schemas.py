@@ -2406,6 +2406,33 @@ class CompanionUpdateRequest(BaseModel):
             return None
         return _normalize_stat_block_dict(v)
 
+    @model_validator(mode="after")
+    def reject_null_non_nullable_fields(self) -> "CompanionUpdateRequest":
+        non_nullable = (
+            "name",
+            "kind",
+            "auto_scale",
+            "creature_type",
+            "size",
+            "ac",
+            "hp_max",
+            "hp_current",
+            "hp_temp",
+            "speed",
+            "stats",
+            "saving_throws",
+            "senses",
+            "attacks",
+            "traits",
+            "spells",
+            "spell_slots",
+            "is_active",
+        )
+        for field_name in non_nullable:
+            if field_name in self.model_fields_set and getattr(self, field_name) is None:
+                raise ValueError(f"Field '{field_name}' cannot be null.")
+        return self
+
 
 class CompanionCatalogResponse(BaseModel):
     edition: str

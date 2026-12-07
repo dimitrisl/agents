@@ -60,10 +60,19 @@ export class CompanionService {
         char.classes?.find((c) => (c.class_name || '').toLowerCase() === effClass.toLowerCase())
           ?.subclass || subclass;
 
+      const effLevel =
+        rangerLvl > 0
+          ? rangerLvl
+          : artLvl > 0
+            ? artLvl
+            : palLvl > 0
+              ? palLvl
+              : char.char_level || 1;
+
       params = params
         .set('char_class', effClass)
         .set('subclass', effSub)
-        .set('char_level', String(char.char_level || 1))
+        .set('char_level', String(effLevel))
         .set('wis', String(char.stats?.WIS ?? 10))
         .set('intel', String(char.stats?.INT ?? 10))
         .set('cha', String(char.stats?.CHA ?? 10));

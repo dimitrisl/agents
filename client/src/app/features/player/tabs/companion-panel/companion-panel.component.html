@@ -969,19 +969,19 @@
 
           <label class="flex flex-col gap-1">
             <span class="text-label font-semibold text-muted">Creature Type</span>
-            <input forgeInput dense type="text" [(ngModel)]="draftCreatureType" [disabled]="draftAutoScale" placeholder="Beast / Construct / Fey" />
+            <input forgeInput dense type="text" [(ngModel)]="draftCreatureType" [disabled]="editingHasTemplate() && draftAutoScale" placeholder="Beast / Construct / Fey" />
           </label>
           <label class="flex flex-col gap-1">
             <span class="text-label font-semibold text-muted">AC</span>
-            <input forgeInput dense type="number" min="1" max="35" [(ngModel)]="draftAc" [disabled]="draftAutoScale || (!!editingCompanionId() && draftKind === 'sidekick')" />
+            <input forgeInput dense type="number" min="1" max="35" [(ngModel)]="draftAc" [disabled]="(editingHasTemplate() && draftAutoScale) || (!!editingCompanionId() && draftKind === 'sidekick')" />
           </label>
           <label class="flex flex-col gap-1">
             <span class="text-label font-semibold text-muted">Max HP</span>
-            <input forgeInput dense type="number" min="1" [(ngModel)]="draftHpMax" [disabled]="draftAutoScale || (!!editingCompanionId() && draftKind === 'sidekick')" />
+            <input forgeInput dense type="number" min="1" [(ngModel)]="draftHpMax" [disabled]="(editingHasTemplate() && draftAutoScale) || (!!editingCompanionId() && draftKind === 'sidekick')" />
           </label>
           <label class="flex flex-col gap-1 sm:col-span-2">
             <span class="text-label font-semibold text-muted">Speed</span>
-            <input forgeInput dense type="text" [(ngModel)]="draftSpeed" [disabled]="draftAutoScale" placeholder="30 ft., fly 60 ft." />
+            <input forgeInput dense type="text" [(ngModel)]="draftSpeed" [disabled]="editingHasTemplate() && draftAutoScale" placeholder="30 ft., fly 60 ft." />
           </label>
           @if (draftKind !== 'sidekick') {
             <label class="flex flex-col gap-1">

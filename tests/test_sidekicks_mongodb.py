@@ -725,9 +725,47 @@ async def test_review_security_idor_campaign_injection_and_role_switch_hygiene(
         },
     )
     assert collided["companions"][0]["id"] != "sk-camp-2024"
+    new_cid = collided["companions"][0]["id"]
     assert mock_db._db["companions"].find_one({"id": "sk-camp-2024"})["char_id"] is None
+    assert (
+        mock_db._db["characters"].find_one({"char_id": "hero-solo"})["companions"][0]["id"]
+        == new_cid
+    )
 
-    # 9. High-CR creature with STR 23 (> 20) keeps STR 23 even at Lv 5/20 ASI milestones
+    # Re-sync preserves and increments existing version rather than resetting to 1
+    resynced = await sync_character_companions_to_db(mock_db, collided)
+    assert resynced["companions"][0]["version"] == 2
+
+    # 9. Explicit null on non-nullable PATCH fields returns 422 instead of 500
+    null_patch_resp = client.patch(
+        f"/api/v1/companions/{new_cid}",
+        json={"ac": None},
+    )
+    assert null_patch_resp.status_code == 422
+
+    # 10. Legacy companion missing version can still be PATCHed cleanly
+    mock_db._db["companions"].insert_one(
+        {
+            "id": "sk-no-ver",
+            "owner_id": "user-hero-1",
+            "char_id": "hero-solo",
+            "name": "Legacy Pet",
+            "kind": "custom",
+            "creature_type": "Beast",
+            "ac": 12,
+            "hp_current": 10,
+            "hp_max": 10,
+            "speed": "30 ft.",
+            "attacks": [],
+            "traits": [],
+            "is_active": True,
+        }
+    )
+    no_ver_resp = client.patch("/api/v1/companions/sk-no-ver", json={"hp_current": 7})
+    assert no_ver_resp.status_code == 200
+    assert no_ver_resp.json()["version"] == 2
+
+    # 11. High-CR creature with STR 23 (> 20) keeps STR 23 even at Lv 5/20 ASI milestones
     dragon_sk = compute_sidekick_state(
         {
             "id": "sk-str-23",
