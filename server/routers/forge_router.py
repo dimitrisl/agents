@@ -213,12 +213,14 @@ async def _load_verified_campaign_context(
         return None
     try:
         camp_doc = await db["campaigns"].find_one({"campaign_name": clean_name})
-        party_docs = await db["characters"].find({"active_campaign": clean_name}).to_list(length=25)
-        is_dm = bool(camp_doc and camp_doc.get("dm_user_id") == user_id)
-        is_member = is_dm or any(c.get("owner_id") == user_id for c in party_docs)
-        if not is_member:
+        member_doc = await db["campaign_members"].find_one(
+            {"campaign_id": clean_name, "user_id": user_id}
+        )
+        is_dm = bool(camp_doc and camp_doc.get("owner_id") == user_id)
+        if not (member_doc or is_dm):
             return None
 
+        party_docs = await db["characters"].find({"active_campaign": clean_name}).to_list(length=25)
         allies: List[str] = []
         for c in party_docs:
             if c.get("is_npc"):
@@ -248,8 +250,11 @@ async def _load_verified_campaign_context(
             if q.get("title")
         ]
         ctx: Dict[str, Any] = {}
-        if camp_doc and camp_doc.get("vibe_preset"):
-            ctx["vibe_preset"] = camp_doc["vibe_preset"]
+        vibe_preset = (
+            (camp_doc.get("vtt_state") or {}).get("vibe_preset") if camp_doc else None
+        ) or (camp_doc.get("vibe_preset") if camp_doc else None)
+        if vibe_preset:
+            ctx["vibe_preset"] = vibe_preset
         if allies:
             ctx["party_composition"] = allies
         if revealed_quests:

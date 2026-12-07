@@ -184,7 +184,7 @@
             <button
               type="button"
               class="min-h-[32px] px-2.5 py-1 rounded-md text-micro font-semibold transition-all border focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 focus-visible:ring-offset-deep"
-              [ngClass]="lvl === planningClassLevel ? 'border-accent bg-accent text-surface shadow-sm' : 'border-hairline bg-surface/70 text-muted hover:text-ink hover:border-accent/40'"
+              [ngClass]="lvl === planningClassLevel ? 'border-accent bg-accent/15 text-accent font-semibold shadow-sm' : 'border-hairline bg-surface/70 text-muted hover:text-ink hover:border-accent/40'"
               (click)="selectPlanningLevel(lvl)">
               Lvl {{ lvl }}{{ lvl === targetClassLevel ? ' (Next)' : '' }}
             </button>
@@ -242,8 +242,8 @@
 
     <!-- Error State -->
     @if (showRecommendations && !isLoadingRecommendations && recommendationsError) {
-      <div class="mt-4 rounded border border-crimson/30 bg-crimson/10 p-3 text-center">
-        <p class="text-body text-crimson">{{ recommendationsError }}</p>
+      <div class="mt-4 rounded border border-red/30 bg-red/10 p-3 text-center">
+        <p class="text-body text-red">{{ recommendationsError }}</p>
         <button forgeButton variant="secondary" size="sm" type="button" class="mt-2" (click)="fetchRecommendations(true)">
           🔄 Retry
         </button>
@@ -279,7 +279,7 @@
               <div class="mb-2 pb-2 border-b border-hairline">
                 <div class="flex items-center gap-1.5 mb-1">
                   <span class="text-base">{{ idx === 0 ? '⚔️' : idx === 1 ? '🛡️' : '🔮' }}</span>
-                  <h4 class="font-display text-sm font-bold text-ink leading-tight">{{ build.build_name }}</h4>
+                  <h4 class="font-display text-body font-bold text-ink leading-tight">{{ build.build_name }}</h4>
                 </div>
                 <p class="text-micro font-medium text-gold/90">{{ build.theme }}</p>
                 @if (build.synergy_tags?.length) {
@@ -319,7 +319,7 @@
                 @if (build.recommended_spells.length) {
                   <div class="flex items-start gap-1.5">
                     <span class="font-semibold text-ink shrink-0">✨ Spells:</span>
-                    <span class="text-sky font-medium">{{ build.recommended_spells.join(', ') }}</span>
+                    <span class="text-cobalt font-medium">{{ build.recommended_spells.join(', ') }}</span>
                   </div>
                 }
               </div>

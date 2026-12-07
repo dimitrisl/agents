@@ -385,6 +385,8 @@ export class LevelUpModalComponent implements OnChanges {
 
   fetchRecommendations(forceRefresh = false) {
     if (!this.character) return;
+    // Cancel any in-flight HTTP recommendation request so an earlier slow response never overwrites a cache hit.
+    this.cancelRecommendations$.next();
     this.recommendationsError = null;
     this.showRecommendations = true;
 
@@ -415,6 +417,7 @@ export class LevelUpModalComponent implements OnChanges {
   }
 
   canQuickApplyBuild(build: LevelUpBuildRecommendation): boolean {
+    if (this.planningClassLevel !== this.targetClassLevel) return false;
     return Boolean(this.matchingSubclassChoice(build) || this.matchingFeatChoice(build));
   }
 
@@ -473,10 +476,17 @@ export class LevelUpModalComponent implements OnChanges {
     const level = c.char_level ?? 1;
     const edition = is2024Edition(c) ? '2024' : '2014';
     const campaign = (c.active_campaign || '').trim().toLowerCase();
+    const classSig = (c.classes || [])
+      .map((cl) => `${cl.class_name}:${cl.level}:${cl.subclass || ''}`)
+      .join('|')
+      .toLowerCase();
+    const primarySig = `${c.char_class || ''}:${c.subclass || ''}`.toLowerCase();
     const stats = c.stats;
     const statsSig = stats
       ? `${stats.STR ?? 10}-${stats.DEX ?? 10}-${stats.CON ?? 10}-${stats.INT ?? 10}-${stats.WIS ?? 10}-${stats.CHA ?? 10}`
       : 'default';
+    const masterySig = (c.weapon_masteries || []).join(',').toLowerCase();
+    const skillSig = `${(c.skill_proficiencies || []).join(',')}|${(c.skill_expertise || []).join(',')}`.toLowerCase();
     const weaponSig = (c.weapons || []).map((w) => w.name).filter(Boolean).join(',').toLowerCase();
     const eqSig = (c.equipment || [])
       .map((e) => (typeof e === 'string' ? e : `${e.name}:${e.equipped ? 1 : 0}:${e.attuned ? 1 : 0}`))
@@ -489,9 +499,19 @@ export class LevelUpModalComponent implements OnChanges {
       0
     );
     const companionSig = `${(c.companions || []).map((comp) => `${comp.name}:${comp.is_active}`).join(',')}|${c.wild_shape?.active ? c.wild_shape.beast_name : ''}`;
+    const rpSig = [
+      c.personality_traits,
+      c.ideals,
+      c.bonds,
+      c.flaws,
+      (c.backstory || '').slice(0, 100),
+      (c.playstyle_guide || '').slice(0, 100),
+    ]
+      .map((v) => String(v || '').trim().toLowerCase())
+      .join('|');
     const targetClass = this.levelUpClass.trim().toLowerCase();
     const goal = this.playerGoal.trim().toLowerCase();
-    return `${userId}::${charKey}::v${version}::c${level}::${edition}::${campaign}::${statsSig}::w${weaponSig}::e${eqSig}::f${featSig}::s${spellCount}:${prepSig}::p${companionSig}::${targetClass}::${this.planningClassLevel}::${goal}`;
+    return `${userId}::${charKey}::v${version}::c${level}::${edition}::${campaign}::${classSig || primarySig}::${statsSig}::m${masterySig}::k${skillSig}::w${weaponSig}::e${eqSig}::f${featSig}::s${spellCount}:${prepSig}::p${companionSig}::r${rpSig}::${targetClass}::${this.planningClassLevel}::${goal}`;
   }
 
   private readRecommendationsCache(key: string): LevelUpBuildRecommendation[] | null {

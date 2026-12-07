@@ -499,10 +499,16 @@ def test_endpoint_campaign_context_spoiler_free_and_rbac_guard(test_client, samp
             [
                 {
                     "campaign_name": "Curse of Strahd",
-                    "dm_user_id": "dm-user",
-                    "vibe_preset": "Gothic Horror",
+                    "owner_id": "dm-user",
+                    "vtt_state": {"vibe_preset": "Gothic Horror"},
                     "dm_notes": "SECRET_DM_SPOILER_LAIR",
                 }
+            ]
+        ),
+        "campaign_members": _MockColl(
+            [
+                {"campaign_id": "Curse of Strahd", "user_id": "player-1", "role": "player"},
+                {"campaign_id": "Curse of Strahd", "user_id": "player-2", "role": "player"},
             ]
         ),
         "characters": _MockColl(
@@ -522,6 +528,15 @@ def test_endpoint_campaign_context_spoiler_free_and_rbac_guard(test_client, samp
                     "char_name": "Ireena",
                     "char_class": "Cleric",
                     "char_level": 4,
+                },
+                {
+                    "char_id": "npc-1",
+                    "owner_id": "dm-user",
+                    "active_campaign": "Curse of Strahd",
+                    "char_name": "Strahd NPC",
+                    "char_class": "Wizard",
+                    "char_level": 9,
+                    "is_npc": True,
                 },
             ]
         ),
@@ -561,9 +576,20 @@ def test_endpoint_campaign_context_spoiler_free_and_rbac_guard(test_client, samp
             assert res_member.status_code == 200
             assert "Gothic Horror" in captured_prompts[-1]
             assert "Ireena: Cleric 4" in captured_prompts[-1]
+            assert "Strahd NPC" not in captured_prompts[-1]
             assert "Save Barovia" in captured_prompts[-1]
             assert "SECRET_DM_SPOILER_LAIR" not in captured_prompts[-1]
             assert "SECRET_UNREVEALED_QUEST" not in captured_prompts[-1]
+
+            # Campaign DM (campaigns.owner_id) also receives context cleanly
+            current_user_id = "dm-user"
+            res_dm = test_client.post(
+                "/api/v1/forge/level-up-recommendations",
+                json={"character": hero_payload, "target_class": "Fighter", "target_level": 4},
+            )
+            assert res_dm.status_code == 200
+            assert "Gothic Horror" in captured_prompts[-1]
+            assert "Save Barovia" in captured_prompts[-1]
 
             # Non-member cannot inject arbitrary campaign_name to peek party/quest context
             current_user_id = "stranger-99"
@@ -578,3 +604,40 @@ def test_endpoint_campaign_context_spoiler_free_and_rbac_guard(test_client, samp
     finally:
         app.dependency_overrides.pop(get_database, None)
         app.dependency_overrides.pop(get_current_user, None)
+
+
+def test_canonicalizes_lowercase_target_class_and_handles_null_lists(sample_fighter):
+    clear_recommendation_cache()
+    char = {
+        **sample_fighter,
+        "char_class": "Wizard",
+        "classes": [{"class_name": "Wizard", "level": 4}],
+    }
+    ai_null_payload = {
+        "builds": [
+            {
+                "build_name": "Null-Safe Evoker",
+                "theme": "Clean parsing",
+                "playstyle_summary": "Resists malformed null arrays",
+                "personal_rationale": None,
+                "synergy_tags": None,
+                "pros": None,
+                "cons": None,
+                "recommended_subclass": None,
+                "recommended_feat_or_asi": None,
+                "recommended_spells": None,
+                "key_tactics": None,
+                "future_milestones": None,
+            }
+        ]
+    }
+    with patch(
+        "backend.services.forge.recommendations.generate_ai_json", return_value=ai_null_payload
+    ):
+        recs = generate_level_up_build_recommendations(char, target_class="wizard", target_level=5)
+
+    assert recs["target_class"] == "Wizard"
+    assert len(recs["builds"]) == 1
+    assert recs["builds"][0]["synergy_tags"] == []
+    assert recs["builds"][0]["recommended_spells"] == []
+    assert len(recs["builds"][0]["future_milestones"]) >= 1

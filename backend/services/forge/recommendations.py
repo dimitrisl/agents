@@ -477,11 +477,14 @@ def generate_level_up_build_recommendations(
     cache_owner_id: str | None = None,
 ) -> dict:
     """Analyze character, campaign context, and player goal to return 3 personalized build paths (cached)."""
+    from backend.services.validation_service import canonicalize_class_name
+
     repo = _get_rules_repo()
     edition = char_data.get("dnd_edition") or char_data.get("ruleset_version") or EDITION_2014
     classes = char_data.get("classes", [])
     current_total_level = char_data.get("char_level", 1)
-    target_class = target_class or char_data.get("char_class", "Fighter")
+    raw_target = target_class or char_data.get("char_class") or "Fighter"
+    target_class = canonicalize_class_name(raw_target) or raw_target
 
     class_current_level = 0
     current_subclass = None
@@ -629,12 +632,17 @@ def generate_level_up_build_recommendations(
             logger.warning("AI build recommendations returned empty builds list. Using fallback.")
             return fallback_result()
 
+        def _as_str_list(val: Any) -> list[str]:
+            if not isinstance(val, list):
+                return []
+            return [str(x).strip() for x in val if x]
+
         known_keys = profile["known_spell_keys"]
         cleaned_builds: list[dict[str, Any]] = []
         for idx, b in enumerate(raw_builds[:3]):
             if not isinstance(b, dict):
                 continue
-            ms = [str(m) for m in b.get("future_milestones", []) if m]
+            ms = _as_str_list(b.get("future_milestones"))
             if not ms:
                 archetype_type = (
                     "offensive" if idx == 0 else ("defensive" if idx == 1 else "utility")
@@ -651,9 +659,9 @@ def generate_level_up_build_recommendations(
                     known_spells=profile["known_spells"],
                 )
             filtered_spells = [
-                str(s).strip()
-                for s in b.get("recommended_spells", [])
-                if s and _norm_spell_key(s) not in known_keys
+                s
+                for s in _as_str_list(b.get("recommended_spells"))
+                if _norm_spell_key(s) not in known_keys
             ]
             cleaned_builds.append(
                 {
@@ -663,9 +671,9 @@ def generate_level_up_build_recommendations(
                     "personal_rationale": str(b.get("personal_rationale")).strip()
                     if b.get("personal_rationale")
                     else None,
-                    "synergy_tags": [str(t).strip() for t in b.get("synergy_tags", []) if t][:5],
-                    "pros": [str(p) for p in b.get("pros", []) if p],
-                    "cons": [str(c) for c in b.get("cons", []) if c],
+                    "synergy_tags": _as_str_list(b.get("synergy_tags"))[:5],
+                    "pros": _as_str_list(b.get("pros")),
+                    "cons": _as_str_list(b.get("cons")),
                     "recommended_subclass": str(b.get("recommended_subclass"))
                     if b.get("recommended_subclass")
                     else None,
@@ -673,7 +681,7 @@ def generate_level_up_build_recommendations(
                     if b.get("recommended_feat_or_asi")
                     else None,
                     "recommended_spells": filtered_spells,
-                    "key_tactics": [str(t) for t in b.get("key_tactics", []) if t],
+                    "key_tactics": _as_str_list(b.get("key_tactics")),
                     "future_milestones": ms,
                 }
             )

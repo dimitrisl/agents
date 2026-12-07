@@ -1010,11 +1010,38 @@ describe('LevelUpModalComponent', () => {
     };
 
     expect(component.canQuickApplyBuild(build)).toBe(true);
+    // Quick apply is disabled when previewing a future planning level (e.g. Level 6 on a 3->4 level up)
+    component.planningLevel = 6;
+    expect(component.canQuickApplyBuild(build)).toBe(false);
+    component.planningLevel = null;
+    expect(component.canQuickApplyBuild(build)).toBe(true);
+
     component.applyBuildPicks(build);
 
     expect(component.userChoices['subclass_0']).toBe('Battle Master');
     expect(component.userChoices['feat_1']).toBe('Dragonmark of Sentinel');
     expect(emitSpy).toHaveBeenCalled();
+
+    // Cache hit cancels any slower in-flight HTTP request for another goal/level
+    component.playerGoal = '';
+    component.fetchRecommendations(false);
+    const cachedSeedReq = httpMock.expectOne(`${environment.apiBaseUrl}/forge/level-up-recommendations`);
+    cachedSeedReq.flush({
+      character_name: 'Thorin',
+      target_class: 'Fighter',
+      target_level: 4,
+      builds: [{ ...build, build_name: 'Cached Lvl 4 Build' }],
+    });
+    // Start an uncached goal fetch (leaves HTTP in flight)
+    component.playerGoal = 'Uncached slow goal';
+    component.fetchRecommendations(false);
+    const inFlightReq = httpMock.expectOne(`${environment.apiBaseUrl}/forge/level-up-recommendations`);
+    // Switch back to cached empty goal before slow request finishes -> cancels inFlightReq
+    component.playerGoal = '';
+    component.fetchRecommendations(false);
+    expect(inFlightReq.cancelled).toBe(true);
+    expect(component.recommendationsFromCache).toBe(true);
+    expect(component.buildRecommendations[0].build_name).toBe('Cached Lvl 4 Build');
 
     // Also verifies invalidation when local weapon changes (even at same version)
     component.character = { ...mockCharacter, weapons: [{ name: 'Greataxe' } as any] };
