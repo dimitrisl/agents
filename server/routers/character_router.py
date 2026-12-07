@@ -399,6 +399,7 @@ async def player_short_rest(
         )
 
     homebrew_items = await _get_homebrew_for_character(db, active_camp or None)
+    await load_character_companions_from_db(db, existing)
     try:
         updated_doc = await run_in_threadpool(
             partial(
@@ -480,6 +481,7 @@ async def player_long_rest(
         )
 
     homebrew_items = await _get_homebrew_for_character(db, active_camp or None)
+    await load_character_companions_from_db(db, existing)
     updated_doc = await run_in_threadpool(
         partial(apply_long_rest, existing, homebrew_content=homebrew_items)
     )
@@ -1092,6 +1094,7 @@ async def _load_synced_owned_character_for_pdf(
     if not doc:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Character not found")
     doc.pop("_id", None)
+    await load_character_companions_from_db(db, doc)
     char_dict = CharacterSchema.model_validate(doc, strict=False).model_dump()
     homebrew_items = await _get_homebrew_for_character(db, char_dict.get("active_campaign"))
     return await run_in_threadpool(

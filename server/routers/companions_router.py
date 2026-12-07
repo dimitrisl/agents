@@ -18,6 +18,7 @@ from backend.core.schemas import (
 )
 from backend.services.companion_service import (
     _collect_cursor,
+    _strip_sidekick_metadata,
     compute_sidekick_state,
     load_companion_templates_from_db,
     load_sidekick_catalog_from_db,
@@ -49,6 +50,30 @@ async def _is_campaign_member(db: AsyncIOMotorDatabase, campaign_name: str, user
     return bool(member)
 
 
+async def _resolve_edition_for_companion(
+    db: AsyncIOMotorDatabase,
+    hero_doc: Optional[Dict[str, Any]],
+    campaign_name: Optional[str],
+) -> str:
+    if hero_doc:
+        ed = hero_doc.get("dnd_edition") or hero_doc.get("ruleset_version")
+        if ed:
+            return str(ed)
+    if campaign_name:
+        camp = await db["campaigns"].find_one({"campaign_name": campaign_name})
+        if camp:
+            ed = camp.get("dnd_edition") or camp.get("ruleset_version")
+            if ed:
+                return str(ed)
+    return EDITION_2014
+
+
+def _char_cas_filter(char_id: str, raw_version: Any) -> Dict[str, Any]:
+    if raw_version is None:
+        return {"char_id": char_id, "$or": [{"version": None}, {"version": {"$exists": False}}]}
+    return {"char_id": char_id, "version": raw_version}
+
+
 async def _resync_linked_character_companion(
     db: AsyncIOMotorDatabase,
     char_id: Optional[str],
@@ -57,33 +82,36 @@ async def _resync_linked_character_companion(
 ) -> None:
     if not char_id:
         return
-    char_doc = await db["characters"].find_one({"char_id": char_id})
-    if not char_doc:
-        return
-    comps = [c for c in (char_doc.get("companions") or []) if isinstance(c, dict)]
-    if remove_id:
-        next_comps = [c for c in comps if str(c.get("id") or "") != remove_id]
-    elif updated_comp is not None:
-        cid = str(updated_comp.get("id") or "")
-        replaced = False
-        next_comps = []
-        for c in comps:
-            if str(c.get("id") or "") == cid:
+    for _attempt in range(3):
+        char_doc = await db["characters"].find_one({"char_id": char_id})
+        if not char_doc:
+            return
+        comps = [c for c in (char_doc.get("companions") or []) if isinstance(c, dict)]
+        if remove_id:
+            next_comps = [c for c in comps if str(c.get("id") or "") != remove_id]
+        elif updated_comp is not None:
+            cid = str(updated_comp.get("id") or "")
+            replaced = False
+            next_comps = []
+            for c in comps:
+                if str(c.get("id") or "") == cid:
+                    next_comps.append(updated_comp)
+                    replaced = True
+                else:
+                    next_comps.append(c)
+            if not replaced:
                 next_comps.append(updated_comp)
-                replaced = True
-            else:
-                next_comps.append(c)
-        if not replaced:
-            next_comps.append(updated_comp)
-    else:
-        return
+        else:
+            return
 
-    raw_ver = char_doc.get("version")
-    ver_num = int(raw_ver or 0)
-    await db["characters"].update_one(
-        {"char_id": char_id},
-        {"$set": {"companions": next_comps, "version": ver_num + 1}},
-    )
+        raw_ver = char_doc.get("version")
+        ver_num = int(raw_ver or 0)
+        res = await db["characters"].update_one(
+            _char_cas_filter(char_id, raw_ver),
+            {"$set": {"companions": next_comps, "version": ver_num + 1}},
+        )
+        if getattr(res, "modified_count", 0) > 0 or getattr(res, "matched_count", 0) > 0:
+            return
 
 
 @router.get("/catalog", response_model=CompanionCatalogResponse)
@@ -178,11 +206,20 @@ async def create_companion_or_sidekick(
                     detail="Cannot add companions to another user's character.",
                 )
 
-    campaign_name = (
-        payload.campaign_name or (hero_doc.get("active_campaign") if hero_doc else None) or None
-    )
-    if campaign_name and not hero_doc:
-        if not await _is_campaign_dm(db, campaign_name, user_id):
+    hero_camp = (hero_doc.get("active_campaign") if hero_doc else None) or None
+    if hero_doc:
+        if payload.campaign_name and payload.campaign_name != hero_camp:
+            if not await _is_campaign_dm(db, payload.campaign_name, user_id):
+                raise HTTPException(
+                    status_code=status.HTTP_403_FORBIDDEN,
+                    detail="Cannot attach companion to a campaign this hero is not enrolled in.",
+                )
+            campaign_name = payload.campaign_name
+        else:
+            campaign_name = hero_camp
+    else:
+        campaign_name = payload.campaign_name or None
+        if campaign_name and not await _is_campaign_dm(db, campaign_name, user_id):
             raise HTTPException(
                 status_code=status.HTTP_403_FORBIDDEN,
                 detail="Only the campaign DM can add unattached campaign sidekicks.",
@@ -197,12 +234,14 @@ async def create_companion_or_sidekick(
     comp_dict["version"] = 1
     comp_dict["updated_at"] = datetime.datetime.now(datetime.timezone.utc).isoformat()
 
-    edition = (hero_doc or {}).get("dnd_edition") or EDITION_2014
-    if comp_dict.get("kind") == "sidekick" or comp_dict.get("sidekick_class"):
+    edition = await _resolve_edition_for_companion(db, hero_doc, campaign_name)
+    if comp_dict.get("kind") == "sidekick":
         sk_catalog = await load_sidekick_catalog_from_db(db, edition)
         comp_dict = compute_sidekick_state(
             comp_dict, hero_data=hero_doc, edition=edition, sidekick_catalog=sk_catalog
         )
+    else:
+        comp_dict = _strip_sidekick_metadata(comp_dict)
 
     validated = CompanionSchema.model_validate(comp_dict, strict=False).model_dump()
     try:
@@ -259,12 +298,14 @@ async def update_companion_or_sidekick(
         if merged.get("char_id")
         else None
     )
-    edition = (hero_doc or {}).get("dnd_edition") or EDITION_2014
-    if merged.get("kind") == "sidekick" or merged.get("sidekick_class"):
+    edition = await _resolve_edition_for_companion(db, hero_doc, merged.get("campaign_name"))
+    if merged.get("kind") == "sidekick":
         sk_catalog = await load_sidekick_catalog_from_db(db, edition)
         merged = compute_sidekick_state(
             merged, hero_data=hero_doc, edition=edition, sidekick_catalog=sk_catalog
         )
+    elif updates.get("kind") is not None and updates.get("kind") != "sidekick":
+        merged = _strip_sidekick_metadata(merged)
 
     validated = CompanionSchema.model_validate(merged, strict=False).model_dump()
     res = await db["companions"].update_one(

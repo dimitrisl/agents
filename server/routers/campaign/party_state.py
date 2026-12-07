@@ -13,6 +13,10 @@ from pymongo import ReturnDocument
 from backend.core.schemas import SuccessResponseSchema
 from backend.repositories.rules_repository import RulesRepository
 from backend.services.campaign_service import build_party_update_payload
+from backend.services.companion_service import (
+    load_character_companions_from_db,
+    sync_character_companions_to_db,
+)
 from backend.services.rest_service import apply_long_rest, is_deceased_by_exhaustion
 from backend.services.stats_service import sync_character_stats
 from server.db_async import get_database
@@ -314,6 +318,9 @@ async def update_party_member_state(
             detail="Conflict: Character was modified concurrently. Please refresh.",
         )
 
+    if "companions" in updates:
+        await sync_character_companions_to_db(db, updated_doc)
+
     state = build_party_update_payload(updated_doc, source="dm")
 
     from server.routers.websocket_router import manager
@@ -484,6 +491,7 @@ async def long_rest_party(
             working = copy.deepcopy({k: v for k, v in current_char.items() if k != "_id"})
             if edition and not working.get("dnd_edition"):
                 working["dnd_edition"] = edition
+            await load_character_companions_from_db(db, working)
 
             synced_rested = await run_in_threadpool(
                 partial(apply_long_rest, working, homebrew_content=homebrew_items)
@@ -510,6 +518,8 @@ async def long_rest_party(
 
         if not updated_doc:
             continue
+
+        await sync_character_companions_to_db(db, updated_doc)
 
         await manager.broadcast(
             name,

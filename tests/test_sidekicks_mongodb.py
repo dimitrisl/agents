@@ -31,6 +31,7 @@ from scripts.seed_companions_and_sidekicks import seed_into_db
 from server.db_async import get_database
 from server.dependencies.auth import get_current_user
 from server.main import app
+from server.rate_limiter import limiter
 
 
 class _AsyncCursor:
@@ -78,6 +79,9 @@ class _AsyncCollection:
     async def update_many(self, *args, **kwargs):
         return self._coll.update_many(*args, **kwargs)
 
+    async def find_one_and_update(self, *args, **kwargs):
+        return self._coll.find_one_and_update(*args, **kwargs)
+
     async def bulk_write(self, ops, *args, **kwargs):
         return self._coll.bulk_write(ops, *args, **kwargs)
 
@@ -108,6 +112,7 @@ def mock_db() -> _AsyncDatabase:
 @pytest.fixture
 def authed_client(mock_db: _AsyncDatabase):
     active_user = {"id": "user-hero-1", "username": "Aldric", "role": "user"}
+    prev_overrides = dict(app.dependency_overrides)
 
     async def override_db():
         return mock_db
@@ -115,13 +120,15 @@ def authed_client(mock_db: _AsyncDatabase):
     async def override_user():
         return active_user
 
+    limiter.reset()
     app.dependency_overrides[get_database] = override_db
     app.dependency_overrides[get_current_user] = override_user
     try:
-        with TestClient(app) as client:
-            yield client, mock_db, active_user
+        yield TestClient(app), mock_db, active_user
     finally:
         app.dependency_overrides.clear()
+        app.dependency_overrides.update(prev_overrides)
+        limiter.reset()
 
 
 def test_no_sidekick_files_in_data_rules() -> None:
@@ -520,3 +527,158 @@ async def test_seeder_backfill_and_deletion_cascades(mock_db: _AsyncDatabase) ->
 
     await mock_db["companions"].insert_one({"id": "c-user", "owner_id": "u-3"})
     assert await cleanup_companions_for_user(mock_db, "u-3") == 1
+
+
+@pytest.mark.anyio
+async def test_review_security_idor_campaign_injection_and_role_switch_hygiene(
+    authed_client,
+) -> None:
+    client, mock_db, active_user = authed_client
+    from backend.services.companion_service import (
+        sync_character_companions_to_db,
+        sync_companions_campaign_for_character,
+    )
+
+    # 1. Victim's companion exists in db["companions"]
+    mock_db._db["companions"].insert_one(
+        {
+            "id": "victim-comp-id",
+            "owner_id": "victim-user",
+            "char_id": "victim-hero",
+            "name": "Victim Owl",
+            "kind": "familiar",
+            "creature_type": "Fey",
+            "ac": 11,
+            "hp_current": 1,
+            "hp_max": 1,
+            "speed": "5 ft., fly 60 ft.",
+            "attacks": [],
+            "traits": [],
+            "is_active": True,
+        }
+    )
+
+    # Attacker tries to hijack victim-comp-id via sync_character_companions_to_db
+    attacker_char = {
+        "char_id": "attacker-hero",
+        "owner_id": "user-hero-1",
+        "char_level": 5,
+        "dnd_edition": EDITION_2024,
+        "companions": [
+            {
+                "id": "victim-comp-id",
+                "name": "Hijacked Owl",
+                "kind": "custom",
+                "creature_type": "Fiend",
+                "ac": 18,
+                "hp_max": 99,
+                "hp_current": 99,
+            }
+        ],
+    }
+    synced_attacker = await sync_character_companions_to_db(mock_db, attacker_char)
+    victim_still_intact = mock_db._db["companions"].find_one({"id": "victim-comp-id"})
+    assert victim_still_intact["owner_id"] == "victim-user"
+    assert victim_still_intact["name"] == "Victim Owl"
+    assert synced_attacker["companions"][0]["id"] != "victim-comp-id"
+
+    # 2. Campaign injection block: hero NOT in "EnemyTable" cannot bind companion to "EnemyTable"
+    mock_db._db["characters"].insert_one(
+        {
+            "char_id": "hero-solo",
+            "owner_id": "user-hero-1",
+            "char_name": "Solo Hero",
+            "char_level": 5,
+            "dnd_edition": EDITION_2024,
+            "companions": [],
+            "version": 1,
+        }
+    )
+    mock_db._db["campaigns"].insert_one(
+        {"campaign_name": "EnemyTable", "owner_id": "other-dm", "dnd_edition": EDITION_2024}
+    )
+    inj_resp = client.post(
+        "/api/v1/companions",
+        json={
+            "char_id": "hero-solo",
+            "campaign_name": "EnemyTable",
+            "name": "Trojan Imp",
+            "kind": "custom",
+            "ac": 13,
+            "hp_max": 10,
+        },
+    )
+    assert inj_resp.status_code == 403
+
+    # 3. Unattached Sidekick in 2024 campaign inherits EDITION_2024 ASI cap (22 at L20)
+    mock_db._db["campaigns"].insert_one(
+        {"campaign_name": "AllyCamp2024", "owner_id": "user-hero-1", "dnd_edition": EDITION_2024}
+    )
+    unattached_resp = client.post(
+        "/api/v1/companions",
+        json={
+            "id": "sk-camp-2024",
+            "campaign_name": "AllyCamp2024",
+            "name": "Camp Veteran",
+            "kind": "sidekick",
+            "sidekick_class": "warrior",
+            "sidekick_subclass": "attacker",
+            "sidekick_level": 20,
+            "auto_scale": False,
+            "size": "Medium",
+            "ac": 15,
+            "hp_max": 30,
+            "stats": {"STR": 16, "DEX": 12, "CON": 14, "INT": 10, "WIS": 10, "CHA": 10},
+        },
+    )
+    assert unattached_resp.status_code == 201
+    assert unattached_resp.json()["stats"]["STR"] == 22
+
+    # 4. Spellcaster role switch (mage -> healer) & down-leveling prunes stale spells;
+    #    converting sidekick -> custom clears Sidekick metadata
+    caster_resp = client.post(
+        "/api/v1/companions",
+        json={
+            "id": "sk-caster-switch",
+            "char_id": "hero-solo",
+            "name": "Lyra",
+            "kind": "sidekick",
+            "sidekick_class": "spellcaster",
+            "sidekick_subclass": "mage",
+            "sidekick_level": 9,
+            "auto_scale": False,
+            "ac": 12,
+            "hp_max": 14,
+            "spells": ["CustomDMGift"],
+        },
+    )
+    assert caster_resp.status_code == 201
+    assert "Fireball" in caster_resp.json()["spells"]
+    assert "CustomDMGift" in caster_resp.json()["spells"]
+
+    sw_resp = client.patch(
+        "/api/v1/companions/sk-caster-switch",
+        json={"sidekick_subclass": "healer", "sidekick_level": 3, "expected_version": 1},
+    )
+    assert sw_resp.status_code == 200
+    assert "Bless" in sw_resp.json()["spells"]
+    assert "CustomDMGift" in sw_resp.json()["spells"]
+    assert "Fireball" not in sw_resp.json()["spells"]
+    assert "Revivify" not in sw_resp.json()["spells"]
+
+    conv_resp = client.patch(
+        "/api/v1/companions/sk-caster-switch",
+        json={"kind": "custom", "expected_version": 2},
+    )
+    assert conv_resp.status_code == 200
+    assert conv_resp.json()["kind"] == "custom"
+    assert conv_resp.json()["sidekick_class"] is None
+    assert conv_resp.json()["spells"] == []
+
+    # 5. Campaign join/detach sync revokes former DM PATCH/DELETE permissions
+    await sync_companions_campaign_for_character(mock_db, "hero-solo", "AllyCamp2024")
+    doc_in_camp = await mock_db["companions"].find_one({"id": "sk-caster-switch"})
+    assert doc_in_camp["campaign_name"] == "AllyCamp2024"
+    await sync_companions_campaign_for_character(mock_db, "hero-solo", None)
+    doc_detached = await mock_db["companions"].find_one({"id": "sk-caster-switch"})
+    assert doc_detached["campaign_name"] is None

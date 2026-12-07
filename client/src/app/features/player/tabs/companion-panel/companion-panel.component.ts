@@ -40,6 +40,7 @@ import {
   revertWildShape,
   SIDEKICK_STARTER_PRESETS,
   SidekickStarterPreset,
+  stripSidekickMetadata,
   toggleSidekickSpellSlot,
   wildShapeMaxCr,
 } from '../../../../core/rules';
@@ -400,6 +401,9 @@ export class CompanionPanelComponent implements OnChanges {
     this.skCustomName = '';
     this.resetCustomDraft();
     this.showAddModal.set(true);
+    if (!this.sidekickCatalog.length && !this.companionCatalogLoading) {
+      this.requestSidekickCatalog.emit();
+    }
   }
 
   onAddTabChange(tabId: string): void {
@@ -408,14 +412,17 @@ export class CompanionPanelComponent implements OnChanges {
     if (mode === 'bestiary' && !this.bestiaryCreatures.length) {
       this.requestBestiary.emit();
     }
-    if (mode === 'sidekicks') {
-      if (!this.sidekickCatalog.length) {
-        this.requestSidekickCatalog.emit();
-      }
-      if (this.skSourceMode === 'bestiary' && !this.bestiaryCreatures.length) {
-        this.requestBestiary.emit();
-      }
+    if ((mode === 'sidekicks' || mode === 'templates') && !this.sidekickCatalog.length) {
+      this.requestSidekickCatalog.emit();
     }
+    if (mode === 'sidekicks' && this.skSourceMode === 'bestiary' && !this.bestiaryCreatures.length) {
+      this.requestBestiary.emit();
+    }
+  }
+
+  selectSidekickBeast(beast: BeastPreset): void {
+    this.selectedSidekickBeast = beast;
+    this.skHitDie = inferHitDieFromSize(beast.size);
   }
 
   setSidekickSourceMode(mode: 'starter' | 'bestiary'): void {
@@ -643,8 +650,10 @@ export class CompanionPanelComponent implements OnChanges {
           c.attacks && c.attacks.length > 1
             ? [primaryAttack, ...c.attacks.slice(1)]
             : [primaryAttack];
+        const editedBase =
+          c.kind === 'sidekick' || c.sidekick_class ? stripSidekickMetadata(c) : c;
         return {
-          ...c,
+          ...editedBase,
           name,
           kind: this.draftKind,
           auto_scale: false,

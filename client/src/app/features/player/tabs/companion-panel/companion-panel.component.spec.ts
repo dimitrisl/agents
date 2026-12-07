@@ -304,10 +304,17 @@ describe('CompanionPanelComponent', () => {
     const debouncedSpy = jest.spyOn(component.charPatchDebounced, 'emit');
     fixture.detectChanges();
 
-    // Opening Sidekicks tab requests catalog from MongoDB
+    // Opening Add Companion modal & Sidekicks tab requests catalog from MongoDB
     component.openAddCompanionModal();
-    component.onAddTabChange('sidekicks');
     expect(catalogSpy).toHaveBeenCalledTimes(1);
+    component.onAddTabChange('sidekicks');
+    expect(catalogSpy).toHaveBeenCalledTimes(2);
+
+    // Selecting Tiny / Gargantuan bestiary creatures infers d4 / d20 hit dice cleanly
+    component.selectSidekickBeast({ id: 'tiny-1', name: 'Pixie', size: 'Tiny', cr: '1/4', ac: 15, hp: 1 });
+    expect(component.skHitDie).toBe(4);
+    component.selectSidekickBeast({ id: 'garg-1', name: 'Tarrasque', size: 'Gargantuan', cr: '30', ac: 25, hp: 676 });
+    expect(component.skHitDie).toBe(20);
 
     // Promote CR 5 Hill Giant (no CR limit!) as Spellcaster (Healer) Sidekick
     component.promoteBeastFromBestiary(component.bestiaryCreatures[0]);

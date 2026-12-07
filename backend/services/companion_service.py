@@ -5,8 +5,6 @@ import math
 import uuid
 from typing import Any, Dict, List, Optional
 
-import pymongo
-
 from backend.core.constants import EDITION_2014, EDITION_2024
 from backend.core.schemas import CompanionSchema, WildShapeStateSchema
 from backend.repositories.rules_repository import RulesRepository
@@ -819,6 +817,41 @@ _SIZE_HIT_DIE: Dict[str, int] = {
 }
 
 
+def _all_catalog_sidekick_spells() -> set[str]:
+    return {
+        sp
+        for cfg in SPELLCASTER_ROLE_CONFIG.values()
+        for sp_list in (cfg.get("spells_by_tier") or {}).values()
+        for sp in sp_list
+    }
+
+
+def _strip_sidekick_metadata(comp: Dict[str, Any]) -> Dict[str, Any]:
+    """Clear Sidekick progression fields when converting a companion to a non-Sidekick kind."""
+    comp["sidekick_class"] = None
+    comp["sidekick_subclass"] = None
+    comp["sidekick_level"] = None
+    comp["hit_die"] = None
+    comp["base_hp_max"] = None
+    comp["base_ac"] = None
+    comp["base_stats"] = None
+    comp["spells"] = []
+    comp["spell_slots"] = {}
+    comp["spell_ability"] = None
+    comp["spell_save_dc"] = None
+    comp["attacks"] = [
+        {k: v for k, v in atk.items() if k != "base_attack_bonus"}
+        for atk in (comp.get("attacks") or [])
+        if isinstance(atk, dict) and not str(atk.get("name") or "").startswith("[Sidekick]")
+    ]
+    comp["traits"] = [
+        t
+        for t in (comp.get("traits") or [])
+        if isinstance(t, dict) and not str(t.get("source") or "").startswith("Sidekick")
+    ]
+    return comp
+
+
 def infer_hit_die_from_size(size: Optional[str]) -> int:
     clean = str(size or "Medium").strip().lower()
     return _SIZE_HIT_DIE.get(clean, 8)
@@ -971,8 +1004,13 @@ def compute_sidekick_state(
         for tier_key in sorted(tiers.keys(), key=lambda k: int(k)):
             if int(tier_key) <= max_slot_lvl:
                 auto_spells.extend(tiers[tier_key])
-        existing_spells = [str(s).strip() for s in (comp.get("spells") or []) if str(s).strip()]
-        comp["spells"] = list(dict.fromkeys([*auto_spells, *existing_spells]))
+        catalog_spells = _all_catalog_sidekick_spells()
+        custom_spells = [
+            str(s).strip()
+            for s in (comp.get("spells") or [])
+            if str(s).strip() and str(s).strip() not in catalog_spells
+        ]
+        comp["spells"] = list(dict.fromkeys([*auto_spells, *custom_spells]))
 
         cantrip_dmg = f"{1 + (eff_level >= 5) + (eff_level >= 11) + (eff_level >= 17)}d10"
         potent_bonus = spell_mod if eff_level >= 6 else 0
@@ -991,6 +1029,7 @@ def compute_sidekick_state(
         comp["spell_ability"] = None
         comp["spell_save_dc"] = None
         comp["spell_slots"] = {}
+        comp["spells"] = []
 
     comp["attacks"] = scaled_attacks
 
@@ -1041,24 +1080,27 @@ def sync_character_companions(char_data: Dict[str, Any]) -> Dict[str, Any]:
         if not comp.get("id"):
             comp["id"] = str(uuid.uuid4())
         tpl_id = comp.get("template_id")
-        if comp.get("kind") == "sidekick" or comp.get("sidekick_class"):
+        if comp.get("kind") == "sidekick":
             comp = compute_sidekick_state(comp, hero_data=char_data)
-        elif comp.get("auto_scale") and tpl_id:
-            scaled = _compute_template_stats(str(tpl_id), char_data)
-            if scaled:
-                old_max = max(1, int(comp.get("hp_max") or scaled["hp_max"]))
-                old_curr = int(
-                    comp.get("hp_current") if comp.get("hp_current") is not None else old_max
-                )
-                new_max = int(scaled["hp_max"])
-                delta = new_max - old_max
-                comp["ac"] = scaled["ac"]
-                comp["hp_max"] = new_max
-                comp["hp_current"] = max(0, min(new_max, old_curr + max(0, delta)))
-                comp["speed"] = scaled["speed"]
-                comp["size"] = scaled["size"]
-                comp["attacks"] = scaled["attacks"]
-                comp["traits"] = scaled["traits"]
+        else:
+            if comp.get("sidekick_class") or comp.get("spell_save_dc") is not None:
+                comp = _strip_sidekick_metadata(comp)
+            if comp.get("auto_scale") and tpl_id:
+                scaled = _compute_template_stats(str(tpl_id), char_data)
+                if scaled:
+                    old_max = max(1, int(comp.get("hp_max") or scaled["hp_max"]))
+                    old_curr = int(
+                        comp.get("hp_current") if comp.get("hp_current") is not None else old_max
+                    )
+                    new_max = int(scaled["hp_max"])
+                    delta = new_max - old_max
+                    comp["ac"] = scaled["ac"]
+                    comp["hp_max"] = new_max
+                    comp["hp_current"] = max(0, min(new_max, old_curr + max(0, delta)))
+                    comp["speed"] = scaled["speed"]
+                    comp["size"] = scaled["size"]
+                    comp["attacks"] = scaled["attacks"]
+                    comp["traits"] = scaled["traits"]
         if char_data.get("char_id") and not comp.get("char_id"):
             comp["char_id"] = char_data["char_id"]
         if char_data.get("owner_id") and not comp.get("owner_id"):
@@ -1197,23 +1239,31 @@ async def sync_character_companions_to_db(db: Any, char_doc: Dict[str, Any]) -> 
     now_iso = datetime.datetime.now(datetime.timezone.utc).isoformat()
     owner_id = synced_char.get("owner_id")
     campaign_name = synced_char.get("active_campaign")
+    find_one_fn = getattr(coll, "find_one", None)
+    update_fn = getattr(coll, "update_one", None)
+    delete_many_fn = getattr(coll, "delete_many", None)
     keep_ids: List[str] = []
-    ops = []
 
     for comp in synced_char.get("companions") or []:
+        # Prevent cross-tenant or cross-hero overwrite if client passes a foreign companion ID
+        if callable(find_one_fn):
+            existing_doc = await find_one_fn({"id": comp["id"]})
+            if existing_doc is not None:
+                ex_owner = existing_doc.get("owner_id")
+                ex_char = existing_doc.get("char_id")
+                if (ex_owner and owner_id and ex_owner != owner_id) or (
+                    ex_char and ex_char != char_id
+                ):
+                    comp["id"] = str(uuid.uuid4())
+
         comp["char_id"] = char_id
         comp["owner_id"] = owner_id
         comp["campaign_name"] = campaign_name or None
         comp["updated_at"] = now_iso
         keep_ids.append(comp["id"])
-        ops.append(pymongo.UpdateOne({"id": comp["id"]}, {"$set": comp}, upsert=True))
 
-    update_fn = getattr(coll, "update_one", None)
-    delete_many_fn = getattr(coll, "delete_many", None)
-
-    if ops and callable(update_fn):
-        for comp in synced_char.get("companions") or []:
-            await update_fn({"id": comp["id"]}, {"$set": comp}, upsert=True)
+        if callable(update_fn):
+            await update_fn({"id": comp["id"], "char_id": char_id}, {"$set": comp}, upsert=True)
 
     if callable(delete_many_fn):
         if keep_ids:
@@ -1222,6 +1272,20 @@ async def sync_character_companions_to_db(db: Any, char_doc: Dict[str, Any]) -> 
             await delete_many_fn({"char_id": char_id})
 
     return synced_char
+
+
+async def sync_companions_campaign_for_character(
+    db: Any, char_id: str, campaign_name: Optional[str]
+) -> None:
+    """Keep `db['companions'].campaign_name` synced when a hero joins or leaves a campaign."""
+    if db is None or not char_id:
+        return
+    coll = _safe_coll(db, "companions")
+    upd_fn = getattr(coll, "update_many", None) if coll is not None else None
+    if callable(upd_fn):
+        await _await_if_needed(
+            upd_fn({"char_id": char_id}, {"$set": {"campaign_name": campaign_name or None}})
+        )
 
 
 async def _await_if_needed(val: Any) -> Any:

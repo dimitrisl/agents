@@ -386,6 +386,20 @@ export class PlayerComponent implements OnInit, OnDestroy, AfterViewChecked {
       const char = this.charState.activeCharacter();
       return char ? (is2024Edition(char) ? '2024' : '2014') : this.charState.dndEdition();
     });
+    const companionCatalogCacheKey = computed(() => {
+      const char = this.charState.activeCharacter();
+      const ed = char ? (is2024Edition(char) ? '2024' : '2014') : this.charState.dndEdition();
+      return [
+        char?.char_id || '',
+        ed,
+        char?.char_class || '',
+        char?.subclass || '',
+        char?.char_level || 1,
+        char?.stats?.['INT'] || 10,
+        char?.stats?.['WIS'] || 10,
+        char?.stats?.['CHA'] || 10,
+      ].join('|');
+    });
 
     let prevWildShapeCacheKey: string | undefined;
     effect(() => {
@@ -401,9 +415,17 @@ export class PlayerComponent implements OnInit, OnDestroy, AfterViewChecked {
       const nextKey = bestiaryCacheKey();
       if (prevBestiaryCacheKey !== undefined && nextKey !== prevBestiaryCacheKey) {
         this.restLevel.resetBestiaryCache();
-        this.restLevel.resetCompanionCatalogCache();
       }
       prevBestiaryCacheKey = nextKey;
+    });
+
+    let prevCompanionCatalogKey: string | undefined;
+    effect(() => {
+      const nextKey = companionCatalogCacheKey();
+      if (prevCompanionCatalogKey !== undefined && nextKey !== prevCompanionCatalogKey) {
+        this.restLevel.resetCompanionCatalogCache();
+      }
+      prevCompanionCatalogKey = nextKey;
     });
 
     let prevCharKey: string | null | undefined;

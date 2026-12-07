@@ -10,6 +10,7 @@ from motor.motor_asyncio import AsyncIOMotorDatabase
 from pymongo.errors import DuplicateKeyError
 
 from backend.core.schemas import InviteCodeResponse, SuccessResponseSchema
+from backend.services.companion_service import sync_companions_campaign_for_character
 from backend.services.rest_service import dm_control_reset_fields, reset_campaign_dm_controls
 from backend.services.vtt_service import VTTService
 from server.db_async import get_database
@@ -319,6 +320,7 @@ async def join_campaign_by_code(
         {"char_id": char_id, "owner_id": current_user["id"]},
         {"$set": join_updates},
     )
+    await sync_companions_campaign_for_character(db, char_id, camp["campaign_name"])
 
     from server.routers.websocket_router import manager
 
@@ -384,6 +386,7 @@ async def add_party_member(
         {"char_id": char_id, "owner_id": current_user["id"]},
         {"$set": add_updates},
     )
+    await sync_companions_campaign_for_character(db, char_id, name)
 
     # Note: Since the DM is adding their own character, they are already a member (role='dm').
     # Keep character_ids updated without overwriting role='dm'.
@@ -461,6 +464,7 @@ async def remove_party_member(
         {"char_id": char_id, "active_campaign": name},
         {"$unset": {"active_campaign": ""}, "$set": detach_set},
     )
+    await sync_companions_campaign_for_character(db, char_id, None)
 
     # 3. Reconcile campaign_members record
     owner_id = char.get("owner_id")

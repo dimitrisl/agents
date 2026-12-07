@@ -382,5 +382,26 @@ describe('companions & wild shape rules (2014 vs 2024)', () => {
     const rested = restoreCompanionsOnLongRest([spent])!;
     expect(rested[0].hp_current).toBe(rested[0].hp_max);
     expect(rested[0].spell_slots?.['1']?.used).toBe(0);
+
+    // Role switch (mage -> healer) & down-level prunes old role/tier catalog spells while keeping custom spells
+    const switched = computeSidekickState(
+      {
+        ...mage2024,
+        sidekick_subclass: 'healer',
+        sidekick_level: 3,
+        spells: [...(mage2024.spells || []), 'CustomBoon'],
+      },
+      makeHero({ dnd_edition: '2024 Revision (5.5e)' })
+    );
+    expect(switched.spells).toContain('Bless');
+    expect(switched.spells).toContain('CustomBoon');
+    expect(switched.spells).not.toContain('Fireball');
+    expect(switched.spells).not.toContain('Revivify');
+
+    const { stripSidekickMetadata } = await import('./companions');
+    const converted = stripSidekickMetadata({ ...switched, kind: 'custom' });
+    expect(converted.kind).toBe('custom');
+    expect(converted.sidekick_class).toBeNull();
+    expect(converted.spells).toEqual([]);
   });
 });

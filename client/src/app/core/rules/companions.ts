@@ -1157,6 +1157,35 @@ function sidekickAsiCount(skClass: SidekickClass, level: number): number {
   return thresholds.filter((t) => level >= t).length;
 }
 
+const ALL_CATALOG_SIDEKICK_SPELLS = new Set<string>(
+  Object.values(SPELLCASTER_ROLE_CONFIG).flatMap((cfg) =>
+    Object.values(cfg.spells_by_tier).flat()
+  )
+);
+
+export function stripSidekickMetadata(compData: Companion): Companion {
+  return {
+    ...compData,
+    sidekick_class: null,
+    sidekick_subclass: null,
+    sidekick_level: null,
+    hit_die: null,
+    base_hp_max: null,
+    base_ac: null,
+    base_stats: null,
+    spells: [],
+    spell_slots: {},
+    spell_ability: null,
+    spell_save_dc: null,
+    attacks: (compData.attacks || [])
+      .filter((a) => a && !(a.name || '').startsWith('[Sidekick]'))
+      .map(({ base_attack_bonus: _omit, ...rest }) => rest),
+    traits: (compData.traits || []).filter(
+      (t) => t && !String(t.source || '').startsWith('Sidekick')
+    ),
+  };
+}
+
 export function computeSidekickState(
   compData: Companion,
   heroData?: CharacterSchema | null,
@@ -1307,8 +1336,10 @@ export function computeSidekickState(
         autoSpells.push(...spellNames);
       }
     }
+
     const existingSpells = (comp.spells || []).map((s) => String(s).trim()).filter(Boolean);
-    comp.spells = Array.from(new Set([...autoSpells, ...existingSpells]));
+    const customSpells = existingSpells.filter((s) => !ALL_CATALOG_SIDEKICK_SPELLS.has(s));
+    comp.spells = Array.from(new Set([...autoSpells, ...customSpells]));
 
     const cantripDice =
       1 + (effLevel >= 5 ? 1 : 0) + (effLevel >= 11 ? 1 : 0) + (effLevel >= 17 ? 1 : 0);
@@ -1326,6 +1357,7 @@ export function computeSidekickState(
     comp.spell_ability = null;
     comp.spell_save_dc = null;
     comp.spell_slots = {};
+    comp.spells = [];
   }
   comp.attacks = scaledAttacks;
 
@@ -1406,25 +1438,29 @@ export function syncCharacterCompanions(
   }
 
   return list.map((comp) => {
-    if (comp.kind === 'sidekick' || comp.sidekick_class) {
+    if (comp.kind === 'sidekick') {
       return computeSidekickState(comp, char, undefined, sidekickCatalog);
     }
-    if (comp.auto_scale && comp.template_id && byTemplateId.has(comp.template_id)) {
-      const scaled = byTemplateId.get(comp.template_id)!;
-      const oldMax = Math.max(1, comp.hp_max || scaled.hp_max);
+    const normalized =
+      comp.sidekick_class || comp.spell_save_dc !== undefined && comp.spell_save_dc !== null
+        ? stripSidekickMetadata(comp)
+        : comp;
+    if (normalized.auto_scale && normalized.template_id && byTemplateId.has(normalized.template_id)) {
+      const scaled = byTemplateId.get(normalized.template_id)!;
+      const oldMax = Math.max(1, normalized.hp_max || scaled.hp_max);
       const delta = scaled.hp_max - oldMax;
       return {
-        ...comp,
+        ...normalized,
         ac: scaled.ac,
         hp_max: scaled.hp_max,
-        hp_current: Math.max(0, Math.min(scaled.hp_max, comp.hp_current + Math.max(0, delta))),
+        hp_current: Math.max(0, Math.min(scaled.hp_max, normalized.hp_current + Math.max(0, delta))),
         speed: scaled.speed,
         size: scaled.size,
         attacks: scaled.attacks,
         traits: scaled.traits,
       };
     }
-    return comp;
+    return normalized;
   });
 }
 

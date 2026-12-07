@@ -369,7 +369,7 @@
                 <!-- Sidekick Progression & Spellcasting Bar -->
                 @if (comp.kind === 'sidekick') {
                   <div
-                    class="flex flex-col gap-2 rounded-lg border border-hairline bg-deep/50 px-3 py-2"
+                    class="flex flex-col gap-2 rounded-lg border border-hairline bg-panel px-3 py-2"
                     [attr.data-testid]="'sidekick-details-' + comp.id"
                   >
                     <div class="flex flex-wrap items-center justify-between gap-2">
@@ -422,13 +422,13 @@
                         @if (sidekickSlotEntries(comp).length > 0) {
                           <div class="flex flex-wrap items-center gap-3">
                             @for (slot of sidekickSlotEntries(comp); track slot.level) {
-                              <div class="flex items-center gap-1.5">
+                              <div class="flex items-center gap-2">
                                 <span class="text-micro font-semibold uppercase text-muted">{{ slot.label }}</span>
                                 <div class="flex items-center gap-1">
                                   @for (pip of slot.pips; track pip.index) {
                                     <button
                                       type="button"
-                                      class="inline-flex h-8 w-8 items-center justify-center rounded-md border transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+                                      class="inline-flex h-8 w-8 items-center justify-center rounded-md border transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 focus-visible:ring-offset-deep"
                                       [ngClass]="pip.isUsed ? 'border-hairline bg-tile text-muted' : 'border-accent bg-accent/20 text-accent'"
                                       [attr.aria-pressed]="pip.isUsed"
                                       [attr.aria-label]="comp.name + ' ' + slot.label + ' spell slot ' + (pip.index + 1) + (pip.isUsed ? ' (used)' : ' (available)')"
@@ -687,7 +687,7 @@
               @for (preset of starterSidekicks; track preset.id) {
                 <button
                   type="button"
-                  class="flex min-h-10 flex-col items-start gap-1 rounded-xl border p-2.5 text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+                  class="flex min-h-10 flex-col items-start gap-1 rounded-xl border p-2.5 text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 focus-visible:ring-offset-deep"
                   [class.border-accent]="selectedStarterId === preset.id"
                   [class.bg-tile]="true"
                   [class.border-hairline]="selectedStarterId !== preset.id"
@@ -720,16 +720,16 @@
                   description="Try a creature name, type, or CR."
                 />
               } @else {
-                <div class="flex max-h-40 flex-col gap-1.5 overflow-y-auto pr-1">
+                <div class="flex max-h-40 flex-col gap-2 overflow-y-auto pr-1">
                   @for (beast of filteredSidekickBestiaryCreatures; track beast.id || beast.name) {
                     @let isPicked = selectedSidekickBeast?.name === beast.name && (selectedSidekickBeast?.id || '') === (beast.id || '');
                     <button
                       type="button"
-                      class="flex w-full items-center justify-between gap-2 rounded-lg border px-3 py-2 text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+                      class="flex w-full items-center justify-between gap-2 rounded-lg border px-3 py-2 text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 focus-visible:ring-offset-deep"
                       [class.border-accent]="isPicked"
                       [class.border-hairline]="!isPicked"
                       [class.bg-tile]="true"
-                      (click)="selectedSidekickBeast = beast; skHitDie = beast.size?.toLowerCase() === 'large' ? 10 : beast.size?.toLowerCase() === 'huge' ? 12 : beast.size?.toLowerCase() === 'small' ? 6 : 8"
+                      (click)="selectSidekickBeast(beast)"
                     >
                       <div class="min-w-0 flex-1">
                         <span class="font-display text-label font-bold text-ink">{{ beast.name }}</span>
@@ -866,7 +866,7 @@
                       {{ beast.type || 'Beast' }} · AC {{ beast.ac }} · HP {{ beast.max_hp || beast.hp }} · {{ beast.speed }}
                     </p>
                   </div>
-                  <div class="flex shrink-0 items-center gap-1.5">
+                  <div class="flex shrink-0 items-center gap-2">
                     <button
                       forgeButton
                       variant="ghost"

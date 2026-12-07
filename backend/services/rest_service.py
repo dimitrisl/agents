@@ -440,13 +440,13 @@ def apply_long_rest(
                 if c_copy.get("is_active", True):
                     c_copy["hp_current"] = max(1, int(c_copy.get("hp_max") or 1))
                     c_copy["hp_temp"] = 0
-                raw_slots = c_copy.get("spell_slots")
-                if isinstance(raw_slots, dict):
-                    c_copy["spell_slots"] = {
-                        lvl: {**slot, "used": 0}
-                        for lvl, slot in raw_slots.items()
-                        if isinstance(slot, dict)
-                    }
+                    raw_slots = c_copy.get("spell_slots")
+                    if isinstance(raw_slots, dict):
+                        c_copy["spell_slots"] = {
+                            lvl: {**slot, "used": 0}
+                            for lvl, slot in raw_slots.items()
+                            if isinstance(slot, dict)
+                        }
                 restored_companions.append(c_copy)
         updated["companions"] = restored_companions
 
