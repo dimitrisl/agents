@@ -84,4 +84,21 @@ describe('PlayerSaveCoordinatorService', () => {
       expect.stringContaining('Queued changes for Lyra')
     );
   });
+
+  it('tracks pending local saves across immediate and debounced writes until settled', () => {
+    expect(service.hasPendingSave('hero-99')).toBe(false);
+
+    service.saveCurrentChar(false);
+    expect(service.hasPendingSave('hero-99')).toBe(true);
+
+    // Enqueue a newer debounced edit while immediate PUT is still in flight
+    service.enqueueDebouncedSave({ ...activeCharacter()!, hp_current: 25 });
+    const req1 = http.expectOne((r) => r.method === 'PUT' && r.url.includes('/characters/hero-99'));
+    req1.flush({ ...activeCharacter()!, version: 3 });
+
+    // Newer debounced edit is still pending until its own save finishes or is cleared on hero switch
+    expect(service.hasPendingSave('hero-99')).toBe(true);
+    service.bumpLocalSaveVersion();
+    expect(service.hasPendingSave('hero-99')).toBe(false);
+  });
 });

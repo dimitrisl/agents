@@ -18,11 +18,16 @@ REAL_USERS = {
     "fubvr",
     "stavros",
     "mike",
+    "kikikaka",
+    "luckypunk",
+    "testarisma",
 }
 
 
-TEST_USERNAME_PATTERN = r"^(qa_|test_|e2e_|visual_qa|playtest)|(_test|_qa)$"
-TEST_EMAIL_PATTERN = r"@(example\.com|test\.com|phyrexian\.test)$"
+TEST_USERNAME_PATTERN = (
+    r"^(qa_|qadm_|qap\d+_|dm_vis_|p\d+_vis_|test_|e2e_|visual_qa|playtest)|(_test|_qa)$"
+)
+TEST_EMAIL_PATTERN = r"@(example\.com|test\.com|phyrexian\.test|forge\.dnd)$"
 
 
 def _build_fake_user_query(include_unknown: bool = False) -> dict:
@@ -220,6 +225,11 @@ async def run_cleanup(dry_run: bool = True, include_unknown: bool = False):
             f"   ✓ Cascade-deleted {len(fake_campaign_names)} fake campaigns "
             f"(+ purged {res_wh.deleted_count} test whispers)."
         )
+
+    from backend.services.companion_service import cleanup_companions_for_user
+
+    for uid in fake_user_ids:
+        await cleanup_companions_for_user(db, uid)
 
     if fake_chars:
         char_ids = [c.get("char_id") for c in fake_chars if c.get("char_id")]

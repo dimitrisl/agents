@@ -338,6 +338,101 @@ class TabletopQASimulator:
             assert not any(e["name"] == "Wand of Magic Missiles" for e in p2_after["equipment"])
             trace.append("Targeted loot distributed: 25 GP each, Wand exclusively to P1.")
 
+            # 8. Companions & Sidekicks (MongoDB Catalog, Zero CR Limit, Spell Slots, DM Long Rest Sync)
+            cat_res = self.client.get(
+                "/api/v1/companions/catalog",
+                params={"edition": "2024", "char_class": "Ranger", "char_level": 2},
+                headers=p1_headers,
+            )
+            assert cat_res.status_code == 200, f"Catalog fetch failed: {cat_res.text}"
+            cat_payload = cat_res.json()
+            assert len(cat_payload.get("official_sidekicks", [])) == 3
+            assert len(cat_payload.get("companion_templates", [])) >= 8
+
+            # P2 promotes a CR 5 Hill Giant (no CR cap!) as Warrior Attacker Sidekick
+            giant_res = self.client.post(
+                "/api/v1/companions",
+                json={
+                    "char_id": p2_id,
+                    "name": "Grog the Hill Giant",
+                    "kind": "sidekick",
+                    "sidekick_class": "warrior",
+                    "sidekick_subclass": "attacker",
+                    "auto_scale": True,
+                    "creature_type": "Giant",
+                    "size": "Huge",
+                    "cr": "5",
+                    "ac": 13,
+                    "hp_max": 105,
+                    "hp_current": 105,
+                    "speed": "40 ft.",
+                    "stats": {"STR": 21, "DEX": 8, "CON": 19, "INT": 5, "WIS": 9, "CHA": 6},
+                    "attacks": [
+                        {
+                            "name": "Greatclub",
+                            "kind": "attack",
+                            "attack_bonus": 8,
+                            "damage": "3d8+5",
+                        }
+                    ],
+                },
+                headers=p2_headers,
+            )
+            assert giant_res.status_code == 201, f"Giant Sidekick create failed: {giant_res.text}"
+            assert giant_res.json()["cr"] == "5"
+            assert giant_res.json()["hit_die"] == 12
+
+            # P1 creates a Spellcaster (Healer) Sidekick and spends a 1st-level slot
+            healer_res = self.client.post(
+                "/api/v1/companions",
+                json={
+                    "char_id": p1_id,
+                    "name": "Sister Lyra",
+                    "kind": "sidekick",
+                    "sidekick_class": "spellcaster",
+                    "sidekick_subclass": "healer",
+                    "auto_scale": True,
+                    "creature_type": "Humanoid",
+                    "size": "Medium",
+                    "cr": "1/4",
+                    "ac": 12,
+                    "hp_max": 12,
+                    "hp_current": 4,
+                    "speed": "30 ft.",
+                    "stats": {"STR": 9, "DEX": 12, "CON": 12, "INT": 10, "WIS": 16, "CHA": 12},
+                },
+                headers=p1_headers,
+            )
+            assert healer_res.status_code == 201, (
+                f"Healer Sidekick create failed: {healer_res.text}"
+            )
+            healer_id = healer_res.json()["id"]
+            slot_patch = self.client.patch(
+                f"/api/v1/companions/{healer_id}",
+                json={
+                    "spell_slots": {"1": {"max": 2, "used": 2}},
+                    "expected_version": healer_res.json()["version"],
+                },
+                headers=p1_headers,
+            )
+            assert slot_patch.status_code == 200
+            assert slot_patch.json()["spell_slots"]["1"]["used"] == 2
+
+            # DM runs Party Long Rest -> restores HP & resets Sidekick Spellcaster slots in db["companions"]
+            lr_res = self.client.post(
+                f"/api/v1/campaigns/{c_name}/party/long-rest", headers=dm_headers
+            )
+            assert lr_res.status_code == 200, f"Party Long Rest failed: {lr_res.text}"
+            rested_comps = self.client.get(
+                "/api/v1/companions", params={"char_id": p1_id}, headers=p1_headers
+            ).json()
+            rested_healer = next(c for c in rested_comps if c["id"] == healer_id)
+            assert rested_healer["hp_current"] == rested_healer["hp_max"]
+            assert rested_healer["spell_slots"]["1"]["used"] == 0
+            trace.append(
+                "Tabletop Sidekicks verified: CR 5 Hill Giant Warrior + Spellcaster Healer slots reset cleanly on DM Long Rest."
+            )
+
         except Exception as ex:
             import traceback
 
@@ -460,6 +555,73 @@ class TabletopQASimulator:
             msgs_get = self.client.get(f"/api/v1/campaigns/{c_name}/messages", headers=p1_headers)
             assert msgs_get.status_code == 200
             trace.append("Player reconnected and fetched active party & messages without desync.")
+
+            # 6. Online VTT Companion & Sidekick Sync + Unattached Campaign Sidekick + PDF Export
+            dm_sk_res = self.client.post(
+                "/api/v1/companions",
+                json={
+                    "campaign_name": c_name,
+                    "name": "Garrick the Scout",
+                    "kind": "sidekick",
+                    "sidekick_class": "expert",
+                    "sidekick_level": 20,
+                    "auto_scale": False,
+                    "creature_type": "Humanoid",
+                    "size": "Medium",
+                    "cr": "1/2",
+                    "ac": 14,
+                    "hp_max": 24,
+                    "stats": {"STR": 11, "DEX": 16, "CON": 12, "INT": 12, "WIS": 14, "CHA": 10},
+                },
+                headers=dm_headers,
+            )
+            assert dm_sk_res.status_code == 201, f"DM unattached Sidekick failed: {dm_sk_res.text}"
+            # Verify 2024 Campaign edition propagated (L20 Expert DEX caps at 22, Helpful Aid +2d6)
+            assert dm_sk_res.json()["stats"]["DEX"] == 22
+
+            p1_sk_res = self.client.post(
+                "/api/v1/companions",
+                json={
+                    "char_id": p1_id,
+                    "name": "Cinderfang",
+                    "kind": "sidekick",
+                    "sidekick_class": "warrior",
+                    "sidekick_subclass": "defender",
+                    "auto_scale": True,
+                    "creature_type": "Dragon",
+                    "size": "Huge",
+                    "cr": "13",
+                    "ac": 18,
+                    "hp_max": 178,
+                    "stats": {"STR": 23, "DEX": 10, "CON": 21, "INT": 14, "WIS": 11, "CHA": 19},
+                    "attacks": [
+                        {"name": "Bite", "kind": "attack", "attack_bonus": 10, "damage": "2d10+6"}
+                    ],
+                },
+                headers=p1_headers,
+            )
+            assert p1_sk_res.status_code == 201, (
+                f"Online VTT Sidekick create failed: {p1_sk_res.text}"
+            )
+            p1_sk_id = p1_sk_res.json()["id"]
+
+            party_after = self.client.get(
+                f"/api/v1/campaigns/{c_name}/party", headers=dm_headers
+            ).json()
+            assert any(
+                any(comp["id"] == p1_sk_id for comp in (member.get("companions") or []))
+                for member in party_after
+            )
+
+            pdf_res = self.client.post(
+                f"/api/v1/characters/{p1_id}/companions/{p1_sk_id}/export-pdf",
+                headers=p1_headers,
+            )
+            assert pdf_res.status_code == 200
+            assert pdf_res.content.startswith(b"%PDF")
+            trace.append(
+                "Online VTT Sidekicks verified: 2024 L20 Expert campaign ally + CR 13 Dragon Sidekick party sync & PDF export."
+            )
 
         except Exception as ex:
             import traceback
