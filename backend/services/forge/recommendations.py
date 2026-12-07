@@ -1,19 +1,251 @@
-"""Deterministic & AI-assisted level-up build recommendations."""
+"""Deterministic & AI-assisted personalized level-up build recommendations with TTL cache."""
+
+import copy
+import hashlib
+import json
+import threading
+import time
+from collections import OrderedDict
+from typing import Any
 
 from backend.core.constants import EDITION_2014
 from backend.core.prompts import LEVEL_UP_BUILD_RECOMMENDATIONS_PROMPT
 from backend.services.forge.core import (
     _get_rules_repo,
+    _norm_spell_key,
+    build_character_optimization_profile,
     generate_ai_json,
     logger,
     resolve_generate_ai_json,
+    sanitize_player_goal,
 )
+from backend.services.forge.spell_swaps import resolve_spell_list_class
 from backend.services.forge.subclasses import (
     _generate_dynamic_future_milestones,
     _has_asi,
     _needs_subclass,
 )
 from backend.services.stats_service import calculate_max_spell_slots
+
+_PRIMARY_STATS: dict[str, str] = {
+    "Barbarian": "STR",
+    "Bard": "CHA",
+    "Cleric": "WIS",
+    "Druid": "WIS",
+    "Fighter": "STR",
+    "Monk": "DEX",
+    "Paladin": "STR",
+    "Ranger": "DEX",
+    "Rogue": "DEX",
+    "Sorcerer": "CHA",
+    "Warlock": "CHA",
+    "Wizard": "INT",
+    "Artificer": "INT",
+}
+
+_RECOMMENDATION_CACHE_MAX = 128
+_RECOMMENDATION_CACHE_TTL_SEC = 1800.0
+_RECOMMENDATION_CACHE: "OrderedDict[str, tuple[float, dict[str, Any]]]" = OrderedDict()
+_RECOMMENDATION_CACHE_LOCK = threading.Lock()
+
+
+_ASI_MILESTONES_BY_CLASS: dict[str, list[int]] = {
+    "fighter": [4, 6, 8, 12, 14, 16, 19],
+    "rogue": [4, 8, 10, 12, 16, 19],
+}
+_DEFAULT_ASI_MILESTONES = [4, 8, 12, 16, 19]
+
+_ROLE_FALLBACK_SPELLS: dict[str, dict[str, list[str]]] = {
+    "offensive": {
+        "Wizard": ["Fireball", "Scorching Ray", "Magic Missile"],
+        "Sorcerer": ["Fireball", "Chaos Bolt", "Lightning Bolt"],
+        "Warlock": ["Hunger of Hadar", "Hellish Rebuke", "Hex"],
+        "Cleric": ["Spiritual Weapon", "Spirit Guardians", "Guiding Bolt"],
+        "Druid": ["Moonbeam", "Call Lightning", "Produce Flame"],
+        "Bard": ["Dissonant Whispers", "Shatter", "Vicious Mockery"],
+        "Paladin": ["Thunderous Smite", "Wrathful Smite", "Destructive Wave"],
+        "Ranger": ["Lightning Arrow", "Hunter's Mark", "Zephyr Strike"],
+        "Artificer": ["Catapult", "Shocking Grasp", "Heat Metal"],
+    },
+    "defensive": {
+        "Wizard": ["Shield", "Mirror Image", "Misty Step", "Absorb Elements"],
+        "Sorcerer": ["Shield", "Misty Step", "Mirror Image", "Absorb Elements"],
+        "Warlock": ["Armor of Agathys", "Misty Step", "Darkness"],
+        "Cleric": ["Aid", "Shield of Faith", "Sanctuary", "Lesser Restoration"],
+        "Druid": ["Barkskin", "Pass without Trace", "Goodberry", "Healing Word"],
+        "Bard": ["Healing Word", "Invisibility", "Lesser Restoration"],
+        "Paladin": ["Aid", "Cure Wounds", "Lesser Restoration"],
+        "Ranger": ["Protection from Energy", "Pass without Trace", "Absorb Elements"],
+        "Artificer": ["Shield", "Aid", "Absorb Elements"],
+    },
+    "utility": {
+        "Wizard": ["Counterspell", "Fly", "Detect Magic", "Find Familiar"],
+        "Sorcerer": ["Counterspell", "Haste", "Polymorph", "Fly"],
+        "Warlock": ["Hypnotic Pattern", "Fly", "Counterspell", "Dimension Door"],
+        "Cleric": ["Bless", "Revivify", "Dispel Magic", "Guidance"],
+        "Druid": ["Entangle", "Spike Growth", "Plant Growth", "Faerie Fire"],
+        "Bard": ["Hypnotic Pattern", "Faerie Fire", "Suggestion", "Hold Person"],
+        "Paladin": ["Bless", "Find Steed", "Crusader's Mantle"],
+        "Ranger": ["Plant Growth", "Wind Wall", "Silence"],
+        "Artificer": ["Web", "Haste", "Revivify", "Mending"],
+    },
+}
+
+
+def _next_asi_level(target_class: str, target_class_level: int) -> int:
+    milestones = _ASI_MILESTONES_BY_CLASS.get((target_class or "").lower(), _DEFAULT_ASI_MILESTONES)
+    return next((m for m in milestones if m > target_class_level), 19)
+
+
+def clear_recommendation_cache() -> None:
+    """Clear all cached AI level-up recommendations (used in tests and explicit resets)."""
+    with _RECOMMENDATION_CACHE_LOCK:
+        _RECOMMENDATION_CACHE.clear()
+
+
+def _build_cache_key(
+    cache_owner_id: str | None,
+    char_data: dict,
+    profile: dict[str, Any],
+    target_class: str,
+    target_class_level: int,
+    target_total_level: int,
+    edition: str,
+    player_goal: str | None,
+    campaign_context: dict | None,
+) -> str:
+    """Create a deterministic cache digest scoped to user, hero build state, target class/level, goal, and campaign."""
+    fingerprint = {
+        "owner": cache_owner_id or "",
+        "char_id": char_data.get("char_id") or char_data.get("char_name") or "",
+        "version": char_data.get("version"),
+        "edition": edition,
+        "race": char_data.get("race") or "",
+        "background": char_data.get("background") or "",
+        "target_class": target_class,
+        "target_class_level": target_class_level,
+        "target_total_level": target_total_level,
+        "class_summary": profile["class_summary"],
+        "stats": char_data.get("stats") or {},
+        "saves": sorted(profile["proficient_saves"]),
+        "skills": profile["skills_summary"],
+        "weapons": profile["weapons_str"],
+        "masteries": profile["weapon_masteries_str"],
+        "equipment": profile["equipment_str"],
+        "features": profile["features_str"],
+        "companions": profile["companions_summary"],
+        "owned_feats": sorted(profile["owned_non_repeatable"]),
+        "known_spells": sorted(profile["known_spell_keys"]),
+        "rp": (
+            profile["personality_traits"],
+            profile["ideals"],
+            profile["bonds"],
+            profile["flaws"],
+            profile["backstory"][:200],
+            profile["playstyle_guide"][:200],
+        ),
+        "player_goal": sanitize_player_goal(player_goal).lower(),
+        "campaign_context": campaign_context or {},
+    }
+    raw = json.dumps(fingerprint, sort_keys=True, default=str)
+    return hashlib.sha256(raw.encode("utf-8")).hexdigest()
+
+
+def _get_cached_recommendation(cache_key: str) -> dict[str, Any] | None:
+    now = time.monotonic()
+    with _RECOMMENDATION_CACHE_LOCK:
+        entry = _RECOMMENDATION_CACHE.get(cache_key)
+        if entry is None:
+            return None
+        created_at, payload = entry
+        if (now - created_at) > _RECOMMENDATION_CACHE_TTL_SEC:
+            _RECOMMENDATION_CACHE.pop(cache_key, None)
+            return None
+        _RECOMMENDATION_CACHE.move_to_end(cache_key)
+        res = copy.deepcopy(payload)
+        res["cached"] = True
+        return res
+
+
+def _store_cached_recommendation(cache_key: str, payload: dict[str, Any]) -> None:
+    stored = copy.deepcopy(payload)
+    stored["cached"] = False
+    now = time.monotonic()
+    with _RECOMMENDATION_CACHE_LOCK:
+        _RECOMMENDATION_CACHE[cache_key] = (now, stored)
+        _RECOMMENDATION_CACHE.move_to_end(cache_key)
+        while len(_RECOMMENDATION_CACHE) > _RECOMMENDATION_CACHE_MAX:
+            _RECOMMENDATION_CACHE.popitem(last=False)
+
+
+def _pick_tailored_feats(
+    profile: dict[str, Any],
+    prim_stat: str,
+    target_class: str,
+    has_asi: bool,
+    next_asi_lvl: int,
+) -> tuple[str, str, str]:
+    """Select distinct, unowned, character-relevant feats for the 3 deterministic paths."""
+    eligible_set = {f.lower(): f for f in profile.get("eligible_feats") or []}
+    owned = profile.get("owned_non_repeatable") or set()
+    half_matches = [f for f in (profile.get("half_feat_matches") or []) if f.lower() not in owned]
+    is_caster = target_class in {
+        "Wizard",
+        "Sorcerer",
+        "Warlock",
+        "Cleric",
+        "Druid",
+        "Bard",
+        "Artificer",
+    }
+    proficient_saves = profile.get("proficient_saves") or set()
+    used: set[str] = set()
+
+    def _pick_first(candidates: list[str], default_label: str) -> str:
+        for cand in candidates:
+            low = cand.lower()
+            if low in used or low in owned:
+                continue
+            if not eligible_set or low in eligible_set:
+                resolved = eligible_set.get(low, cand)
+                used.add(resolved.lower())
+                return resolved
+        used.add(default_label.lower())
+        return default_label
+
+    offense_cands: list[str] = []
+    if profile.get("has_ranged_weapon"):
+        offense_cands.extend(["Sharpshooter", "Crossbow Expert"])
+    if profile.get("has_heavy_or_two_handed"):
+        offense_cands.extend(["Great Weapon Master", "Polearm Master", "Charger"])
+    if is_caster:
+        offense_cands.extend(["War Caster", "Spell Sniper", "Elemental Adept"])
+    offense_cands.extend(half_matches)
+    feat_1 = _pick_first(offense_cands, f"+2 to {prim_stat}")
+
+    defensive_cands: list[str] = []
+    if "WIS" not in proficient_saves:
+        defensive_cands.append("Resilient")
+    if is_caster:
+        defensive_cands.append("War Caster")
+    defensive_cands.extend(["Tough", "Sentinel", "Alert", "Mage Slayer"])
+    feat_2 = _pick_first(defensive_cands, "Tough (+2 CON alternative)")
+
+    utility_cands = [
+        *half_matches,
+        "Fey Touched",
+        "Skill Expert",
+        "Lucky",
+        "Alert",
+        "Mobile",
+        "Speedy",
+    ]
+    feat_3 = _pick_first(utility_cands, f"Fey Touched (+1 {prim_stat})")
+
+    if not has_asi:
+        suffix = f" (at Level {next_asi_lvl} ASI)"
+        return f"{feat_1}{suffix}", f"{feat_2}{suffix}", f"{feat_3}{suffix}"
+    return feat_1, feat_2, feat_3
 
 
 def _get_fallback_level_up_recommendations(
@@ -28,38 +260,36 @@ def _get_fallback_level_up_recommendations(
     max_spell_level: int,
     known_spells: list[str] | None = None,
     current_subclass: str | None = None,
+    profile: dict[str, Any] | None = None,
 ) -> list[dict]:
-    """Generates 3 distinct deterministic archetype builds if the LLM is unavailable."""
-    primary_stats = {
-        "Barbarian": "STR",
-        "Bard": "CHA",
-        "Cleric": "WIS",
-        "Druid": "WIS",
-        "Fighter": "STR",
-        "Monk": "DEX",
-        "Paladin": "STR",
-        "Ranger": "DEX",
-        "Rogue": "DEX",
-        "Sorcerer": "CHA",
-        "Warlock": "CHA",
-        "Wizard": "INT",
-        "Artificer": "INT",
-    }
-    prim_stat = primary_stats.get(target_class, "STR")
-    known_set = {k.strip().lower() for k in (known_spells or [])}
-
+    """Generate 3 character-tailored deterministic paths when AI is unavailable or returns empty."""
+    prim_stat = _PRIMARY_STATS.get(target_class, "STR")
     repo = _get_rules_repo()
+    spell_list_cls = resolve_spell_list_class(target_class, current_subclass) or target_class
+    if profile is None:
+        profile = build_character_optimization_profile(
+            char_data=char_data,
+            target_class=target_class,
+            target_class_level=target_class_level,
+            target_total_level=target_total_level,
+            current_subclass=current_subclass,
+            edition=edition,
+            repo=repo,
+            max_spell_level=max_spell_level,
+            spell_list_class=spell_list_cls,
+        )
+
+    known_set = profile["known_spell_keys"] or {_norm_spell_key(k) for k in (known_spells or [])}
     all_class_spells = [
         s
         for s in repo.get_all_spells(edition)
-        if target_class.lower() in [c.lower() for c in s.get("classes", [])]
-        and s.get("name", "").strip().lower() not in known_set
+        if spell_list_cls.lower() in [str(c).lower() for c in (s.get("classes") or [])]
+        and _norm_spell_key(s.get("name")) not in known_set
     ]
 
     def _get_top_spells(school_keywords: list[str], fallback_list: list[str]) -> list[str]:
         if max_spell_level <= 0:
             return []
-        # Filter for unlearned spells of highest available level (current tier)
         tier_spells = [
             s["name"]
             for s in all_class_spells
@@ -77,56 +307,14 @@ def _get_fallback_level_up_recommendations(
             tier_spells = [
                 s["name"] for s in all_class_spells if 0 < s.get("level", 0) <= max_spell_level
             ]
-        # Deduplicate and exclude known
-        tier_spells = [s for s in tier_spells if s.strip().lower() not in known_set]
-        if tier_spells:
-            return tier_spells[:2]
-        return [s for s in fallback_list if s.strip().lower() not in known_set][:2]
+        filtered = [s for s in tier_spells if _norm_spell_key(s) not in known_set]
+        if filtered:
+            return filtered[:2]
+        return [s for s in fallback_list if _norm_spell_key(s) not in known_set][:2]
 
-    is_horizon_walker = "horizon" in str(char_data.get("subclass", "")).lower()
-    ranger_offensive = (
-        ["Lightning Arrow", "Conjure Animals", "Zephyr Strike"]
-        if is_horizon_walker
-        else ["Lightning Arrow", "Hunter's Mark", "Zephyr Strike"]
+    is_horizon_walker = (
+        "horizon" in str(current_subclass or char_data.get("subclass") or "").lower()
     )
-
-    offensive_spells = {
-        "Wizard": ["Fireball", "Scorching Ray", "Magic Missile"],
-        "Sorcerer": ["Fireball", "Chaos Bolt", "Lightning Bolt"],
-        "Warlock": ["Hunger of Hadar", "Hellish Rebuke", "Hex"],
-        "Cleric": ["Spiritual Weapon", "Spirit Guardians", "Guiding Bolt"],
-        "Druid": ["Moonbeam", "Call Lightning", "Produce Flame"],
-        "Bard": ["Dissonant Whispers", "Shatter", "Vicious Mockery"],
-        "Paladin": ["Thunderous Smite", "Wrathful Smite", "Destructive Wave"],
-        "Ranger": ranger_offensive,
-        "Artificer": ["Catapult", "Shocking Grasp", "Heat Metal"],
-    }
-
-    defensive_spells = {
-        "Wizard": ["Shield", "Mirror Image", "Misty Step", "Absorb Elements"],
-        "Sorcerer": ["Shield", "Misty Step", "Mirror Image", "Absorb Elements"],
-        "Warlock": ["Armor of Agathys", "Misty Step", "Darkness"],
-        "Cleric": ["Aid", "Shield of Faith", "Sanctuary", "Lesser Restoration"],
-        "Druid": ["Barkskin", "Pass without Trace", "Goodberry", "Healing Word"],
-        "Bard": ["Healing Word", "Invisibility", "Lesser Restoration"],
-        "Paladin": ["Aid", "Cure Wounds", "Lesser Restoration"],
-        "Ranger": ["Protection from Energy", "Pass without Trace", "Absorb Elements"],
-        "Artificer": ["Shield", "Aid", "Absorb Elements"],
-    }
-
-    utility_spells = {
-        "Wizard": ["Counterspell", "Fly", "Detect Magic", "Find Familiar"],
-        "Sorcerer": ["Counterspell", "Haste", "Polymorph", "Fly"],
-        "Warlock": ["Hypnotic Pattern", "Fly", "Counterspell", "Dimension Door"],
-        "Cleric": ["Bless", "Revivify", "Dispel Magic", "Guidance"],
-        "Druid": ["Entangle", "Spike Growth", "Plant Growth", "Faerie Fire"],
-        "Bard": ["Hypnotic Pattern", "Faerie Fire", "Suggestion", "Hold Person"],
-        "Paladin": ["Bless", "Find Steed", "Crusader's Mantle"],
-        "Ranger": ["Plant Growth", "Wind Wall", "Silence"],
-        "Artificer": ["Web", "Haste", "Revivify", "Mending"],
-    }
-
-    # Subclass choices per build
     sub_1 = available_subclasses[0] if needs_subclass and available_subclasses else None
     sub_2 = available_subclasses[1] if needs_subclass and len(available_subclasses) > 1 else sub_1
     sub_3 = (
@@ -135,173 +323,169 @@ def _get_fallback_level_up_recommendations(
         else (available_subclasses[-1] if needs_subclass and available_subclasses else None)
     )
 
-    # Feats per build
-    is_caster = target_class in [
-        "Wizard",
-        "Sorcerer",
-        "Warlock",
-        "Cleric",
-        "Druid",
-        "Bard",
-        "Artificer",
-    ]
-    feat_1 = f"+2 to {prim_stat}" if has_asi else None
-    if has_asi and is_caster:
-        feat_1 = f"War Caster (or +2 to {prim_stat})"
-    elif has_asi and not is_caster:
-        feat_1 = f"Great Weapon Master or Polearm Master (or +2 to {prim_stat})"
-
-    feat_2 = "Sentinel or Tough (+2 CON alternative)" if has_asi else None
-    feat_3 = f"Fey Touched (+1 {prim_stat}) or Alert" if has_asi else None
-
-    cls_lower = (target_class or "").lower()
-    if cls_lower == "fighter":
-        asi_milestones = [4, 6, 8, 12, 14, 16, 19]
-    elif cls_lower == "rogue":
-        asi_milestones = [4, 8, 10, 12, 16, 19]
-    else:
-        asi_milestones = [4, 8, 12, 16, 19]
-
-    next_asi_lvl = 19
-    for m in asi_milestones:
-        if m > target_class_level:
-            next_asi_lvl = m
-            break
-
-    if not feat_1:
-        feat_1 = (
-            f"War Caster or +2 to {prim_stat} (at Level {next_asi_lvl} ASI)"
-            if is_caster
-            else f"Sharpshooter or Great Weapon Master (at Level {next_asi_lvl} ASI)"
-        )
-    if not feat_2:
-        feat_2 = f"Alert or Tough (+2 CON) (at Level {next_asi_lvl} ASI)"
-    if not feat_3:
-        feat_3 = f"Skill Expert or Fey Touched (at Level {next_asi_lvl} ASI)"
-
-    # Spells per build (prioritize newly unlocked tier spells excluding known spells)
-    spells_1 = _get_top_spells(["evocation", "necromancy"], offensive_spells.get(target_class, []))
-    spells_2 = _get_top_spells(["abjuration"], defensive_spells.get(target_class, []))
-    spells_3 = _get_top_spells(
-        ["conjuration", "transmutation", "divination"], utility_spells.get(target_class, [])
+    next_asi_lvl = _next_asi_level(target_class, target_class_level)
+    feat_1, feat_2, feat_3 = _pick_tailored_feats(
+        profile, prim_stat, target_class, has_asi, next_asi_lvl
     )
+
+    def _role_spells(role: str, schools: list[str]) -> list[str]:
+        fb = _ROLE_FALLBACK_SPELLS[role].get(target_class, [])
+        if role == "offensive" and target_class == "Ranger" and is_horizon_walker:
+            fb = ["Lightning Arrow", "Conjure Animals", "Zephyr Strike"]
+        return _get_top_spells(schools, fb)
 
     sub_for_ms = current_subclass or char_data.get("subclass")
-
-    future_ms_1 = _generate_dynamic_future_milestones(
-        target_class=target_class,
-        target_class_level=target_class_level,
-        subclass=sub_1 or sub_for_ms,
-        edition=edition,
-        feat_rec=feat_1,
-        archetype="offensive",
-        known_spells=known_spells,
+    char_name = char_data.get("char_name", "Hero")
+    lead_weapon = (char_data.get("weapons") or [{}])[0]
+    lead_weapon_name = (
+        lead_weapon.get("name")
+        if isinstance(lead_weapon, dict) and lead_weapon.get("name")
+        else f"{target_class} arsenal"
     )
-    future_ms_2 = _generate_dynamic_future_milestones(
-        target_class=target_class,
-        target_class_level=target_class_level,
-        subclass=sub_2 or sub_for_ms,
-        edition=edition,
-        feat_rec=feat_2,
-        archetype="defensive",
-        known_spells=known_spells,
-    )
-    future_ms_3 = _generate_dynamic_future_milestones(
-        target_class=target_class,
-        target_class_level=target_class_level,
-        subclass=sub_3 or sub_for_ms,
-        edition=edition,
-        feat_rec=feat_3,
-        archetype="utility",
-        known_spells=known_spells,
+    goal_note = profile["player_goal"]
+    odd_note = profile["odd_stats"] if profile["odd_stats"] != "None" else f"primary {prim_stat}"
+    weak_save_hint = (
+        "WIS"
+        if "WIS" not in profile["proficient_saves"]
+        else ("CON" if "CON" not in profile["proficient_saves"] else prim_stat)
     )
 
-    return [
-        {
-            "build_name": f"The Focused Striker ({target_class} Specialization)",
-            "theme": f"Maximize core combat efficiency, offensive output, and primary {prim_stat} scaling.",
-            "playstyle_summary": "Focus on proactive engagements. Position to maximize your round-1 damage output and force enemies onto the defensive.",
-            "pros": [
-                f"Peak scaling for attack rolls and spell save DCs with high {prim_stat}",
-                "Consistent single-target and multi-target threat",
-                "Straightforward and devastating action economy",
+    specs = (
+        (
+            "offensive",
+            f"{char_name}'s {lead_weapon_name} Striker ({target_class})",
+            f"Maximize {prim_stat} pressure around {lead_weapon_name} under {edition}.",
+            f"Lean into {char_name}'s current loadout ({lead_weapon_name}) and {profile['class_summary']} action economy to end priority threats quickly.",
+            f"Tailored for {char_name}'s {odd_note} and {lead_weapon_name} setup"
+            + (
+                f" — aligned with goal: {goal_note}."
+                if goal_note != "Balanced optimization matching current sheet"
+                else "."
+            ),
+            [f"Loadout: {lead_weapon_name}", f"Stat Focus: {prim_stat}", edition.split(" ")[0]],
+            [
+                f"Peak scaling tied to {prim_stat}",
+                f"Direct synergy with {lead_weapon_name}",
+                "Explosive opening-turn pressure",
             ],
-            "cons": [
-                "Less defensive redundancy when cornered",
-                "Fewer utility options out of combat",
+            ["Leaves fewer reactions for defensive peeling", "Fewer out-of-combat utility picks"],
+            sub_1,
+            feat_1,
+            _role_spells("offensive", ["evocation", "necromancy"]),
+            [
+                f"Open with {lead_weapon_name} on high-priority targets before enemies act",
+                "Coordinate focus fire with frontline party allies",
             ],
-            "recommended_subclass": sub_1,
-            "recommended_feat_or_asi": feat_1,
-            "recommended_spells": spells_1,
-            "key_tactics": [
-                "Target high-threat priority enemies to break enemy action economy early",
-                "Coordinate with frontline allies for flanking and advantage",
+        ),
+        (
+            "defensive",
+            f"{char_name} the Iron Anchor ({weak_save_hint} & Survival)",
+            f"Shore up non-proficient {weak_save_hint} saves, concentration, and staying power.",
+            f"Harden {char_name}'s defensive profile ({profile['defenses_senses']}) and protect key concentration/saves during attrition encounters.",
+            f"Addresses {char_name}'s non-proficient {weak_save_hint} save gap and protects existing gear synergies.",
+            [f"Save Gap: {weak_save_hint}", f"Class: {target_class}", "Survival"],
+            [
+                f"Hardens vulnerable {weak_save_hint} saving throws",
+                "Protects allies at contested chokepoints",
+                "Resilient across long adventuring days",
             ],
-            "future_milestones": future_ms_1,
-        },
-        {
-            "build_name": "The Resilient Anchor (Defensive / Protector)",
-            "theme": "Prioritize survivability, concentration defense, and battlefield positioning.",
-            "playstyle_summary": "Act as the party's backbone. Use defensive features and reactions to mitigate damage and control enemy movement.",
-            "pros": [
-                "High survivability and superior concentration saving throw protection",
-                "Protects fragile backline allies from being overrun",
-                "Extremely durable against attrition and prolonged battles",
+            [
+                "Lower single-round spike damage than pure striker path",
+                "Requires disciplined positioning",
             ],
-            "cons": [
-                "Moderate burst damage compared to pure offensive builds",
-                "Requires careful positioning in tight spaces",
+            sub_2,
+            feat_2,
+            _role_spells("defensive", ["abjuration"]),
+            [
+                "Anchor chokepoints between threats and fragile backline allies",
+                "Hold reactions and defensive buffs for critical enemy turns",
             ],
-            "recommended_subclass": sub_2,
-            "recommended_feat_or_asi": feat_2,
-            "recommended_spells": spells_2,
-            "key_tactics": [
-                "Anchor chokepoints and position between threats and party casters",
-                "Activate defensive buffs before stepping into contested terrain",
+        ),
+        (
+            "utility",
+            f"{char_name}'s Versatile Tactician ({odd_note})",
+            "Round out odd stats, control tools, and exploration/social versatility.",
+            f"Expand {char_name}'s tactical options across {profile['skills_summary']} while keeping combat flexibility high.",
+            f"Capitalizes on {char_name}'s background ({char_data.get('background', 'Adventurer')}) and odd stat rounding ({odd_note}).",
+            [f"Odd Stats: {odd_note}", f"Bg: {char_data.get('background', 'Hero')}", "Control"],
+            [
+                "Strong battlefield control and exploration/social utility",
+                "Converts odd ability scores into higher modifiers",
+                "Adaptable to varied campaign threats",
             ],
-            "future_milestones": future_ms_2,
-        },
-        {
-            "build_name": "The Versatile Tactician (Control / Utility)",
-            "theme": "Expand tactical toolkit with crowd control, mobility, and out-of-combat utility.",
-            "playstyle_summary": "Shape the battlefield. Use positioning, status effects, and versatile spells to disrupt enemy strategies.",
-            "pros": [
-                "Superior encounter manipulation and crowd control options",
-                "High versatility in social, exploration, and stealth pillars",
-                "Flexible reaction options to answer unexpected monster abilities",
+            ["Requires thoughtful resource pacing", "Less specialized single-target DPR"],
+            sub_3,
+            feat_3,
+            _role_spells("utility", ["conjuration", "transmutation", "divination"]),
+            [
+                "Disrupt enemy clusters with control effects before engaging",
+                "Leverage skills and mobility to dictate terrain",
             ],
-            "cons": [
-                "Demands careful spell slot and resource pacing",
-                "Relies on party coordination to follow up on status effects",
-            ],
-            "recommended_subclass": sub_3,
-            "recommended_feat_or_asi": feat_3,
-            "recommended_spells": spells_3,
-            "key_tactics": [
-                "Open combat with area denial or crowd control on enemy clusters",
-                "Keep mobility options available to peel away from heavy melee threats",
-            ],
-            "future_milestones": future_ms_3,
-        },
-    ]
+        ),
+    )
+
+    builds: list[dict] = []
+    for (
+        role,
+        name,
+        theme,
+        summary,
+        rationale,
+        tags,
+        pros,
+        cons,
+        sub,
+        feat,
+        spells,
+        tactics,
+    ) in specs:
+        milestones = _generate_dynamic_future_milestones(
+            target_class=target_class,
+            target_class_level=target_class_level,
+            subclass=sub or sub_for_ms,
+            edition=edition,
+            feat_rec=feat,
+            archetype=role,
+            known_spells=profile["known_spells"],
+        )
+        builds.append(
+            {
+                "build_name": name,
+                "theme": theme,
+                "playstyle_summary": summary,
+                "personal_rationale": rationale,
+                "synergy_tags": tags,
+                "pros": pros,
+                "cons": cons,
+                "recommended_subclass": sub,
+                "recommended_feat_or_asi": feat,
+                "recommended_spells": spells,
+                "key_tactics": tactics,
+                "future_milestones": milestones,
+            }
+        )
+    return builds
 
 
 def generate_level_up_build_recommendations(
     char_data: dict,
     target_class: str | None = None,
     target_level: int | None = None,
+    player_goal: str | None = None,
+    force_refresh: bool = False,
+    campaign_context: dict | None = None,
+    cache_owner_id: str | None = None,
 ) -> dict:
-    """
-    Analyzes the character and returns up to 3 distinct, highly synergistic build paths
-    for their upcoming level up.
-    """
+    """Analyze character, campaign context, and player goal to return 3 personalized build paths (cached)."""
+    from backend.services.validation_service import canonicalize_class_name
+
     repo = _get_rules_repo()
-    edition = char_data.get("dnd_edition", EDITION_2014)
+    edition = char_data.get("dnd_edition") or char_data.get("ruleset_version") or EDITION_2014
     classes = char_data.get("classes", [])
     current_total_level = char_data.get("char_level", 1)
-    target_class = target_class or char_data.get("char_class", "Fighter")
+    raw_target = target_class or char_data.get("char_class") or "Fighter"
+    target_class = canonicalize_class_name(raw_target) or raw_target
 
-    # Current class level
     class_current_level = 0
     current_subclass = None
     if classes:
@@ -310,10 +494,9 @@ def generate_level_up_build_recommendations(
                 class_current_level = cls.get("level", 0)
                 current_subclass = cls.get("subclass")
                 break
-    else:
-        if target_class.lower() == char_data.get("char_class", "Fighter").lower():
-            class_current_level = current_total_level
-            current_subclass = char_data.get("subclass")
+    elif target_class.lower() == char_data.get("char_class", "Fighter").lower():
+        class_current_level = current_total_level
+        current_subclass = char_data.get("subclass")
 
     if target_level is not None and target_level > class_current_level:
         target_class_level = min(20, target_level)
@@ -327,66 +510,48 @@ def generate_level_up_build_recommendations(
     available_subclasses = repo.get_subclasses(target_class, edition) if needs_sub else []
     has_asi = _has_asi(target_class, target_class_level)
 
-    cls_lower = (target_class or "").lower()
-    if cls_lower == "fighter":
-        asi_milestones = [4, 6, 8, 12, 14, 16, 19]
-    elif cls_lower == "rogue":
-        asi_milestones = [4, 8, 10, 12, 16, 19]
-    else:
-        asi_milestones = [4, 8, 12, 16, 19]
+    next_asi_lvl = _next_asi_level(target_class, target_class_level)
+    prim_stat = _PRIMARY_STATS.get(target_class, "STR")
 
-    next_asi_lvl = 19
-    for m in asi_milestones:
-        if m > target_class_level:
-            next_asi_lvl = m
-            break
-
-    primary_stats = {
-        "Barbarian": "STR",
-        "Bard": "CHA",
-        "Cleric": "WIS",
-        "Druid": "WIS",
-        "Fighter": "STR",
-        "Monk": "DEX",
-        "Paladin": "STR",
-        "Ranger": "DEX",
-        "Rogue": "DEX",
-        "Sorcerer": "CHA",
-        "Warlock": "CHA",
-        "Wizard": "INT",
-        "Artificer": "INT",
-    }
-    prim_stat = primary_stats.get(target_class, "STR")
-
-    # Calculate max castable spell level for target class
     max_slots = calculate_max_spell_slots(
         target_class, target_class_level, current_subclass, edition=edition
     )
-    max_spell_level = 0
-    for i in range(1, 10):
-        if max_slots.get(f"level_{i}", 0) > 0:
-            max_spell_level = i
+    max_spell_level = max(
+        (i for i in range(1, 10) if max_slots.get(f"level_{i}", 0) > 0), default=0
+    )
 
-    # Collect ALL known/prepared spells across all tiers
-    all_known_spells = []
-    sp_dict = char_data.get("spells") or {}
-    if isinstance(sp_dict, dict):
-        for lvl_list in sp_dict.values():
-            if isinstance(lvl_list, list):
-                for s in lvl_list:
-                    name = s.get("name") if isinstance(s, dict) else str(s)
-                    if name and name not in all_known_spells:
-                        all_known_spells.append(name)
-    elif isinstance(sp_dict, list):
-        for s in sp_dict:
-            name = s.get("name") if isinstance(s, dict) else str(s)
-            if name and name not in all_known_spells:
-                all_known_spells.append(name)
+    spell_list_cls = resolve_spell_list_class(target_class, current_subclass) or target_class
+    profile = build_character_optimization_profile(
+        char_data=char_data,
+        target_class=target_class,
+        target_class_level=target_class_level,
+        target_total_level=target_total_level,
+        current_subclass=current_subclass,
+        edition=edition,
+        repo=repo,
+        max_spell_level=max_spell_level,
+        spell_list_class=spell_list_cls,
+        player_goal=player_goal,
+        campaign_context=campaign_context,
+    )
 
-    known_spells_str = ", ".join(all_known_spells) if all_known_spells else "None"
+    cache_key = _build_cache_key(
+        cache_owner_id=cache_owner_id,
+        char_data=char_data,
+        profile=profile,
+        target_class=target_class,
+        target_class_level=target_class_level,
+        target_total_level=target_total_level,
+        edition=edition,
+        player_goal=player_goal,
+        campaign_context=campaign_context,
+    )
+    if not force_refresh:
+        cached_hit = _get_cached_recommendation(cache_key)
+        if cached_hit is not None:
+            return cached_hit
 
-    # Fallback template generator helper
-    def fallback_result():
+    def fallback_result() -> dict[str, Any]:
         fallback_builds = _get_fallback_level_up_recommendations(
             char_data=char_data,
             target_class=target_class,
@@ -397,75 +562,26 @@ def generate_level_up_build_recommendations(
             available_subclasses=available_subclasses,
             has_asi=has_asi,
             max_spell_level=max_spell_level,
-            known_spells=all_known_spells,
+            known_spells=profile["known_spells"],
             current_subclass=current_subclass,
+            profile=profile,
         )
         return {
             "character_name": char_data.get("char_name", "Unknown"),
             "target_class": target_class,
             "target_level": target_total_level,
             "builds": fallback_builds,
+            "cached": False,
         }
 
-    # Format AI prompt
     try:
-        # Collect weapons with details
-        weapons_list = []
-        for w in char_data.get("weapons", []):
-            if isinstance(w, dict):
-                w_str = w.get("name", "Weapon")
-                dmg = (
-                    w.get("damage")
-                    or f"{w.get('damage_dice', '')} {w.get('damage_bonus', '')}".strip()
-                )
-                rng = w.get("range")
-                props = w.get("properties")
-                extra = []
-                if dmg:
-                    extra.append(f"Dmg: {dmg}")
-                if rng and rng != "Melee":
-                    extra.append(f"Range: {rng}")
-                if props:
-                    extra.append(props)
-                if extra:
-                    w_str += f" ({', '.join(extra)})"
-                weapons_list.append(w_str)
-        weapons_str = "; ".join(weapons_list) if weapons_list else "None specified"
-
-        # Collect equipment
-        eq_list = [
-            eq.get("name")
-            for eq in char_data.get("equipment", [])
-            if isinstance(eq, dict) and eq.get("name")
-        ]
-        equipment_str = ", ".join(eq_list[:15]) if eq_list else "Standard gear"
-
-        # Collect all features & traits
-        all_features = [
-            f.get("name")
-            for f in char_data.get("features_traits", [])
-            if isinstance(f, dict) and f.get("name")
-        ]
-        features_str = ", ".join(all_features) if all_features else "None"
-
-        # Collect fighting style
-        fighting_styles = [
-            f
-            for f in all_features
-            if "fighting style" in f.lower()
-            or any(
-                s in f.lower()
-                for s in ["archery", "dueling", "defense", "great weapon", "two-weapon"]
-            )
-        ]
-        fighting_styles_str = ", ".join(fighting_styles) if fighting_styles else "None"
-
         prompt = LEVEL_UP_BUILD_RECOMMENDATIONS_PROMPT.format(
             edition=edition,
             current_level=current_total_level,
             target_level=target_total_level,
             target_class=target_class,
             target_class_level=target_class_level,
+            class_summary=profile["class_summary"],
             max_projected_level=min(20, target_class_level + 5),
             next_asi_level=next_asi_lvl,
             primary_stat=prim_stat,
@@ -474,18 +590,36 @@ def generate_level_up_build_recommendations(
             subclass=current_subclass or char_data.get("subclass", "None"),
             race=char_data.get("race", "Unknown"),
             background=char_data.get("background", "Unknown"),
+            alignment=char_data.get("alignment", "Neutral"),
             stats=char_data.get("stats", {}),
-            weapons=weapons_str,
-            equipment=equipment_str,
-            fighting_styles=fighting_styles_str,
-            known_spells=known_spells_str,
-            features=features_str,
+            odd_stats=profile["odd_stats"],
+            saving_throws_summary=profile["saving_throws_summary"],
+            skills_summary=profile["skills_summary"],
+            defenses_senses=profile["defenses_senses"],
+            weapons=profile["weapons_str"],
+            weapon_masteries=profile["weapon_masteries_str"],
+            equipment=profile["equipment_str"],
+            fighting_styles=profile["fighting_styles_str"],
+            owned_feats=profile["owned_feats_str"],
+            known_spells=profile["known_spells_str"],
+            features=profile["features_str"],
+            companions_summary=profile["companions_summary"],
+            personality_traits=profile["personality_traits"],
+            ideals=profile["ideals"],
+            bonds=profile["bonds"],
+            flaws=profile["flaws"],
+            backstory=profile["backstory"],
+            playstyle_guide=profile["playstyle_guide"],
+            player_goal=profile["player_goal"],
+            campaign_context=profile["campaign_context_str"],
             needs_subclass="YES" if needs_sub else "NO",
             available_subclasses=", ".join(available_subclasses)
             if available_subclasses
             else "None",
             has_asi="YES" if has_asi else "NO",
+            eligible_feats=profile["eligible_feats_str"],
             max_spell_level=max_spell_level,
+            legal_spell_candidates=profile["legal_spell_candidates_str"],
         )
 
         ai_response = resolve_generate_ai_json(generate_ai_json)(prompt)
@@ -498,11 +632,17 @@ def generate_level_up_build_recommendations(
             logger.warning("AI build recommendations returned empty builds list. Using fallback.")
             return fallback_result()
 
-        cleaned_builds = []
+        def _as_str_list(val: Any) -> list[str]:
+            if not isinstance(val, list):
+                return []
+            return [str(x).strip() for x in val if x]
+
+        known_keys = profile["known_spell_keys"]
+        cleaned_builds: list[dict[str, Any]] = []
         for idx, b in enumerate(raw_builds[:3]):
             if not isinstance(b, dict):
                 continue
-            ms = [str(m) for m in b.get("future_milestones", []) if m]
+            ms = _as_str_list(b.get("future_milestones"))
             if not ms:
                 archetype_type = (
                     "offensive" if idx == 0 else ("defensive" if idx == 1 else "utility")
@@ -516,23 +656,32 @@ def generate_level_up_build_recommendations(
                     edition=edition,
                     feat_rec=str(b.get("recommended_feat_or_asi") or ""),
                     archetype=archetype_type,
-                    known_spells=all_known_spells,
+                    known_spells=profile["known_spells"],
                 )
+            filtered_spells = [
+                s
+                for s in _as_str_list(b.get("recommended_spells"))
+                if _norm_spell_key(s) not in known_keys
+            ]
             cleaned_builds.append(
                 {
                     "build_name": str(b.get("build_name") or "Custom Archetype"),
                     "theme": str(b.get("theme") or ""),
                     "playstyle_summary": str(b.get("playstyle_summary") or ""),
-                    "pros": [str(p) for p in b.get("pros", []) if p],
-                    "cons": [str(c) for c in b.get("cons", []) if c],
+                    "personal_rationale": str(b.get("personal_rationale")).strip()
+                    if b.get("personal_rationale")
+                    else None,
+                    "synergy_tags": _as_str_list(b.get("synergy_tags"))[:5],
+                    "pros": _as_str_list(b.get("pros")),
+                    "cons": _as_str_list(b.get("cons")),
                     "recommended_subclass": str(b.get("recommended_subclass"))
                     if b.get("recommended_subclass")
                     else None,
                     "recommended_feat_or_asi": str(b.get("recommended_feat_or_asi"))
                     if b.get("recommended_feat_or_asi")
                     else None,
-                    "recommended_spells": [str(s) for s in b.get("recommended_spells", []) if s],
-                    "key_tactics": [str(t) for t in b.get("key_tactics", []) if t],
+                    "recommended_spells": filtered_spells,
+                    "key_tactics": _as_str_list(b.get("key_tactics")),
                     "future_milestones": ms,
                 }
             )
@@ -540,12 +689,15 @@ def generate_level_up_build_recommendations(
         if not cleaned_builds:
             return fallback_result()
 
-        return {
+        result: dict[str, Any] = {
             "character_name": char_data.get("char_name", "Unknown"),
             "target_class": target_class,
             "target_level": target_total_level,
             "builds": cleaned_builds,
+            "cached": False,
         }
+        _store_cached_recommendation(cache_key, result)
+        return result
     except Exception as e:
         logger.error(
             f"Failed to generate AI build recommendations: {e}. Falling back to rule-based archetypes."

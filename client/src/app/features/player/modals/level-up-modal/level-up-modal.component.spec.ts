@@ -22,6 +22,7 @@ describe('LevelUpModalComponent', () => {
   } as any;
 
   beforeEach(async () => {
+    sessionStorage.clear();
     await TestBed.configureTestingModule({
       imports: [LevelUpModalComponent],
       providers: [
@@ -38,6 +39,7 @@ describe('LevelUpModalComponent', () => {
   });
 
   afterEach(() => {
+    sessionStorage.clear();
     httpMock.verify();
     fixture.componentRef.setInput('open', false);
     fixture.detectChanges();
@@ -876,5 +878,176 @@ describe('LevelUpModalComponent', () => {
     fixture.detectChanges();
     expect(component.isLoadingRecommendations).toBe(false);
     expect(recReq.cancelled).toBe(true);
+  });
+
+  it('caches recommendations per character/goal/level and supports explicit force_refresh', () => {
+    fixture.componentRef.setInput('open', true);
+    fixture.detectChanges();
+
+    // 1st open hits API (default body keeps player_goal & force_refresh absent)
+    component.toggleRecommendations();
+    const req1 = httpMock.expectOne(`${environment.apiBaseUrl}/forge/level-up-recommendations`);
+    expect(req1.request.body).toEqual({
+      character: mockCharacter,
+      target_class: 'Fighter',
+      target_level: 4,
+    });
+    req1.flush({
+      character_name: 'Thorin',
+      target_class: 'Fighter',
+      target_level: 4,
+      cached: false,
+      builds: [
+        {
+          build_name: 'Thorin the Unyielding',
+          theme: 'Defensive frontline',
+          playstyle_summary: 'Anchor the line',
+          personal_rationale: 'Leverages dwarven CON 16 and heavy armor.',
+          synergy_tags: ['CON 16', 'Frontline'],
+          pros: ['Durable'],
+          cons: ['Slow'],
+          recommended_subclass: 'Battle Master',
+          recommended_feat_or_asi: 'Sentinel',
+          recommended_spells: [],
+          key_tactics: ['Hold chokepoints'],
+        },
+      ],
+    });
+    fixture.detectChanges();
+    expect(component.recommendationsFromCache).toBe(false);
+    expect(document.body.querySelector('[data-testid="personal-rationale"]')?.textContent).toContain('dwarven CON 16');
+
+    // Close & reopen modal -> instant client cache hit with ZERO duplicate HTTP call
+    fixture.componentRef.setInput('open', false);
+    fixture.detectChanges();
+    fixture.componentRef.setInput('open', true);
+    fixture.detectChanges();
+
+    component.toggleRecommendations();
+    httpMock.expectNone(`${environment.apiBaseUrl}/forge/level-up-recommendations`);
+    expect(component.recommendationsFromCache).toBe(true);
+    expect(component.buildRecommendations[0].build_name).toBe('Thorin the Unyielding');
+
+    // Entering a custom playerGoal misses cache cleanly and sends player_goal
+    component.playerGoal = 'Boss single-target burst';
+    component.fetchRecommendations(false);
+    const goalReq = httpMock.expectOne(`${environment.apiBaseUrl}/forge/level-up-recommendations`);
+    expect(goalReq.request.body['player_goal']).toBe('Boss single-target burst');
+    expect(goalReq.request.body['force_refresh']).toBeUndefined();
+    goalReq.flush({
+      character_name: 'Thorin',
+      target_class: 'Fighter',
+      target_level: 4,
+      cached: false,
+      builds: [
+        {
+          build_name: 'Thorin the Boss Slayer',
+          theme: 'Pure burst',
+          playstyle_summary: 'Melt priority bosses',
+          pros: ['High burst'],
+          cons: ['Lower AC'],
+          recommended_subclass: 'Champion',
+          recommended_feat_or_asi: 'Great Weapon Master',
+          recommended_spells: [],
+          key_tactics: ['Action Surge round 1'],
+        },
+      ],
+    });
+
+    // Explicit Refresh sends force_refresh: true
+    component.fetchRecommendations(true);
+    const refreshReq = httpMock.expectOne(`${environment.apiBaseUrl}/forge/level-up-recommendations`);
+    expect(refreshReq.request.body['force_refresh']).toBe(true);
+    expect(refreshReq.request.body['player_goal']).toBe('Boss single-target burst');
+    refreshReq.flush({
+      character_name: 'Thorin',
+      target_class: 'Fighter',
+      target_level: 4,
+      cached: false,
+      builds: [],
+    });
+
+    // Switching hero clears playerGoal cleanly
+    fixture.componentRef.setInput('character', {
+      ...mockCharacter,
+      char_id: 'hero-2',
+      char_name: 'Lyra',
+      char_class: 'Wizard',
+      classes: [{ class_name: 'Wizard', level: 3 }],
+    });
+    fixture.detectChanges();
+    expect(component.playerGoal).toBe('');
+  });
+
+  it('quick-applies recommended subclass and feat picks into userChoices without substring collision', () => {
+    fixture.componentRef.setInput('levelUpAnalysis', {
+      hp_increase: 9,
+      new_total_hp: 37,
+      automatic_changes: [],
+      choices_required: [
+        { type: 'subclass', label: 'Choose Martial Archetype', options: ['Battle Master', 'Champion'] },
+        {
+          type: 'feat',
+          label: 'Choose Feat / ASI',
+          options: ['Sentinel', 'Dragonmark of Sentinel', 'War Caster', '+2 to one Stat'],
+        },
+      ],
+    });
+    fixture.componentRef.setInput('open', true);
+    fixture.detectChanges();
+
+    const emitSpy = jest.spyOn(component.userChoicesChange, 'emit');
+    const build = {
+      build_name: 'Test Build',
+      theme: 'Tactical',
+      playstyle_summary: 'Control',
+      pros: ['Smart'],
+      cons: ['Complex'],
+      recommended_subclass: 'Battle Master',
+      recommended_feat_or_asi: 'Dragonmark of Sentinel (+1 DEX)',
+      recommended_spells: [],
+      key_tactics: ['Lock foes down'],
+    };
+
+    expect(component.canQuickApplyBuild(build)).toBe(true);
+    // Quick apply is disabled when previewing a future planning level (e.g. Level 6 on a 3->4 level up)
+    component.planningLevel = 6;
+    expect(component.canQuickApplyBuild(build)).toBe(false);
+    component.planningLevel = null;
+    expect(component.canQuickApplyBuild(build)).toBe(true);
+
+    component.applyBuildPicks(build);
+
+    expect(component.userChoices['subclass_0']).toBe('Battle Master');
+    expect(component.userChoices['feat_1']).toBe('Dragonmark of Sentinel');
+    expect(emitSpy).toHaveBeenCalled();
+
+    // Cache hit cancels any slower in-flight HTTP request for another goal/level
+    component.playerGoal = '';
+    component.fetchRecommendations(false);
+    const cachedSeedReq = httpMock.expectOne(`${environment.apiBaseUrl}/forge/level-up-recommendations`);
+    cachedSeedReq.flush({
+      character_name: 'Thorin',
+      target_class: 'Fighter',
+      target_level: 4,
+      builds: [{ ...build, build_name: 'Cached Lvl 4 Build' }],
+    });
+    // Start an uncached goal fetch (leaves HTTP in flight)
+    component.playerGoal = 'Uncached slow goal';
+    component.fetchRecommendations(false);
+    const inFlightReq = httpMock.expectOne(`${environment.apiBaseUrl}/forge/level-up-recommendations`);
+    // Switch back to cached empty goal before slow request finishes -> cancels inFlightReq
+    component.playerGoal = '';
+    component.fetchRecommendations(false);
+    expect(inFlightReq.cancelled).toBe(true);
+    expect(component.recommendationsFromCache).toBe(true);
+    expect(component.buildRecommendations[0].build_name).toBe('Cached Lvl 4 Build');
+
+    // Also verifies invalidation when local weapon changes (even at same version)
+    component.character = { ...mockCharacter, weapons: [{ name: 'Greataxe' } as any] };
+    component.fetchRecommendations(false);
+    const invReq = httpMock.expectOne(`${environment.apiBaseUrl}/forge/level-up-recommendations`);
+    expect(invReq.request.body.character.weapons[0].name).toBe('Greataxe');
+    invReq.flush({ character_name: 'Thorin', target_class: 'Fighter', target_level: 4, builds: [] });
   });
 });

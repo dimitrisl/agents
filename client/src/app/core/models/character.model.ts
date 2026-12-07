@@ -387,6 +387,8 @@ export interface LevelUpBuildRecommendation {
   build_name: string;
   theme: string;
   playstyle_summary: string;
+  personal_rationale?: string | null;
+  synergy_tags?: string[];
   pros: string[];
   cons: string[];
   recommended_subclass?: string | null;
@@ -400,5 +402,6 @@ export interface LevelUpRecommendationsResponse {
   character_name: string;
   target_class: string;
   target_level: number;
+  cached?: boolean;
   builds: LevelUpBuildRecommendation[];
 }

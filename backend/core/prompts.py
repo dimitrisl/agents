@@ -148,73 +148,77 @@ Ruleset specific notes:
 """
 
 LEVEL_UP_BUILD_RECOMMENDATIONS_PROMPT = """
-Act as an elite D&D {edition} Tactical Advisor and Character Optimizer.
-Analyze the following character who is advancing from Level {current_level} to Level {target_level} in {target_class} (Target {target_class} Level: {target_class_level}).
-Generate up to 3 distinct, highly synergistic, and thematic build paths (e.g. 1 Offensive / Striker, 1 Defensive / Anchor, 1 Utility / Control or Synergistic Flavor).
+Act as an elite D&D {edition} Tactical Advisor, Build Architect, and Character Optimizer.
+Analyze THIS SPECIFIC character who is advancing from Total Level {current_level} to Total Level {target_level} in {target_class} (Target {target_class} Level: {target_class_level}).
+Generate up to 3 deeply personalized, distinct, synergistic build paths (tailored specifically to {name}'s stats, gear, feats, playstyle, roleplay identity, party composition, and player goal — NEVER generic template titles).
 
 Character Profile:
 - Name: {name}
-- Class: {char_class}
-- Current Subclass: {subclass}
-- Current Total Level: {current_level}
-- Target Total Level: {target_level} (Target {target_class} Level: {target_class_level})
+- Multiclass / Class Progression: {class_summary}
+- Primary Class & Subclass: {char_class} ({subclass})
+- Target Progression: {target_class} Level {target_class_level} (Total Level {target_level})
 - Edition: {edition}
-- Race / Species: {race}
-- Background: {background}
+- Race / Species: {race} | Background: {background} | Alignment: {alignment}
 - Ability Scores: {stats}
-- Primary Weapons & Attacks: {weapons}
-- Equipment & Magic Items: {equipment}
+- Odd Ability Scores (Prime +1 Half-Feat Targets): {odd_stats}
+- Saving Throws (Proficient / Gaps): {saving_throws_summary}
+- Skills & Expertise: {skills_summary}
+- Defenses & Senses: {defenses_senses}
+- Primary Weapons & Masteries: {weapons} (Masteries: {weapon_masteries})
+- Equipped & Attuned Gear / Armor: {equipment}
 - Fighting Style(s): {fighting_styles}
-- Current Known Spells: {known_spells}
-- All Current Features, Feats & Traits: {features}
+- Already Owned Non-Repeatable Feats (NEVER Re-Suggest): {owned_feats}
+- Current Known / Prepared Spells (NEVER Re-Suggest): {known_spells}
+- All Features & Traits: {features}
+- Companions / Wild Shape: {companions_summary}
+- Roleplay Identity & Habits: Traits={personality_traits} | Ideals={ideals} | Bonds={bonds} | Flaws={flaws} | Backstory={backstory} | Existing Guide={playstyle_guide}
 
-Progression Rules Context:
+Player Request & Campaign Context:
+- Player Stated Goal / Focus: {player_goal}
+- Active Campaign & Party Roster (Spoiler-Free): {campaign_context}
+
+Progression Rules & Grounded Legal Pools:
 - Subclass needed now: {needs_subclass} (Available: {available_subclasses})
-- Feat / ASI choice available: {has_asi}
+- Feat / ASI choice available now: {has_asi}
+- Legal Eligible Feats for {name} ({edition}): {eligible_feats}
 - Spellcasting max spell level available: {max_spell_level}
+- Legal Unlearned Spells Candidate Pool ({target_class}, <= Spell Level {max_spell_level}): {legal_spell_candidates}
 
-CRITICAL RULES FOR RECOMMENDATIONS:
-1. BUILD DIRECTLY UPON EXISTING LOADOUT & SYNERGIES (MANDATORY):
-   - Take EVERYTHING the character already has (Weapons: {weapons}, Gear: {equipment}, Fighting Styles: {fighting_styles}, Feats/Features: {features}, and Known Spells: {known_spells}) and build directly upon it!
-   - Every suggestion must elevate, empower, and synergize with what the character currently uses. For instance:
-     * If the character wields a Longbow +1 with Archery Fighting Style and Planar Warrior, suggest options (feats like Sharpshooter, spells like Lightning Arrow or Conjure Animals) that capitalize on and empower their ranged combat and planar force damage.
-     * Never suggest items, spells, or abilities they already possess or that make their existing loadout redundant.
-     * Highlight in the playstyle summary and tactics exactly how the new recommendations synergize with their existing weapons, magic items, and features.
+CRITICAL RULES FOR PERSONALIZED RECOMMENDATIONS:
+1. TAILOR EVERY BUILD TO THIS SPECIFIC CHARACTER & GOAL (MANDATORY):
+   - Anchor every build explicitly in {name}'s actual character sheet: reference their concrete weapons, attuned items, odd ability scores (e.g. turning a 17 or 15 into an even modifier with a +1 half-feat), saving throw gaps (e.g. Resilient WIS/CON), subclass action economy, companions/Wild Shape, backstory/ideals/flaws, party composition gaps, and the Player Stated Goal ({player_goal}).
+   - Give each build a custom, evocative 'build_name' tailored to {name} (not generic boilerplate), a punchy 'personal_rationale' explaining directly why this fits {name}, and 2 to 4 concise 'synergy_tags' naming exact sheet/party synergies.
+   - NEVER re-suggest feats listed in Already Owned Non-Repeatable Feats or spells listed in Current Known / Prepared Spells. Prefer picks from Legal Eligible Feats and Legal Unlearned Spells above that obey {edition} rules (including 2024 Weapon Mastery & Origin/General/Epic Boon tiers when applicable).
 2. DYNAMIC FUTURE MILESTONES & NEXT LEVELS ROADMAP (MANDATORY):
-   - The character is advancing to {target_class} Level {target_class_level} (Total Level {target_level}) and planning ahead!
-   - In 'future_milestones', provide a 3 to 6 item chronological progression roadmap STARTING SPECIFICALLY AT Level {target_class_level} and projecting across upcoming levels up to Level {max_projected_level}:
-     * DYNAMIC LEVEL RULES: Under NO circumstances should you output static or hardcoded levels. Milestones MUST start at Level {target_class_level} and progress towards upcoming levels (up to Level {max_projected_level}). E.g. if {target_class_level} is 5, project 5, 6, 7, 8, 9, 10. If {target_class_level} is 17, project 17, 18, 19, 20.
-     * Include authentic official {edition} milestones for {target_class} and subclass {subclass}:
-       - Class features & Subclass feature upgrades unlocked at those exact levels according to SRD rules.
-       - Upcoming Feat / ASI milestones (Fighter: 4, 6, 8, 12, 14, 16, 19; Rogue: 4, 8, 10, 12, 16, 19; Others: 4, 8, 12, 16, 19).
-       - Spell tier unlocks (e.g. Tier 3 spells at level 5 for full casters or level 9 for half casters; Tier 4 at 7/13; Tier 5 at 9/17; Tier 9 at 17 for full casters).
+   - Milestones MUST start at Level {target_class_level} ({target_class}) and project ahead up to Level {max_projected_level} (NEVER output lower or static hardcoded levels).
+   - Include authentic official {edition} milestones for {target_class} and subclass {subclass}, upcoming ASI levels (Fighter: 4, 6, 8, 12, 14, 16, 19; Rogue: 4, 8, 10, 12, 16, 19; Others: 4, 8, 12, 16, 19), and spell tier unlocks.
 3. RECOMMENDED FEAT / ASI:
-   - If Level {target_class_level} grants an ASI/Feat, recommend the ideal feat or stat increase for Level {target_class_level}.
-   - If Level {target_class_level} does NOT grant an ASI, identify the NEXT upcoming ASI level for {target_class} (Level {next_asi_level}) and specify the recommended feat or ASI for that upcoming level (e.g. "Sharpshooter (at Level {next_asi_level} ASI)" or "+2 {primary_stat} (at Level {next_asi_level} ASI)"). Do NOT leave it null or blank!
-4. NEW SPELLS ONLY (DO NOT RE-SUGGEST KNOWN SPELLS):
-   - The character ALREADY knows the following spells: {known_spells}.
-   - You MUST NOT recommend any spell the character already knows!
-   - 'recommended_spells' must contain ONLY NEW, unlearned spells that are of the character's highest available spell level (Spell Level {max_spell_level}) or potent unlearned spells for their current tier ({target_class_level}+) that scale well into future levels.
-5. ACTION ECONOMY & SUBCLASS SYNERGY:
-   - Respect existing class and subclass action economy! For example, if a Ranger is a Horizon Walker, their Planar Warrior feature already consumes their bonus action every turn to convert weapon attacks to force damage and deal extra damage. DO NOT recommend spells or feats that heavily conflict with their bonus action (such as Hunter's Mark); instead suggest complementary non-bonus-action spells or reaction spells suited for high levels (e.g. Lightning Arrow, Conjure Animals, Protection from Energy, Wind Wall).
+   - If Level {target_class_level} grants an ASI/Feat, pick the highest-impact eligible feat or stat increase (prioritizing +1 half-feats matching Odd Ability Scores above or addressing weak saves).
+   - If Level {target_class_level} does NOT grant an ASI, identify the NEXT upcoming ASI level ({next_asi_level}) and recommend a specific pick (e.g., "War Caster (at Level {next_asi_level} ASI)" or "+2 {primary_stat} (at Level {next_asi_level} ASI)").
+4. NEW SPELLS ONLY:
+   - 'recommended_spells' must ONLY contain unlearned spells suited for {name}'s action economy and highest castable tier (Level {max_spell_level}). Never repeat spells already listed in Current Known / Prepared Spells.
+5. ACTION ECONOMY & PARTY FIT:
+   - Respect bonus action / concentration conflicts with {name}'s subclass/spells and call out how each path covers party gaps or empowers allies shown in Active Campaign & Party Roster.
 
 Return ONLY a valid JSON object matching this schema:
 {{
   "builds": [
     {{
-      "build_name": "Title of build (e.g., 'The Striker (Offensive / Damage)')",
-      "theme": "Core tactical theme in 1 punchy sentence",
-      "playstyle_summary": "2-3 sentences explaining combat role, positioning, and action economy for Level {target_level}+, explicitly referencing synergies with their current weapons and gear",
+      "build_name": "Character-specific title tailored to {name}",
+      "theme": "Core tactical & thematic angle in 1 punchy sentence",
+      "playstyle_summary": "2-3 sentences explaining combat loop, action economy, and synergies with {name}'s exact loadout and party",
+      "personal_rationale": "1-2 sentences directly referencing {name}'s stats/gear/backstory/goal/party showing why this path uniquely fits them",
+      "synergy_tags": ["Specific synergy 1", "Specific synergy 2", "Specific synergy 3"],
       "pros": ["Major strength 1", "Major strength 2", "Major strength 3"],
       "cons": ["Trade-off or limitation 1", "Trade-off or limitation 2"],
-      "recommended_subclass": "Name of subclass or null if already chosen",
-      "recommended_feat_or_asi": "Specific feat or stat increase (e.g., 'Sharpshooter (at Level {next_asi_level} ASI)')",
+      "recommended_subclass": "Exact subclass name if needed now, else null",
+      "recommended_feat_or_asi": "Specific eligible feat or stat increase (noting Level {next_asi_level} ASI if not gained this level)",
       "recommended_spells": ["New Spell 1", "New Spell 2"],
-      "key_tactics": ["Tactical action tip 1 for Level {target_level}+", "Tactical action tip 2"],
+      "key_tactics": ["Concrete tactic referencing their weapon/feature/spell", "Concrete tactic 2"],
       "future_milestones": [
         "Level {target_class_level}: Key class feature & unlocked spell tier / combat feature",
         "Level [next level]: Subclass feature or core progression improvement",
-        "Level [upcoming ASI level]: Major ASI / Feat Milestone (e.g., recommended feat or +2 to primary stat)",
+        "Level [upcoming ASI level]: Major ASI / Feat Milestone tailored to {name}",
         "Level [high tier level]: Advanced tier abilities and tactical scaling"
       ]
     }}

@@ -6,16 +6,23 @@ import {
   EventEmitter,
   Input,
   OnChanges,
+  Optional,
   Output,
   SimpleChanges,
-  inject,
 } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { HttpClient } from '@angular/common/http';
-import { EMPTY, Subject, catchError, switchMap, takeUntil } from 'rxjs';
-import { ForgeBadgeComponent, ForgeButtonDirective, ForgeModalComponent, ForgeSelectDirective, ForgeSpinnerComponent } from '../../../../shared/ui';
+import { EMPTY, Subject, catchError, map, switchMap, takeUntil } from 'rxjs';
+import {
+  ForgeBadgeComponent,
+  ForgeButtonDirective,
+  ForgeInputDirective,
+  ForgeModalComponent,
+  ForgeSelectDirective,
+  ForgeSpinnerComponent,
+} from '../../../../shared/ui';
 import {
   LevelUpAnalysis,
   LevelUpBuildRecommendation,
@@ -26,9 +33,15 @@ import {
   CharacterSchema,
 } from '../../../../core/models/character.model';
 import { DiceService } from '../../../../core/services/dice.service';
+import { AuthService } from '../../../../core/services/auth.service';
 import { abilityModifier, getMulticlassEligibility, is2024Edition } from '../../../../core/rules';
 import { hitDieSidesFor } from '../../../../core/data/class-combat.data';
 import { environment } from '../../../../../environments/environment';
+
+interface CachedRecommendationEntry {
+  builds: LevelUpBuildRecommendation[];
+  expiresAt: number;
+}
 
 @Component({
   selector: 'app-level-up-modal',
@@ -38,6 +51,7 @@ import { environment } from '../../../../../environments/environment';
     FormsModule,
     ForgeBadgeComponent,
     ForgeButtonDirective,
+    ForgeInputDirective,
     ForgeModalComponent,
     ForgeSelectDirective,
     ForgeSpinnerComponent,
@@ -46,30 +60,54 @@ import { environment } from '../../../../../environments/environment';
   changeDetection: ChangeDetectionStrategy.OnPush,
 })
 export class LevelUpModalComponent implements OnChanges {
-  private readonly destroyRef = inject(DestroyRef);
-  private readonly recommendationsTrigger$ = new Subject<void>();
+  private static readonly CACHE_TTL_MS = 30 * 60 * 1000;
+  private static readonly CACHE_MAX_ENTRIES = 20;
+  private static readonly CACHE_STORAGE_PREFIX = 'pf_lvl_recs_v1::';
+
+  private readonly recommendationsTrigger$ = new Subject<{ forceRefresh: boolean }>();
   private readonly cancelRecommendations$ = new Subject<void>();
+  private readonly recommendationsCache = new Map<string, CachedRecommendationEntry>();
+
+  readonly goalPresets = [
+    'Max Frontline Survivability',
+    'Burst Single-Target DPR',
+    'Battlefield Control & Support',
+    'RP & Social Utility',
+  ];
 
   constructor(
     private dice: DiceService,
     private http: HttpClient,
-    private cdr: ChangeDetectorRef
+    private cdr: ChangeDetectorRef,
+    private destroyRef: DestroyRef,
+    @Optional() private auth?: AuthService
   ) {
     this.recommendationsTrigger$
       .pipe(
-        switchMap(() => {
+        switchMap(({ forceRefresh }) => {
           if (!this.character) return EMPTY;
+          const payload: Record<string, unknown> = {
+            character: this.character,
+            target_class: this.levelUpClass,
+            target_level: this.planningClassLevel,
+          };
+          const trimmedGoal = this.playerGoal.trim();
+          if (trimmedGoal) {
+            payload['player_goal'] = trimmedGoal;
+          }
+          if (forceRefresh) {
+            payload['force_refresh'] = true;
+          }
+          const cacheKey = this.buildRecommendationsCacheKey();
           return this.http
-            .post<LevelUpRecommendationsResponse>(`${environment.apiBaseUrl}/forge/level-up-recommendations`, {
-              character: this.character,
-              target_class: this.levelUpClass,
-              target_level: this.planningClassLevel,
-            })
+            .post<LevelUpRecommendationsResponse>(`${environment.apiBaseUrl}/forge/level-up-recommendations`, payload)
             .pipe(
               takeUntil(this.cancelRecommendations$),
+              map((res) => ({ res, cacheKey })),
               catchError(() => {
                 this.recommendationsError =
                   'Could not load build recommendations at this time. You can still proceed with manual choices.';
+                this.recommendationsFromCache = false;
                 this.isLoadingRecommendations = false;
                 this.cdr.markForCheck();
                 return EMPTY;
@@ -78,9 +116,14 @@ export class LevelUpModalComponent implements OnChanges {
         }),
         takeUntilDestroyed(this.destroyRef)
       )
-      .subscribe((res) => {
-        this.buildRecommendations = res?.builds || [];
+      .subscribe(({ res, cacheKey }) => {
+        const builds = res?.builds || [];
+        this.buildRecommendations = builds;
+        this.recommendationsFromCache = Boolean(res?.cached);
         this.isLoadingRecommendations = false;
+        if (builds.length > 0 && cacheKey) {
+          this.writeRecommendationsCache(cacheKey, builds);
+        }
         this.cdr.markForCheck();
       });
   }
@@ -100,17 +143,23 @@ export class LevelUpModalComponent implements OnChanges {
   buildRecommendations: LevelUpBuildRecommendation[] = [];
   isLoadingRecommendations = false;
   recommendationsError: string | null = null;
+  recommendationsFromCache = false;
+  playerGoal = '';
   showRecommendations = false;
   showMulticlassMatrix = false;
   planningLevel: number | null = null;
+  private lastCharacterKey: string | null = null;
 
   ngOnChanges(changes: SimpleChanges): void {
     const closedModal = changes['open'] && !this.open;
     const prevChar = changes['character']?.previousValue as CharacterSchema | null | undefined;
-    const currChar = changes['character']?.currentValue as CharacterSchema | null | undefined;
-    const prevKey = prevChar ? (prevChar.char_id || prevChar.char_name || '') : null;
+    const currChar = (changes['character']?.currentValue ?? this.character) as CharacterSchema | null | undefined;
+    const prevKey = prevChar ? (prevChar.char_id || prevChar.char_name || '') : this.lastCharacterKey;
     const currKey = currChar ? (currChar.char_id || currChar.char_name || '') : null;
-    const switchedHero = Boolean(changes['character'] && prevChar && currKey !== prevKey);
+    const switchedHero = Boolean(currKey && prevKey && currKey !== prevKey);
+    if (currKey) {
+      this.lastCharacterKey = currKey;
+    }
 
     if (closedModal || switchedHero) {
       this.cancelRecommendations$.next();
@@ -118,8 +167,12 @@ export class LevelUpModalComponent implements OnChanges {
       this.showMulticlassMatrix = false;
       this.showRecommendations = false;
       this.buildRecommendations = [];
+      this.recommendationsFromCache = false;
       this.recommendationsError = null;
       this.planningLevel = null;
+      if (switchedHero) {
+        this.playerGoal = '';
+      }
     }
   }
 
@@ -315,22 +368,204 @@ export class LevelUpModalComponent implements OnChanges {
   selectPlanningLevel(lvl: number) {
     if (this.planningLevel === lvl) return;
     this.planningLevel = lvl;
-    this.fetchRecommendations();
+    this.fetchRecommendations(false);
   }
 
   toggleRecommendations() {
     this.showRecommendations = !this.showRecommendations;
     if (this.showRecommendations && this.buildRecommendations.length === 0 && !this.isLoadingRecommendations) {
-      this.fetchRecommendations();
+      this.fetchRecommendations(false);
     }
   }
 
-  fetchRecommendations() {
+  selectGoalPreset(preset: string): void {
+    this.playerGoal = this.playerGoal.trim() === preset ? '' : preset;
+    this.fetchRecommendations(false);
+  }
+
+  fetchRecommendations(forceRefresh = false) {
     if (!this.character) return;
-    this.isLoadingRecommendations = true;
+    // Cancel any in-flight HTTP recommendation request so an earlier slow response never overwrites a cache hit.
+    this.cancelRecommendations$.next();
     this.recommendationsError = null;
     this.showRecommendations = true;
-    this.recommendationsTrigger$.next();
+
+    const cacheKey = this.buildRecommendationsCacheKey();
+    if (!forceRefresh && cacheKey) {
+      const cached = this.readRecommendationsCache(cacheKey);
+      if (cached) {
+        this.buildRecommendations = cached;
+        this.recommendationsFromCache = true;
+        this.isLoadingRecommendations = false;
+        this.cdr.markForCheck();
+        return;
+      }
+    }
+
+    this.recommendationsFromCache = false;
+    this.isLoadingRecommendations = true;
+    this.cdr.markForCheck();
+    this.recommendationsTrigger$.next({ forceRefresh });
+  }
+
+  matchingSubclassChoice(build: LevelUpBuildRecommendation): { key: string; value: string } | null {
+    return this.findMatchingChoice('subclass', build.recommended_subclass);
+  }
+
+  matchingFeatChoice(build: LevelUpBuildRecommendation): { key: string; value: string } | null {
+    return this.findMatchingChoice('feat', build.recommended_feat_or_asi);
+  }
+
+  canQuickApplyBuild(build: LevelUpBuildRecommendation): boolean {
+    if (this.planningClassLevel !== this.targetClassLevel) return false;
+    return Boolean(this.matchingSubclassChoice(build) || this.matchingFeatChoice(build));
+  }
+
+  applyBuildPicks(build: LevelUpBuildRecommendation): void {
+    const subMatch = this.matchingSubclassChoice(build);
+    if (subMatch) {
+      this.onChoiceChange(subMatch.key, subMatch.value);
+    }
+    const featMatch = this.matchingFeatChoice(build);
+    if (featMatch) {
+      this.onChoiceChange(featMatch.key, featMatch.value);
+    }
+  }
+
+  private findMatchingChoice(
+    targetGroup: 'subclass' | 'feat',
+    recommendation: string | null | undefined,
+  ): { key: string; value: string } | null {
+    const rec = String(recommendation || '').trim().toLowerCase();
+    if (!rec) return null;
+    const strippedRec = rec.replace(/\s*\([^)]*\)\s*$/, '').trim();
+    const choices = this.levelUpAnalysis?.choices_required ?? [];
+    for (let i = 0; i < choices.length; i++) {
+      const choice = choices[i];
+      if (this.siblingGroup(choice.type) !== targetGroup) continue;
+      // Sort longest option first so specific variants (e.g. "Dragonmark of Sentinel") beat substrings ("Sentinel")
+      const options = [...this.availableOptionsFor(choice, i)].sort(
+        (a, b) => b.trim().length - a.trim().length
+      );
+      const exact = options.find((opt) => {
+        const optNorm = opt.trim().toLowerCase();
+        return optNorm === rec || (Boolean(strippedRec) && optNorm === strippedRec);
+      });
+      if (exact) {
+        return { key: `${choice.type}_${i}`, value: exact };
+      }
+      const boundaryMatch = options.find((opt) => {
+        const optNorm = opt.trim().toLowerCase();
+        if (optNorm.length <= 2 || optNorm.startsWith('+')) return false;
+        const escaped = optNorm.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+        return new RegExp(`(?:^|[^a-z0-9])${escaped}(?:$|[^a-z0-9])`).test(rec);
+      });
+      if (boundaryMatch) {
+        return { key: `${choice.type}_${i}`, value: boundaryMatch };
+      }
+    }
+    return null;
+  }
+
+  private buildRecommendationsCacheKey(): string | null {
+    if (!this.character) return null;
+    const c = this.character;
+    const userId = this.auth?.currentUser()?.id || 'anon';
+    const charKey = (c.char_id || c.char_name || 'unknown').trim().toLowerCase();
+    const version = c.version ?? 0;
+    const level = c.char_level ?? 1;
+    const edition = is2024Edition(c) ? '2024' : '2014';
+    const campaign = (c.active_campaign || '').trim().toLowerCase();
+    const classSig = (c.classes || [])
+      .map((cl) => `${cl.class_name}:${cl.level}:${cl.subclass || ''}`)
+      .join('|')
+      .toLowerCase();
+    const primarySig = `${c.char_class || ''}:${c.subclass || ''}`.toLowerCase();
+    const stats = c.stats;
+    const statsSig = stats
+      ? `${stats.STR ?? 10}-${stats.DEX ?? 10}-${stats.CON ?? 10}-${stats.INT ?? 10}-${stats.WIS ?? 10}-${stats.CHA ?? 10}`
+      : 'default';
+    const masterySig = (c.weapon_masteries || []).join(',').toLowerCase();
+    const skillSig = `${(c.skill_proficiencies || []).join(',')}|${(c.skill_expertise || []).join(',')}`.toLowerCase();
+    const weaponSig = (c.weapons || []).map((w) => w.name).filter(Boolean).join(',').toLowerCase();
+    const eqSig = (c.equipment || [])
+      .map((e) => (typeof e === 'string' ? e : `${e.name}:${e.equipped ? 1 : 0}:${e.attuned ? 1 : 0}`))
+      .join(',')
+      .toLowerCase();
+    const featSig = (c.features_traits || []).map((f) => f.name).filter(Boolean).join(',').toLowerCase();
+    const prepSig = [...(c.prepared_spells || []), ...(c.always_prepared_spells || [])].join(',').toLowerCase();
+    const spellCount = Object.values(c.spells || {}).reduce(
+      (sum, arr) => sum + (Array.isArray(arr) ? arr.length : 0),
+      0
+    );
+    const companionSig = `${(c.companions || []).map((comp) => `${comp.name}:${comp.is_active}`).join(',')}|${c.wild_shape?.active ? c.wild_shape.beast_name : ''}`;
+    const rpSig = [
+      c.personality_traits,
+      c.ideals,
+      c.bonds,
+      c.flaws,
+      (c.backstory || '').slice(0, 100),
+      (c.playstyle_guide || '').slice(0, 100),
+    ]
+      .map((v) => String(v || '').trim().toLowerCase())
+      .join('|');
+    const targetClass = this.levelUpClass.trim().toLowerCase();
+    const goal = this.playerGoal.trim().toLowerCase();
+    return `${userId}::${charKey}::v${version}::c${level}::${edition}::${campaign}::${classSig || primarySig}::${statsSig}::m${masterySig}::k${skillSig}::w${weaponSig}::e${eqSig}::f${featSig}::s${spellCount}:${prepSig}::p${companionSig}::r${rpSig}::${targetClass}::${this.planningClassLevel}::${goal}`;
+  }
+
+  private readRecommendationsCache(key: string): LevelUpBuildRecommendation[] | null {
+    const now = Date.now();
+    const mem = this.recommendationsCache.get(key);
+    if (mem) {
+      if (mem.expiresAt > now) {
+        this.recommendationsCache.delete(key);
+        this.recommendationsCache.set(key, mem);
+        return mem.builds;
+      }
+      this.recommendationsCache.delete(key);
+    }
+    try {
+      if (typeof sessionStorage === 'undefined') return null;
+      const raw = sessionStorage.getItem(`${LevelUpModalComponent.CACHE_STORAGE_PREFIX}${key}`);
+      if (!raw) return null;
+      const parsed = JSON.parse(raw) as CachedRecommendationEntry;
+      if (!parsed || !Array.isArray(parsed.builds) || parsed.builds.length === 0 || parsed.expiresAt <= now) {
+        sessionStorage.removeItem(`${LevelUpModalComponent.CACHE_STORAGE_PREFIX}${key}`);
+        return null;
+      }
+      this.setMemoryCacheEntry(key, parsed);
+      return parsed.builds;
+    } catch {
+      return null;
+    }
+  }
+
+  private writeRecommendationsCache(key: string, builds: LevelUpBuildRecommendation[]): void {
+    const entry: CachedRecommendationEntry = {
+      builds,
+      expiresAt: Date.now() + LevelUpModalComponent.CACHE_TTL_MS,
+    };
+    this.setMemoryCacheEntry(key, entry);
+    try {
+      if (typeof sessionStorage !== 'undefined') {
+        sessionStorage.setItem(`${LevelUpModalComponent.CACHE_STORAGE_PREFIX}${key}`, JSON.stringify(entry));
+      }
+    } catch {
+      // Ignore storage quota or SSR/private mode failures cleanly
+    }
+  }
+
+  private setMemoryCacheEntry(key: string, entry: CachedRecommendationEntry): void {
+    if (this.recommendationsCache.has(key)) {
+      this.recommendationsCache.delete(key);
+    }
+    this.recommendationsCache.set(key, entry);
+    while (this.recommendationsCache.size > LevelUpModalComponent.CACHE_MAX_ENTRIES) {
+      const oldestKey = this.recommendationsCache.keys().next().value;
+      if (!oldestKey) break;
+      this.recommendationsCache.delete(oldestKey);
+    }
   }
 
   onClassChange(val: string) {

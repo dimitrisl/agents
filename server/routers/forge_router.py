@@ -201,20 +201,94 @@ async def get_level_up_analysis(
     return LevelUpAnalysisSchema.model_validate(analysis, strict=False)
 
 
+async def _load_verified_campaign_context(
+    db: AsyncIOMotorDatabase | None,
+    campaign_name: str | None,
+    user_id: str | None,
+    current_char_id: str | None,
+) -> Optional[Dict[str, Any]]:
+    """Fetch spoiler-free campaign vibe, party composition, and revealed quest titles for verified members."""
+    clean_name = (campaign_name or "").strip()
+    if db is None or not clean_name or not user_id:
+        return None
+    try:
+        camp_doc = await db["campaigns"].find_one({"campaign_name": clean_name})
+        member_doc = await db["campaign_members"].find_one(
+            {"campaign_id": clean_name, "user_id": user_id}
+        )
+        is_dm = bool(camp_doc and camp_doc.get("owner_id") == user_id)
+        if not (member_doc or is_dm):
+            return None
+
+        party_docs = await db["characters"].find({"active_campaign": clean_name}).to_list(length=25)
+        allies: List[str] = []
+        for c in party_docs:
+            if c.get("is_npc"):
+                continue
+            if current_char_id and c.get("char_id") == current_char_id:
+                continue
+            cls_list = c.get("classes") or []
+            if cls_list:
+                cls_summary = "/".join(
+                    f"{cl.get('class_name', '')} {cl.get('level', 1)}".strip() for cl in cls_list
+                )
+            else:
+                cls_summary = f"{c.get('char_class', 'Adventurer')} {c.get('char_level', 1)}"
+            sub = c.get("subclass")
+            if sub:
+                cls_summary += f" ({sub})"
+            allies.append(f"{c.get('char_name', 'Ally')}: {cls_summary}")
+
+        quest_docs = (
+            await db["campaign_quests"]
+            .find({"campaign_name": clean_name, "is_revealed": True})
+            .to_list(length=10)
+        )
+        revealed_quests = [
+            f"{q.get('title', '')} ({q.get('status', 'active')})"
+            for q in quest_docs
+            if q.get("title")
+        ]
+        ctx: Dict[str, Any] = {}
+        vibe_preset = (
+            (camp_doc.get("vtt_state") or {}).get("vibe_preset") if camp_doc else None
+        ) or (camp_doc.get("vibe_preset") if camp_doc else None)
+        if vibe_preset:
+            ctx["vibe_preset"] = vibe_preset
+        if allies:
+            ctx["party_composition"] = allies
+        if revealed_quests:
+            ctx["revealed_quests"] = revealed_quests
+        return ctx or None
+    except Exception:
+        return None
+
+
 @router.post("/level-up-recommendations", response_model=LevelUpRecommendationsResponse)
 @limiter.limit(settings.AI_RATE_LIMIT)
 async def get_level_up_recommendations(
     request: Request,
     payload: LevelUpRecommendationsRequest,
     current_user: dict = Depends(get_current_user),
+    db: AsyncIOMotorDatabase = Depends(get_database),
 ):
     char_data = payload.character.model_dump()
+    campaign_context = await _load_verified_campaign_context(
+        db=db,
+        campaign_name=payload.character.active_campaign,
+        user_id=current_user.get("id"),
+        current_char_id=payload.character.char_id,
+    )
     try:
         recommendations = await run_in_threadpool(
             generate_level_up_build_recommendations,
             char_data=char_data,
             target_class=payload.target_class,
             target_level=payload.target_level,
+            player_goal=payload.player_goal,
+            force_refresh=payload.force_refresh,
+            campaign_context=campaign_context,
+            cache_owner_id=current_user.get("id"),
         )
     except Exception as e:
         raise HTTPException(
