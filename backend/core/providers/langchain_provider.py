@@ -8,6 +8,7 @@ import json
 import logging
 import mimetypes
 import os
+import re
 import threading
 from collections import OrderedDict
 from typing import Any, Dict, List, Optional, Type
@@ -168,11 +169,17 @@ def _map_provider_error(exc: Exception, provider: str, model: str) -> HTTPExcept
     if isinstance(exc, HTTPException):
         return exc
 
+    status_code = getattr(exc, "status_code", None)
+    if not isinstance(status_code, int):
+        code_attr = getattr(exc, "code", None)
+        status_code = code_attr if isinstance(code_attr, int) else None
+
     msg = str(exc) or exc.__class__.__name__
     low = msg.lower()
 
     if (
-        "401" in msg
+        status_code == 401
+        or re.search(r"\b401\b", msg)
         or "authentication" in low
         or "invalid_api_key" in low
         or "invalid api key" in low
@@ -182,30 +189,37 @@ def _map_provider_error(exc: Exception, provider: str, model: str) -> HTTPExcept
             status_code=400,
             detail=f"Your {provider.title()} API key was rejected. Check it in Settings.",
         )
-    if "403" in msg or "permission" in low:
+    if status_code == 403 or re.search(r"\b403\b", msg) or "permission" in low:
         return HTTPException(
             status_code=400,
             detail=f"Your {provider.title()} credentials lack access to model '{model}'.",
         )
-    if "429" in msg or "rate_limit" in low or "rate limit" in low or "resource_exhausted" in low:
+    if (
+        status_code == 429
+        or re.search(r"\b429\b", msg)
+        or "rate_limit" in low
+        or "rate limit" in low
+        or "resource_exhausted" in low
+    ):
         return HTTPException(
             status_code=429,
             detail=f"{provider.title()} rate limit reached. Please wait a moment and try again.",
         )
     if (
-        "connection" in low
+        status_code == 503
+        or "connection" in low
         or "connect" in low
         or "timeout" in low
         or "timed out" in low
         or "unreachable" in low
-        or "503" in msg
+        or re.search(r"\b503\b", msg)
     ):
         hint = " Is Ollama running locally?" if provider == "ollama" else ""
         return HTTPException(
             status_code=503,
             detail=f"Could not reach {provider.title()} endpoint ({model}).{hint}",
         )
-    if "refusal" in low or "content_policy" in low or "safety" in low:
+    if status_code == 422 or "refusal" in low or "content_policy" in low or "safety" in low:
         return HTTPException(status_code=422, detail=f"{provider.title()} declined this request.")
     return HTTPException(
         status_code=502,
@@ -564,7 +578,7 @@ class LangChainProvider(LLMProvider):
             HumanMessage(content=json_prompt)
         ]
 
-        if provider in ("openai", "groq", "gemini"):
+        if provider in ("openai", "groq") and "json array" not in prompt.lower():
             try:
                 json_llm = llm.with_structured_output(method="json_mode")
                 parsed = json_llm.invoke(json_msgs)

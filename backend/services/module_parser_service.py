@@ -4,11 +4,52 @@ import re
 from typing import Any, Dict, List
 
 import pdfplumber
+from pydantic import BaseModel, Field
 
 from backend.core.providers.factory import get_llm_provider
 from backend.core.providers.langchain_provider import extract_pdf_text_chunks
+from backend.utils.path_safety import safe_path
 
 logger = logging.getLogger("DnDAssistant.ModuleParser")
+
+
+class _ModuleNpcStatsSchema(BaseModel):
+    STR: int = 10
+    DEX: int = 10
+    CON: int = 10
+    INT: int = 10
+    WIS: int = 10
+    CHA: int = 10
+
+
+class _ModuleNpcTraitSchema(BaseModel):
+    name: str
+    description: str = ""
+
+
+class _ModuleNpcWeaponSchema(BaseModel):
+    name: str
+    attack_bonus: str = "+0"
+    damage_dice: str = "1d4"
+    is_custom: bool = True
+
+
+class _ModuleNpcSchema(BaseModel):
+    name: str
+    role: str = ""
+    ac: int = 10
+    hp_max: int = 10
+    char_level: int = 1
+    speed: int = 30
+    stats: _ModuleNpcStatsSchema = Field(default_factory=_ModuleNpcStatsSchema)
+    features_traits: List[_ModuleNpcTraitSchema] = Field(default_factory=list)
+    weapons: List[_ModuleNpcWeaponSchema] = Field(default_factory=list)
+    page_number_for_art: int = 0
+
+
+class _ModuleNpcListSchema(BaseModel):
+    npcs: List[_ModuleNpcSchema] = Field(default_factory=list)
+
 
 # Ensure images directory exists
 MODULE_PICS_DIR = "data/module_pics"
@@ -84,7 +125,11 @@ class ModuleParserService:
         try:
             fid = uploaded_file.name if hasattr(uploaded_file, "name") else uploaded_file
             if isinstance(fid, str) and fid.startswith("localfile://"):
-                local_pdf = fid[len("localfile://") :]
+                raw_path = fid[len("localfile://") :]
+                try:
+                    local_pdf = safe_path(raw_path, scope="uploads")
+                except ValueError:
+                    local_pdf = safe_path(raw_path, scope="module_pics")
                 all_chunks = extract_pdf_text_chunks(local_pdf)
                 if not all_chunks:
                     return []
@@ -93,10 +138,18 @@ class ModuleParserService:
                 # Process module in chunk batches (up to 16 chunks) so later chapters are covered too
                 for offset in range(0, min(len(all_chunks), 16), 4):
                     batch = "\n\n---\n\n".join(all_chunks[offset : offset + 4])[:24000]
-                    batch_prompt = f"<module_context>\n{batch}\n</module_context>\n\n{prompt}"
-                    batch_npcs = self.provider.generate_json(prompt=batch_prompt, temperature=0.0)
-                    if isinstance(batch_npcs, list):
-                        for npc in batch_npcs:
+                    batch_prompt = (
+                        f"<module_context>\n{batch}\n</module_context>\n\n"
+                        f'{prompt}\n\nRespond with valid JSON (either an array or {{"npcs": [...]}}).'
+                    )
+                    batch_npcs = self.provider.generate_json(
+                        prompt=batch_prompt, schema=_ModuleNpcListSchema, temperature=0.0
+                    )
+                    npc_items = (
+                        batch_npcs.get("npcs") if isinstance(batch_npcs, dict) else batch_npcs
+                    )
+                    if isinstance(npc_items, list):
+                        for npc in npc_items:
                             if isinstance(npc, dict):
                                 key = str(npc.get("name") or "").strip().lower()
                                 if key and key not in seen_names:

@@ -20,8 +20,8 @@ from backend.core.config_loader import (
     resolve_gemini_model_id,
     set_user_ai_settings,
 )
+from backend.core.providers.factory import get_llm_provider
 from backend.core.providers.langchain_provider import (
-    LangChainProvider,
     _extract_message_text,
     _map_provider_error,
     _server_gemini_api_key,
@@ -307,7 +307,14 @@ def _execute_connection_probe(
     api_key: Optional[str],
     base_url: Optional[str],
 ) -> str:
-    llm = LangChainProvider().build_chat_model(
+    router = get_llm_provider()
+    langchain = getattr(router, "langchain", None)
+    if langchain is None:
+        from backend.core.providers.langchain_provider import LangChainProvider
+
+        langchain = LangChainProvider()
+
+    llm = langchain.build_chat_model(
         provider=provider,
         model_name=model_name,
         temperature=temperature,

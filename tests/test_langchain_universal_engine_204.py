@@ -463,7 +463,7 @@ def test_module_parser_extract_npcs_processes_multiple_local_pdf_batches(mocker)
 
     fake_provider = MagicMock()
     fake_provider.generate_json.side_effect = [
-        [{"name": "Klarg", "cr": 1}],
+        {"npcs": [{"name": "Klarg", "cr": 1}]},
         [{"name": "Nezznar", "cr": 2}, {"name": "Klarg", "cr": 1}],
     ]
     with (
@@ -476,6 +476,32 @@ def test_module_parser_extract_npcs_processes_multiple_local_pdf_batches(mocker)
         ),
     ):
         svc = ModuleParserService()
-        npcs = svc.extract_npcs("localfile:///tmp/module.pdf")
+        npcs = svc.extract_npcs("localfile://data/uploads/test_module_204.pdf")
         assert [n["name"] for n in npcs] == ["Klarg", "Nezznar"]
         assert fake_provider.generate_json.call_count == 2
+
+        # Traversal localfile paths outside uploads/module_pics must be blocked cleanly
+        assert svc.extract_npcs("localfile:///etc/passwd") == []
+
+
+def test_lore_service_normalizes_stat_entries_and_port_error_boundaries():
+    from backend.core.providers.langchain_provider import _map_provider_error
+    from backend.services.lore_service import extract_entity_from_text
+
+    mapped = _map_provider_error(
+        Exception("Connection refused on 127.0.0.1:14010"), "ollama", "llama3.3:latest"
+    )
+    assert mapped.status_code == 503
+
+    with patch(
+        "backend.services.lore_service.generate_ai_json",
+        return_value={
+            "name": "Strahd",
+            "type": "villain",
+            "content": "Lord of Barovia.",
+            "tags": ["vampire"],
+            "stats": [{"label": "AC", "value": "16"}, {"label": "HP", "value": "144"}],
+        },
+    ):
+        entity = extract_entity_from_text("Strahd statblock", "Barovia")
+        assert entity["stats"] == {"AC": "16", "HP": "144"}

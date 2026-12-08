@@ -26,10 +26,11 @@ class RoutingProvider(LLMProvider):
 
     - Gemini uses GeminiProvider (preserving free-tier quota guard, Flash fallback,
       and Gemini Files API / audio transcription), supporting optional personal BYOK keys.
-    - Anthropic uses AnthropicProvider (preserving server-side refusal fallbacks & effort)
-      and upgrades typed Pydantic schema calls through LangChain `.with_structured_output()`.
+    - Anthropic uses AnthropicProvider (preserving server-side refusal fallbacks, effort,
+      and JSON-schema prompt formatting), while file/audio calls stay on Gemini.
     - OpenAI, Groq, Ollama (local offline), and Custom OpenAI-compatible endpoints run
-      through LangChainProvider, including PDF chunking and multimodal Vision image support.
+      through LangChainProvider (including `.with_structured_output()` Pydantic schemas,
+      PDF chunking, and multimodal Vision image support).
     """
 
     def __init__(self):
