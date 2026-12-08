@@ -35,6 +35,7 @@ export class PlayerSaveCoordinatorService implements OnDestroy {
   }>();
   private localSaveVersion = 0;
   private readonly serverVersions = new Map<string, number>();
+  private readonly pendingSaveVersions = new Map<string, number>();
 
   constructor() {
     merge(
@@ -106,6 +107,11 @@ export class PlayerSaveCoordinatorService implements OnDestroy {
                 this.reportSaveFailure(char, err);
               }
               return EMPTY;
+            }),
+            finalize(() => {
+              if (char.char_id && this.pendingSaveVersions.get(char.char_id) === version) {
+                this.pendingSaveVersions.delete(char.char_id);
+              }
             })
           )
         ),
@@ -121,6 +127,11 @@ export class PlayerSaveCoordinatorService implements OnDestroy {
 
   bumpLocalSaveVersion(): void {
     this.localSaveVersion++;
+    this.pendingSaveVersions.clear();
+  }
+
+  hasPendingSave(charId?: string | null): boolean {
+    return !!charId && this.pendingSaveVersions.has(charId);
   }
 
   knownVersion(char: CharacterSchema): number {
@@ -186,6 +197,7 @@ export class PlayerSaveCoordinatorService implements OnDestroy {
       return;
     }
 
+    this.pendingSaveVersions.set(copy.char_id!, this.localSaveVersion);
     this.immediateSave$.next({
       char: copy,
       version: this.localSaveVersion,
@@ -209,6 +221,7 @@ export class PlayerSaveCoordinatorService implements OnDestroy {
   enqueueDebouncedSave(char: CharacterSchema): void {
     if (!this.isInVault(char)) return;
     this.localSaveVersion++;
+    this.pendingSaveVersions.set(char.char_id!, this.localSaveVersion);
     this.hpSave$.next({ char: this.cloneChar(char), version: this.localSaveVersion });
   }
 

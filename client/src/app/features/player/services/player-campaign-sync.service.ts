@@ -514,6 +514,11 @@ export class PlayerCampaignSyncService implements OnDestroy {
     const hasServerDerived = payload.skills !== undefined || payload.saving_throw_values !== undefined;
 
     if (payload.source === 'player') {
+      if (typeof payload.version === 'number' && this.saveCoord.hasPendingSave(char.char_id)) {
+        // Record server version from an in-flight local save without clobbering newer optimistic edits
+        this.saveCoord.rememberVersion({ ...char, version: payload.version });
+        return;
+      }
       if (typeof payload.version === 'number' && payload.version > this.saveCoord.knownVersion(char)) {
         let synced: CharacterSchema = { ...char };
         if (typeof payload.exhaustion_level === 'number' && !hasServerDerived) {

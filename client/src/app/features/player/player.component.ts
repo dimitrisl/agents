@@ -293,8 +293,11 @@ export class PlayerComponent implements OnInit, OnDestroy, AfterViewChecked {
   readonly exportingPdfKey = this.restLevel.exportingPdfKey;
   readonly wildShapeBeasts = this.restLevel.wildShapeBeasts;
   readonly bestiaryCreatures = this.restLevel.bestiaryCreatures;
+  readonly sidekickCatalog = this.restLevel.sidekickCatalog;
+  readonly dbCompanionTemplates = this.restLevel.dbCompanionTemplates;
   readonly beastsLoading = this.restLevel.beastsLoading;
   readonly bestiaryLoading = this.restLevel.bestiaryLoading;
+  readonly companionCatalogLoading = this.restLevel.companionCatalogLoading;
 
   readonly partyLootBusyKey = this.lootChronicle.partyLootBusyKey;
   readonly partyLootSaveSuccessSeq = this.lootChronicle.partyLootSaveSuccessSeq;
@@ -383,6 +386,24 @@ export class PlayerComponent implements OnInit, OnDestroy, AfterViewChecked {
       const char = this.charState.activeCharacter();
       return char ? (is2024Edition(char) ? '2024' : '2014') : this.charState.dndEdition();
     });
+    const companionCatalogCacheKey = computed(() => {
+      const char = this.charState.activeCharacter();
+      const ed = char ? (is2024Edition(char) ? '2024' : '2014') : this.charState.dndEdition();
+      const classSig = (char?.classes || [])
+        .map((c) => `${c.class_name}:${c.level}:${c.subclass || ''}`)
+        .join(',');
+      return [
+        char?.char_id || '',
+        ed,
+        char?.char_class || '',
+        char?.subclass || '',
+        char?.char_level || 1,
+        classSig,
+        char?.stats?.['INT'] || 10,
+        char?.stats?.['WIS'] || 10,
+        char?.stats?.['CHA'] || 10,
+      ].join('|');
+    });
 
     let prevWildShapeCacheKey: string | undefined;
     effect(() => {
@@ -400,6 +421,15 @@ export class PlayerComponent implements OnInit, OnDestroy, AfterViewChecked {
         this.restLevel.resetBestiaryCache();
       }
       prevBestiaryCacheKey = nextKey;
+    });
+
+    let prevCompanionCatalogKey: string | undefined;
+    effect(() => {
+      const nextKey = companionCatalogCacheKey();
+      if (prevCompanionCatalogKey !== undefined && nextKey !== prevCompanionCatalogKey) {
+        this.restLevel.resetCompanionCatalogCache();
+      }
+      prevCompanionCatalogKey = nextKey;
     });
 
     let prevCharKey: string | null | undefined;
@@ -638,6 +668,7 @@ export class PlayerComponent implements OnInit, OnDestroy, AfterViewChecked {
     } else {
       this.restLevel.resetWildShapeCache();
       this.restLevel.resetBestiaryCache();
+      this.restLevel.resetCompanionCatalogCache();
     }
   }
 
@@ -893,6 +924,7 @@ export class PlayerComponent implements OnInit, OnDestroy, AfterViewChecked {
   onDeleteCompanion(comp: Companion): Promise<void> { return this.restLevel.onDeleteCompanion(comp); }
   loadWildShapeBeasts(): void { this.restLevel.loadWildShapeBeasts(); }
   loadBestiaryCreatures(): void { this.restLevel.loadBestiaryCreatures(); }
+  loadCompanionCatalog(): void { this.restLevel.loadCompanionCatalog(); }
 
   onPlayerDepositTreasury(event: PlayerDepositEvent): void { this.lootChronicle.onPlayerDepositTreasury(event); }
   onPlayerWithdrawTreasury(event: PlayerWithdrawEvent): void { this.lootChronicle.onPlayerWithdrawTreasury(event); }

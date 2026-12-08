@@ -3294,4 +3294,88 @@ describe('PlayerComponent — Campaign Locks, Rests, Exhaustion 6 Death & Athas 
     http.match(() => true).forEach((r) => r.flush(charState.activeCharacter()!));
     fixture.destroy();
   });
+
+  it('preserves optimistic debounced companion spell-slot edits when own party_update WS echo arrives mid-save', () => {
+    const messages$ = new Subject<WsMessage>();
+    const opened$ = new Subject<string>();
+
+    TestBed.configureTestingModule({
+      imports: [PlayerComponent],
+      providers: [
+        provideHttpClient(),
+        provideHttpClientTesting(),
+        provideRouter([]),
+        {
+          provide: WebSocketService,
+          useValue: {
+            messages$,
+            opened$,
+            vttState: signal(null),
+            connect: jest.fn(),
+            disconnect: jest.fn(),
+            sendMessage: () => true,
+          },
+        },
+      ],
+    });
+
+    const http = TestBed.inject(HttpTestingController);
+    const charState = TestBed.inject(CharacterStateService);
+    const initialSidekick = {
+      id: 'sk-race',
+      name: 'Hill Giant',
+      kind: 'sidekick',
+      is_active: true,
+      hp_current: 40,
+      hp_max: 40,
+      ac: 14,
+      speed: '40 ft.',
+      spell_slots: { '1': { max: 2, used: 0 } },
+    } as any;
+    const rangerHero = {
+      ...HERO,
+      char_id: 'ranger-sk',
+      active_campaign: 'Barovia',
+      version: 1,
+      companions: [],
+    } as CharacterSchema;
+    charState.activeCharacter.set(rangerHero);
+    charState.characters.set([rangerHero]);
+
+    const fixture = TestBed.createComponent(PlayerComponent);
+    const comp = fixture.componentInstance;
+    fixture.detectChanges();
+    TestBed.flushEffects();
+    http.match((r) => r.url.includes('/messages')).forEach((r) =>
+      r.flush({ whispers: [], roll_requests: [], roll_logs: [] })
+    );
+
+    // 1. Immediate save adds Sidekick (PUT in flight)
+    comp.onCompanionCharPatch({ companions: [initialSidekick] });
+    const immediatePut = http.expectOne((r) => r.method === 'PUT' && r.url.endsWith('/characters/ranger-sk'));
+
+    // 2. User immediately spends a 1st-level Sidekick spell slot (debounced save queued)
+    comp.onCompanionCharPatchDebounced({
+      companions: [{ ...initialSidekick, spell_slots: { '1': { max: 2, used: 1 } } }],
+    });
+
+    // 3. Server broadcasts source='player' WS echo from PUT #1 BEFORE HTTP response arrives
+    messages$.next({
+      type: 'party_update',
+      payload: {
+        char_id: 'ranger-sk',
+        source: 'player',
+        version: 2,
+        companions: [initialSidekick],
+      },
+    } as any);
+
+    // Optimistic used=1 MUST NOT revert back to used=0!
+    expect(charState.activeCharacter()?.companions?.[0]?.spell_slots?.['1']?.used).toBe(1);
+
+    immediatePut.flush({ ...immediatePut.request.body, version: 2 });
+    expect(charState.activeCharacter()?.companions?.[0]?.spell_slots?.['1']?.used).toBe(1);
+    http.match(() => true).forEach((r) => r.flush(charState.activeCharacter()!));
+    fixture.destroy();
+  });
 });

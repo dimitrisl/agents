@@ -246,6 +246,52 @@ INDEX_DEFINITIONS = [
         ],
         {"name": "idx_campaign_chronicle_notes_campaign_pinned_created"},
     ),
+    # Companions & Sidekicks (live instances + MongoDB-seeded catalogs)
+    (
+        "companions",
+        [("id", pymongo.ASCENDING)],
+        {"unique": True, "name": "uniq_companions_id"},
+    ),
+    (
+        "companions",
+        [("owner_id", pymongo.ASCENDING)],
+        {"name": "idx_companions_owner_id"},
+    ),
+    (
+        "companions",
+        [("char_id", pymongo.ASCENDING)],
+        {"name": "idx_companions_char_id"},
+    ),
+    (
+        "companions",
+        [("campaign_name", pymongo.ASCENDING)],
+        {"name": "idx_companions_campaign_name"},
+    ),
+    (
+        "companions",
+        [("char_id", pymongo.ASCENDING), ("kind", pymongo.ASCENDING)],
+        {"name": "idx_companions_char_kind"},
+    ),
+    (
+        "official_sidekicks",
+        [("id", pymongo.ASCENDING)],
+        {"unique": True, "name": "uniq_official_sidekicks_id"},
+    ),
+    (
+        "official_sidekicks",
+        [("sidekick_class", pymongo.ASCENDING), ("edition", pymongo.ASCENDING)],
+        {"name": "idx_official_sidekicks_class_edition"},
+    ),
+    (
+        "companion_templates",
+        [("id", pymongo.ASCENDING)],
+        {"unique": True, "name": "uniq_companion_templates_id"},
+    ),
+    (
+        "companion_templates",
+        [("template_id", pymongo.ASCENDING), ("edition", pymongo.ASCENDING)],
+        {"name": "idx_companion_templates_tpl_edition"},
+    ),
 ]
 
 

@@ -28,6 +28,7 @@ from server.routers import (
     campaign_router,
     character_router,
     chronicle_router,
+    companions_router,
     dm_router,
     encounter_presets_router,
     forge_router,
@@ -59,6 +60,9 @@ async def lifespan(app: FastAPI):
     os.makedirs(os.path.join("data", "portraits"), exist_ok=True)
     try:
         await connect_to_mongo()
+        from backend.services.companion_catalog_seed import ensure_companion_catalog_seeded
+
+        await ensure_companion_catalog_seeded(await get_database())
     except Exception as e:
         logger.error(f"Failed during async MongoDB connection initialization: {e}")
     yield
@@ -98,6 +102,7 @@ app.add_middleware(
 app.include_router(auth_router.router, prefix=settings.API_V1_STR)
 app.include_router(admin_router.router, prefix=settings.API_V1_STR)
 app.include_router(character_router.router, prefix=settings.API_V1_STR)
+app.include_router(companions_router.router, prefix=settings.API_V1_STR)
 app.include_router(forge_router.router, prefix=settings.API_V1_STR)
 app.include_router(campaign_router.router, prefix=settings.API_V1_STR)
 app.include_router(homebrew_router.router, prefix=settings.API_V1_STR)

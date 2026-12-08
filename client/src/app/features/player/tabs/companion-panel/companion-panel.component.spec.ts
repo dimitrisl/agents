@@ -276,4 +276,72 @@ describe('CompanionPanelComponent', () => {
     expect(updated?.attacks[0].attack_bonus).toBe(0);
     expect(updated?.attacks[0].notes).toBe('Target is Grappled (escape DC 14).');
   });
+
+  it('promotes high-CR Bestiary creatures to Sidekicks, requests catalog, steps levels, and toggles spell slots (#263)', () => {
+    const hero = makeDruid({
+      char_level: 5,
+      dnd_edition: '2024 Revision (5.5e)',
+      companions: [],
+    });
+    component.char = hero;
+    component.bestiaryCreatures = [
+      {
+        id: 'srd_hill_giant',
+        name: 'Hill Giant',
+        size: 'Huge',
+        type: 'Giant',
+        cr: '5',
+        cr_numeric: 5,
+        ac: 13,
+        max_hp: 105,
+        speed: '40 ft.',
+        stats: { STR: 21, DEX: 8, CON: 19, INT: 5, WIS: 14, CHA: 6 },
+        actions: [{ name: 'Greatclub', attack_bonus: 8, damage_dice: '3d8+5', damage_type: 'bludgeoning' }],
+      },
+    ];
+    const catalogSpy = jest.spyOn(component.requestSidekickCatalog, 'emit');
+    const patchSpy = jest.spyOn(component.charPatch, 'emit');
+    const debouncedSpy = jest.spyOn(component.charPatchDebounced, 'emit');
+    fixture.detectChanges();
+
+    // Opening Add Companion modal & Sidekicks tab requests catalog from MongoDB
+    component.openAddCompanionModal();
+    expect(catalogSpy).toHaveBeenCalledTimes(1);
+    component.onAddTabChange('sidekicks');
+    expect(catalogSpy).toHaveBeenCalledTimes(2);
+
+    // Selecting Tiny / Gargantuan bestiary creatures infers d4 / d20 hit dice cleanly
+    component.selectSidekickBeast({ id: 'tiny-1', name: 'Pixie', size: 'Tiny', cr: '1/4', ac: 15, hp: 1 });
+    expect(component.skHitDie).toBe(4);
+    component.selectSidekickBeast({ id: 'garg-1', name: 'Tarrasque', size: 'Gargantuan', cr: '30', ac: 25, hp: 676 });
+    expect(component.skHitDie).toBe(20);
+
+    // Promote CR 5 Hill Giant (no CR limit!) as Spellcaster (Healer) Sidekick
+    component.promoteBeastFromBestiary(component.bestiaryCreatures[0]);
+    component.selectSidekickClass('spellcaster', false);
+    component.skRole = 'healer';
+    component.skAutoScale = false;
+    component.skLevel = 5;
+    component.createSidekickFromBuilder();
+
+    const created = patchSpy.mock.calls[0][0].companions?.[0];
+    expect(created).toBeDefined();
+    expect(created?.kind).toBe('sidekick');
+    expect(created?.cr).toBe('5');
+    expect(created?.hit_die).toBe(12);
+    expect(created?.spell_slots?.['2']?.max).toBe(2);
+
+    // Render Sidekick card, step manual level up 5 -> 6, and toggle Spellcaster slot pip
+    component.char = makeDruid({ char_level: 5, companions: [created!] });
+    fixture.detectChanges();
+    expect(fixture.nativeElement.querySelector(`[data-testid="sidekick-details-${created!.id}"]`)).toBeTruthy();
+
+    component.adjustSidekickLevel(created!, 1);
+    const leveled = patchSpy.mock.calls[1][0].companions?.[0];
+    expect(leveled?.sidekick_level).toBe(6);
+
+    component.toggleSidekickSlot(leveled!, '1', 0);
+    const slotted = debouncedSpy.mock.calls[0][0].companions?.[0];
+    expect(slotted?.spell_slots?.['1']?.used).toBe(1);
+  });
 });

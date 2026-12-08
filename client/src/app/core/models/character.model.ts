@@ -178,12 +178,17 @@ export type CompanionKind =
   | 'drake_companion'
   | 'steed'
   | 'summon'
+  | 'sidekick'
   | 'custom';
+
+export type SidekickClass = 'warrior' | 'expert' | 'spellcaster';
+export type SidekickRole = 'attacker' | 'defender' | 'mage' | 'healer' | 'prodigy' | string;
 
 export interface CompanionAttack {
   name: string;
   kind?: 'attack' | 'save' | 'utility';
   attack_bonus: number;
+  base_attack_bonus?: number | null;
   damage: string;
   damage_type?: string;
   notes?: string;
@@ -211,6 +216,57 @@ export interface Companion {
   is_active: boolean;
   notes?: string;
   recommended?: boolean;
+  // Persistence & MongoDB Sidekick progression fields
+  owner_id?: string | null;
+  char_id?: string | null;
+  campaign_name?: string | null;
+  sidekick_class?: SidekickClass | null;
+  sidekick_subclass?: SidekickRole | null;
+  sidekick_level?: number | null;
+  hit_die?: number | null;
+  base_hp_max?: number | null;
+  base_ac?: number | null;
+  base_stats?: StatBlock | null;
+  spells?: string[];
+  spell_slots?: Record<string, { max: number; used: number }>;
+  spell_ability?: string | null;
+  spell_save_dc?: number | null;
+  version?: number;
+  updated_at?: string | null;
+}
+
+export interface OfficialSidekickFeature {
+  level: number;
+  name: string;
+  description: string;
+}
+
+export interface OfficialSidekickDoc {
+  id: string;
+  sidekick_class: SidekickClass;
+  edition: string;
+  name: string;
+  summary: string;
+  roles: string[];
+  default_role?: SidekickRole | null;
+  asi_levels: number[];
+  features: OfficialSidekickFeature[];
+  role_configs?: Record<
+    string,
+    {
+      label: string;
+      ability: string;
+      spell_list: string;
+      spells_by_tier: Record<number, string[]>;
+    }
+  >;
+  slot_table?: Record<string, Record<string, number>>;
+}
+
+export interface CompanionCatalogResponse {
+  edition: string;
+  official_sidekicks: OfficialSidekickDoc[];
+  companion_templates: Companion[];
 }
 
 export interface WildShapeState {

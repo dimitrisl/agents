@@ -736,9 +736,21 @@ def build_companion_pdf_data(
         )
     else:
         name = str(source.get("name") or "Companion")
-        kind_raw = str(source.get("kind") or "companion").replace("_", " ").title()
-        cr_txt = f" · CR {source['cr']}" if source.get("cr") else ""
-        kind_label = f"{kind_raw}{cr_txt}"
+        if source.get("kind") == "sidekick":
+            sk_cls = str(source.get("sidekick_class") or "warrior").title()
+            sk_role = (
+                f" ({str(source['sidekick_subclass']).title()})"
+                if source.get("sidekick_subclass")
+                else ""
+            )
+            sk_lvl = int(source.get("sidekick_level") or 1)
+            cr_txt = f" · Base CR {source['cr']}" if source.get("cr") else ""
+            kind_label = f"Sidekick · {sk_cls}{sk_role} Lv {sk_lvl}{cr_txt}"
+            pb = 2 + (sk_lvl - 1) // 4
+        else:
+            kind_raw = str(source.get("kind") or "companion").replace("_", " ").title()
+            cr_txt = f" · CR {source['cr']}" if source.get("cr") else ""
+            kind_label = f"{kind_raw}{cr_txt}"
         size_txt = str(source.get("size") or "").strip()
         ctype_txt = str(source.get("creature_type") or "Beast").strip()
         creature_label = f"{size_txt} {ctype_txt}".strip()
@@ -794,6 +806,15 @@ def build_companion_pdf_data(
         )
 
     traits = list(source.get("traits") or [])
+    if source.get("spells"):
+        spell_dc = source.get("spell_save_dc")
+        dc_note = f" (DC {spell_dc})" if spell_dc else ""
+        traits.append(
+            {
+                "name": f"Sidekick Spells{dc_note}",
+                "description": ", ".join(str(s) for s in source.get("spells") or []),
+            }
+        )
     if notes:
         traits.append({"name": "Notes", "description": notes})
 

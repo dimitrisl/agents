@@ -622,7 +622,9 @@ def build_character_optimization_profile(
     annotated_feats = [label for _, _, label in prioritized_feats]
 
     companions = [
-        f"{c['name']} ({c.get('kind') or c.get('companion_type') or 'Companion'})"
+        f"{c['name']} (Sidekick: {str(c.get('sidekick_class') or 'warrior').title()} Lv {c.get('sidekick_level') or 1})"
+        if c.get("kind") == "sidekick"
+        else f"{c['name']} ({c.get('kind') or c.get('companion_type') or 'Companion'})"
         for c in (char_data.get("companions") or [])
         if isinstance(c, dict) and c.get("name") and c.get("is_active", True)
     ]

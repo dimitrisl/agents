@@ -305,4 +305,104 @@ describe('companions & wild shape rules (2014 vs 2024)', () => {
     expect(steed?.hp_max).toBe(55);
     expect(steed?.attacks[0].damage).toBe('1d8+5');
   });
+
+  it('scales Sidekicks across 2014 vs 2024 with zero CR limit, immutable base snapshot, and Long Rest slot reset', async () => {
+    const {
+      computeSidekickState,
+      inferHitDieFromSize,
+      promoteCreatureToSidekick,
+      restoreCompanionsOnLongRest,
+      toggleSidekickSpellSlot,
+    } = await import('./companions');
+
+    expect(inferHitDieFromSize('Huge')).toBe(12);
+    expect(inferHitDieFromSize('Large')).toBe(10);
+
+    // Promote a CR 5 Giant (zero CR cap) to Warrior Attacker Sidekick
+    const hillGiant: BeastPreset = {
+      id: 'srd_hill_giant',
+      name: 'Hill Giant',
+      size: 'Huge',
+      type: 'Giant',
+      cr: '5',
+      ac: 13,
+      max_hp: 105,
+      speed: '40 ft.',
+      stats: { STR: 21, DEX: 8, CON: 19, INT: 5, WIS: 9, CHA: 6 },
+      actions: [{ name: 'Greatclub', attack_bonus: 8, damage_dice: '3d8+5', damage_type: 'bludgeoning' }],
+    };
+
+    const hero11 = makeHero({ char_level: 11, dnd_edition: '2024 Revision (5.5e)' });
+    const skGiant = promoteCreatureToSidekick(
+      hillGiant,
+      { sidekickClass: 'warrior', sidekickSubclass: 'attacker', autoScale: true },
+      hero11
+    );
+    expect(skGiant.kind).toBe('sidekick');
+    expect(skGiant.cr).toBe('5');
+    expect(skGiant.hit_die).toBe(12);
+    expect(skGiant.base_hp_max).toBe(105);
+    expect(skGiant.stats.STR).toBe(21); // Base STR 21 above 20 must never be nerfed by ASI cap
+    expect(skGiant.ac).toBe(14); // 13 + 1 at Lv 10 Improved Defense
+    expect(skGiant.attacks[0].attack_bonus).toBe(12); // base 8 + (PB4 - 2) + 2 Attacker
+
+    // Scaling back down to Level 3 cleanly recomputes without compounding
+    const hero3 = makeHero({ char_level: 3, dnd_edition: '2024 Revision (5.5e)' });
+    const skGiantL3 = computeSidekickState(skGiant, hero3);
+    expect(skGiantL3.ac).toBe(13);
+    expect(skGiantL3.attacks[0].attack_bonus).toBe(10); // base 8 + 0 + 2
+
+    // 2014 vs 2024 L19+ ASI cap: 20 in 2014 vs 22 in 2024
+    const apprentice: BeastPreset = {
+      name: 'Apprentice',
+      size: 'Medium',
+      type: 'Humanoid',
+      cr: '1/4',
+      ac: 11,
+      max_hp: 9,
+      stats: { STR: 9, DEX: 12, CON: 11, INT: 16, WIS: 12, CHA: 11 },
+      actions: [],
+    };
+    const mage2014 = promoteCreatureToSidekick(
+      apprentice,
+      { sidekickClass: 'spellcaster', sidekickSubclass: 'mage', autoScale: false, sidekickLevel: 20 },
+      makeHero({ dnd_edition: '2014 Edition', char_level: 20 })
+    );
+    const mage2024 = promoteCreatureToSidekick(
+      apprentice,
+      { sidekickClass: 'spellcaster', sidekickSubclass: 'mage', autoScale: false, sidekickLevel: 20 },
+      makeHero({ dnd_edition: '2024 Revision (5.5e)', char_level: 20 })
+    );
+    expect(mage2014.stats.INT).toBe(20);
+    expect(mage2024.stats.INT).toBe(22);
+    expect(mage2024.spell_slots?.['5']?.max).toBe(2);
+
+    const spent = toggleSidekickSpellSlot({ ...mage2024, hp_current: 4 }, '1', 2);
+    expect(spent.spell_slots?.['1']?.used).toBe(2);
+
+    const rested = restoreCompanionsOnLongRest([spent])!;
+    expect(rested[0].hp_current).toBe(rested[0].hp_max);
+    expect(rested[0].spell_slots?.['1']?.used).toBe(0);
+
+    // Role switch (mage -> healer) & down-level prunes old role/tier catalog spells while keeping custom spells
+    const switched = computeSidekickState(
+      {
+        ...mage2024,
+        sidekick_subclass: 'healer',
+        sidekick_level: 3,
+        spells: [...(mage2024.spells || []), 'CustomBoon'],
+      },
+      makeHero({ dnd_edition: '2024 Revision (5.5e)' })
+    );
+    expect(switched.spells).toContain('Bless');
+    expect(switched.spells).toContain('CustomBoon');
+    expect(switched.spells).not.toContain('Fireball');
+    expect(switched.spells).not.toContain('Revivify');
+
+    const { stripSidekickMetadata } = await import('./companions');
+    const converted = stripSidekickMetadata({ ...switched, kind: 'custom' });
+    expect(converted.kind).toBe('custom');
+    expect(converted.sidekick_class).toBeNull();
+    expect(converted.spells).toEqual([]);
+  });
 });

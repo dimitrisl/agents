@@ -1023,6 +1023,12 @@ async def apply_level_up(
         if isinstance(r, dict) and r.get("name")
     }
 
+    from backend.services.companion_service import (
+        load_character_companions_from_db,
+        sync_character_companions_to_db,
+    )
+
+    await load_character_companions_from_db(db, char_doc)
     synced_char = sync_character_stats(char_doc, homebrew_content=homebrew_items)
     if not is_deceased_by_exhaustion(synced_char):
         synced_char["hp_current"] = synced_char.get("hp_max", char_doc.get("hp_max", 10))
@@ -1056,6 +1062,8 @@ async def apply_level_up(
             status_code=status.HTTP_409_CONFLICT,
             detail="Conflict: Character was modified concurrently during level up. Please refresh.",
         )
+
+    await sync_character_companions_to_db(db, synced_char)
 
     active_camp = synced_char.get("active_campaign")
     if active_camp:
