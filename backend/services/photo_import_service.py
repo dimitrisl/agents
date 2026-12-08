@@ -193,16 +193,20 @@ def extract_character_from_photo_files(
 
         raw = provider.generate_json_from_files(file_ids=file_ids, prompt=prompt, temperature=0.1)
     finally:
-        # Best-effort cleanup of remote uploaded files (e.g. Gemini Files API)
-        gemini_client = getattr(getattr(provider, "gemini", provider), "client", None)
-        files_api = getattr(gemini_client, "files", None)
-        delete_fn = getattr(files_api, "delete", None)
-        if callable(delete_fn):
-            for fid in file_ids:
-                try:
-                    delete_fn(name=fid)
-                except Exception:
-                    pass
+        # Best-effort cleanup of remote uploaded files (skip localfile:// tokens used by LangChain vision)
+        remote_ids = [
+            fid for fid in file_ids if isinstance(fid, str) and not fid.startswith("localfile://")
+        ]
+        if remote_ids:
+            gemini_client = getattr(getattr(provider, "gemini", provider), "client", None)
+            files_api = getattr(gemini_client, "files", None)
+            delete_fn = getattr(files_api, "delete", None)
+            if callable(delete_fn):
+                for fid in remote_ids:
+                    try:
+                        delete_fn(name=fid)
+                    except Exception:
+                        pass
 
     if not isinstance(raw, dict):
         raise PhotoImportError(

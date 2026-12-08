@@ -69,6 +69,9 @@ def test_validate_ai_base_url_allows_local_ollama_and_blocks_imds_and_bad_scheme
         "http://169.254.169.254/latest/meta-data",
         "http://metadata.google.internal/computeMetadata/v1",
         "http://100.100.100.200/v1",
+        "http://[fd00:ec2::254]/latest/meta-data",
+        "http://[::ffff:100.100.100.200]/",
+        "http://[::ffff:169.254.169.254]/",
         "http://0.0.0.0:11434",
         "file:///etc/passwd",
         "javascript:alert(1)",
@@ -388,3 +391,91 @@ def test_settings_endpoints_multi_provider_encryption_ssrf_and_test_ping(setting
 
     # Clean up ctx override verification
     assert get_ai_settings()["preferred_provider"] in ("gemini", "openai", "ollama")
+
+
+def test_text_cache_hits_on_repeat_prompt_and_isolates_by_scope(mocker):
+    provider = LangChainProvider()
+    mock_openai_cls = mocker.patch("backend.core.providers.langchain_provider.ChatOpenAI")
+    mock_openai_cls.return_value.invoke.side_effect = [
+        MagicMock(content="cached answer 1"),
+        MagicMock(content="key 2 answer"),
+    ]
+    try:
+        set_user_ai_settings(
+            {
+                "preferred_provider": "openai",
+                "preferred_model": "gpt-4o-mini",
+                "temperature": 0.4,
+                "api_keys": {"openai": "sk-user-1"},
+            }
+        )
+        assert provider.generate_text("same prompt", use_cache=True) == "cached answer 1"
+        assert provider.generate_text("same prompt", use_cache=True) == "cached answer 1"
+        assert mock_openai_cls.return_value.invoke.call_count == 1
+
+        # Different API key scope misses cache cleanly
+        set_user_ai_settings(
+            {
+                "preferred_provider": "openai",
+                "preferred_model": "gpt-4o-mini",
+                "temperature": 0.4,
+                "api_keys": {"openai": "sk-user-2"},
+            }
+        )
+        assert provider.generate_text("same prompt", use_cache=True) == "key 2 answer"
+        assert mock_openai_cls.return_value.invoke.call_count == 2
+    finally:
+        set_user_ai_settings(None)
+
+
+def test_schema_fallback_propagates_provider_http_errors_and_keeps_gemini_hardened(mocker):
+    provider = LangChainProvider()
+    mock_ollama_cls = mocker.patch("backend.core.providers.langchain_provider.ChatOllama")
+    llm = mock_ollama_cls.return_value
+    llm.with_structured_output.return_value.invoke.side_effect = NotImplementedError("no tools")
+    llm.invoke.side_effect = Exception("Connection refused on 11434")
+    try:
+        set_user_ai_settings(
+            {
+                "preferred_provider": "ollama",
+                "preferred_model": "llama3.3:latest",
+                "custom_base_url": "http://localhost:11434",
+            }
+        )
+        with pytest.raises(HTTPException) as exc:
+            provider.generate_json("Create entity", schema=_DummyStructuredDraft)
+        assert exc.value.status_code == 503
+
+        # Gemini schema calls stay on hardened GeminiProvider (preserving Flash fallback)
+        router = RoutingProvider()
+        router._gemini = MagicMock()
+        router._langchain = MagicMock()
+        set_user_ai_settings({"preferred_model": "gemini-3.5-flash", "temperature": 0.5})
+        router.generate_json("Schema prompt", schema=_DummyStructuredDraft)
+        router._gemini.generate_json.assert_called_once()
+        router._langchain.generate_json.assert_not_called()
+    finally:
+        set_user_ai_settings(None)
+
+
+def test_module_parser_extract_npcs_processes_multiple_local_pdf_batches(mocker):
+    from backend.services.module_parser_service import ModuleParserService
+
+    fake_provider = MagicMock()
+    fake_provider.generate_json.side_effect = [
+        [{"name": "Klarg", "cr": 1}],
+        [{"name": "Nezznar", "cr": 2}, {"name": "Klarg", "cr": 1}],
+    ]
+    with (
+        patch(
+            "backend.services.module_parser_service.get_llm_provider", return_value=fake_provider
+        ),
+        patch(
+            "backend.services.module_parser_service.extract_pdf_text_chunks",
+            return_value=[f"Chunk {i}" for i in range(6)],
+        ),
+    ):
+        svc = ModuleParserService()
+        npcs = svc.extract_npcs("localfile:///tmp/module.pdf")
+        assert [n["name"] for n in npcs] == ["Klarg", "Nezznar"]
+        assert fake_provider.generate_json.call_count == 2

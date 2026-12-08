@@ -77,7 +77,7 @@ class RoutingProvider(LLMProvider):
             settings.get("preferred_model")
         )
 
-    def _text_provider(self, *, has_schema: bool = False) -> LLMProvider:
+    def _text_provider(self) -> LLMProvider:
         prov = self._active_provider_name()
         if prov == "anthropic":
             api_key = get_user_api_key("anthropic")
@@ -86,10 +86,10 @@ class RoutingProvider(LLMProvider):
                     status_code=400,
                     detail="Add your Anthropic API key in Settings to use Claude models.",
                 )
-            return self.langchain if has_schema else self._anthropic_for(api_key)
+            return self._anthropic_for(api_key)
         if prov in ("openai", "groq", "ollama", "custom"):
             return self.langchain
-        return self.langchain if has_schema else self._gemini_for(get_user_api_key("gemini"))
+        return self._gemini_for(get_user_api_key("gemini"))
 
     @property
     def client(self) -> Any:
@@ -114,7 +114,7 @@ class RoutingProvider(LLMProvider):
         system_instruction: Optional[str] = None,
         temperature: Optional[float] = None,
     ) -> Optional[Dict[str, Any]]:
-        return self._text_provider(has_schema=schema is not None).generate_json(
+        return self._text_provider().generate_json(
             prompt, schema=schema, system_instruction=system_instruction, temperature=temperature
         )
 
@@ -135,19 +135,23 @@ class RoutingProvider(LLMProvider):
     ) -> str:
         if self._uses_universal_files(file_ids):
             return self.langchain.generate_from_files(file_ids, prompt, temperature)
-        return self.gemini.generate_from_files(file_ids, prompt, temperature)
+        return self._gemini_for(get_user_api_key("gemini")).generate_from_files(
+            file_ids, prompt, temperature
+        )
 
     def upload_file(self, file_path: str) -> str:
         if self._uses_universal_files(file_path):
             return self.langchain.upload_file(file_path)
-        return self.gemini.upload_file(file_path)
+        return self._gemini_for(get_user_api_key("gemini")).upload_file(file_path)
 
     def generate_json_from_files(
         self, file_ids: list[str], prompt: str, temperature: Optional[float] = None
     ) -> Optional[Dict[str, Any]]:
         if self._uses_universal_files(file_ids):
             return self.langchain.generate_json_from_files(file_ids, prompt, temperature)
-        return self.gemini.generate_json_from_files(file_ids, prompt, temperature)
+        return self._gemini_for(get_user_api_key("gemini")).generate_json_from_files(
+            file_ids, prompt, temperature
+        )
 
 
 def get_llm_provider() -> LLMProvider:

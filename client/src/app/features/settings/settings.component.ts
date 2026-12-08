@@ -1,4 +1,4 @@
-import { Component, OnInit, Optional } from '@angular/core';
+import { ChangeDetectionStrategy, ChangeDetectorRef, Component, OnInit, Optional } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { HttpErrorResponse } from '@angular/common/http';
 import { FormsModule } from '@angular/forms';
@@ -18,6 +18,7 @@ import {
   ForgeBadgeComponent,
   ForgeButtonDirective,
   ForgeCardComponent,
+  ForgeIconComponent,
   ForgeInputDirective,
   ForgePageComponent,
   ForgeSelectDirective,
@@ -105,6 +106,7 @@ const DEFAULT_MODEL_OPTIONS: AIModelOption[] = [
     ForgeBadgeComponent,
     ForgeButtonDirective,
     ForgeCardComponent,
+    ForgeIconComponent,
     ForgeInputDirective,
     ForgePageComponent,
     ForgeSelectDirective,
@@ -113,6 +115,7 @@ const DEFAULT_MODEL_OPTIONS: AIModelOption[] = [
   ],
   templateUrl: './settings.component.html',
   styleUrl: './settings.component.css',
+  changeDetection: ChangeDetectionStrategy.OnPush,
 })
 export class SettingsComponent implements OnInit {
   aiTemperature = 0.7;
@@ -141,6 +144,7 @@ export class SettingsComponent implements OnInit {
   hasKeys: Partial<Record<AIProvider, boolean>> = {};
   keyHints: Partial<Record<AIProvider, string | null>> = {};
   private removedKeys: Partial<Record<AIProvider, boolean>> = {};
+  private customBaseUrls: Partial<Record<AIProvider, string>> = {};
 
   /** Account security (self-service password change) form state. */
   currentPassword = '';
@@ -154,6 +158,7 @@ export class SettingsComponent implements OnInit {
     public charState: CharacterStateService,
     private rollToast: RollToastService,
     private settingsService: SettingsService,
+    private cdr: ChangeDetectorRef,
     @Optional() private authService?: AuthService
   ) {}
 
@@ -171,11 +176,13 @@ export class SettingsComponent implements OnInit {
       next: (settings) => {
         this.applySettings(settings);
         this.loadingSettings = false;
+        this.cdr.markForCheck();
       },
       error: (err) => {
         // The interceptor already announced it; fall back to the editable defaults.
         console.error('Failed to load AI settings', err);
         this.loadingSettings = false;
+        this.cdr.markForCheck();
       },
     });
   }
@@ -193,6 +200,9 @@ export class SettingsComponent implements OnInit {
       settings.preferred_provider || this.inferProvider(settings.preferred_model);
     this.customBaseUrl =
       settings.custom_base_url || this.activeProviderMeta?.default_base_url || '';
+    this.customBaseUrls = {
+      [this.preferredProvider]: this.customBaseUrl,
+    };
 
     this.hasAnthropicKey = settings.has_anthropic_key;
     this.anthropicKeyHint = settings.anthropic_key_hint;
@@ -298,6 +308,8 @@ export class SettingsComponent implements OnInit {
   }
 
   onProviderChange(provider: AIProvider) {
+    const prevProvider = this.preferredProvider;
+    this.customBaseUrls[prevProvider] = this.customBaseUrl;
     this.preferredProvider = provider;
     this.connectionStatusMessage = '';
     this.connectionStatusError = '';
@@ -311,11 +323,17 @@ export class SettingsComponent implements OnInit {
       this.preferredModel = meta.default_model || providerModels[0]?.id || this.preferredModel;
     }
 
-    if (provider === 'ollama' && !this.customBaseUrl.trim()) {
-      this.customBaseUrl = meta.default_base_url || 'http://localhost:11434';
+    const savedUrlForTarget = this.customBaseUrls[provider];
+    if (provider === 'ollama') {
+      this.customBaseUrl =
+        savedUrlForTarget && savedUrlForTarget.trim()
+          ? savedUrlForTarget
+          : meta.default_base_url || 'http://localhost:11434';
     } else if (provider === 'groq') {
       this.customBaseUrl = meta.default_base_url || 'https://api.groq.com/openai/v1';
-    } else if (!this.isCustomUrlProvider) {
+    } else if (provider === 'custom') {
+      this.customBaseUrl = savedUrlForTarget || '';
+    } else {
       this.customBaseUrl = '';
     }
   }
@@ -420,6 +438,7 @@ export class SettingsComponent implements OnInit {
         if (wasForcedReset) {
           this.loadAISettings();
         }
+        this.cdr.markForCheck();
       },
       error: (err) => {
         this.changingPassword = false;
@@ -430,6 +449,7 @@ export class SettingsComponent implements OnInit {
               ? describeHttpError(err)?.body
               : undefined;
         this.passwordError = detail || 'Could not update password.';
+        this.cdr.markForCheck();
       },
     });
   }
@@ -461,6 +481,7 @@ export class SettingsComponent implements OnInit {
         next: (res) => {
           this.testingConnection = false;
           this.connectionStatusMessage = res.detail || `Connected (${res.latency_ms}ms).`;
+          this.cdr.markForCheck();
         },
         error: (err) => {
           this.testingConnection = false;
@@ -469,6 +490,7 @@ export class SettingsComponent implements OnInit {
               ? err.error.detail
               : 'Connection probe failed. Check your URL, model name, or API key.';
           this.connectionStatusError = detail;
+          this.cdr.markForCheck();
         },
       });
   }
@@ -514,11 +536,13 @@ export class SettingsComponent implements OnInit {
           this.saving = false;
           this.applySettings(settings);
           this.rollToast.showMessage('⚙️ PREFERENCES SAVED', 'Forge settings updated successfully.');
+          this.cdr.markForCheck();
         },
         error: (err) => {
           this.saving = false;
           const detail = err?.error?.detail || 'Could not save AI settings.';
           this.rollToast.showMessage('⚠️ SAVE FAILED', detail);
+          this.cdr.markForCheck();
         },
       });
   }

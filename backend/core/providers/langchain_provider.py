@@ -9,9 +9,10 @@ import logging
 import mimetypes
 import os
 import threading
-from functools import lru_cache
+from collections import OrderedDict
 from typing import Any, Dict, List, Optional, Type
 
+import httpx
 from fastapi import HTTPException
 from langchain_anthropic import ChatAnthropic
 from langchain_core.language_models.chat_models import BaseChatModel
@@ -217,7 +218,17 @@ class LangChainProvider(LLMProvider):
 
     def __init__(self) -> None:
         self._cache: Dict[tuple, BaseChatModel] = {}
+        self._text_cache: OrderedDict[tuple[str, str], str] = OrderedDict()
+        self._no_redirect_clients: Dict[float, httpx.Client] = {}
         self._lock = threading.Lock()
+
+    def _get_no_redirect_http_client(self, timeout: float) -> httpx.Client:
+        with self._lock:
+            if timeout not in self._no_redirect_clients:
+                self._no_redirect_clients[timeout] = httpx.Client(
+                    follow_redirects=False, timeout=timeout
+                )
+            return self._no_redirect_clients[timeout]
 
     def build_chat_model(
         self,
@@ -333,6 +344,7 @@ class LangChainProvider(LLMProvider):
                 model=model,
                 base_url=ollama_url,
                 temperature=float(temperature),
+                client_kwargs={"follow_redirects": False, "timeout": timeout},
             )
 
         elif prov == "custom":
@@ -365,6 +377,7 @@ class LangChainProvider(LLMProvider):
                 temperature=float(temperature),
                 timeout=timeout,
                 max_retries=1,
+                http_client=self._get_no_redirect_http_client(timeout),
             )
 
         else:
@@ -437,19 +450,22 @@ class LangChainProvider(LLMProvider):
         except Exception:
             return None
 
-    @staticmethod
-    @lru_cache(maxsize=100)
-    def _cached_text_invoke(
-        cache_scope: str,
-        prompt: str,
-        fn_ref: Any,
-    ) -> str:
-        return fn_ref()
-
     def generate_text(
         self, prompt: str, temperature: Optional[float] = None, use_cache: bool = True
     ) -> str:
         provider, model_name, temp, api_key, base_url = self._active_config(temperature)
+        cache_scope = hashlib.sha256(
+            f"{provider}:{model_name}:{temp}:{base_url or ''}:{api_key or ''}".encode("utf-8")
+        ).hexdigest()
+        cache_entry_key = (cache_scope, prompt)
+
+        if use_cache:
+            with self._lock:
+                cached = self._text_cache.get(cache_entry_key)
+                if cached is not None:
+                    self._text_cache.move_to_end(cache_entry_key)
+                    return cached
+
         llm = self.build_chat_model(
             provider=provider,
             model_name=model_name,
@@ -457,22 +473,20 @@ class LangChainProvider(LLMProvider):
             api_key=api_key,
             base_url=base_url,
         )
+        try:
+            res = llm.invoke([HumanMessage(content=prompt)])
+            text = _extract_message_text(res)
+        except Exception as exc:
+            mapped = _map_provider_error(exc, provider, model_name)
+            logger.error("LangChain text failure (%s/%s): %s", provider, model_name, exc)
+            raise mapped from exc
 
-        def _invoke() -> str:
-            try:
-                res = llm.invoke([HumanMessage(content=prompt)])
-                return _extract_message_text(res)
-            except Exception as exc:
-                mapped = _map_provider_error(exc, provider, model_name)
-                logger.error("LangChain text failure (%s/%s): %s", provider, model_name, exc)
-                raise mapped from exc
-
-        if not use_cache:
-            return _invoke()
-        scope = hashlib.sha256(
-            f"{provider}:{model_name}:{temp}:{base_url or ''}:{api_key or ''}".encode("utf-8")
-        ).hexdigest()
-        return self._cached_text_invoke(scope, prompt, _invoke)
+        if use_cache:
+            with self._lock:
+                if len(self._text_cache) >= 100:
+                    self._text_cache.popitem(last=False)
+                self._text_cache[cache_entry_key] = text
+        return text
 
     def generate_json(
         self,
@@ -504,20 +518,9 @@ class LangChainProvider(LLMProvider):
                 if isinstance(result, dict):
                     return schema.model_validate(result).model_dump()
             except Exception as exc:
-                # Re-raise auth/rate-limit/connection errors; fall back to JSON text mode only when schema tool-calling isn't supported
-                if isinstance(exc, HTTPException) or any(
-                    tok in str(exc).lower()
-                    for tok in (
-                        "401",
-                        "403",
-                        "429",
-                        "authentication",
-                        "rate_limit",
-                        "connection",
-                        "timed out",
-                    )
-                ):
-                    raise _map_provider_error(exc, provider, model_name) from exc
+                mapped = _map_provider_error(exc, provider, model_name)
+                if mapped.status_code in (400, 422, 429, 503):
+                    raise mapped from exc
                 logger.warning(
                     "with_structured_output(schema) fell back to JSON parsing for %s/%s: %s",
                     provider,
@@ -538,10 +541,18 @@ class LangChainProvider(LLMProvider):
                 if isinstance(parsed, dict):
                     return schema.model_validate(parsed).model_dump()
                 return parsed
+            except json.JSONDecodeError as exc:
+                logger.error(
+                    "Structured JSON fallback decode error (%s/%s): %s", provider, model_name, exc
+                )
+                return None
             except Exception as exc:
+                mapped = _map_provider_error(exc, provider, model_name)
                 logger.error(
                     "Structured JSON fallback failed (%s/%s): %s", provider, model_name, exc
                 )
+                if mapped.status_code in (400, 422, 429, 503):
+                    raise mapped from exc
                 return None
 
         # Untyped JSON dictionary request (optional json_mode with clean fenced JSON fallback)
@@ -562,19 +573,9 @@ class LangChainProvider(LLMProvider):
                 if isinstance(parsed, (dict, list)):
                     return parsed  # type: ignore[return-value]
             except Exception as exc:
-                if any(
-                    tok in str(exc).lower()
-                    for tok in (
-                        "401",
-                        "403",
-                        "429",
-                        "authentication",
-                        "rate_limit",
-                        "connection",
-                        "timed out",
-                    )
-                ):
-                    raise _map_provider_error(exc, provider, model_name) from exc
+                mapped = _map_provider_error(exc, provider, model_name)
+                if mapped.status_code in (400, 422, 429, 503):
+                    raise mapped from exc
                 logger.debug(
                     "json_mode fell back to standard invoke for %s/%s: %s",
                     provider,

@@ -51,12 +51,18 @@ _BLOCKED_METADATA_HOSTS = frozenset(
     }
 )
 _ALIBABA_METADATA_IP = ipaddress.ip_address("100.100.100.200")
+_AWS_IPV6_METADATA_IP = ipaddress.ip_address("fd00:ec2::254")
 
 
 def _is_forbidden_ai_ip(
     ip_obj: ipaddress.IPv4Address | ipaddress.IPv6Address, *, allow_private: bool
 ) -> bool:
-    """Block cloud IMDS/link-local/unspecified/multicast IPs unconditionally; optionally allow private/loopback."""
+    """Block cloud IMDS/link-local/unspecified/multicast IPs unconditionally (including IPv4-mapped IPv6)."""
+    if isinstance(ip_obj, ipaddress.IPv6Address):
+        if ip_obj == _AWS_IPV6_METADATA_IP or str(ip_obj).startswith("fd00:ec2:"):
+            return True
+        if ip_obj.ipv4_mapped is not None:
+            ip_obj = ip_obj.ipv4_mapped
     if (
         ip_obj.is_link_local
         or ip_obj.is_multicast

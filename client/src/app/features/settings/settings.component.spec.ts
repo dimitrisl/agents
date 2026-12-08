@@ -259,4 +259,20 @@ describe('SettingsComponent', () => {
     expect(component.connectionStatusError).toContain('Could not reach Ollama endpoint.');
     expect(component.connectionStatusMessage).toBe('');
   });
+
+  it('resets customBaseUrl cleanly when switching across groq, ollama, and custom providers', () => {
+    component.onProviderChange('groq');
+    expect(component.customBaseUrl).toBe('https://api.groq.com/openai/v1');
+
+    component.onProviderChange('ollama');
+    expect(component.customBaseUrl).toBe('http://localhost:11434');
+
+    component.customBaseUrl = 'http://192.168.1.50:11434';
+    component.onProviderChange('custom');
+    expect(component.customBaseUrl).toBe('');
+
+    component.customBaseUrl = 'https://openrouter.ai/api/v1';
+    component.onProviderChange('ollama');
+    expect(component.customBaseUrl).toBe('http://192.168.1.50:11434');
+  });
 });

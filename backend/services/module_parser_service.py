@@ -82,7 +82,29 @@ class ModuleParserService:
         """
 
         try:
-            file_ids = [uploaded_file.name if hasattr(uploaded_file, "name") else uploaded_file]
+            fid = uploaded_file.name if hasattr(uploaded_file, "name") else uploaded_file
+            if isinstance(fid, str) and fid.startswith("localfile://"):
+                local_pdf = fid[len("localfile://") :]
+                all_chunks = extract_pdf_text_chunks(local_pdf)
+                if not all_chunks:
+                    return []
+                seen_names: set[str] = set()
+                aggregated: List[Dict[str, Any]] = []
+                # Process module in chunk batches (up to 16 chunks) so later chapters are covered too
+                for offset in range(0, min(len(all_chunks), 16), 4):
+                    batch = "\n\n---\n\n".join(all_chunks[offset : offset + 4])[:24000]
+                    batch_prompt = f"<module_context>\n{batch}\n</module_context>\n\n{prompt}"
+                    batch_npcs = self.provider.generate_json(prompt=batch_prompt, temperature=0.0)
+                    if isinstance(batch_npcs, list):
+                        for npc in batch_npcs:
+                            if isinstance(npc, dict):
+                                key = str(npc.get("name") or "").strip().lower()
+                                if key and key not in seen_names:
+                                    seen_names.add(key)
+                                    aggregated.append(npc)
+                return aggregated
+
+            file_ids = [fid]
             npcs = self.provider.generate_json_from_files(
                 file_ids=file_ids, prompt=prompt, temperature=0.0
             )
