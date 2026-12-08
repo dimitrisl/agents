@@ -19,6 +19,13 @@ if [ ! -d "client/node_modules" ] || [ ! -f ".env" ]; then
     ./setup.sh
 fi
 
+# Automatically install new/changed Poetry or npm packages after git pull / branch switches
+if command -v python3 &> /dev/null; then
+    python3 scripts/sync_deps.py
+elif command -v python &> /dev/null; then
+    python scripts/sync_deps.py
+fi
+
 echo "====================================================="
 echo "🚀 Starting FastAPI Backend (http://localhost:8000)..."
 echo "====================================================="
