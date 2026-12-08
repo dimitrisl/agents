@@ -1,7 +1,8 @@
 import hashlib
 import os
 import threading
-from typing import Any, Dict, Optional, Type
+from collections import OrderedDict
+from typing import Any, Callable, Dict, Optional, Type, TypeVar
 
 from fastapi import HTTPException
 from pydantic import BaseModel
@@ -18,6 +19,8 @@ from backend.core.providers.llm_provider import LLMProvider
 
 _provider_instance = None
 _provider_lock = threading.Lock()
+_MAX_BYOK_CLIENTS = 64
+_TProvider = TypeVar("_TProvider")
 
 
 class RoutingProvider(LLMProvider):
@@ -35,8 +38,8 @@ class RoutingProvider(LLMProvider):
 
     def __init__(self):
         self._gemini: Optional[GeminiProvider] = None
-        self._gemini_byok: Dict[str, GeminiProvider] = {}
-        self._anthropic: Dict[str, AnthropicProvider] = {}
+        self._gemini_byok: "OrderedDict[str, GeminiProvider]" = OrderedDict()
+        self._anthropic: "OrderedDict[str, AnthropicProvider]" = OrderedDict()
         self._langchain: Optional[LangChainProvider] = None
         self._lock = threading.Lock()
 
@@ -56,21 +59,34 @@ class RoutingProvider(LLMProvider):
                     self._langchain = LangChainProvider()
         return self._langchain
 
+    def _cached_byok(
+        self,
+        cache: "OrderedDict[str, _TProvider]",
+        api_key: str,
+        builder: Callable[[str], _TProvider],
+    ) -> _TProvider:
+        """Return a per-key cached provider with bounded LRU eviction."""
+        cache_key = hashlib.sha256(api_key.encode("utf-8")).hexdigest()
+        with self._lock:
+            existing = cache.get(cache_key)
+            if existing is not None:
+                cache.move_to_end(cache_key)
+                return existing
+            instance = builder(api_key)
+            cache[cache_key] = instance
+            if len(cache) > _MAX_BYOK_CLIENTS:
+                cache.popitem(last=False)
+            return instance
+
     def _gemini_for(self, api_key: Optional[str]) -> GeminiProvider:
         if not api_key:
             return self.gemini
-        cache_key = hashlib.sha256(api_key.encode("utf-8")).hexdigest()
-        with self._lock:
-            if cache_key not in self._gemini_byok:
-                self._gemini_byok[cache_key] = GeminiProvider(api_key=api_key)
-            return self._gemini_byok[cache_key]
+        return self._cached_byok(
+            self._gemini_byok, api_key, lambda key: GeminiProvider(api_key=key)
+        )
 
     def _anthropic_for(self, api_key: str) -> AnthropicProvider:
-        cache_key = hashlib.sha256(api_key.encode("utf-8")).hexdigest()
-        with self._lock:
-            if cache_key not in self._anthropic:
-                self._anthropic[cache_key] = AnthropicProvider(api_key)
-            return self._anthropic[cache_key]
+        return self._cached_byok(self._anthropic, api_key, AnthropicProvider)
 
     def _active_provider_name(self) -> str:
         settings = get_ai_settings()

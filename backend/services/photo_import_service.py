@@ -14,6 +14,7 @@ import os
 import uuid
 from typing import Any, Dict, List, Optional, Tuple
 
+from backend.core.config_loader import get_user_api_key
 from backend.core.constants import EDITION_2014, EDITION_2024
 from backend.core.providers.factory import get_llm_provider
 from backend.repositories.rules_repository import RulesRepository
@@ -198,7 +199,11 @@ def extract_character_from_photo_files(
             fid for fid in file_ids if isinstance(fid, str) and not fid.startswith("localfile://")
         ]
         if remote_ids:
-            gemini_client = getattr(getattr(provider, "gemini", provider), "client", None)
+            gemini_resolver = getattr(
+                provider, "_gemini_for", lambda _k: getattr(provider, "gemini", provider)
+            )
+            active_gemini = gemini_resolver(get_user_api_key("gemini"))
+            gemini_client = getattr(active_gemini, "client", None)
             files_api = getattr(gemini_client, "files", None)
             delete_fn = getattr(files_api, "delete", None)
             if callable(delete_fn):

@@ -534,6 +534,8 @@ export class SettingsComponent implements OnInit {
       .subscribe({
         next: (settings) => {
           this.saving = false;
+          this.connectionStatusMessage = '';
+          this.connectionStatusError = '';
           this.applySettings(settings);
           this.rollToast.showMessage('⚙️ PREFERENCES SAVED', 'Forge settings updated successfully.');
           this.cdr.markForCheck();
