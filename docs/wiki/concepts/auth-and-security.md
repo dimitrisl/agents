@@ -62,10 +62,11 @@ Security in **Phyrexian Forge** relies on standard JWT bearer tokens, database-b
   - **Disallowed Signatures:** Strictly rejects disguised executables (ELF, PE/MZ, Mach-O), archives (`7z`, `RAR`, `GZIP`, `XZ`), and scripts (`#!`, `<?php`, `<script`, HTML/XML).
 - **Defensive Streaming & Size Cap (100MB):** Defensively streams uploads in 1MB chunks directly to disk while counting bytes. If the file exceeds `MAX_AUDIO_FILE_SIZE_BYTES` (100MB), the stream aborts with `HTTP 413 Content Too Large` and cleans up temporary files to prevent disk/memory exhaustion.
 
-### 5. Encrypted User API Keys at Rest (`server/secret_box.py`)
-- User-supplied third-party API keys (e.g., personal Anthropic Claude keys stored via `/api/v1/settings`) are never persisted in plaintext in MongoDB.
-- Encrypted and decrypted via `cryptography.fernet.Fernet` using a 32-byte key derived from `SHA-256("user-api-keys:" + settings.SECRET_KEY)`.
-- API responses only return boolean/masked indicators (`has_anthropic_key`), never echoing the raw or encrypted key back to the client.
+### 5. Encrypted User API Keys at Rest & Universal AI Endpoint SSRF Guard (`server/secret_box.py`, `backend/utils/url_safety.py`)
+- User-supplied third-party API keys (stored via `/api/v1/settings/ai` under `ai_settings.api_keys_enc` across Gemini, Anthropic, OpenAI, Groq, and Custom endpoints, plus legacy `anthropic_api_key_enc`) are never persisted in plaintext in MongoDB.
+- Encrypted and decrypted per-request via `cryptography.fernet.Fernet` using a 32-byte key derived from `SHA-256("user-api-keys:" + settings.SECRET_KEY)` inside `user_ai_context()` (stripping all `*_enc` keys before populating `context["api_keys"]`).
+- API responses only return boolean/masked indicators (`has_keys`, `key_hints`, `has_anthropic_key`, `anthropic_key_hint`), never echoing raw or encrypted keys back to clients.
+- `validate_ai_base_url()` enforces strict `http://`/`https://` schemes without embedded credentials/queries/fragments and unconditionally blocks cloud metadata/link-local targets (`169.254.0.0/16`, `metadata.google.internal`, `100.100.100.200`, `0.0.0.0`) while permitting local tabletop `http://localhost:11434` (Ollama) & LAN LLM endpoints.
 
 ### 6. SSRF Protection in PDF Export (`backend/utils/pdf_exporter.py`)
 - When fetching external character portraits for PDF sheet export, `requests.get` strictly enforces `allow_redirects=False` and a 5-second timeout.

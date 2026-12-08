@@ -118,6 +118,7 @@ if (Test-Path "package-lock.json") {
     npm install --no-audit
 }
 Set-Location $ProjectDir
+Invoke-Expression "$PythonCmd scripts\sync_deps.py --stamp-only" 2>$null
 Write-Host "✓ Frontend dependencies installed successfully!" -ForegroundColor Green
 
 # Check MongoDB

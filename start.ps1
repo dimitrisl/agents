@@ -1,4 +1,4 @@
-# ==============================================================================
+﻿# ==============================================================================
 # 🩸 Phyrexian Forge - Start Script (Windows PowerShell)
 # Launches FastAPI backend on port 8000 and Angular frontend on port 4200.
 # ==============================================================================
@@ -9,6 +9,15 @@ Set-Location $ProjectDir
 if (-not (Test-Path "client\node_modules") -or -not (Test-Path ".env")) {
     Write-Host "⚠️ Project is not set up yet. Running .\setup.ps1 first..." -ForegroundColor Yellow
     & "$ProjectDir\setup.ps1"
+}
+
+# Automatically install new/changed Poetry or npm packages after git pull / branch switches
+if (Get-Command python -ErrorAction SilentlyContinue) {
+    & python "$ProjectDir\scripts\sync_deps.py"
+    if ($LASTEXITCODE -ne 0) { Exit $LASTEXITCODE }
+} elseif (Get-Command py -ErrorAction SilentlyContinue) {
+    & py -3 "$ProjectDir\scripts\sync_deps.py"
+    if ($LASTEXITCODE -ne 0) { Exit $LASTEXITCODE }
 }
 
 Write-Host "=====================================================" -ForegroundColor Cyan

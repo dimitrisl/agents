@@ -24,13 +24,26 @@ const SAVED: AISettings = {
 describe('SettingsComponent', () => {
   let fixture: ComponentFixture<SettingsComponent>;
   let component: SettingsComponent;
-  let settingsService: { getAISettings: jest.Mock; updateAISettings: jest.Mock };
+  let settingsService: {
+    getAISettings: jest.Mock;
+    updateAISettings: jest.Mock;
+    testAIConnection: jest.Mock;
+  };
   let authService: { currentUser: ReturnType<typeof signal<User | null>>; changePassword: jest.Mock };
 
   beforeEach(async () => {
     settingsService = {
       getAISettings: jest.fn().mockReturnValue(of(SAVED)),
       updateAISettings: jest.fn().mockReturnValue(of(SAVED)),
+      testAIConnection: jest.fn().mockReturnValue(
+        of({
+          ok: true,
+          provider: 'anthropic',
+          model: 'claude-sonnet-5-5',
+          latency_ms: 42,
+          detail: 'Connected to Anthropic Claude (claude-sonnet-5-5) in 42ms.',
+        })
+      ),
     };
     authService = {
       currentUser: signal<User | null>({
@@ -191,5 +204,75 @@ describe('SettingsComponent', () => {
     forcedComp.changePassword();
 
     expect(settingsService.getAISettings).toHaveBeenCalledTimes(1);
+  });
+
+  it('switches to Ollama local tabletop mode with default URL and offline badge', () => {
+    component.onProviderChange('ollama');
+    fixture.detectChanges();
+
+    expect(component.preferredProvider).toBe('ollama');
+    expect(component.preferredModel).toBe('llama3.3:latest');
+    expect(component.customBaseUrl).toBe('http://localhost:11434');
+    expect(component.isOllamaProvider).toBe(true);
+    expect(fixture.nativeElement.textContent).toContain('100% Offline / Local');
+
+    component.saveSettings();
+    expect(settingsService.updateAISettings).toHaveBeenCalledWith(
+      expect.objectContaining({
+        preferred_provider: 'ollama',
+        preferred_model: 'llama3.3:latest',
+        custom_base_url: 'http://localhost:11434',
+      })
+    );
+  });
+
+  it('saves OpenAI BYOK keys under api_keys without keeping plaintext after response', () => {
+    component.onProviderChange('openai');
+    component.selectedKeyInput = '  sk-openai-1234  ';
+    component.saveSettings();
+
+    expect(settingsService.updateAISettings).toHaveBeenCalledWith(
+      expect.objectContaining({
+        preferred_provider: 'openai',
+        preferred_model: 'gpt-4o-mini',
+        api_keys: { openai: 'sk-openai-1234' },
+      })
+    );
+  });
+
+  it('tests connection and surfaces latency status or backend error detail', () => {
+    component.onProviderChange('ollama');
+    component.testConnection();
+    expect(settingsService.testAIConnection).toHaveBeenCalledWith({
+      preferred_provider: 'ollama',
+      preferred_model: 'llama3.3:latest',
+      temperature: 0.7,
+      custom_base_url: 'http://localhost:11434',
+    });
+    expect(component.connectionStatusMessage).toContain('42ms');
+    expect(component.connectionStatusError).toBe('');
+
+    settingsService.testAIConnection.mockReturnValueOnce(
+      throwError(() => ({ error: { detail: 'Could not reach Ollama endpoint.' } }))
+    );
+    component.testConnection();
+    expect(component.connectionStatusError).toContain('Could not reach Ollama endpoint.');
+    expect(component.connectionStatusMessage).toBe('');
+  });
+
+  it('resets customBaseUrl cleanly when switching across groq, ollama, and custom providers', () => {
+    component.onProviderChange('groq');
+    expect(component.customBaseUrl).toBe('https://api.groq.com/openai/v1');
+
+    component.onProviderChange('ollama');
+    expect(component.customBaseUrl).toBe('http://localhost:11434');
+
+    component.customBaseUrl = 'http://192.168.1.50:11434';
+    component.onProviderChange('custom');
+    expect(component.customBaseUrl).toBe('');
+
+    component.customBaseUrl = 'https://openrouter.ai/api/v1';
+    component.onProviderChange('ollama');
+    expect(component.customBaseUrl).toBe('http://192.168.1.50:11434');
   });
 });

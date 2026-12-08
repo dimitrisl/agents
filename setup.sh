@@ -117,6 +117,7 @@ else
     npm install --no-audit
 fi
 cd "$PROJECT_DIR"
+$PYTHON_BIN scripts/sync_deps.py --stamp-only 2>/dev/null || true
 echo -e "${GREEN}✓ Frontend dependencies installed successfully!${NC}"
 
 # Check MongoDB status

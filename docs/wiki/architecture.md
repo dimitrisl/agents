@@ -17,7 +17,7 @@ The system is designed with a strict **layered architecture** and a clear separa
 | **Deployment** | Docker Compose (`Dockerfile.backend`, `Dockerfile.frontend`, `client/nginx.conf`, `docker-compose.yml`) | Multi-container production topology (MongoDB 7, non-root Python 3.13 Uvicorn API, Nginx reverse-proxy serving built Angular PWA + `/api/` & `/ws/` upgrades with persistent media volumes). |
 | **Rules Engine** | Static JSON (`data/rules/`) + `RulesRepository` | Immutable source of truth for D&D 2014 & 2024 classes, spells, feats, and items. |
 | **Calculation Engine** | `backend/services/stats_service.py` (facade over `backend/services/stats/`) | Single source of truth for derived statistics (AC, HP, Save DCs, Proficiencies). |
-| **AI Engine** | Google GenAI SDK (`gemini-3.5-flash` default) & optional Anthropic Claude | Thematic generation, backstory enrichment, DM session recap extraction, and voice session processing. |
+| **AI Engine** | Universal LangChain Engine (`langchain-core`, `gemini-3.5-flash` default) supporting Gemini, Claude, OpenAI, Groq, Ollama (local offline), and Custom OpenAI-compatible BYOK | Thematic generation, structured Pydantic `.with_structured_output()`, multimodal photo import, PDF module RAG (`ModuleDocumentStore`), and Gemini voice session processing. |
 
 ---
 
@@ -36,7 +36,7 @@ The system is designed with a strict **layered architecture** and a clear separa
      │            │             │
      ▼            ▼             ▼
 [ AI Engine ]  [ MongoDB ]  [ Rules Repository ]
- (Gemini SDK)   (Motor Async)   (data/rules/*.json)
+(LangChain)   (Motor Async)   (data/rules/*.json)
 ```
 
 1. **Client Layer:** Renders the dark "Phyrexian" aesthetic UI. Manages transient state using Angular 19 Signals in `CharacterStateService` and `CampaignStateService`.

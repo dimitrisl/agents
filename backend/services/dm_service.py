@@ -1,6 +1,6 @@
 import logging
 
-from backend.core.ai_client import generate_ai_json, generate_ai_response
+from backend.core.ai_client import generate_ai_json, generate_ai_response, invoke_ai_json
 from backend.core.constants import EDITION_2014
 from backend.core.prompts import (
     NPC_PROMPT,
@@ -212,7 +212,7 @@ def generate_random_encounter(
         location=location,
         difficulty=difficulty,
     )
-    result = generate_ai_json(prompt)
+    result = invoke_ai_json(generate_ai_json, prompt, schema=EncounterSchema)
     if isinstance(result, dict):
         try:
             hydrated = _hydrate_encounter_from_bestiary(dict(result), edition)
