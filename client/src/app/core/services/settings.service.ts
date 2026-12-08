@@ -2,7 +2,12 @@ import { Injectable } from '@angular/core';
 import { HttpClient } from '@angular/common/http';
 import { Observable } from 'rxjs';
 import { environment } from '../../../environments/environment';
-import { AISettings, AISettingsUpdate } from '../models/ai-settings.model';
+import {
+  AIConnectionTestRequest,
+  AIConnectionTestResponse,
+  AISettings,
+  AISettingsUpdate,
+} from '../models/ai-settings.model';
 
 @Injectable({
   providedIn: 'root',
@@ -18,5 +23,9 @@ export class SettingsService {
 
   updateAISettings(update: AISettingsUpdate): Observable<AISettings> {
     return this.http.put<AISettings>(`${this.baseUrl}/ai`, update);
+  }
+
+  testAIConnection(payload: AIConnectionTestRequest): Observable<AIConnectionTestResponse> {
+    return this.http.post<AIConnectionTestResponse>(`${this.baseUrl}/ai/test`, payload);
   }
 }

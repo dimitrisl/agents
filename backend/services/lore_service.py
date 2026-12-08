@@ -1,8 +1,19 @@
 import logging
+from typing import Any, Dict, List
 
-from backend.core.ai_client import generate_ai_json
+from pydantic import BaseModel, Field
+
+from backend.core.ai_client import generate_ai_json, invoke_ai_json
 
 logger = logging.getLogger("DnDAssistant.LoreService")
+
+
+class _LoreEntityExtractionSchema(BaseModel):
+    name: str
+    type: str = "lore"
+    content: str = ""
+    tags: List[str] = Field(default_factory=list)
+    stats: Dict[str, Any] = Field(default_factory=dict)
 
 
 def extract_entity_from_text(raw_text: str, campaign_name: str) -> dict:
@@ -36,7 +47,9 @@ def extract_entity_from_text(raw_text: str, campaign_name: str) -> dict:
     """
 
     try:
-        extracted_data = generate_ai_json(prompt)
+        extracted_data = invoke_ai_json(
+            generate_ai_json, prompt, schema=_LoreEntityExtractionSchema
+        )
         if not isinstance(extracted_data, dict):
             raise ValueError("AI extraction did not return a JSON object")
 

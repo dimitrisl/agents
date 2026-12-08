@@ -81,6 +81,20 @@
               <dt
                 class="shrink-0 text-micro font-semibold uppercase text-muted"
               >
+                AI Provider
+              </dt>
+              <dd
+                class="min-w-0 truncate text-right text-body font-semibold text-ink"
+              >
+                {{ mustChangePassword ? 'Locked' : activeProviderMeta.label }}
+              </dd>
+            </div>
+            <div
+              class="flex min-h-11 items-center justify-between gap-3 px-4 py-2"
+            >
+              <dt
+                class="shrink-0 text-micro font-semibold uppercase text-muted"
+              >
                 AI Model
               </dt>
               <dd
@@ -220,85 +234,191 @@
                 </div>
 
                 <div class="min-w-0">
-                  <label
-                    for="preferred-model"
-                    class="mb-2 block text-label font-semibold text-muted"
-                  >
-                    Preferred AI Model
-                  </label>
-                  <select
-                    forgeSelect
-                    id="preferred-model"
-                    [(ngModel)]="preferredModel"
-                  >
-                    <optgroup label="Google Gemini">
-                      @for (model of geminiModels; track model.id) {
-                        <option [value]="model.id">{{ model.label }}</option>
-                      }
-                    </optgroup>
-                    <optgroup label="Anthropic Claude (your API key)">
-                      @for (model of claudeModels; track model.id) {
-                        <option [value]="model.id">{{ model.label }}</option>
-                      }
-                    </optgroup>
-                  </select>
-                  @if (isFreeTierModel) {
-                    <p class="mt-2 text-label text-muted">
-                      Free tier: works with a free Google AI Studio key. Requests
-                      are rate-limited, and module parsing uses this model
-                      instead of Pro.
-                    </p>
-                  }
-                  @if (isClaudeModel) {
-                    <p class="mt-2 text-label text-muted">
-                      Billed to your own Anthropic account. Temperature is not
-                      used by Claude, and module PDFs and session audio still
-                      run on Gemini.
-                    </p>
-                  }
-                </div>
-
-                <div class="min-w-0">
-                  <label
-                    for="anthropic-api-key"
-                    class="mb-2 block text-label font-semibold text-muted"
-                  >
-                    Anthropic API Key
-                  </label>
-                  <div class="flex flex-col gap-2 sm:flex-row sm:items-center">
-                    <input
-                      forgeInput
-                      id="anthropic-api-key"
-                      type="password"
-                      autocomplete="off"
-                      spellcheck="false"
-                      class="min-w-0 flex-1"
-                      aria-describedby="anthropic-api-key-hint"
-                      [placeholder]="
-                        hasAnthropicKey
-                          ? 'Saved key ••••' + anthropicKeyHint + ' — type to replace'
-                          : 'sk-ant-...'
-                      "
-                      [(ngModel)]="anthropicKeyInput"
-                    />
-                    @if (hasAnthropicKey) {
-                      <button
-                        forgeButton
-                        variant="ghost"
-                        size="sm"
-                        type="button"
-                        (click)="clearAnthropicKey()"
-                      >
-                        Remove key
-                      </button>
+                  <div class="mb-2 flex flex-wrap items-center justify-between gap-2">
+                    <label
+                      for="preferred-provider"
+                      class="block text-label font-semibold text-muted"
+                    >
+                      AI Provider (Universal Engine)
+                    </label>
+                    @if (isOllamaProvider) {
+                      <forge-badge tone="success" size="sm">
+                        🔒 100% Offline / Local — No API Key needed
+                      </forge-badge>
                     }
                   </div>
-                  <p id="anthropic-api-key-hint" class="mt-2 text-label text-muted">
-                    Needed for Claude models. Stored encrypted, only used for
-                    your requests, and never shown again after saving. Create
-                    one at console.anthropic.com.
-                  </p>
+                  <select
+                    forgeSelect
+                    id="preferred-provider"
+                    [ngModel]="preferredProvider"
+                    (ngModelChange)="onProviderChange($event)"
+                  >
+                    @for (prov of providerOptions; track prov.id) {
+                      <option [value]="prov.id">{{ prov.label }}</option>
+                    }
+                  </select>
                 </div>
+
+                @if (supportsCustomModelInput) {
+                  <div class="min-w-0">
+                    <label
+                      for="custom-model-name"
+                      class="mb-2 block text-label font-semibold text-muted"
+                    >
+                      Model Name
+                    </label>
+                    <input
+                      forgeInput
+                      id="custom-model-name"
+                      type="text"
+                      autocomplete="off"
+                      spellcheck="false"
+                      list="provider-model-suggestions"
+                      [placeholder]="activeProviderMeta.default_model"
+                      [(ngModel)]="preferredModel"
+                    />
+                    <datalist id="provider-model-suggestions">
+                      @for (m of modelsForSelectedProvider; track m.id) {
+                        <option [value]="m.id">{{ m.label }}</option>
+                      }
+                      @if (isOllamaProvider) {
+                        <option value="llama3.3:latest"></option>
+                        <option value="mistral:latest"></option>
+                        <option value="deepseek-r1:8b"></option>
+                      }
+                    </datalist>
+                    <p class="mt-2 text-label text-muted">
+                      @if (isOllamaProvider) {
+                        Enter any locally pulled Ollama tag (e.g. llama3.3:latest, mistral:latest, deepseek-r1:8b).
+                      } @else if (preferredProvider === 'groq') {
+                        Enter any Groq model ID (e.g. llama-3.3-70b-versatile).
+                      } @else {
+                        Enter the exact model ID served by your endpoint (e.g. deepseek-chat, meta-llama/...).
+                      }
+                    </p>
+                  </div>
+                } @else {
+                  <div class="min-w-0">
+                    <label
+                      for="preferred-model"
+                      class="mb-2 block text-label font-semibold text-muted"
+                    >
+                      Preferred AI Model
+                    </label>
+                    <select
+                      forgeSelect
+                      id="preferred-model"
+                      [(ngModel)]="preferredModel"
+                    >
+                      @for (model of modelsForSelectedProvider; track model.id) {
+                        <option [value]="model.id">{{ model.label }}</option>
+                      }
+                    </select>
+                    @if (isFreeTierModel) {
+                      <p class="mt-2 text-label text-muted">
+                        Free tier: works with a free Google AI Studio key. Requests
+                        are rate-limited, and module parsing uses this model
+                        instead of Pro.
+                      </p>
+                    }
+                    @if (isClaudeModel) {
+                      <p class="mt-2 text-label text-muted">
+                        Billed to your own Anthropic account. Temperature is not
+                        used by Claude; session audio transcription uses Gemini.
+                      </p>
+                    }
+                  </div>
+                }
+
+                @if (isCustomUrlProvider) {
+                  <div class="min-w-0">
+                    <label
+                      for="custom-base-url"
+                      class="mb-2 block text-label font-semibold text-muted"
+                    >
+                      Endpoint Base URL
+                    </label>
+                    <input
+                      forgeInput
+                      id="custom-base-url"
+                      type="url"
+                      autocomplete="off"
+                      spellcheck="false"
+                      [placeholder]="
+                        isOllamaProvider
+                          ? 'http://localhost:11434'
+                          : 'https://openrouter.ai/api/v1'
+                      "
+                      [(ngModel)]="customBaseUrl"
+                    />
+                    <p class="mt-2 text-label text-muted">
+                      @if (isOllamaProvider) {
+                        Runs strictly on your machine or LAN (default http://localhost:11434). Zero cloud data leakage.
+                      } @else {
+                        Any OpenAI-compatible HTTP(S) base URL (OpenRouter, DeepSeek, LM Studio, vLLM).
+                      }
+                    </p>
+                  </div>
+                }
+
+                @if (!isOllamaProvider) {
+                  <div class="min-w-0">
+                    <label
+                      for="provider-api-key"
+                      class="mb-2 block text-label font-semibold text-muted"
+                    >
+                      {{ activeProviderMeta.label }} API Key
+                    </label>
+                    <div class="flex flex-col gap-2 sm:flex-row sm:items-center">
+                      <input
+                        forgeInput
+                        id="provider-api-key"
+                        type="password"
+                        autocomplete="off"
+                        spellcheck="false"
+                        class="min-w-0 flex-1"
+                        aria-describedby="provider-api-key-hint"
+                        [placeholder]="selectedKeyPlaceholder"
+                        [(ngModel)]="selectedKeyInput"
+                      />
+                      @if (hasSelectedProviderKey) {
+                        <button
+                          forgeButton
+                          variant="ghost"
+                          size="sm"
+                          type="button"
+                          (click)="clearSelectedProviderKey()"
+                        >
+                          Remove key
+                        </button>
+                      }
+                    </div>
+                    <p id="provider-api-key-hint" class="mt-2 text-label text-muted">
+                      @if (preferredProvider === 'gemini') {
+                        Optional personal Google AI Studio key (otherwise uses the shared server key). Stored encrypted at rest.
+                      } @else {
+                        Stored encrypted at rest via AES/Fernet, scoped to your requests, and never shown again after saving.
+                      }
+                    </p>
+                  </div>
+                }
+
+                @if (connectionStatusMessage) {
+                  <div
+                    class="rounded-xl border border-emerald/40 bg-emerald/10 p-3 text-label font-semibold text-emerald"
+                    role="status"
+                  >
+                    ✓ {{ connectionStatusMessage }}
+                  </div>
+                }
+                @if (connectionStatusError) {
+                  <div
+                    class="rounded-xl border border-red/40 bg-red/10 p-3 text-label font-semibold text-red"
+                    role="alert"
+                  >
+                    ✕ {{ connectionStatusError }}
+                  </div>
+                }
                 }
               </div>
             </section>
@@ -317,17 +437,34 @@
               </p>
             </div>
 
-            <button
-              forgeButton
-              [variant]="mustChangePassword ? 'secondary' : 'primary'"
-              type="button"
-              class="w-full sm:w-auto"
-              [loading]="saving"
-              [disabled]="loadingSettings || mustChangePassword"
-              (click)="saveSettings()"
-            >
-              💾 Save Preferences
-            </button>
+            <div class="flex flex-col gap-2 sm:flex-row sm:items-center">
+              <button
+                forgeButton
+                variant="secondary"
+                tone="accent"
+                type="button"
+                class="w-full sm:w-auto"
+                data-testid="test-ai-connection-btn"
+                [loading]="testingConnection"
+                [disabled]="loadingSettings || mustChangePassword || !preferredModel.trim()"
+                (click)="testConnection()"
+              >
+                🔌 Test Connection
+              </button>
+
+              <button
+                forgeButton
+                [variant]="mustChangePassword ? 'secondary' : 'primary'"
+                type="button"
+                class="w-full sm:w-auto"
+                data-testid="save-ai-preferences-btn"
+                [loading]="saving"
+                [disabled]="loadingSettings || mustChangePassword"
+                (click)="saveSettings()"
+              >
+                💾 Save Preferences
+              </button>
+            </div>
           </footer>
         </div>
       </forge-card>

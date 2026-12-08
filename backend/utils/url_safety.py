@@ -7,7 +7,9 @@ introducing layer-inverted imports from `backend/services/`.
 
 from __future__ import annotations
 
+import ipaddress
 import re
+import socket
 from typing import Optional
 from urllib.parse import urlparse
 
@@ -38,3 +40,91 @@ def sanitize_story_image_url(raw_url: Optional[str]) -> str:
         return cleaned
 
     raise ValueError("Image URL must be an http(s) URL or an internal campaign asset path.")
+
+
+_BLOCKED_METADATA_HOSTS = frozenset(
+    {
+        "metadata.google.internal",
+        "metadata.goog",
+        "metadata",
+        "instance-data",
+    }
+)
+_ALIBABA_METADATA_IP = ipaddress.ip_address("100.100.100.200")
+
+
+def _is_forbidden_ai_ip(
+    ip_obj: ipaddress.IPv4Address | ipaddress.IPv6Address, *, allow_private: bool
+) -> bool:
+    """Block cloud IMDS/link-local/unspecified/multicast IPs unconditionally; optionally allow private/loopback."""
+    if (
+        ip_obj.is_link_local
+        or ip_obj.is_multicast
+        or ip_obj.is_unspecified
+        or ip_obj == _ALIBABA_METADATA_IP
+    ):
+        return True
+    if not allow_private and (ip_obj.is_private or ip_obj.is_loopback or ip_obj.is_reserved):
+        return True
+    return False
+
+
+def validate_ai_base_url(raw_url: Optional[str], *, allow_local: bool = True) -> str:
+    """Validate a user-configured AI provider Base URL against SSRF and unsafe schemes.
+
+    Permits http/https endpoints (including localhost/LAN when ``allow_local=True`` for
+    local Ollama/vLLM/LM Studio tabletop setups) while unconditionally rejecting non-http(s)
+    schemes, embedded credentials, query/fragment components, and cloud metadata endpoints
+    such as ``169.254.169.254`` or ``metadata.google.internal``.
+    """
+    cleaned = str(raw_url or "").strip()
+    if not cleaned:
+        return ""
+    if len(cleaned) > 2048:
+        raise ValueError("Base URL exceeds maximum length (2048 characters).")
+    if "\\" in cleaned or re.search(r"[\x00-\x1f\x7f\s]", cleaned):
+        raise ValueError("Invalid characters in Base URL.")
+
+    parsed = urlparse(cleaned)
+    scheme = parsed.scheme.lower()
+    if scheme not in ("http", "https"):
+        raise ValueError("Base URL must use http:// or https://.")
+    if parsed.username is not None or parsed.password is not None:
+        raise ValueError("Base URL must not embed credentials.")
+    if parsed.query or parsed.fragment:
+        raise ValueError("Base URL must not include query parameters or fragments.")
+    if not parsed.netloc or not parsed.hostname:
+        raise ValueError("Base URL must include a valid hostname.")
+
+    host = parsed.hostname.strip().lower().rstrip(".")
+    if host in _BLOCKED_METADATA_HOSTS or host.endswith(".internal"):
+        raise ValueError("Base URL host is blocked for security reasons.")
+    if not allow_local and host in ("localhost", "localhost.localdomain"):
+        raise ValueError("Localhost URLs are not allowed for this provider.")
+
+    try:
+        ip_obj = ipaddress.ip_address(host)
+    except ValueError:
+        ip_obj = None
+
+    if ip_obj is not None:
+        if _is_forbidden_ai_ip(ip_obj, allow_private=allow_local):
+            raise ValueError("Base URL IP address is blocked for security reasons.")
+    else:
+        try:
+            infos = socket.getaddrinfo(
+                host, parsed.port or (443 if scheme == "https" else 80), type=socket.SOCK_STREAM
+            )
+            for info in infos:
+                resolved_ip_raw = info[4][0].split("%", 1)[0]
+                try:
+                    resolved_ip = ipaddress.ip_address(resolved_ip_raw)
+                except ValueError:
+                    continue
+                if _is_forbidden_ai_ip(resolved_ip, allow_private=allow_local):
+                    raise ValueError("Base URL resolves to a blocked IP address.")
+        except socket.gaierror:
+            # Offline/unresolvable hostnames should not fail validation when offline DM prep is configured.
+            pass
+
+    return cleaned.rstrip("/")

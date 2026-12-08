@@ -172,8 +172,22 @@ def user_ai_context(stored: Optional[dict]) -> Optional[dict]:
     """User's stored ai_settings with their encrypted API keys decrypted for this request."""
     if not stored:
         return None
-    context = {k: v for k, v in stored.items() if not k.endswith("_api_key_enc")}
-    context["api_keys"] = {"anthropic": decrypt_secret(stored.get("anthropic_api_key_enc"))}
+    context = {
+        k: v for k, v in stored.items() if not k.endswith("_api_key_enc") and k != "api_keys_enc"
+    }
+    raw_enc_map = stored.get("api_keys_enc") if isinstance(stored.get("api_keys_enc"), dict) else {}
+    api_keys: dict[str, Optional[str]] = {}
+    for prov in ("gemini", "anthropic", "openai", "groq", "ollama", "custom"):
+        enc_val = raw_enc_map.get(prov)
+        if not enc_val and prov == "anthropic":
+            enc_val = stored.get("anthropic_api_key_enc")
+        if enc_val:
+            dec = decrypt_secret(enc_val)
+            if dec:
+                api_keys[prov] = dec
+    if "anthropic" not in api_keys:
+        api_keys["anthropic"] = decrypt_secret(stored.get("anthropic_api_key_enc"))
+    context["api_keys"] = api_keys
     return context
 
 
