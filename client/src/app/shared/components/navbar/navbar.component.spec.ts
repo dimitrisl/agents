@@ -2,8 +2,9 @@ import { TestBed } from '@angular/core/testing';
 import { NavbarComponent } from './navbar.component';
 import { AuthService } from '../../../core/services/auth.service';
 import { CharacterStateService } from '../../../core/services/character-state.service';
-import { Router } from '@angular/router';
-import { signal } from '@angular/core';
+import { NavigationEnd, Router } from '@angular/router';
+import { ApplicationRef, signal } from '@angular/core';
+import { Subject } from 'rxjs';
 
 describe('NavbarComponent', () => {
   let component: NavbarComponent;
@@ -69,5 +70,33 @@ describe('NavbarComponent', () => {
   it('renders "Dungeon Master" when route is inside /dm', () => {
     routerMock.url = '/dm/campaign/test';
     expect(component.userRoleLabel).toBe('Dungeon Master');
+  });
+
+  it('repaints userRoleLabel under OnPush when router navigates from /player to /dm', () => {
+    const events$ = new Subject<any>();
+    const liveRouter = { url: '/player', events: events$.asObservable() };
+
+    TestBed.resetTestingModule();
+    TestBed.configureTestingModule({
+      imports: [NavbarComponent],
+      providers: [
+        { provide: AuthService, useValue: authServiceMock },
+        { provide: CharacterStateService, useValue: charStateMock },
+        { provide: Router, useValue: liveRouter },
+      ],
+    });
+
+    const fixture = TestBed.createComponent(NavbarComponent);
+    fixture.componentInstance.section = 'user';
+    const appRef = TestBed.inject(ApplicationRef);
+    appRef.attachView(fixture.componentRef.hostView);
+    appRef.tick();
+    expect((fixture.nativeElement as HTMLElement).textContent).toContain('Player');
+
+    liveRouter.url = '/dm';
+    events$.next(new NavigationEnd(1, '/dm', '/dm'));
+    appRef.tick();
+    expect((fixture.nativeElement as HTMLElement).textContent).toContain('Dungeon Master');
+    appRef.detachView(fixture.componentRef.hostView);
   });
 });
