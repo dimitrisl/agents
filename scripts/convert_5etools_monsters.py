@@ -546,7 +546,9 @@ def run_conversion(
             list(converted_dict.values()),
             key=lambda x: (x.get("cr_numeric", 0.0), x.get("name", "")),
         )
-        os.makedirs(os.path.dirname(output_path), exist_ok=True)
+        out_dir = os.path.dirname(output_path)
+        if out_dir:
+            os.makedirs(out_dir, exist_ok=True)
         with open(output_path, "w", encoding="utf-8") as f:
             json.dump(final_list, f, indent=2, ensure_ascii=False)
         logger.info(f"Successfully wrote {len(final_list)} monsters to {output_path}!")

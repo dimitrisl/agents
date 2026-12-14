@@ -13,27 +13,30 @@ Set-Location $ProjectDir
 
 # 1. Check Python
 Write-Host "`n[1/6] Checking Python installation..." -ForegroundColor Yellow
-$PythonCmd = $null
+$PythonExe = $null
+$PythonArgs = @()
 if (Get-Command python -ErrorAction SilentlyContinue) {
-    $PythonCmd = "python"
+    $PythonExe = "python"
 } elseif (Get-Command py -ErrorAction SilentlyContinue) {
-    $PythonCmd = "py -3"
+    $PythonExe = "py"
+    $PythonArgs = @("-3")
 } else {
     Write-Host "❌ Error: Python is not found in PATH." -ForegroundColor Red
-    Write-Host "Please install Python 3.11 - 3.13 from https://www.python.org/downloads/windows/"
+    Write-Host "Please install Python 3.13+ from https://www.python.org/downloads/windows/"
     Write-Host "Ensure you check 'Add python.exe to PATH' during installation."
     Exit 1
 }
 
-$PyVersion = Invoke-Expression "$PythonCmd --version"
+$PyVersion = & $PythonExe @PythonArgs --version
 Write-Host "✓ Found $PyVersion" -ForegroundColor Green
 
 # 2. Check Poetry
 Write-Host "`n[2/6] Checking Poetry package manager..." -ForegroundColor Yellow
 if (-not (Get-Command poetry -ErrorAction SilentlyContinue)) {
     Write-Host "⚠️ Poetry is not found in PATH." -ForegroundColor Yellow
-    Write-Host "Installing Poetry via official PowerShell script..."
-    (Invoke-WebRequest -Uri https://install.python-poetry.org -UseBasicParsing).Content | Invoke-Expression
+    Write-Host "Attempting to install Poetry via official installer..."
+    $PoetryInstaller = (Invoke-WebRequest -Uri "https://install.python-poetry.org" -UseBasicParsing).Content
+    $PoetryInstaller | & $PythonExe @PythonArgs -
 
     $UserPath = [System.Environment]::GetEnvironmentVariable("Path", "User")
     $PoetryBin = "$env:APPDATA\Python\Scripts"
@@ -98,8 +101,8 @@ if (-not (Test-Path ".env")) {
 
 # Ensure asset directories exist
 New-Item -ItemType Directory -Force -Path "data\portraits" | Out-Null
-New-Item -ItemType Directory -Force -Path "data\audio" | Out-Null
-New-Item -ItemType Directory -Force -Path "data\modules" | Out-Null
+New-Item -ItemType Directory -Force -Path "data\uploads" | Out-Null
+New-Item -ItemType Directory -Force -Path "data\module_pics" | Out-Null
 
 # 5. Backend Dependencies (Poetry)
 Write-Host "`n[5/6] Installing Backend Dependencies (Poetry)..." -ForegroundColor Yellow
@@ -118,7 +121,7 @@ if (Test-Path "package-lock.json") {
     npm install --no-audit
 }
 Set-Location $ProjectDir
-Invoke-Expression "$PythonCmd scripts\sync_deps.py --stamp-only" 2>$null
+& $PythonExe @PythonArgs "scripts\sync_deps.py" --stamp-only 2>$null
 Write-Host "✓ Frontend dependencies installed successfully!" -ForegroundColor Green
 
 # Check MongoDB

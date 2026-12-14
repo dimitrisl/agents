@@ -14,6 +14,7 @@ Saves visual screenshots at every step for auditing.
 import argparse
 import os
 import sys
+import tempfile
 import time
 from typing import Any, Dict, List
 
@@ -22,9 +23,7 @@ from playwright.sync_api import Browser, BrowserContext, Page, sync_playwright
 
 BASE_API = "http://localhost:8000/api/v1"
 BASE_FRONTEND = "http://localhost:4200"
-DEFAULT_ARTIFACT_DIR = (
-    "/home/dimitrisl/.gemini/antigravity-cli/brain/201cd528-d8e5-4da2-ba06-24863609231e"
-)
+DEFAULT_ARTIFACT_DIR = os.path.join(tempfile.gettempdir(), "phyrexian_forge_visual_qa")
 
 
 class VisualPartyPlaytester:
@@ -183,11 +182,8 @@ class VisualPartyPlaytester:
         self.trace.append(f"Seeded campaign '{c_name}' with 2 heroes.")
 
         with sync_playwright() as p:
-            print("\n2. Launching Google Chrome multi-viewport browser contexts...")
-            browser: Browser = p.chromium.launch(
-                executable_path="/usr/bin/google-chrome",
-                headless=True,
-            )
+            print("\n2. Launching headless Chromium multi-viewport browser contexts...")
+            browser: Browser = p.chromium.launch(headless=True)
 
             # Context A: DM (1920x1080 Desktop)
             dm_ctx: BrowserContext = browser.new_context(

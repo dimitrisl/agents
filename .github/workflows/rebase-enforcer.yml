@@ -4,10 +4,17 @@ on:
   pull_request:
     branches: [ "*" ]
 
+permissions: {}
+
+concurrency:
+  group: rebase-enforcer-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   enforce-rebase:
     name: rebase-check
     runs-on: ubuntu-latest
+    timeout-minutes: 5
     steps:
       - name: Dummy check for rebase rule
         run: echo "This check only exists to satisfy GitHub's requirement for the 'Require branches to be up to date' rule."

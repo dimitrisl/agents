@@ -160,37 +160,54 @@ def test_docker_and_nginx_production_configuration_invariants():
 
     dockerignore = (REPO_ROOT / ".dockerignore").read_text(encoding="utf-8")
     assert "data/pdf_mappings" not in dockerignore
+    assert "github_token.txt" in dockerignore
+    assert "config.json" in dockerignore
 
     dockerfile_frontend = (REPO_ROOT / "Dockerfile.frontend").read_text(encoding="utf-8")
-    assert "FROM nginx:1.27-alpine" in dockerfile_frontend
+    assert "FROM nginxinc/nginx-unprivileged:1.27-alpine" in dockerfile_frontend
+    assert (
+        "client/nginx-security-headers.conf /etc/nginx/snippets/security-headers.conf"
+        in dockerfile_frontend
+    )
     assert "client/nginx.conf /etc/nginx/conf.d/default.conf" in dockerfile_frontend
     assert "dist/client/browser /usr/share/nginx/html" in dockerfile_frontend
 
     nginx_conf = (CLIENT_ROOT / "nginx.conf").read_text(encoding="utf-8")
+    security_headers = (CLIENT_ROOT / "nginx-security-headers.conf").read_text(encoding="utf-8")
+    assert "listen 8080;" in nginx_conf
+    assert "server_tokens off;" in nginx_conf
     assert "location ^~ /api/" in nginx_conf
     assert "location ^~ /ws/" in nginx_conf
     assert "proxy_set_header Upgrade $http_upgrade;" in nginx_conf
-    assert 'proxy_set_header Connection "upgrade";' in nginx_conf
+    assert "proxy_set_header Connection $connection_upgrade;" in nginx_conf
     assert "proxy_set_header Host $http_host;" in nginx_conf
     assert "proxy_set_header X-Forwarded-For $remote_addr;" in nginx_conf
     active_nginx = "\n".join(
         line for line in nginx_conf.splitlines() if not line.lstrip().startswith("#")
     )
     assert "$proxy_add_x_forwarded_for" not in active_nginx
+    assert "client_max_body_size 2M;" in nginx_conf
     assert "client_max_body_size 105M;" in nginx_conf
     assert "try_files $uri $uri/ /index.html;" in nginx_conf
     assert "ngsw-worker" in nginx_conf
     assert "ngsw" in nginx_conf
-    assert nginx_conf.count('add_header X-Content-Type-Options "nosniff" always;') >= 4
+    assert nginx_conf.count("include /etc/nginx/snippets/security-headers.conf;") >= 4
+    assert 'add_header X-Content-Type-Options "nosniff" always;' in security_headers
+    assert "Content-Security-Policy" in security_headers
+    assert "Permissions-Policy" in security_headers
     assert "location ~* ^/assets/" in nginx_conf
     assert 'add_header Cache-Control "public, max-age=86400" always;' in nginx_conf
 
     compose = (REPO_ROOT / "docker-compose.yml").read_text(encoding="utf-8")
     assert "image: mongo:7" in compose
+    assert "MONGO_INITDB_ROOT_PASSWORD" in compose
+    assert "internal_net:" in compose
+    assert "internal: true" in compose
     assert "portraits_data:/app/data/portraits" in compose
     assert "uploads_data:/app/data/uploads" in compose
     assert "module_pics_data:/app/data/module_pics" in compose
     assert '"127.0.0.1:${BACKEND_PORT:-8000}:8000"' in compose
+    assert '"${FRONTEND_PORT:-8080}:8080"' in compose
     assert "192.168.0.0/16" not in compose
     assert "10.0.0.0/8" not in compose
     assert "campaign_assets" not in compose

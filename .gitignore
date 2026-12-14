@@ -1,6 +1,10 @@
 *.pyc
 __pycache__/
 .env
+.env.*
+!.env_example
+*.pem
+*.key
 .ruff_cache
 .venv/
 .poetry-cache/
