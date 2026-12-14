@@ -1,11 +1,11 @@
-<forge-modal [open]="open" (openChange)="openChange.emit($event)" [title]="'✏️ Edit Character Sheet: ' + (editChar?.char_name || '')" maxWidth="960px">
+<forge-modal [open]="open" (openChange)="openChange.emit($event)" [title]="'✎ Bio & Core Stats: ' + (editChar?.char_name || '')" maxWidth="960px">
   <ng-container *ngIf="editChar">
-    <p class="mb-2 text-body text-muted">Modify core stats, vitals, background traits, and backstory.</p>
+    <p class="mb-2 text-body text-muted">Modify hero identity, core stats, vitals, and damage defenses.</p>
     <div class="mb-4 flex items-start gap-2 rounded-lg bg-accent/10 border border-accent/40 p-3 text-body text-ink">
       <svg class="mt-0.5 h-4 w-4 shrink-0 text-accent" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true">
         <path fill-rule="evenodd" d="M18 10a8 8 0 11-16 0 8 8 0 0116 0zm-7-4a1 1 0 11-2 0 1 1 0 012 0zM9 9a.75.75 0 000 1.5h.253a.25.25 0 01.244.304l-.459 2.066A1.75 1.75 0 0010.747 15H11a.75.75 0 000-1.5h-.253a.25.25 0 01-.244-.304l.459-2.066A1.75 1.75 0 009.253 9H9z" clip-rule="evenodd" />
       </svg>
-      <span><strong>Note:</strong> To edit Skills, Spells, Attacks, and Features, close this modal and use the <strong>⚡ Quick Edit</strong> button on the main dashboard to toggle inline editing mode!</span>
+      <span><strong>Need inline edits?</strong> Close this modal and click <strong>⚡ Quick Edit</strong> on the dashboard to edit Skills, Spells, Attacks, and Features directly on your sheet.</span>
     </div>
 
     <div class="grid grid-cols-1 gap-3 sm:grid-cols-[2fr_1fr]">

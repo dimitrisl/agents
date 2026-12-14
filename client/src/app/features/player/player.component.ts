@@ -236,6 +236,7 @@ export class PlayerComponent implements OnInit, OnDestroy, AfterViewChecked {
   mobileHeroSubTab = signal<'abilities' | 'senses'>('abilities');
   mobileTableSubTab = signal<'chat' | 'chronicle' | 'lore'>('chat');
   mobileTableFeedFilter = signal<'all' | 'whispers' | 'rolls'>('all');
+  desktopFeedFilter = signal<'all' | 'whispers' | 'rolls'>('all');
   showMobileQuickWhispers = signal(false);
   showMobileHeaderActions = signal(false);
   showMobileHpSheet = signal(false);
@@ -759,7 +760,14 @@ export class PlayerComponent implements OnInit, OnDestroy, AfterViewChecked {
   }
 
   get filteredMobileInboxFeed(): InboxEntry[] {
-    const filter = this.mobileTableFeedFilter();
+    return this.filterInboxFeed(this.mobileTableFeedFilter());
+  }
+
+  get filteredDesktopInboxFeed(): InboxEntry[] {
+    return this.filterInboxFeed(this.desktopFeedFilter());
+  }
+
+  private filterInboxFeed(filter: 'all' | 'whispers' | 'rolls'): InboxEntry[] {
     if (filter === 'all') return this.inboxFeed;
     if (filter === 'whispers') {
       return this.inboxFeed.filter((e) => e.kind === 'whisper');
@@ -924,6 +932,13 @@ export class PlayerComponent implements OnInit, OnDestroy, AfterViewChecked {
   toggleWhisperInbox(): void { this.campaignSync.toggleWhisperInbox(); }
   closeWhisperInbox(): void { this.campaignSync.closeWhisperInbox(); }
   sendWhisperReply(): void { this.campaignSync.sendWhisperReply(); }
+  onDesktopWhisperKeydown(event: KeyboardEvent): void {
+    if (event.key === 'Enter' && !event.shiftKey) {
+      if (!this.whisperReply.trim() || this.isSendingWhisperReply) return;
+      event.preventDefault();
+      this.sendWhisperReply();
+    }
+  }
   sendQuickWhisper(text: string): void { this.campaignSync.sendQuickWhisper(text); }
   reportWhisper(whisper: Whisper): Promise<void> { return this.campaignSync.reportWhisper(whisper); }
   joinCampaign(): void { this.campaignSync.joinCampaign(); }

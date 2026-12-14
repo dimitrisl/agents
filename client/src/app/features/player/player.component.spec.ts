@@ -3446,4 +3446,48 @@ describe('PlayerComponent — Campaign Locks, Rests, Exhaustion 6 Death & Athas 
     http.match(() => true).forEach((r) => r.flush(charState.activeCharacter()!));
     fixture.destroy();
   });
+
+  it('shows sticky desktop edit banner, filters desktop whisper feed, and submits whisper on Enter (#320)', () => {
+    const { comp, http, fixture } = setupPlayer({ active_campaign: 'CurseOfStrahd' });
+
+    comp.companionModeOverride.set(false);
+    comp.editMode.set(true);
+    fixture.detectChanges();
+    expect(fixture.nativeElement.querySelector('[data-testid="desktop-edit-banner"]')).toBeTruthy();
+
+    comp.whisperHistory = [
+      { id: 'w1', sender: 'DM', recipient: 'All', message: 'Hear footsteps', timestamp: '2026-12-14T10:00:00Z' },
+    ];
+    comp.rollRequestHistory = [
+      {
+        id: 'rr1',
+        char_filename: 'hero.json',
+        char_name: HERO.char_name,
+        roll_type: 'skill_check',
+        stat: 'Perception',
+        status: 'pending',
+        created_at: '2026-12-14T10:01:00Z',
+      },
+    ];
+    (comp as any).rebuildInboxFeed();
+    comp.desktopFeedFilter.set('whispers');
+    expect(comp.filteredDesktopInboxFeed.length).toBe(1);
+    expect(comp.filteredDesktopInboxFeed[0].kind).toBe('whisper');
+    comp.desktopFeedFilter.set('rolls');
+    expect(comp.filteredDesktopInboxFeed.length).toBe(1);
+    expect(comp.filteredDesktopInboxFeed[0].kind).toBe('roll');
+
+    const sendSpy = jest.spyOn(comp, 'sendWhisperReply').mockImplementation(() => {});
+    const preventDefault = jest.fn();
+    comp.whisperReply = 'Ready!';
+    comp.onDesktopWhisperKeydown({ key: 'Enter', shiftKey: false, preventDefault } as unknown as KeyboardEvent);
+    expect(preventDefault).toHaveBeenCalled();
+    expect(sendSpy).toHaveBeenCalledTimes(1);
+
+    comp.onDesktopWhisperKeydown({ key: 'Enter', shiftKey: true, preventDefault } as unknown as KeyboardEvent);
+    expect(sendSpy).toHaveBeenCalledTimes(1);
+
+    http.match(() => true).forEach((r) => r.flush({}));
+    fixture.destroy();
+  });
 });

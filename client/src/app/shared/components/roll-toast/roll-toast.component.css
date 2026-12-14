@@ -17,13 +17,12 @@
 }
 
 .roll-toast-overlay.message-only {
-  align-items: flex-end;
+  align-items: flex-start;
   background: transparent;
   justify-content: flex-end;
-  /* Matches the card's own `100vw - 2rem` ceiling, so the narrowest phone still
-     has room for it instead of pushing the page sideways, and clears the fixed
-     Companion bottom navigation bar below 1024px. */
-  padding: 1rem 1rem calc(5rem + env(safe-area-inset-bottom));
+  /* Anchored top-right so non-dice system notifications never obscure bottom docks
+     (DM Inbox, Player Whisper Dock) or Mobile Companion bottom navigation. */
+  padding: calc(0.75rem + env(safe-area-inset-top)) 1rem 1rem;
   pointer-events: none;
 }
 
@@ -33,7 +32,7 @@
 
 @media (min-width: 640px) and (max-width: 1023px) {
   .roll-toast-overlay.message-only {
-    padding: 1.5rem 1.5rem calc(5rem + env(safe-area-inset-bottom));
+    padding: calc(1rem + env(safe-area-inset-top)) 1.5rem 1rem;
   }
 }
 

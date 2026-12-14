@@ -1,4 +1,4 @@
-import { ChangeDetectionStrategy, Component, DestroyRef, effect, inject, signal, untracked } from '@angular/core';
+import { ChangeDetectionStrategy, Component, DestroyRef, HostListener, effect, inject, signal, untracked } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { RollToastService } from '../../../core/services/roll-toast.service';
 import { Dice3dComponent } from '../dice-3d/dice-3d.component';
@@ -72,6 +72,20 @@ export class RollToastComponent {
       clearTimeout(t);
     }
     this.fallbackTimers = [];
+  }
+
+  @HostListener('document:keydown.escape')
+  onEscapeKey(): void {
+    if (this.rollService.activeRoll()) {
+      this.rollService.dismiss();
+    }
+  }
+
+  skipRollAnimation(): void {
+    if (this.diceSettled()) return;
+    this.clearFallbackTimers();
+    this.isRolling.set(false);
+    this.onDiceSettled();
   }
 
   onDiceSettled(): void {

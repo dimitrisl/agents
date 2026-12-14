@@ -92,4 +92,23 @@ describe('RollToastComponent', () => {
     component.onBackdropClick(mockEvent, roll);
     expect(dismissSpy).not.toHaveBeenCalled();
   });
+
+  it('dismisses active roll on Escape key and settles animation on skip (#320)', () => {
+    const dismissSpy = jest.spyOn(rollService, 'dismiss');
+    rollService.showRoll({
+      title: 'Perception',
+      expression: '1d20+4',
+      raw: 16,
+      modifier: 4,
+      total: 20,
+    });
+    fixture.detectChanges();
+
+    expect(component.diceSettled()).toBe(false);
+    component.skipRollAnimation();
+    expect(component.diceSettled()).toBe(true);
+
+    component.onEscapeKey();
+    expect(dismissSpy).toHaveBeenCalledTimes(1);
+  });
 });

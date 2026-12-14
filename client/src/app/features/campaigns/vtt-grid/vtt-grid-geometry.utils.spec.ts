@@ -114,4 +114,19 @@ describe('vtt-grid-geometry.utils', () => {
     expect(gobAfterDelete.id).toBe('g1_4');
     expect(gobAfterDelete.name).toBe('Goblin #4');
   });
+
+  it('places tokens near viewport centerCell without colliding on occupied cells (#320)', () => {
+    const hero = { id: 'p1', name: 'Aria', hp: 20, max_hp: 20, ac: 15, initiative: 12, is_player: true } as InitiativeCombatant;
+    const orc = { id: 'o1', name: 'Orc', hp: 15, max_hp: 15, ac: 13, initiative: 10, is_player: false } as InitiativeCombatant;
+    const grid = { cell_size: 50, width: 20, height: 20 };
+
+    const t1 = buildCombatantToken(hero, [], grid, false, { col: 10, row: 10 })!;
+    expect({ x: t1.x, y: t1.y }).toEqual({ x: 500, y: 500 });
+
+    const t2 = buildCombatantToken(orc, [t1], grid, false, { col: 10, row: 10 })!;
+    expect(t2.is_hidden).toBe(false);
+    expect({ x: t2.x, y: t2.y }).not.toEqual({ x: 500, y: 500 });
+    expect(Math.abs(t2.x - 500)).toBeLessThanOrEqual(50);
+    expect(Math.abs(t2.y - 500)).toBeLessThanOrEqual(50);
+  });
 });

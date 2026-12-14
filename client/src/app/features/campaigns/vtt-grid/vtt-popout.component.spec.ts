@@ -26,7 +26,7 @@ describe('VttPopoutComponent', () => {
     sendVttToggle: jest.Mock;
     sendVttRequestSync: jest.Mock;
   };
-  let storageMock: { load: jest.Mock; keyFor: jest.Mock };
+  let storageMock: { load: jest.Mock; keyFor: jest.Mock; save: jest.Mock };
 
   beforeEach(async () => {
     paramMap$ = new BehaviorSubject(convertToParamMap({ campaign: 'Underdark Crypt' }));
@@ -44,6 +44,7 @@ describe('VttPopoutComponent', () => {
     };
     storageMock = {
       keyFor: jest.fn((camp: string) => `dnd.encounter.v1.${camp}`),
+      save: jest.fn(),
       load: jest.fn().mockReturnValue({
         round: 1,
         activeCombatantId: 'c1',
@@ -275,5 +276,36 @@ describe('VttPopoutComponent', () => {
 
     expect(component.errorMessage()).toContain('Underdark Crypt');
     expect(wsMock.connect).not.toHaveBeenCalled();
+  });
+
+  it('allows DM to advance and rewind encounter turns from the VTT popout bar (#320)', () => {
+    fixture.detectChanges();
+    httpMock.expectOne(`${environment.apiBaseUrl}/campaigns/`).flush([
+      { campaign_name: 'Underdark Crypt', role: 'dm' },
+    ]);
+    httpMock
+      .expectOne(`${environment.apiBaseUrl}/campaigns/Underdark%20Crypt/encounter`)
+      .flush(null);
+    wsMock.vttState.set({
+      is_active: true,
+      grid: { width: 20, height: 20, cell_size: 50 },
+      tokens: [],
+      fog: { enabled: false, revealed: [] },
+    });
+    fixture.detectChanges();
+
+    expect(fixture.nativeElement.querySelector('[data-testid="popout-turn-bar"]')).toBeTruthy();
+    component.stepPopoutTurn('next');
+    expect(component.round()).toBe(2);
+    expect(storageMock.save).toHaveBeenCalled();
+    const postNext = httpMock.expectOne(`${environment.apiBaseUrl}/campaigns/Underdark%20Crypt/encounter`);
+    expect(postNext.request.method).toBe('POST');
+    postNext.flush({});
+
+    component.stepPopoutTurn('prev');
+    expect(component.round()).toBe(1);
+    const postPrev = httpMock.expectOne(`${environment.apiBaseUrl}/campaigns/Underdark%20Crypt/encounter`);
+    expect(postPrev.request.method).toBe('POST');
+    postPrev.flush({});
   });
 });

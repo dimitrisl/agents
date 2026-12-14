@@ -273,3 +273,47 @@ export class EncounterStorageService {
     return this.isFiniteNumber(value) && Number.isInteger(value) && value >= 0;
   }
 }
+
+/** Pure encounter turn-stepping shared between DM Tracker and Popout VTT. */
+export function stepEncounterTurn(
+  combatants: InitiativeCombatant[],
+  activeCombatantId: string | null,
+  round: number,
+  direction: 'next' | 'prev'
+): { activeCombatantId: string | null; round: number } {
+  if (combatants.length === 0) {
+    return { activeCombatantId: null, round: 0 };
+  }
+
+  if (direction === 'next') {
+    if (round === 0) {
+      return { activeCombatantId: combatants[0].id, round: 1 };
+    }
+    const current = combatants.findIndex((c) => c.id === activeCombatantId);
+    const next = (current + 1) % combatants.length;
+    return {
+      activeCombatantId: combatants[next].id,
+      round: next === 0 ? round + 1 : round,
+    };
+  }
+
+  if (round === 0) {
+    return { activeCombatantId, round };
+  }
+  const current = combatants.findIndex((c) => c.id === activeCombatantId);
+  if (current < 0) {
+    return { activeCombatantId, round };
+  }
+  let nextRound = round;
+  if (current === 0) {
+    if (round <= 1) {
+      return { activeCombatantId: null, round: 0 };
+    }
+    nextRound = round - 1;
+  }
+  const previous = (current - 1 + combatants.length) % combatants.length;
+  return {
+    activeCombatantId: combatants[previous].id,
+    round: nextRound,
+  };
+}

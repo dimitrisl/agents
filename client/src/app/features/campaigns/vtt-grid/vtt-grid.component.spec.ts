@@ -1097,4 +1097,37 @@ describe('VttGridComponent', () => {
     expect(component.scenePrep.sceneError).toBe('Scene locked');
     expect(onDone).toHaveBeenCalledTimes(2);
   });
+
+  it('places all unplaced combatants visibly in live combat and guards hover token deletion with 2-tap safety (#320)', () => {
+    const addTokenSpy = jest.spyOn(wsService, 'sendVttAddToken').mockImplementation(() => {});
+    const removeTokenSpy = jest.spyOn(wsService, 'sendVttRemoveToken').mockImplementation(() => {});
+
+    wsService.vttState.set({
+      is_active: true,
+      grid: { width: 20, height: 20, cell_size: 50 },
+      tokens: [{ id: 'p1', name: 'Hero', x: 50, y: 50, size: 1, is_enemy: false, is_hidden: false }],
+      fog: { enabled: false, revealed: [] },
+    });
+    component.combatants = [
+      { id: 'p1', name: 'Hero', initiative: 18, hp: 30, max_hp: 30, ac: 16, dex: 14, is_player: true, conditions: [] },
+      { id: 'g1', name: 'Goblin', initiative: 12, hp: 7, max_hp: 7, ac: 15, dex: 14, is_player: false, conditions: [] },
+    ];
+
+    expect(component.unplacedCombatants.map((c) => c.id)).toEqual(['g1']);
+    component.placeAllUnplacedCombatants();
+
+    expect(addTokenSpy).toHaveBeenCalledTimes(1);
+    const placedGoblin = wsService.vttState()?.tokens.find((t) => t.id === 'g1');
+    expect(placedGoblin).toBeDefined();
+    expect(placedGoblin?.is_hidden).toBe(false); // Live combat ignores prep-only spawnEnemiesHidden
+
+    // Direct hover click arms first, removes on second click
+    component.removeToken('g1', new MouseEvent('click'));
+    expect(component.armedRemoveTokenId).toBe('g1');
+    expect(removeTokenSpy).not.toHaveBeenCalled();
+
+    component.removeToken('g1', new MouseEvent('click'));
+    expect(component.armedRemoveTokenId).toBeNull();
+    expect(removeTokenSpy).toHaveBeenCalledWith('g1');
+  });
 });

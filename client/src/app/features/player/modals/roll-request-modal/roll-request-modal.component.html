@@ -138,42 +138,47 @@
       }
     </p>
 
-    <div class="mt-4 flex flex-col gap-2 rounded-lg border border-hairline bg-black/20 p-3">
-      <label
-        for="player-physical-roll"
-        class="block text-label font-semibold text-muted"
-      >
-        🎲 Physical Tabletop Dice Roll (1–20, optional):
-      </label>
-      <div class="flex items-center gap-2">
-        <input
-          forgeInput
-          id="player-physical-roll"
-          type="number"
-          min="1"
-          max="20"
-          class="w-24 text-center"
-          [ngModel]="manualRoll"
-          (ngModelChange)="manualRollChange.emit($event)"
-          placeholder="1–20"
-        />
-        <span class="text-micro text-muted">
-          Enter manual d20 result from your physical dice.
-        </span>
+    <form (ngSubmit)="confirm.emit()">
+      <div class="mt-4 flex flex-col gap-2 rounded-lg border border-hairline bg-black/20 p-3">
+        <label
+          for="player-physical-roll"
+          class="block text-label font-semibold text-muted"
+        >
+          🎲 Physical Tabletop Dice Roll (1–20, optional):
+        </label>
+        <div class="flex items-center gap-2">
+          <input
+            forgeInput
+            id="player-physical-roll"
+            name="manualRoll"
+            type="number"
+            min="1"
+            max="20"
+            class="w-24 text-center"
+            [ngModel]="manualRoll"
+            (ngModelChange)="manualRollChange.emit($event)"
+            placeholder="1–20"
+          />
+          <span class="text-micro text-muted">
+            Enter manual d20 result from your physical dice.
+          </span>
+        </div>
       </div>
-    </div>
 
-    <div class="mt-5 flex flex-col gap-2 sm:flex-row sm:justify-end">
-      <button forgeButton variant="secondary" type="button" (click)="dismiss.emit()">
-        Skip this roll
-      </button>
-      <button forgeButton variant="primary" type="button" (click)="confirm.emit()">
-        @if (autoFailReason) {
-          ⚠️ Submit Auto-Fail (0)
-        } @else {
-          🎲 Roll 1d20 {{ totalModifierString }}
-        }
-      </button>
-    </div>
+      <div class="mt-5 flex flex-col gap-2 sm:flex-row sm:justify-end">
+        <button forgeButton variant="secondary" type="button" (click)="dismiss.emit()">
+          Skip this roll
+        </button>
+        <button forgeButton variant="primary" type="submit">
+          @if (autoFailReason) {
+            ⚠️ Submit Auto-Fail (0)
+          } @else if (manualRoll !== null && manualRoll !== undefined && ('' + manualRoll).trim() !== '') {
+            🎲 Submit Physical ({{ manualRoll }})
+          } @else {
+            🎲 Roll 1d20 {{ totalModifierString }}
+          }
+        </button>
+      </div>
+    </form>
   }
 </forge-modal>

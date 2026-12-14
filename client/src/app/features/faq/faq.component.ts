@@ -237,7 +237,7 @@ export class FaqComponent {
           <li><strong>⛺ Short Rest Modal:</strong> Choose how many Hit Dice to spend (including multiclass die sizes d6/d8/d10/d12), automatically roll healing + CON modifier, and recharge Warlock Pact Magic slots plus short-rest resources.</li>
           <li><strong>🌙 Long Rest:</strong> Restores full HP, recharges all Spell Slots and long-rest resources, and recovers spent Hit Dice (up to half in 2014 Edition, all Hit Dice in 2024 Revision).</li>
           <li><strong>🔥 Conditions &amp; Concentration Modal:</strong> Toggle conditions (Poisoned, Blinded, Prone, Charmed, etc.) and track your active Concentration spell.</li>
-          <li><strong>✎ Edit Sheet &amp; ⚡ Quick Edit:</strong> Edit all hero fields via the full modal or inline on the sheet, backed by optimistic locking (version checks) to prevent overwrite conflicts.</li>
+          <li><strong>✎ Bio &amp; Stats &amp; ⚡ Quick Edit:</strong> Edit core hero stats and bio via the Bio &amp; Stats modal or edit skills, attacks, and spells inline on the sheet, backed by optimistic locking (version checks) to prevent overwrite conflicts.</li>
         </ul>
       `,
       tags: ['player', 'short rest', 'long rest', 'hit dice', 'conditions', 'edit sheet'],

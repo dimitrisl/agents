@@ -5,6 +5,7 @@ import {
   ForgeBadgeComponent,
   ForgeButtonDirective,
   ForgeIconComponent,
+  ForgeInputDirective,
   ForgeSectionComponent,
   ForgeToggleComponent,
 } from '../../../../shared/ui';
@@ -21,6 +22,7 @@ export type MobileSkillFilter = 'ALL' | 'PROF' | 'STR' | 'DEX' | 'INT' | 'WIS' |
     ForgeBadgeComponent,
     ForgeButtonDirective,
     ForgeIconComponent,
+    ForgeInputDirective,
     ForgeSectionComponent,
     ForgeToggleComponent,
   ],
@@ -70,13 +72,14 @@ export class SkillsPanelComponent {
     return [...list].sort((a, b) => a.name.localeCompare(b.name));
   }
 
+  skillSearchQuery = signal<string>('');
   showProficientOnly = false;
   openGroups: { [key: string]: boolean } = {
     STR: true,
     DEX: true,
-    INT: false,
-    WIS: false,
-    CHA: false,
+    INT: true,
+    WIS: true,
+    CHA: true,
   };
 
   readonly skillAttributes = ['STR', 'DEX', 'INT', 'WIS', 'CHA'];
@@ -119,10 +122,14 @@ export class SkillsPanelComponent {
     return this.allSkills.filter((skill) => skill.ability === attr);
   }
 
-  /** Skills shown in a group under the current filter. */
+  /** Skills shown in a group under the current filter & search query. */
   visibleSkills(attr: string): SkillDefinition[] {
-    const skills = this.getSkillsByAttribute(attr);
-    return this.showProficientOnly ? skills.filter((skill) => this.isProficient(skill.name)) : skills;
+    const query = this.skillSearchQuery().trim().toLowerCase();
+    return this.getSkillsByAttribute(attr).filter((skill) => {
+      if (this.showProficientOnly && !this.isProficient(skill.name)) return false;
+      if (query && !skill.name.toLowerCase().includes(query)) return false;
+      return true;
+    });
   }
 
   proficientCount(attr: string): number {

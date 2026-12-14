@@ -25,16 +25,31 @@
           [class.text-ink]="roll.message"
           >{{ displayTitle(roll.title) }}</span
         >
-        <button
-          forgeButton
-          variant="ghost"
-          size="sm"
-          iconOnly
-          aria-label="Dismiss roll notification"
-          (click)="rollService.dismiss()"
-        >
-          <forge-icon name="close" />
-        </button>
+        <div class="flex shrink-0 items-center gap-1">
+          @if (!roll.message && !diceSettled()) {
+            <button
+              forgeButton
+              variant="ghost"
+              size="sm"
+              type="button"
+              data-testid="roll-toast-skip-btn"
+              title="Reveal roll result immediately"
+              (click)="skipRollAnimation()"
+            >
+              Skip
+            </button>
+          }
+          <button
+            forgeButton
+            variant="ghost"
+            size="sm"
+            iconOnly
+            aria-label="Dismiss roll notification"
+            (click)="rollService.dismiss()"
+          >
+            <forge-icon name="close" />
+          </button>
+        </div>
       </div>
 
       @if (roll.message) {

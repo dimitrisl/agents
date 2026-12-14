@@ -92,7 +92,7 @@
             type="button"
             (click)="openEditModal(); showMobileHeaderActions.set(false)"
           >
-            ✎ Edit Sheet
+            ✎ Bio &amp; Stats
           </button>
           <button
             *ngIf="charState.activeCharacter()"
@@ -1328,6 +1328,28 @@
               </div>
             </div>
 
+            @if (editMode()) {
+              <div
+                class="flex flex-wrap items-center justify-between gap-2 border-b border-gold/40 bg-gold/10 px-4 py-2"
+                role="status"
+                data-testid="desktop-edit-banner"
+              >
+                <span class="text-label font-semibold text-gold">
+                  ✎ Inline Quick Edit Active — click fields, skills, attacks, or spells to customize.
+                </span>
+                <button
+                  forgeButton
+                  variant="primary"
+                  size="sm"
+                  type="button"
+                  data-testid="desktop-edit-done-btn"
+                  (click)="toggleEditMode()"
+                >
+                  💾 Done &amp; Save
+                </button>
+              </div>
+            }
+
             <div class="min-w-0 p-4">
               <app-skills-panel
                 *ngIf="sheetSubTab() === 'skills'"
@@ -1880,7 +1902,7 @@
               class="min-h-10"
               (click)="showMobileRestSheet.set(false); openEditModal()"
             >
-              ✎ Edit Sheet
+              ✎ Bio &amp; Stats
             </button>
             <button
               forgeButton
@@ -2132,12 +2154,52 @@
           </button>
         </header>
 
+        <div
+          class="flex items-center gap-1 border-b border-hairline bg-panel px-3 py-1.5"
+          role="tablist"
+          aria-label="Filter DM inbox"
+          data-testid="desktop-chat-filters"
+        >
+          <button
+            type="button"
+            role="tab"
+            [attr.aria-selected]="desktopFeedFilter() === 'all'"
+            (click)="desktopFeedFilter.set('all')"
+            class="min-h-7 rounded-full border px-2.5 py-0.5 text-micro font-semibold transition-colors"
+            [ngClass]="desktopFeedFilter() === 'all' ? 'border-accent/40 bg-accent/15 text-accent' : 'border-hairline bg-surface text-muted hover:text-ink'"
+          >
+            All ({{ inboxFeed.length }})
+          </button>
+          <button
+            type="button"
+            role="tab"
+            [attr.aria-selected]="desktopFeedFilter() === 'whispers'"
+            data-testid="desktop-chat-filter-whispers"
+            (click)="desktopFeedFilter.set('whispers')"
+            class="min-h-7 rounded-full border px-2.5 py-0.5 text-micro font-semibold transition-colors"
+            [ngClass]="desktopFeedFilter() === 'whispers' ? 'border-accent/40 bg-accent/15 text-accent' : 'border-hairline bg-surface text-muted hover:text-ink'"
+          >
+            💬 Chat
+          </button>
+          <button
+            type="button"
+            role="tab"
+            [attr.aria-selected]="desktopFeedFilter() === 'rolls'"
+            data-testid="desktop-chat-filter-rolls"
+            (click)="desktopFeedFilter.set('rolls')"
+            class="min-h-7 rounded-full border px-2.5 py-0.5 text-micro font-semibold transition-colors"
+            [ngClass]="desktopFeedFilter() === 'rolls' ? 'border-accent/40 bg-accent/15 text-accent' : 'border-hairline bg-surface text-muted hover:text-ink'"
+          >
+            🎲 Rolls
+          </button>
+        </div>
+
         <div #whisperFeed class="whisper-list" role="log" aria-live="polite">
-          <div *ngIf="inboxFeed.length === 0" class="whisper-empty">
-            Nothing yet. Whispers, party rolls, and DM roll requests appear here as they happen.
+          <div *ngIf="filteredDesktopInboxFeed.length === 0" class="whisper-empty">
+            {{ desktopFeedFilter() === 'all' ? 'Nothing yet. Whispers, party rolls, and DM roll requests appear here as they happen.' : 'No entries match this filter yet.' }}
           </div>
 
-          @for (entry of inboxFeed; track entry.key) {
+          @for (entry of filteredDesktopInboxFeed; track entry.key) {
             @if (entry.kind === 'whisper') {
               <article
                 class="whisper-message"
@@ -2265,8 +2327,9 @@
             id="whisper-reply-input"
             rows="2"
             name="whisperReply"
-            placeholder="Answer the DM…"
+            placeholder="Answer the DM… (Enter to send, Shift+Enter for new line)"
             [(ngModel)]="whisperReply"
+            (keydown)="onDesktopWhisperKeydown($event)"
           ></textarea>
           <div class="whisper-reply-actions">
             <span class="text-micro text-muted">Private to the DM</span>

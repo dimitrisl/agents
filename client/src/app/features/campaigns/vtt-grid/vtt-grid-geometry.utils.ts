@@ -7,7 +7,8 @@ export function buildCombatantToken(
   combatant: InitiativeCombatant,
   existingTokens: VTTToken[],
   grid: { width?: number; height?: number; cell_size?: number } | undefined,
-  spawnEnemiesHidden: boolean
+  spawnEnemiesHidden: boolean,
+  centerCell?: { col: number; row: number }
 ): VTTToken | null {
   const existingIds = new Set(existingTokens.map((t) => t.id));
   const alreadyExists = existingIds.has(combatant.id);
@@ -41,10 +42,43 @@ export function buildCombatantToken(
   const cellSize = grid?.cell_size || 50;
   const gridCols = grid?.width || 30;
   const gridRows = grid?.height || 30;
-  const spanCols = Math.max(1, Math.min(8, gridCols - 2));
-  const slot = existingTokens.length;
-  const col = 2 + (slot % spanCols);
-  const row = 2 + (Math.floor(slot / spanCols) % Math.max(1, gridRows - 2));
+  const creatureCells = parseCreatureSize(
+    combatant.size || (combatant as InitiativeCombatant & { creature_size?: unknown }).creature_size
+  );
+
+  let col: number;
+  let row: number;
+  if (centerCell) {
+    const occupied = new Set(
+      existingTokens.map((t) => `${Math.round(t.x / cellSize)},${Math.round(t.y / cellSize)}`)
+    );
+    const maxCol = Math.max(0, gridCols - creatureCells);
+    const maxRow = Math.max(0, gridRows - creatureCells);
+    const baseCol = Math.max(0, Math.min(maxCol, Math.round(centerCell.col)));
+    const baseRow = Math.max(0, Math.min(maxRow, Math.round(centerCell.row)));
+    col = baseCol;
+    row = baseRow;
+    let found = false;
+    for (let radius = 0; radius <= Math.max(gridCols, gridRows) && !found; radius++) {
+      for (let dr = -radius; dr <= radius && !found; dr++) {
+        for (let dc = -radius; dc <= radius && !found; dc++) {
+          if (Math.max(Math.abs(dc), Math.abs(dr)) !== radius) continue;
+          const cc = Math.max(0, Math.min(maxCol, baseCol + dc));
+          const cr = Math.max(0, Math.min(maxRow, baseRow + dr));
+          if (!occupied.has(`${cc},${cr}`)) {
+            col = cc;
+            row = cr;
+            found = true;
+          }
+        }
+      }
+    }
+  } else {
+    const spanCols = Math.max(1, Math.min(8, gridCols - 2));
+    const slot = existingTokens.length;
+    col = 2 + (slot % spanCols);
+    row = 2 + (Math.floor(slot / spanCols) % Math.max(1, gridRows - 2));
+  }
 
   const isEnemy = !combatant.is_player;
   const extended = combatant as InitiativeCombatant & { senses?: string; creature_size?: unknown };
@@ -54,7 +88,7 @@ export function buildCombatantToken(
     name: tokenName,
     x: col * cellSize,
     y: row * cellSize,
-    size: parseCreatureSize(combatant.size || extended.creature_size),
+    size: creatureCells,
     is_enemy: isEnemy,
     is_hidden: isEnemy && spawnEnemiesHidden,
     hp: combatant.hp,

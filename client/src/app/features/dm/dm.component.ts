@@ -151,13 +151,13 @@ export class DmComponent implements OnInit, OnDestroy {
   lastPrepTab: DmPrepTab = 'homebrew';
 
   readonly liveTabs: ForgeTab[] = [
-    { id: 'initiative', label: '⚔️ Combat & Initiative' },
-    { id: 'vtt', label: '🗺️ Tactical VTT Map' },
-    { id: 'scenes', label: '🎬 Scene Caster' },
-    { id: 'party', label: '🛡️ Party Status' },
-    { id: 'loot', label: '💰 Loot & Treasury' },
-    { id: 'chronicle', label: '📜 Chronicle & Quests' },
-    { id: 'notes', label: '📓 Live Notes' },
+    { id: 'initiative', label: '⚔️ Initiative' },
+    { id: 'vtt', label: '🗺️ VTT Map' },
+    { id: 'scenes', label: '🎬 Scenes' },
+    { id: 'party', label: '🛡️ Party' },
+    { id: 'loot', label: '💰 Loot' },
+    { id: 'chronicle', label: '📜 Chronicle' },
+    { id: 'notes', label: '📓 Notes' },
   ];
 
   readonly prepTabs: ForgeTab[] = [
@@ -187,6 +187,11 @@ export class DmComponent implements OnInit, OnDestroy {
   isCreatingCampaign = false;
   isDeletingCampaign = false;
   isMobileViewport = signal<boolean>(false);
+  isSidebarCollapsed = false;
+
+  toggleSidebar(): void {
+    this.isSidebarCollapsed = !this.isSidebarCollapsed;
+  }
 
   showNewCampaignModal = false;
   showAddMemberModal = false;

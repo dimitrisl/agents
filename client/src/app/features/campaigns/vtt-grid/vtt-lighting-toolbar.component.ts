@@ -85,19 +85,21 @@ export type VttLightingTool = 'none' | 'wall' | 'door';
           </button>
         }
 
-        <button
-          forgeButton
-          [variant]="spawnEnemiesHidden ? 'secondary' : 'ghost'"
-          [tone]="spawnEnemiesHidden ? 'accent' : undefined"
-          size="sm"
-          type="button"
-          [attr.aria-pressed]="spawnEnemiesHidden"
-          (click)="spawnEnemiesHiddenChange.emit(!spawnEnemiesHidden)"
-          title="Spawn newly added enemies hidden from players by default"
-          data-testid="vtt-spawn-hidden-toggle"
-        >
-          🙈 Spawn Hidden: {{ spawnEnemiesHidden ? 'ON' : 'OFF' }}
-        </button>
+        @if (isPrepMode) {
+          <button
+            forgeButton
+            [variant]="spawnEnemiesHidden ? 'secondary' : 'ghost'"
+            [tone]="spawnEnemiesHidden ? 'accent' : undefined"
+            size="sm"
+            type="button"
+            [attr.aria-pressed]="spawnEnemiesHidden"
+            (click)="spawnEnemiesHiddenChange.emit(!spawnEnemiesHidden)"
+            title="Spawn newly added enemies hidden during scene prep"
+            data-testid="vtt-spawn-hidden-toggle"
+          >
+            🙈 Spawn Hidden: {{ spawnEnemiesHidden ? 'ON' : 'OFF' }}
+          </button>
+        }
 
         <button
           forgeButton
@@ -178,6 +180,7 @@ export class VttLightingToolbarComponent {
   @Input() globalDarkness = false;
   @Input() lightingTool: VttLightingTool = 'none';
   @Input() wallCount = 0;
+  @Input() isPrepMode = false;
   @Input() spawnEnemiesHidden = true;
   @Input() canSetTokenLight = false;
   @Input() tokens: ReadonlyArray<VTTToken> = [];

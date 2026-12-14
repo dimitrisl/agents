@@ -15,9 +15,10 @@ import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { EMPTY, catchError, combineLatest, of, switchMap } from 'rxjs';
 import { environment } from '../../../../environments/environment';
 import { EncounterState, InitiativeCombatant } from '../../../core/models/initiative.model';
-import { EncounterStorageService } from '../../../core/services/encounter-storage.service';
+import { EncounterStorageService, stepEncounterTurn } from '../../../core/services/encounter-storage.service';
 import { WebSocketService } from '../../../core/services/websocket.service';
 import {
+  ForgeBadgeComponent,
   ForgeButtonDirective,
   ForgeEmptyStateComponent,
   ForgeSpinnerComponent,
@@ -48,6 +49,7 @@ interface CharacterListApiResponse {
   imports: [
     CommonModule,
     RouterLink,
+    ForgeBadgeComponent,
     ForgeButtonDirective,
     ForgeEmptyStateComponent,
     ForgeSpinnerComponent,
@@ -113,6 +115,49 @@ interface CharacterListApiResponse {
           </div>
         }
 
+        @if ((vttState()?.is_active || vttGrid?.prepScene()) && combatants().length > 0) {
+          <div
+            class="flex flex-wrap items-center justify-between gap-2 border-b border-hairline bg-panel px-4 py-2 text-label"
+            data-testid="popout-turn-bar"
+          >
+            <div class="flex min-w-0 items-center gap-2.5">
+              <forge-badge [tone]="round() > 0 ? 'accent' : 'muted'" size="sm">
+                {{ round() > 0 ? 'Round ' + round() : 'Combat Ready' }}
+              </forge-badge>
+              <span class="truncate text-muted">
+                Turn: <strong class="text-ink">{{ activeTurnName() }}</strong>
+              </span>
+            </div>
+
+            @if (role() === 'dm') {
+              <div class="flex shrink-0 items-center gap-2">
+                <button
+                  forgeButton
+                  variant="secondary"
+                  size="sm"
+                  type="button"
+                  [disabled]="round() <= 0"
+                  data-testid="popout-prev-turn-btn"
+                  (click)="stepPopoutTurn('prev')"
+                >
+                  ⬅️ Prev
+                </button>
+                <button
+                  forgeButton
+                  variant="secondary"
+                  tone="accent"
+                  size="sm"
+                  type="button"
+                  data-testid="popout-next-turn-btn"
+                  (click)="stepPopoutTurn('next')"
+                >
+                  Next Turn ➡️
+                </button>
+              </div>
+            }
+          </div>
+        }
+
         <app-vtt-grid
           #vttGrid
           [role]="role()"
@@ -136,6 +181,7 @@ export class VttPopoutComponent implements OnInit, OnDestroy {
   readonly characterName = signal<string | null>(null);
   readonly combatants = signal<InitiativeCombatant[]>([]);
   readonly activeCombatantId = signal<string | null>(null);
+  readonly round = signal<number>(0);
   readonly vttState;
   readonly connectionStatus;
 
@@ -314,6 +360,41 @@ export class VttPopoutComponent implements OnInit, OnDestroy {
     this.cdr.markForCheck();
   }
 
+  activeTurnName(): string {
+    const id = this.activeCombatantId();
+    if (!id || this.round() <= 0) return 'Not started';
+    return this.combatants().find((c) => c.id === id)?.name || '—';
+  }
+
+  stepPopoutTurn(direction: 'next' | 'prev'): void {
+    const camp = this.campaignName();
+    if (this.role() !== 'dm' || !camp || this.combatants().length === 0) return;
+
+    const next = stepEncounterTurn(
+      this.combatants(),
+      this.activeCombatantId(),
+      this.round(),
+      direction
+    );
+    this.activeCombatantId.set(next.activeCombatantId);
+    this.round.set(next.round);
+
+    const state: EncounterState = {
+      round: next.round,
+      activeCombatantId: next.activeCombatantId,
+      combatants: this.combatants(),
+    };
+    this.encounterStorage.save(camp, state);
+    this.http
+      .post(`${environment.apiBaseUrl}/campaigns/${encodeURIComponent(camp)}/encounter`, state)
+      .pipe(
+        catchError(() => EMPTY),
+        takeUntilDestroyed(this.destroyRef)
+      )
+      .subscribe();
+    this.cdr.markForCheck();
+  }
+
   private syncEncounterFromStorage(campaign: string, clearIfMissing: boolean): void {
     const stored = this.encounterStorage.load(campaign);
     if (stored) {
@@ -352,12 +433,14 @@ export class VttPopoutComponent implements OnInit, OnDestroy {
       this.combatants.set([...state.combatants]);
     }
     this.activeCombatantId.set(state.activeCombatantId ?? null);
+    this.round.set(typeof state.round === 'number' ? state.round : 0);
     this.cdr.markForCheck();
   }
 
   private clearEncounterState(): void {
     this.combatants.set([]);
     this.activeCombatantId.set(null);
+    this.round.set(0);
     this.cdr.markForCheck();
   }
 
