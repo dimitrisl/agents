@@ -1,4 +1,4 @@
-import { ChangeDetectionStrategy, Component, signal } from '@angular/core';
+import { Component, signal } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import {
@@ -19,12 +19,13 @@ import { ForgeShellComponent } from './shared/ui';
 /** Navigations faster than this never show the bar, so cached pages don't flicker. */
 const NAVIGATION_BAR_DELAY_MS = 150;
 
+// Keep default root change detection: routed feature containers (Player/DM)
+// rely on Zone-triggered root ticks for async WebSocket & HTTP updates.
 @Component({
   selector: 'app-root',
   standalone: true,
   imports: [CommonModule, RouterOutlet, NavbarComponent, RollToastComponent, CommandPaletteComponent, ForgeShellComponent],
   templateUrl: './app.component.html',
-  changeDetection: ChangeDetectionStrategy.OnPush,
 })
 export class AppComponent {
   title = 'Phyrexian Forge';

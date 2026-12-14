@@ -3,11 +3,12 @@ jest.mock('three/examples/jsm/environments/RoomEnvironment.js', () => ({ RoomEnv
 jest.mock('cannon-es', () => ({}), { virtual: true });
 jest.mock('../../shared/components/dice-3d/dice-shapes', () => ({}));
 
-import { signal } from '@angular/core';
+import { ApplicationRef, Component, signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { provideHttpClient } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
-import { Router } from '@angular/router';
+import { Router, provideRouter } from '@angular/router';
+import { AppComponent } from '../../app.component';
 import { AuthService } from './auth.service';
 import { CharacterStateService } from './character-state.service';
 import { DiceService } from './dice.service';
@@ -311,5 +312,50 @@ describe('Frontend Production Hardening Regression Suite', () => {
     expect(restLevel.strategyGuideText).toBeNull();
     expect(restLevel.pdfPreviewUrl).toBeNull();
     expect(restLevel.isResting()).toBe(false);
+  });
+
+  it('AppComponent checks Default routed children when async callbacks mutate plain fields', async () => {
+    @Component({
+      standalone: true,
+      template: '<span data-testid="routed-status">{{ status }}</span>',
+    })
+    class DefaultRoutedStubComponent {
+      status = 'loading';
+    }
+
+    await TestBed.configureTestingModule({
+      imports: [AppComponent, DefaultRoutedStubComponent],
+      providers: [
+        provideHttpClient(),
+        provideHttpClientTesting(),
+        provideRouter([{ path: '', component: DefaultRoutedStubComponent }]),
+        {
+          provide: AuthService,
+          useValue: {
+            isAuthenticated: signal(false),
+            currentUser: signal(null),
+            token: signal(null),
+          },
+        },
+      ],
+    }).compileComponents();
+
+    const router = TestBed.inject(Router);
+    const appRef = TestBed.inject(ApplicationRef);
+    const fixture = TestBed.createComponent(AppComponent);
+    appRef.attachView(fixture.componentRef.hostView);
+    await router.initialNavigation();
+    appRef.tick();
+
+    const routedDebugEl = fixture.debugElement.query(
+      (de) => de.componentInstance instanceof DefaultRoutedStubComponent
+    );
+    expect(routedDebugEl).toBeTruthy();
+    expect((fixture.nativeElement as HTMLElement).textContent).toContain('loading');
+
+    routedDebugEl.componentInstance.status = 'ready';
+    appRef.tick();
+    expect((fixture.nativeElement as HTMLElement).textContent).toContain('ready');
+    appRef.detachView(fixture.componentRef.hostView);
   });
 });
