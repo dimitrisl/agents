@@ -1,7 +1,8 @@
 import json
 import logging
 import os
-from functools import lru_cache
+import threading
+from collections import OrderedDict
 from typing import Any, Dict, Optional, Type
 
 from fastapi import HTTPException
@@ -55,8 +56,12 @@ def _should_retry_with_fallback(model_name: str, error_msg: str) -> bool:
 
 
 class GeminiProvider(LLMProvider):
+    _MAX_TEXT_CACHE = 100
+
     def __init__(self, api_key: str = None):
         self.api_key = api_key or os.getenv("GEMINI_API_KEY")
+        self._text_cache: OrderedDict[tuple[str, Optional[float], str], str] = OrderedDict()
+        self._cache_lock = threading.Lock()
         if not self.api_key:
             config = load_config()
             self.api_key = config.get("server", {}).get("GEMINI_API_KEY")
@@ -180,9 +185,24 @@ class GeminiProvider(LLMProvider):
             logger.error(f"Failed to generate response: {e}", exc_info=True)
             raise HTTPException(status_code=500, detail="Failed to generate AI response.")
 
-    @lru_cache(maxsize=100)
+    def clear_text_cache(self) -> None:
+        with self._cache_lock:
+            self._text_cache.clear()
+
     def _generate_text_cached(self, prompt: str, model: str, temperature: Optional[float]) -> str:
-        return self._generate_text_uncached(prompt, model, temperature)
+        key = (model, temperature, prompt)
+        with self._cache_lock:
+            cached = self._text_cache.get(key)
+            if cached is not None:
+                self._text_cache.move_to_end(key)
+                return cached
+        text = self._generate_text_uncached(prompt, model, temperature)
+        with self._cache_lock:
+            self._text_cache[key] = text
+            self._text_cache.move_to_end(key)
+            if len(self._text_cache) > self._MAX_TEXT_CACHE:
+                self._text_cache.popitem(last=False)
+        return text
 
     def generate_json(
         self,
@@ -253,21 +273,33 @@ class GeminiProvider(LLMProvider):
             for file_id in file_ids:
                 try:
                     file_obj = self.client.files.get(name=file_id)
-                    contents.append(file_obj)
                 except Exception as e:
                     logger.error(f"Could not retrieve file {file_id}: {e}")
+                    raise HTTPException(
+                        status_code=502,
+                        detail=f"Failed to retrieve uploaded AI file '{file_id}'.",
+                    ) from e
+                contents.append(file_obj)
 
             contents.append(prompt)
             model = self._get_model(use_pro=True)
+            cfg = (
+                genai.types.GenerateContentConfig(temperature=temperature)
+                if temperature is not None
+                else None
+            )
 
             response = self._call_with_model_fallback(
                 model,
                 lambda candidate: self.client.models.generate_content(
                     model=candidate,
                     contents=contents,
+                    **({"config": cfg} if cfg is not None else {}),
                 ),
             )
             return response.text
+        except HTTPException:
+            raise
         except Exception as e:
             _raise_for_quota(str(e))
             logger.error("Failed to generate response from files: %s", e, exc_info=True)

@@ -971,7 +971,7 @@ def autofix_character_build(char_data: dict, homebrew_content: list[dict] | None
         or corrected_char.get("weapon_masteries")
         or any("origin feat" in str(f).lower() for f in corrected_char.get("features_traits", []))
     ):
-        edition = "2024 Edition"
+        edition = EDITION_2024
         corrected_char["dnd_edition"] = edition
 
     char_class = corrected_char.get("char_class", "")

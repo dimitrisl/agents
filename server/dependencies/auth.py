@@ -22,10 +22,26 @@ oauth2_scheme = OAuth2PasswordBearer(tokenUrl=f"{settings.API_V1_STR}/auth/login
 # Tracks recent authenticated activity (user_id / username -> unix timestamp)
 ACTIVE_USER_TIMESTAMPS: Dict[str, float] = {}
 ONLINE_TTL_SECONDS = 300.0
+_MAX_ACTIVITY_ENTRIES = 2000
+
+
+def _prune_activity_cache(now: float) -> None:
+    cutoff = now - ONLINE_TTL_SECONDS
+    stale = [k for k, ts in ACTIVE_USER_TIMESTAMPS.items() if ts < cutoff]
+    for k in stale:
+        ACTIVE_USER_TIMESTAMPS.pop(k, None)
+    if len(ACTIVE_USER_TIMESTAMPS) > _MAX_ACTIVITY_ENTRIES:
+        oldest = sorted(ACTIVE_USER_TIMESTAMPS.items(), key=lambda kv: kv[1])[
+            : len(ACTIVE_USER_TIMESTAMPS) - _MAX_ACTIVITY_ENTRIES
+        ]
+        for k, _ in oldest:
+            ACTIVE_USER_TIMESTAMPS.pop(k, None)
 
 
 def record_user_activity(user_id: Optional[str], username: Optional[str] = None) -> None:
     now = time.time()
+    if len(ACTIVE_USER_TIMESTAMPS) >= _MAX_ACTIVITY_ENTRIES:
+        _prune_activity_cache(now)
     if user_id:
         ACTIVE_USER_TIMESTAMPS[user_id] = now
     if username:
@@ -93,7 +109,12 @@ async def get_current_user_from_token(
         headers={"WWW-Authenticate": "Bearer"},
     )
     try:
-        payload = jwt.decode(token, settings.SECRET_KEY, algorithms=[settings.ALGORITHM])
+        payload = jwt.decode(
+            token,
+            settings.SECRET_KEY,
+            algorithms=[settings.ALGORITHM],
+            options={"require": ["exp"]},
+        )
         if payload.get("purpose") not in (None, "access"):
             raise credentials_exception
         user_id: str = payload.get("sub")
@@ -107,7 +128,7 @@ async def get_current_user_from_token(
         db = await get_database()
 
     user = await db["users"].find_one({"id": user_id})
-    if user is None:
+    if user is None and username:
         user = await db["users"].find_one({"username": username})
     if user is None:
         raise credentials_exception

@@ -54,6 +54,8 @@ class Settings(BaseSettings):
 
     # Debug mode — enables demo login bypass. MUST be False in production.
     DEBUG_MODE: bool = False
+    # Permit localhost/LAN AI base URLs (e.g. local Ollama). Set False in multi-tenant Docker/cloud.
+    ALLOW_LOCAL_AI_ENDPOINTS: bool = True
 
     @model_validator(mode="after")
     def _resolve_and_check_secret_key(self) -> "Settings":

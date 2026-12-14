@@ -36,7 +36,7 @@ def has_jack_of_all_trades(char_data: Dict[str, Any]) -> bool:
     if not char_data or not isinstance(char_data, dict):
         return False
     for f in char_data.get("features_traits", []) or []:
-        fname = (f.get("name") if isinstance(f, dict) else str(f)).lower()
+        fname = ((f.get("name") or "") if isinstance(f, dict) else str(f or "")).lower()
         if "jack of all trades" in fname:
             return True
     for c in char_data.get("classes", []) or []:
@@ -66,7 +66,7 @@ def has_remarkable_athlete(char_data: Dict[str, Any], edition: Optional[str] = N
     if not char_data or not isinstance(char_data, dict):
         return False
     for f in char_data.get("features_traits", []) or []:
-        fname = (f.get("name") if isinstance(f, dict) else str(f)).lower()
+        fname = ((f.get("name") or "") if isinstance(f, dict) else str(f or "")).lower()
         if "remarkable athlete" in fname:
             return True
     is_2024 = "2024" in str(edition or char_data.get("dnd_edition", ""))

@@ -55,8 +55,10 @@ async def forge_homebrew(
         raise HTTPException(status_code=400, detail=str(e))
     except HTTPException:
         raise
-    except Exception as e:
-        raise HTTPException(status_code=500, detail=f"Failed to forge item: {str(e)}")
+    except Exception:
+        raise HTTPException(
+            status_code=500, detail="Failed to forge homebrew item due to an internal error."
+        )
 
     if result is None:
         raise HTTPException(
@@ -126,10 +128,13 @@ async def export_homebrew_pdf(
 
     pdf_buffer = await run_in_threadpool(generate_homebrew_pdf, items)
 
+    import re
+
+    safe_slug = re.sub(r"[^A-Za-z0-9_.-]+", "_", name).strip("._") or "campaign"
     return StreamingResponse(
         pdf_buffer,
         media_type="application/pdf",
-        headers={"Content-Disposition": f"attachment; filename=homebrew_{name}.pdf"},
+        headers={"Content-Disposition": f"attachment; filename=homebrew_{safe_slug}.pdf"},
     )
 
 

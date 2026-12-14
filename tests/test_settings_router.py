@@ -150,7 +150,7 @@ def test_text_cache_is_per_model(user_model):
     provider = GeminiProvider(api_key="test")
     provider.client = MagicMock()
     provider.client.models.generate_content.side_effect = lambda model, **_: MagicMock(text=model)
-    GeminiProvider._generate_text_cached.cache_clear()
+    provider.clear_text_cache()
 
     user_model("gemini-3.5-flash")
     assert provider.generate_text("same prompt") == "gemini-3.5-flash"
@@ -167,7 +167,7 @@ def test_quota_error_maps_to_429(user_model):
     provider.client.models.generate_content.side_effect = Exception(
         "429 RESOURCE_EXHAUSTED quota exceeded"
     )
-    GeminiProvider._generate_text_cached.cache_clear()
+    provider.clear_text_cache()
 
     with pytest.raises(HTTPException) as exc:
         provider.generate_text("quota test prompt")

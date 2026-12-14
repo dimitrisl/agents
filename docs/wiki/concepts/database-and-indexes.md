@@ -106,6 +106,17 @@ INDEX_DEFINITIONS = [
     ("official_sidekicks", [("sidekick_class", 1), ("edition", 1)], {"name": "idx_official_sidekicks_class_edition"}),
     ("companion_templates", [("id", 1)], {"unique": True, "name": "uniq_companion_templates_id"}),
     ("companion_templates", [("template_id", 1), ("edition", 1)], {"name": "idx_companion_templates_tpl_edition"}),
+
+    # Campaign encounters, skeletons, homebrew & messaging query/upsert indexes
+    ("campaign_encounters", [("campaign_name", 1)], {"unique": True, "name": "uniq_campaign_encounters_campaign_name"}),
+    ("campaign_skeletons", [("campaign_name", 1)], {"unique": True, "name": "uniq_campaign_skeletons_campaign_name"}),
+    ("homebrew_content", [("campaign_id", 1)], {"name": "idx_homebrew_content_campaign_id"}),
+    ("campaign_members", [("user_id", 1)], {"name": "idx_campaign_members_user_id"}),
+    ("campaign_members", [("campaign_id", 1), ("character_id", 1)], {"name": "idx_campaign_members_camp_char_id"}),
+    ("campaign_whispers", [("id", 1)], {"name": "idx_campaign_whispers_id"}),
+    ("campaign_whispers", [("campaign_name", 1), ("timestamp", -1)], {"name": "idx_campaign_whispers_campaign_timestamp"}),
+    ("campaign_roll_requests", [("campaign_name", 1), ("id", 1)], {"name": "idx_campaign_roll_requests_camp_id"}),
+    ("whisper_reports", [("whisper_id", 1), ("status", 1)], {"name": "idx_whisper_reports_whisper_status"}),
 ]
 ```
 

@@ -313,7 +313,7 @@ async def resolve_roll_request(
             }
         },
     )
-    if outcome.modified_count == 0 and target.get("status") != "pending":
+    if outcome.modified_count == 0:
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
             detail="Roll request was already resolved or missed.",

@@ -14,7 +14,7 @@ Security in **Phyrexian Forge** relies on standard JWT bearer tokens, database-b
 
 2. **JWT Access Tokens & Revocation (`token_version` & `purpose`):**
    - Signed using `HS256` with `settings.SECRET_KEY` (minimum 32-byte key required by RFC 7518).
-   - Payload contains `sub` (user ID), `username`, `iat`, `exp`, `purpose: "access"`, and `tv` (`token_version`, integer defaulting to `0`).
+   - Payload contains `sub` (user ID), `username`, `iat`, `exp` (enforced via `options={"require": ["exp"]}` on `jwt.decode`), `purpose: "access"`, and `tv` (`token_version`, integer defaulting to `0`).
    - [`get_current_user_from_token`](file:///home/dimitrisl/Public/yet_another_dnd_project/agents/server/dependencies/auth.py#L87) rejects non-`"access"` tokens (preventing `discord_oauth_handoff` or `discord_oauth_state` JWTs from authenticating API/WebSocket calls), rejects tokens with `tv < user.token_version` (`HTTP 401`) or predating `created_at`, and normalizes synthesized `id` (`local_user_<username>`) for legacy id-less DB docs.
    - Default expiration is configured via `settings.ACCESS_TOKEN_EXPIRE_MINUTES` (7 days).
 
@@ -66,7 +66,7 @@ Security in **Phyrexian Forge** relies on standard JWT bearer tokens, database-b
 - User-supplied third-party API keys (stored via `/api/v1/settings/ai` under `ai_settings.api_keys_enc` across Gemini, Anthropic, OpenAI, Groq, and Custom endpoints, plus legacy `anthropic_api_key_enc`) are never persisted in plaintext in MongoDB.
 - Encrypted and decrypted per-request via `cryptography.fernet.Fernet` using a 32-byte key derived from `SHA-256("user-api-keys:" + settings.SECRET_KEY)` inside `user_ai_context()` (stripping all `*_enc` keys before populating `context["api_keys"]`).
 - API responses only return boolean/masked indicators (`has_keys`, `key_hints`, `has_anthropic_key`, `anthropic_key_hint`), never echoing raw or encrypted keys back to clients.
-- `validate_ai_base_url()` enforces strict `http://`/`https://` schemes without embedded credentials/queries/fragments and unconditionally blocks cloud metadata/link-local targets (`169.254.0.0/16`, `metadata.google.internal`, `100.100.100.200`, `0.0.0.0`) while permitting local tabletop `http://localhost:11434` (Ollama) & LAN LLM endpoints.
+- `validate_ai_base_url()` enforces strict `http://`/`https://` schemes without embedded credentials/queries/fragments and unconditionally blocks cloud metadata/link-local targets (`169.254.0.0/16`, `metadata.google.internal`, `100.100.100.200`, `0.0.0.0`), while permitting localhost & LAN LLM endpoints only when `settings.ALLOW_LOCAL_AI_ENDPOINTS` is `True` (set `False` in [`docker-compose.yml`](../../../docker-compose.yml)).
 
 ### 6. SSRF Protection in PDF Export (`backend/utils/pdf_exporter.py`)
 - When fetching external character portraits for PDF sheet export, `requests.get` strictly enforces `allow_redirects=False` and a 5-second timeout.
@@ -111,7 +111,7 @@ Security in **Phyrexian Forge** relies on standard JWT bearer tokens, database-b
 To protect the server from credential brute-forcing and safeguard the Gemini API quota/wallet against infinite loops or abuse, **SlowAPI** is integrated:
 
 ### 1. Key Extraction & Isolation
-- **Unauthenticated / Auth Endpoints:** Rate limited strictly per client IP address (`ip:<ip_address>`). `get_real_ip()` scans comma-separated `X-Forwarded-For` headers from **right to left**, skipping configured trusted proxies (`TRUSTED_PROXY_IPS`), so spoofed left-most `X-Forwarded-For` headers cannot bypass rate limits.
+- **Unauthenticated / Auth Endpoints:** Rate limited strictly per client IP address (`ip:<ip_address>`). `get_real_ip()` evaluates comma-separated `X-Forwarded-For` headers from **right to left** ahead of `X-Real-IP`, skipping configured trusted proxies (`TRUSTED_PROXY_IPS`), so spoofed left-most `X-Forwarded-For` headers cannot bypass rate limits.
 - **Authenticated / AI Endpoints:** Rate limited per user (`user:<user_id>`), fast-extracted from JWT Bearer tokens without requiring synchronous DB lookups.
 - **Fallback:** Defaults to client IP when no valid token is provided.
 

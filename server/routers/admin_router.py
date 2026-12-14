@@ -6,6 +6,7 @@ import secrets
 from typing import Any, Dict, List, Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
+from fastapi.concurrency import run_in_threadpool
 from motor.motor_asyncio import AsyncIOMotorDatabase
 from pydantic import BaseModel
 
@@ -18,11 +19,7 @@ from backend.core.schemas import (
     WhisperReportUpdateRequest,
 )
 from backend.services.campaign_service import _maybe_await
-from backend.services.user_admin_service import (
-    _find_dm_campaigns_for_user,
-    build_deletion_preview,
-    delete_user_cascade,
-)
+from backend.services.user_admin_service import build_deletion_preview, delete_user_cascade
 from server.db_async import get_database
 from server.dependencies.auth import get_password_hash, is_user_recently_active, require_admin
 from server.routers.websocket_router import manager
@@ -68,37 +65,78 @@ async def list_admin_users(
             users_raw.extend(items)
 
     ws_online_uids = manager.get_online_user_ids()
+    uids = [u.get("id") or f"local_user_{u.get('username')}" for u in users_raw]
 
-    async def _fetch_user_stats(u: dict) -> AdminUserSchema:
+    async def _collect_docs(cursor_or_val) -> list[dict]:
+        resolved = await _maybe_await(cursor_or_val)
+        if resolved is None:
+            return []
+        if hasattr(resolved, "to_list"):
+            listed = await _maybe_await(resolved.to_list(length=5000))
+            if isinstance(listed, list):
+                return listed
+        if hasattr(resolved, "__aiter__"):
+            return [item async for item in resolved]
+        return list(resolved) if isinstance(resolved, list) else []
+
+    char_counts: Dict[str, int] = {}
+    dm_campaigns_by_uid: Dict[str, set[str]] = {}
+    member_camps_by_uid: Dict[str, set[str]] = {}
+
+    if uids:
+        char_docs, member_docs, owned_camps = await asyncio.gather(
+            _collect_docs(db["characters"].find({"owner_id": {"$in": uids}}, {"owner_id": 1})),
+            _collect_docs(
+                db["campaign_members"].find(
+                    {"user_id": {"$in": uids}},
+                    {"user_id": 1, "role": 1, "campaign_id": 1, "campaign_name": 1},
+                )
+            ),
+            _collect_docs(
+                db["campaigns"].find(
+                    {"owner_id": {"$in": uids}}, {"owner_id": 1, "campaign_name": 1}
+                )
+            ),
+        )
+        for c in char_docs:
+            oid = c.get("owner_id")
+            if oid:
+                char_counts[oid] = char_counts.get(oid, 0) + 1
+        for m in member_docs:
+            m_uid = m.get("user_id")
+            cid = m.get("campaign_id") or m.get("campaign_name")
+            if not m_uid:
+                continue
+            if cid:
+                member_camps_by_uid.setdefault(m_uid, set()).add(cid)
+                if m.get("role") == "dm":
+                    dm_campaigns_by_uid.setdefault(m_uid, set()).add(cid)
+        for camp in owned_camps:
+            oid = camp.get("owner_id")
+            cname = camp.get("campaign_name")
+            if oid and cname:
+                dm_campaigns_by_uid.setdefault(oid, set()).add(cname)
+
+    for u in users_raw:
         uid = u.get("id") or f"local_user_{u.get('username')}"
         uname = u.get("username", "Unknown")
         is_online = (uid in ws_online_uids) or is_user_recently_active(uid, uname)
-
-        char_count_future = _maybe_await(db["characters"].count_documents({"owner_id": uid}))
-        dm_camps_future = _find_dm_campaigns_for_user(db, uid)
-        member_camp_future = _maybe_await(db["campaign_members"].count_documents({"user_id": uid}))
-
-        char_count, dm_camps, member_camp_count = await asyncio.gather(
-            char_count_future, dm_camps_future, member_camp_future
+        users_list.append(
+            AdminUserSchema(
+                id=uid,
+                username=uname,
+                email=u.get("email"),
+                name=u.get("name"),
+                created_at=u.get("created_at"),
+                is_admin=bool(u.get("is_admin", False)),
+                is_online=is_online,
+                is_demo=bool(u.get("is_demo", False)) or u.get("password_hash") == "demo",
+                must_change_password=bool(u.get("must_change_password", False)),
+                character_count=char_counts.get(uid, 0),
+                dm_campaign_count=len(dm_campaigns_by_uid.get(uid, ())),
+                member_campaign_count=len(member_camps_by_uid.get(uid, ())),
+            )
         )
-        return AdminUserSchema(
-            id=uid,
-            username=uname,
-            email=u.get("email"),
-            name=u.get("name"),
-            created_at=u.get("created_at"),
-            is_admin=bool(u.get("is_admin", False)),
-            is_online=is_online,
-            is_demo=bool(u.get("is_demo", False)) or u.get("password_hash") == "demo",
-            must_change_password=bool(u.get("must_change_password", False)),
-            character_count=char_count,
-            dm_campaign_count=len(dm_camps),
-            member_campaign_count=member_camp_count,
-        )
-
-    users_list = (
-        await asyncio.gather(*[_fetch_user_stats(u) for u in users_raw]) if users_raw else []
-    )
 
     return AdminUserListResponse(users=users_list, total=total)
 
@@ -161,7 +199,7 @@ async def reset_user_password(
         )
 
     temp_password = secrets.token_urlsafe(10)
-    new_hash = get_password_hash(temp_password)
+    new_hash = await run_in_threadpool(get_password_hash, temp_password)
     now = datetime.datetime.now(datetime.timezone.utc)
     if "_id" in target:
         user_filter = {"_id": target["_id"]}
@@ -227,15 +265,27 @@ async def list_whisper_reports(
     else:
         raw_reports = list(cursor)
 
+    wids = list({r.get("whisper_id") for r in raw_reports if r.get("whisper_id")})
+    whispers_by_id: Dict[str, dict] = {}
+    if wids:
+        w_cursor = db["campaign_whispers"].find({"id": {"$in": wids}})
+        if hasattr(w_cursor, "to_list"):
+            w_docs = await _maybe_await(w_cursor.to_list(length=len(wids))) or []
+        elif hasattr(w_cursor, "__aiter__"):
+            w_docs = [w async for w in w_cursor]
+        else:
+            w_docs = list(w_cursor) if isinstance(w_cursor, list) else []
+        for w in w_docs:
+            w.pop("_id", None)
+            if w.get("id"):
+                whispers_by_id[w["id"]] = w
+
     reports = []
     for r in raw_reports:
         r.pop("_id", None)
         wid = r.get("whisper_id")
-        if wid:
-            w = await _maybe_await(db["campaign_whispers"].find_one({"id": wid}))
-            if w:
-                w.pop("_id", None)
-                r["whisper"] = w
+        if wid and wid in whispers_by_id:
+            r["whisper"] = whispers_by_id[wid]
         reports.append(WhisperReportSchema(**r))
 
     return reports

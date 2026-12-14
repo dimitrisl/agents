@@ -98,16 +98,31 @@ def run_traits_delegates_phase(ctx: SyncContext) -> None:
                             w["properties"] = f"{props}, Mastery: {w_data['mastery']}".strip(", ")
 
         # C. 2024 Fighter Class Features (Tactical Mind & Tactical Shift)
-        if (char_class or "").lower() == "fighter":
-            ft_names = [f.get("name", "").lower() for f in char_data.get("features_traits", [])]
-            if level >= 2 and not any("tactical mind" in n for n in ft_names):
+        fighter_lvl = 0
+        classes = char_data.get("classes") or []
+        if isinstance(classes, list) and classes:
+            for c_entry in classes:
+                if (
+                    isinstance(c_entry, dict)
+                    and str(c_entry.get("class_name") or "").strip().lower() == "fighter"
+                ):
+                    fighter_lvl += int(c_entry.get("level") or 0)
+        elif (char_class or "").strip().lower() == "fighter":
+            fighter_lvl = int(level or 1)
+
+        if fighter_lvl > 0:
+            ft_names = [
+                ((f.get("name") or "") if isinstance(f, dict) else str(f or "")).lower()
+                for f in (char_data.get("features_traits") or [])
+            ]
+            if fighter_lvl >= 2 and not any("tactical mind" in n for n in ft_names):
                 char_data.setdefault("features_traits", []).append(
                     {
                         "name": "Tactical Mind (2024)",
                         "description": "When you fail an Ability Check, you can spend 1 use of Second Wind to roll 1d10 and add it to the check. If you still fail, the Second Wind use is not expended.",
                     }
                 )
-            if level >= 5 and not any("tactical shift" in n for n in ft_names):
+            if fighter_lvl >= 5 and not any("tactical shift" in n for n in ft_names):
                 char_data.setdefault("features_traits", []).append(
                     {
                         "name": "Tactical Shift (2024)",

@@ -410,19 +410,25 @@ def test_list_admin_users_counts_legacy_dm_campaigns(admin_client, mock_db):
     # No campaigns by owner_id
     cursor_camps = MagicMock()
     cursor_camps.__aiter__ = lambda self: async_iter([])
+    # Two characters owned by legacy_dm_1 (matching batched character query)
+    cursor_chars = MagicMock()
+    cursor_chars.__aiter__ = lambda self: async_iter(
+        [{"owner_id": "legacy_dm_1"}, {"owner_id": "legacy_dm_1"}]
+    )
     # But campaign_members has role == "dm" for "Legacy Lost Mine"
     cursor_members = MagicMock()
     cursor_members.__aiter__ = lambda self: async_iter(
-        [{"campaign_id": "Legacy Lost Mine", "role": "dm"}]
+        [{"user_id": "legacy_dm_1", "campaign_id": "Legacy Lost Mine", "role": "dm"}]
     )
 
     def mock_find(query, *args, **kwargs):
         if "owner_id" in query:
             return cursor_camps
-        elif query.get("role") == "dm":
+        elif query.get("role") == "dm" or "user_id" in query:
             return cursor_members
         return MagicMock(__aiter__=lambda self: async_iter([]))
 
+    mock_db["characters"].find = MagicMock(return_value=cursor_chars)
     mock_db["campaigns"].find = MagicMock(side_effect=mock_find)
     mock_db["campaigns"].find_one = AsyncMock(return_value={"campaign_name": "Legacy Lost Mine"})
     mock_db["campaign_members"].find = MagicMock(side_effect=mock_find)

@@ -28,6 +28,7 @@ from backend.core.providers.langchain_provider import (
 )
 from backend.services.campaign_service import _maybe_await
 from backend.utils.url_safety import validate_ai_base_url
+from server.config import settings
 from server.db_async import get_database
 from server.dependencies.auth import get_current_user, user_ai_context
 from server.rate_limiter import limiter
@@ -183,10 +184,11 @@ def _validate_provider_and_model(
 
 
 def _resolve_validated_base_url(prov: str, raw_url: Optional[str]) -> str:
+    allow_local = bool(settings.ALLOW_LOCAL_AI_ENDPOINTS)
     if prov == "ollama":
         candidate = (raw_url or "").strip() or SUPPORTED_AI_PROVIDERS["ollama"]["default_base_url"]
         try:
-            return validate_ai_base_url(candidate, allow_local=True)
+            return validate_ai_base_url(candidate, allow_local=allow_local)
         except ValueError as exc:
             raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
     if prov == "groq":
@@ -199,7 +201,7 @@ def _resolve_validated_base_url(prov: str, raw_url: Optional[str]) -> str:
                 detail="Base URL is required for Custom OpenAI-compatible endpoints.",
             )
         try:
-            return validate_ai_base_url(candidate, allow_local=True)
+            return validate_ai_base_url(candidate, allow_local=allow_local)
         except ValueError as exc:
             raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
     return ""
@@ -232,7 +234,9 @@ async def update_ai_settings(
         stored.pop("preferred_provider", None)
 
     if payload.custom_base_url is not None or prov in ("ollama", "custom", "groq"):
-        validated_url = _resolve_validated_base_url(prov, payload.custom_base_url)
+        validated_url = await run_in_threadpool(
+            _resolve_validated_base_url, prov, payload.custom_base_url
+        )
         if validated_url and prov in ("ollama", "custom", "groq"):
             stored["custom_base_url"] = validated_url
         else:
@@ -284,9 +288,15 @@ async def update_ai_settings(
             detail=f"Add your {key_name} to use {prov.title()} models.",
         )
 
-    await _maybe_await(
+    res = await _maybe_await(
         db["users"].update_one({"id": current_user["id"]}, {"$set": {"ai_settings": stored}})
     )
+    if getattr(res, "matched_count", 1) == 0 and current_user.get("username"):
+        await _maybe_await(
+            db["users"].update_one(
+                {"username": current_user["username"]}, {"$set": {"ai_settings": stored}}
+            )
+        )
     set_user_ai_settings(context)
 
     logger.info(
@@ -343,7 +353,9 @@ async def test_ai_connection(
     prov, clean_model = _validate_provider_and_model(
         payload.preferred_provider, payload.preferred_model
     )
-    validated_url = _resolve_validated_base_url(prov, payload.custom_base_url)
+    validated_url = await run_in_threadpool(
+        _resolve_validated_base_url, prov, payload.custom_base_url
+    )
 
     candidate_key = (payload.api_key or "").strip() or get_user_api_key(prov)
     if SUPPORTED_AI_PROVIDERS[prov]["requires_api_key"] and not candidate_key:

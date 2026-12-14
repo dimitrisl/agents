@@ -292,6 +292,52 @@ INDEX_DEFINITIONS = [
         [("template_id", pymongo.ASCENDING), ("edition", pymongo.ASCENDING)],
         {"name": "idx_companion_templates_tpl_edition"},
     ),
+    # Campaign encounters, skeletons, homebrew & messaging query/upsert indexes
+    (
+        "campaign_encounters",
+        [("campaign_name", pymongo.ASCENDING)],
+        {"unique": True, "name": "uniq_campaign_encounters_campaign_name"},
+    ),
+    (
+        "campaign_skeletons",
+        [("campaign_name", pymongo.ASCENDING)],
+        {"unique": True, "name": "uniq_campaign_skeletons_campaign_name"},
+    ),
+    (
+        "homebrew_content",
+        [("campaign_id", pymongo.ASCENDING)],
+        {"name": "idx_homebrew_content_campaign_id"},
+    ),
+    (
+        "campaign_members",
+        [("user_id", pymongo.ASCENDING)],
+        {"name": "idx_campaign_members_user_id"},
+    ),
+    (
+        "campaign_members",
+        [("campaign_id", pymongo.ASCENDING), ("character_id", pymongo.ASCENDING)],
+        {"name": "idx_campaign_members_camp_char_id"},
+    ),
+    (
+        "campaign_whispers",
+        [("id", pymongo.ASCENDING)],
+        {"name": "idx_campaign_whispers_id"},
+    ),
+    (
+        "campaign_whispers",
+        [("campaign_name", pymongo.ASCENDING), ("timestamp", pymongo.DESCENDING)],
+        {"name": "idx_campaign_whispers_campaign_timestamp"},
+    ),
+    (
+        "campaign_roll_requests",
+        [("campaign_name", pymongo.ASCENDING), ("id", pymongo.ASCENDING)],
+        {"name": "idx_campaign_roll_requests_camp_id"},
+    ),
+    (
+        "whisper_reports",
+        [("whisper_id", pymongo.ASCENDING), ("status", pymongo.ASCENDING)],
+        {"name": "idx_whisper_reports_whisper_status"},
+    ),
 ]
 
 
@@ -349,6 +395,7 @@ async def close_mongo_connection():
     logger.info("Closing async MongoDB connection...")
     if client:
         client.close()
+        client = None
         logger.info("Async MongoDB connection closed.")
 
 

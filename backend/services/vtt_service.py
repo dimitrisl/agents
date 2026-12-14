@@ -3,6 +3,7 @@ import inspect
 import logging
 import math
 import uuid
+from collections import OrderedDict
 from typing import Any, List, Optional
 
 from pymongo import ReturnDocument
@@ -170,14 +171,17 @@ def _col(db: Any, name: str) -> Any:
 
 
 class VTTService:
-    _grid_dim_cache: dict[str, tuple[tuple[int, int], float]] = {}
+    _grid_dim_cache: "OrderedDict[str, tuple[tuple[int, int], float]]" = OrderedDict()
+    _MAX_GRID_DIM_CACHE = 1024
 
     @classmethod
     def set_grid_dims(cls, scene_id: str, width: int, height: int) -> None:
-        cls._grid_dim_cache[scene_id] = (
-            (int(width), int(height)),
-            datetime.datetime.now(datetime.timezone.utc).timestamp(),
-        )
+        now_ts = datetime.datetime.now(datetime.timezone.utc).timestamp()
+        cls._grid_dim_cache[scene_id] = ((int(width), int(height)), now_ts)
+        cls._grid_dim_cache.move_to_end(scene_id)
+        # Prune oldest entries when cache exceeds cap
+        while len(cls._grid_dim_cache) > cls._MAX_GRID_DIM_CACHE:
+            cls._grid_dim_cache.popitem(last=False)
 
     @classmethod
     def invalidate_grid_dims(cls, scene_id: Optional[str] = None) -> None:

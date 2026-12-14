@@ -651,11 +651,11 @@ async def add_homebrew_to_character(
         partial(process_character_update, char_dict, homebrew_content=homebrew_items)
     )
 
-    client_version = char_doc.get("version", 0)
-    updated_char["version"] = client_version + 1
+    raw_version = char_doc.get("version")
+    updated_char["version"] = (raw_version + 1) if isinstance(raw_version, int) else 1
 
     result = await db["characters"].update_one(
-        {"char_id": char_id, "owner_id": current_user["id"], "version": client_version},
+        _version_cas_filter(char_id, current_user["id"], raw_version),
         {"$set": updated_char},
     )
     if result.modified_count == 0 and result.matched_count == 0:
@@ -865,7 +865,7 @@ async def _cleanup_campaign_references(
             if standard_filename not in blanket_pull_targets:
                 blanket_pull_targets.append(standard_filename)
             await camp_coll.update_many(
-                {},
+                {"party": {"$in": blanket_pull_targets}},
                 {"$pull": {"party": {"$in": blanket_pull_targets}}},
             )
         except Exception as e:
@@ -874,7 +874,7 @@ async def _cleanup_campaign_references(
         # 3. Clean up VTT state tokens
         try:
             await camp_coll.update_many(
-                {},
+                {"vtt_state.tokens.id": char_id},
                 {"$pull": {"vtt_state.tokens": {"id": char_id}}},
             )
         except Exception as e:
@@ -884,11 +884,11 @@ async def _cleanup_campaign_references(
     if enc_coll is not None:
         try:
             await enc_coll.update_many(
-                {},
+                {"combatants.char_id": char_id},
                 {"$pull": {"combatants": {"char_id": char_id}}},
             )
             await enc_coll.update_many(
-                {},
+                {"combatants.id": char_id},
                 {"$pull": {"combatants": {"id": char_id}}},
             )
             await enc_coll.update_many(
@@ -1349,7 +1349,7 @@ async def import_dndbeyond(
         logger.error(f"Failed to import character from D&D Beyond: {e}", exc_info=True)
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            detail=f"An error occurred while importing from D&D Beyond: {str(e)}",
+            detail="An unexpected error occurred while importing from D&D Beyond.",
         )
 
 
@@ -1402,7 +1402,7 @@ async def import_foundry(
         logger.error(f"Failed to import Foundry character: {exc}", exc_info=True)
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            detail=f"An error occurred while importing Foundry character: {str(exc)}",
+            detail="An unexpected error occurred while importing the Foundry character.",
         )
 
 

@@ -91,7 +91,7 @@ def run_checks_combat_phase(ctx: SyncContext) -> None:
     passive_bonus = 0
     if not is_2024_sheet:
         for f in char_data.get("features_traits", []) or []:
-            fname = (f.get("name") if isinstance(f, dict) else str(f)).lower()
+            fname = ((f.get("name") or "") if isinstance(f, dict) else str(f or "")).lower()
             if "observant" in fname:
                 passive_bonus += 5
                 break
@@ -124,7 +124,7 @@ def run_checks_combat_phase(ctx: SyncContext) -> None:
     # 2024 RAW: Cleric Divine Order (Thaumaturge) adds +max(1, WIS mod) to Arcana & Religion;
     # Druid Primal Order (Magician) adds +max(1, WIS mod) to Arcana & Nature.
     ft_names_low = [
-        (f.get("name") if isinstance(f, dict) else str(f)).strip().lower()
+        ((f.get("name") or "") if isinstance(f, dict) else str(f or "")).strip().lower()
         for f in (char_data.get("features_traits") or [])
     ]
     if is_2024_sheet:
@@ -276,7 +276,7 @@ def run_checks_combat_phase(ctx: SyncContext) -> None:
         has_ath_adv = True
 
     for f in char_data.get("features_traits", []) or []:
-        fname = (f.get("name") if isinstance(f, dict) else str(f)).lower()
+        fname = ((f.get("name") or "") if isinstance(f, dict) else str(f or "")).lower()
         if "feral instinct" in fname:
             has_init_adv = True
         if isinstance(f, dict):

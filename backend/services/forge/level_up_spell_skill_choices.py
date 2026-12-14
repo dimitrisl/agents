@@ -113,17 +113,32 @@ def _append_spell_and_skill_choices(
         cantrip_options = []
         arcanum_options = []
         magical_secrets_spells = []
+        magical_discoveries_2024 = []
+        is_2024_edition = "2024" in str(edition or "")
         for s in all_spells:
             s_name = s.get("name", "")
             if not s_name or _norm_spell_key(s_name) in known_spells_lower:
                 continue
             s_level = s.get("level", 0)
             s_classes = [str(c).lower() for c in s.get("classes", [])]
-            matches_class = not s_classes or spell_list_class in s_classes
-            if s_level == 0 and matches_class:
+            in_cdw = any(c in ("cleric", "druid", "wizard") for c in s_classes)
+            matches_class = (
+                not s_classes
+                or spell_list_class in s_classes
+                or (
+                    is_2024_edition
+                    and spell_list_class == "bard"
+                    and target_level >= 10
+                    and s_level > 0
+                    and in_cdw
+                )
+            )
+            if s_level == 0 and (not s_classes or spell_list_class in s_classes):
                 cantrip_options.append(s_name)
             elif 0 < s_level <= max_spell_level:
                 magical_secrets_spells.append(s_name)
+                if in_cdw:
+                    magical_discoveries_2024.append(s_name)
                 if matches_class:
                     spells.append(s_name)
             elif arcanum_lvl and s_level == arcanum_lvl and matches_class:
@@ -132,6 +147,7 @@ def _append_spell_and_skill_choices(
         # Sort spells: highest level (newest tier) first, then alphabetical
         spells.sort(key=lambda n: (-spells_level_map.get(n, 0), n))
         magical_secrets_spells.sort(key=lambda n: (-spells_level_map.get(n, 0), n))
+        magical_discoveries_2024.sort(key=lambda n: (-spells_level_map.get(n, 0), n))
         cantrip_options.sort()
         arcanum_options.sort()
 
@@ -175,38 +191,47 @@ def _append_spell_and_skill_choices(
             ai_spell_rec = f"Explore unlearned spells for your {char_class}."
 
         # Bard Magical Secrets overrides
-        if char_class == "Bard" and target_level in [10, 14, 18]:
+        if char_class == "Bard" and (
+            target_level == 10 or (not is_2024_edition and target_level in [14, 18])
+        ):
+            ms_options = magical_discoveries_2024 if is_2024_edition else magical_secrets_spells
+            ms_scope = "Cleric, Druid, or Wizard" if is_2024_edition else "Any Class"
             choices.append(
                 {
                     "type": "spell_secret_1",
-                    "label": "Magical Secrets: Choose 1st Spell (Any Class)",
-                    "options": magical_secrets_spells,
-                    "ai_recommendation": f"Pick high-impact spells up to Level {max_spell_level} from any class list.",
+                    "label": f"Magical Secrets: Choose 1st Spell ({ms_scope})",
+                    "options": ms_options,
+                    "ai_recommendation": f"Pick high-impact spells up to Level {max_spell_level} ({ms_scope}).",
                 }
             )
             choices.append(
                 {
                     "type": "spell_secret_2",
-                    "label": "Magical Secrets: Choose 2nd Spell (Any Class)",
-                    "options": magical_secrets_spells,
-                    "ai_recommendation": f"Pick high-impact spells up to Level {max_spell_level} from any class list.",
+                    "label": f"Magical Secrets: Choose 2nd Spell ({ms_scope})",
+                    "options": ms_options,
+                    "ai_recommendation": f"Pick high-impact spells up to Level {max_spell_level} ({ms_scope}).",
                 }
             )
-        elif char_class == "Bard" and target_level == 6 and current_subclass == "College of Lore":
+        elif char_class == "Bard" and target_level == 6 and "college of lore" in (sub_lower or ""):
+            lore_options = magical_discoveries_2024 if is_2024_edition else magical_secrets_spells
+            lore_label = (
+                "Magical Discoveries (2024)" if is_2024_edition else "Additional Magical Secrets"
+            )
+            lore_scope = "Cleric, Druid, or Wizard" if is_2024_edition else "any class"
             choices.append(
                 {
                     "type": "spell_secret_1",
-                    "label": "Additional Magical Secrets: Choose 1st Spell (Any Class)",
-                    "options": magical_secrets_spells,
-                    "ai_recommendation": f"Lore Bards get Magical Secrets early! Choose up to Level {max_spell_level} spells.",
+                    "label": f"{lore_label}: Choose 1st Spell ({lore_scope})",
+                    "options": lore_options,
+                    "ai_recommendation": f"Lore Bards choose up to Level {max_spell_level} spells from {lore_scope}.",
                 }
             )
             choices.append(
                 {
                     "type": "spell_secret_2",
-                    "label": "Additional Magical Secrets: Choose 2nd Spell (Any Class)",
-                    "options": magical_secrets_spells,
-                    "ai_recommendation": f"Lore Bards get Magical Secrets early! Choose up to Level {max_spell_level} spells.",
+                    "label": f"{lore_label}: Choose 2nd Spell ({lore_scope})",
+                    "options": lore_options,
+                    "ai_recommendation": f"Lore Bards choose up to Level {max_spell_level} spells from {lore_scope}.",
                 }
             )
         elif max_spell_level >= 1 and spells:

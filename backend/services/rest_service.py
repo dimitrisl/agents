@@ -7,6 +7,7 @@ import math
 import re
 from typing import Any, Dict, List, Optional
 
+from backend.core.constants import EDITION_2014
 from backend.core.schemas import DmModifiersSchema
 from backend.repositories.rules_repository import RulesRepository
 from backend.services.stats_service import sync_character_stats
@@ -93,10 +94,23 @@ def _restore_pact_magic_slots(
         return updated
 
     # Pure Warlock or non-multiclass caster: Pact Magic uses standard leveled slots.
+    from backend.services.stats.spellcasting import infer_caster_type
+
+    edition = char_doc.get("dnd_edition") or EDITION_2014
+
+    def _effective_caster_type(cls_entry: dict) -> str:
+        cname = str(cls_entry.get("class_name") or "").strip()
+        sub = str(cls_entry.get("subclass") or "").strip()
+        raw_ct = cls_entry.get("caster_type")
+        if not raw_ct and cname:
+            cdata = RulesRepository().get_class_progression(cname, edition) or {}
+            raw_ct = cdata.get("caster_type")
+        return infer_caster_type(cname, sub, raw_ct) or ""
+
     has_other_caster = any(
         isinstance(c, dict)
         and "warlock" not in str(c.get("class_name") or "").lower()
-        and str(c.get("caster_type") or "").lower() in ("full", "half", "third")
+        and _effective_caster_type(c) in ("full", "half", "third")
         for c in classes
     )
     if not has_other_caster:

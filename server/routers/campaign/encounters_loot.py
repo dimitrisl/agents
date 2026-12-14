@@ -557,8 +557,12 @@ async def distribute_loot(
                     "weight_breakdown": working_char["weight_breakdown"],
                 }
             )
-            inc_ops["version"] = 1
-            update_ops["$inc"] = inc_ops
+            if char.get("version") is None:
+                update_ops.setdefault("$set", {})["version"] = 1
+            else:
+                inc_ops["version"] = 1
+            if inc_ops:
+                update_ops["$inc"] = inc_ops
             await db["characters"].update_one({"char_id": char_id}, update_ops)
             updated_count += 1
             updated_character_ids.append(char_id)

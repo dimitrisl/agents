@@ -354,7 +354,8 @@ class SpellList(BaseModel):
             try:
                 from backend.repositories.rules_repository import RulesRepository
 
-                all_spells = RulesRepository().get_all_spells("2014")
+                repo = RulesRepository()
+                all_spells = list(repo.get_all_spells("2014")) + list(repo.get_all_spells("2024"))
                 spell_lvl_map = {
                     s["name"].lower(): s.get("level", 1)
                     for s in all_spells
@@ -416,6 +417,7 @@ class ClassEntry(BaseModel):
     class_name: str
     level: int = 1
     subclass: Optional[str] = None
+    caster_type: Optional[str] = None
 
 
 def _safe_int(v: Any, default: int) -> int:
