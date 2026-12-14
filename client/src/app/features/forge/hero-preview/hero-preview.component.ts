@@ -35,6 +35,7 @@ export class HeroPreviewComponent {
   @Input({ required: true }) hero!: CharacterSchema;
   @Input() edition = '';
   @Input() statKeys: string[] = [];
+  @Input() saving = false;
   @Input() getClassColor!: (charClass: string) => string;
   @Input() isPrimaryStat!: (charClass: string, stat: string) => boolean;
   @Input() getModifierString!: (val: number) => string;

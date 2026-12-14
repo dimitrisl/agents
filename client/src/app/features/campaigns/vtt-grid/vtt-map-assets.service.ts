@@ -25,6 +25,8 @@ export class VttMapAssetsService {
 
   private readonly contextReset$ = new Subject<void>();
   private mapBlobUrl: string | null = null;
+  private cachedSafeStyleUrl: string | null = null;
+  private cachedSafeStyle: SafeStyle | null = null;
   private loadedMapSourceUrl: string | null = null;
   private mapLoadSub?: Subscription;
 
@@ -62,6 +64,8 @@ export class VttMapAssetsService {
       URL.revokeObjectURL(this.mapBlobUrl);
     }
     this.mapBlobUrl = null;
+    this.cachedSafeStyleUrl = null;
+    this.cachedSafeStyle = null;
   }
 
   syncMapBackgroundUrl(url: string | undefined, onLoaded: () => void): void {
@@ -103,9 +107,12 @@ export class VttMapAssetsService {
     const url = (this.scenePrep.displayState()?.grid?.background_image_url || '').trim();
     if (!url) return 'none';
     if (isProtectedAssetUrl(url)) {
-      return this.mapBlobUrl
-        ? this.sanitizer.bypassSecurityTrustStyle(`url("${this.mapBlobUrl}")`)
-        : 'none';
+      if (!this.mapBlobUrl) return 'none';
+      if (this.cachedSafeStyleUrl !== this.mapBlobUrl || !this.cachedSafeStyle) {
+        this.cachedSafeStyleUrl = this.mapBlobUrl;
+        this.cachedSafeStyle = this.sanitizer.bypassSecurityTrustStyle(`url("${this.mapBlobUrl}")`);
+      }
+      return this.cachedSafeStyle;
     }
     if (!isSafeCssImageUrl(url)) {
       return 'none';

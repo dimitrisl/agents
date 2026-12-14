@@ -184,7 +184,10 @@ export class AdminComponent implements OnInit {
     this.deletionPreview.set(null);
     this.showDeleteModal.set(true);
 
-    this.adminService.getDeletionPreview(user.id).subscribe({
+    this.adminService
+      .getDeletionPreview(user.id)
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe({
       next: (preview) => {
         this.deletionPreview.set(preview);
       },
@@ -202,7 +205,10 @@ export class AdminComponent implements OnInit {
     if (this.confirmUsername().trim() !== user.username) return;
 
     this.isDeleting.set(true);
-    this.adminService.deleteUser(user.id).subscribe({
+    this.adminService
+      .deleteUser(user.id)
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe({
       next: () => {
         this.isDeleting.set(false);
         this.showDeleteModal.set(false);
@@ -218,7 +224,10 @@ export class AdminComponent implements OnInit {
 
   loadReports(): void {
     this.isLoadingReports.set(true);
-    this.adminService.getReports(this.reportStatusFilter()).subscribe({
+    this.adminService
+      .getReports(this.reportStatusFilter())
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe({
       next: (data) => {
         this.reports.set(data);
         this.isLoadingReports.set(false);
@@ -240,7 +249,10 @@ export class AdminComponent implements OnInit {
     this.resolutionNote.set('');
     this.showReportModal.set(true);
 
-    this.adminService.getReportDetail(report.report_id).subscribe({
+    this.adminService
+      .getReportDetail(report.report_id)
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe({
       next: (detail) => {
         this.selectedReport.set(detail);
         this.resolutionNote.set(detail.resolution_note || '');

@@ -3,7 +3,7 @@ import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { HttpClient, HttpErrorResponse } from '@angular/common/http';
-import { Router } from '@angular/router';
+import { ActivatedRoute, Router } from '@angular/router';
 import { Subscription } from 'rxjs';
 import { AuthService } from '../../core/services/auth.service';
 import { RollToastService } from '../../core/services/roll-toast.service';
@@ -183,6 +183,7 @@ export class DmComponent implements OnInit, OnDestroy {
   campaignEdition = '';
   campaignsStatus: LoadStatus = 'loading';
   isCreatingCampaign = false;
+  isDeletingCampaign = false;
   isMobileViewport = signal<boolean>(false);
 
   showNewCampaignModal = false;
@@ -206,6 +207,7 @@ export class DmComponent implements OnInit, OnDestroy {
   private mq?: MediaQueryList;
   private readonly mqListener = (e: MediaQueryListEvent) => this.isMobileViewport.set(e.matches);
 
+  private readonly route = inject(ActivatedRoute, { optional: true });
   private readonly destroyRef = inject(DestroyRef);
   readonly campaignLootService = inject(CampaignLootService);
   readonly chronicleService = inject(ChronicleService);
@@ -414,6 +416,20 @@ export class DmComponent implements OnInit, OnDestroy {
       this.isMobileViewport.set(this.mq.matches);
       this.mq.addEventListener('change', this.mqListener);
     }
+
+    this.route?.queryParamMap
+      ?.pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe((params) => {
+        const requestedCamp = params.get('c')?.trim() || '';
+        if (
+          requestedCamp &&
+          requestedCamp !== this.campaignName &&
+          this.userCampaigns.some((c) => c.campaign_name === requestedCamp)
+        ) {
+          this.campaignName = requestedCamp;
+          this.onCampaignSelect();
+        }
+      });
 
     this.loadCampaigns();
     this.combatEngine.initSyncPipeline();
@@ -650,7 +666,10 @@ export class DmComponent implements OnInit, OnDestroy {
           return;
         }
 
-        if (!this.userCampaigns.some((c) => c.campaign_name === this.campaignName)) {
+        const queryCamp = this.route?.snapshot?.queryParamMap?.get('c')?.trim() || '';
+        if (queryCamp && this.userCampaigns.some((c) => c.campaign_name === queryCamp)) {
+          this.campaignName = queryCamp;
+        } else if (!this.userCampaigns.some((c) => c.campaign_name === this.campaignName)) {
           this.campaignName = this.userCampaigns[0].campaign_name;
         }
         this.onCampaignSelect();
@@ -871,13 +890,18 @@ export class DmComponent implements OnInit, OnDestroy {
   }
 
   generateInviteCode(): void {
+    const targetCampaign = this.campaignName;
+    if (!targetCampaign) return;
     this.http
-      .post<{ invite_code: string }>(campaignUrl(this.campaignName, 'invite-code'), {})
+      .post<{ invite_code: string }>(campaignUrl(targetCampaign, 'invite-code'), {})
+      .pipe(takeUntilDestroyed(this.destroyRef))
       .subscribe({
         next: (res) => {
-          this.inviteCode = res.invite_code;
-          const selected = this.userCampaigns.find((c) => c.campaign_name === this.campaignName);
+          const selected = this.userCampaigns.find((c) => c.campaign_name === targetCampaign);
           if (selected) selected.invite_code = res.invite_code;
+          if (this.campaignName === targetCampaign) {
+            this.inviteCode = res.invite_code;
+          }
         },
         error: (err) => {
           if (this.handleAuthFailure(err)) return;
@@ -887,25 +911,35 @@ export class DmComponent implements OnInit, OnDestroy {
   }
 
   async deleteCampaign(): Promise<void> {
-    if (!this.campaignName) return;
+    const targetCampaign = this.campaignName;
+    if (!targetCampaign || this.isDeletingCampaign) return;
     const confirmed = await this.confirmDialog.ask({
       title: 'Delete campaign?',
-      message: `"${this.campaignName}" will be permanently deleted. This cannot be undone.`,
+      message: `"${targetCampaign}" will be permanently deleted. This cannot be undone.`,
       confirmLabel: 'Delete campaign',
       tone: 'danger',
     });
     if (!confirmed) return;
 
-    this.http.delete(`${environment.apiBaseUrl}/campaigns/${encodeURIComponent(this.campaignName)}`).subscribe({
-      next: () => {
-        this.rollToast.showMessage('🗑️ CAMPAIGN DELETED', `Campaign "${this.campaignName}" has been deleted.`);
-        this.loadCampaigns();
-      },
-      error: (err) => {
-        this.handleAuthFailure(err);
-        this.rollToast.showMessage('❌ ERROR', 'Failed to delete campaign.');
-      },
-    });
+    this.isDeletingCampaign = true;
+    this.http
+      .delete(`${environment.apiBaseUrl}/campaigns/${encodeURIComponent(targetCampaign)}`)
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe({
+        next: () => {
+          this.isDeletingCampaign = false;
+          this.rollToast.showMessage('🗑️ CAMPAIGN DELETED', `Campaign "${targetCampaign}" has been deleted.`);
+          if (this.campaignName === targetCampaign) {
+            this.clearWorkspace();
+          }
+          this.loadCampaigns();
+        },
+        error: (err) => {
+          this.isDeletingCampaign = false;
+          this.handleAuthFailure(err);
+          this.rollToast.showMessage('❌ ERROR', 'Failed to delete campaign.');
+        },
+      });
   }
 
   openBeyondUrl(name: string): void {

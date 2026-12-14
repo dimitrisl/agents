@@ -90,8 +90,9 @@ export class RollToastService {
   showRoll(event: ActiveRollEvent) {
     const sides = event.sides ?? 20;
     event.rolls = event.rolls ?? [event.raw];
-    event.isNat20 = sides === 20 && event.raw === 20;
-    event.isNat1 = sides === 20 && event.raw === 1;
+    const singleDie = event.rolls.length === 1;
+    event.isNat20 = event.isNat20 ?? (sides === 20 && singleDie && event.raw === 20);
+    event.isNat1 = event.isNat1 ?? (sides === 20 && singleDie && event.raw === 1);
     this.halvedParts.set(new Set());
     this.activeRoll.set(event);
     this.armDismiss(event, MAX_ROLL_LIFETIME);

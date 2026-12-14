@@ -1,5 +1,5 @@
 import { CharacterSchema, ClassResource } from '../models/character.model';
-import { SpellSlots, spellSlotKey } from './spell-slots';
+import { SpellSlots, spellSlotKey, spendSpellSlot } from './spell-slots';
 
 /**
  * The Sorcerer's Font of Magic / Flexible Casting (same numbers in 2014 and 2024).
@@ -45,12 +45,10 @@ export function pointsFromSlot(char: CharacterSchema | null | undefined, level: 
 export function convertSlotToPoints(char: CharacterSchema, level: number): FlexibleCastingResult | null {
   const gain = pointsFromSlot(char, level);
   const pool = sorceryPointsPool(char);
-  if (!gain || !pool) return null;
+  if (!gain || !pool || !char.spell_slots) return null;
 
-  const key = spellSlotKey(level);
-  const slot = char.spell_slots![key];
   return {
-    spell_slots: { ...char.spell_slots, [key]: { ...slot, used: slot.used + 1 } },
+    spell_slots: spendSpellSlot(char.spell_slots, level),
     class_resources: withPool(char, pool, pool.current + gain),
   };
 }

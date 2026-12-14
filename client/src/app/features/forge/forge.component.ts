@@ -1,7 +1,7 @@
 import { Component, DestroyRef, HostListener, OnDestroy, OnInit, effect, inject, untracked } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { CommonModule } from '@angular/common';
-import { Observable, Subject, of } from 'rxjs';
+import { Observable, Subject, Subscription, of } from 'rxjs';
 import { switchMap, tap, catchError } from 'rxjs/operators';
 import { HttpClient } from '@angular/common/http';
 import { Router } from '@angular/router';
@@ -66,6 +66,7 @@ export class ForgeComponent implements OnInit, OnDestroy {
   Math = Math;
   activeTab: 'ai' | 'manual' | 'import' = 'ai';
   loading = false;
+  saving = false;
   tempForgedChar: CharacterSchema | null = null;
   generationInterruptedNotice = false;
   saveError: string | null = null;
@@ -77,6 +78,7 @@ export class ForgeComponent implements OnInit, OnDestroy {
   forgingError: string | null = null;
   private progressInterval: any = null;
   private finishModalTimer: ReturnType<typeof setTimeout> | null = null;
+  private activeForgeSub: Subscription | null = null;
 
   readonly forgePhases = [
     {
@@ -311,6 +313,8 @@ export class ForgeComponent implements OnInit, OnDestroy {
   }
 
   ngOnDestroy(): void {
+    this.activeForgeSub?.unsubscribe();
+    this.activeForgeSub = null;
     if (this.progressInterval) {
       clearInterval(this.progressInterval);
     }
@@ -841,7 +845,7 @@ export class ForgeComponent implements OnInit, OnDestroy {
     });
   }
 
-  getFinalStat(key: string): number {
+  readonly getFinalStat = (key: string): number => {
     let base = Number(this.manualStats[key]) || 10;
     const adjNone =
       this.adjPlus2 === 'None' && this.adjPlus1 === 'None' && this.adjPlus1Alt === 'None';
@@ -852,7 +856,7 @@ export class ForgeComponent implements OnInit, OnDestroy {
     if (this.adjPlus1 === key) base += 1;
     if (this.adjPlus1Alt === key) base += 1;
     return base;
-  }
+  };
 
   startForgingProgress(): void {
     this.isForgingModalOpen = true;
@@ -935,6 +939,8 @@ export class ForgeComponent implements OnInit, OnDestroy {
   }
 
   closeForgingModal(): void {
+    this.activeForgeSub?.unsubscribe();
+    this.activeForgeSub = null;
     if (this.progressInterval) {
       clearInterval(this.progressInterval);
       this.progressInterval = null;
@@ -960,7 +966,8 @@ export class ForgeComponent implements OnInit, OnDestroy {
     this.saveAiDraft();
     this.startForgingProgress();
 
-    this.http.post<CharacterSchema>(`${environment.apiBaseUrl}/forge/generate`, {
+    this.activeForgeSub?.unsubscribe();
+    this.activeForgeSub = this.http.post<CharacterSchema>(`${environment.apiBaseUrl}/forge/generate`, {
       concept: this.aiConcept,
       target_level: this.aiLevel,
       char_class: this.aiClass,
@@ -972,7 +979,7 @@ export class ForgeComponent implements OnInit, OnDestroy {
       stats_mode: this.aiUseRolled ? 'rolled' : 'standard',
       subclass: !this.aiSubclassLocked && this.aiSubclass !== 'AI Choice' ? this.aiSubclass : null,
       edition: this.charState.dndEdition()
-    }).subscribe({
+    }).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
       next: (char) => {
         char.char_portrait = sanitizePortraitUrl(char.char_portrait);
 
@@ -1041,7 +1048,8 @@ export class ForgeComponent implements OnInit, OnDestroy {
     const finalStats: Record<string, number> = {};
     this.statKeys.forEach((k) => (finalStats[k] = this.getFinalStat(k)));
 
-    this.http.post<CharacterSchema>(`${environment.apiBaseUrl}/forge/enrich-manual`, {
+    this.activeForgeSub?.unsubscribe();
+    this.activeForgeSub = this.http.post<CharacterSchema>(`${environment.apiBaseUrl}/forge/enrich-manual`, {
       name: this.manualName,
       char_class: this.manualClass,
       race: this.manualRace,
@@ -1057,7 +1065,7 @@ export class ForgeComponent implements OnInit, OnDestroy {
       chosen_feats: this.manualFeats.length > 0 ? this.manualFeats : null,
       chosen_spells: this.manualSpells.length > 0 ? this.manualSpells : null,
       chosen_class_choices: this.isManualClassChoiceValidForCurrentSelection() ? [this.manualClassChoice] : null,
-    }).subscribe({
+    }).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
       next: (char) => {
         char.char_portrait = sanitizePortraitUrl(char.char_portrait);
 
@@ -1083,7 +1091,7 @@ export class ForgeComponent implements OnInit, OnDestroy {
       char_id: this.tempForgedChar.char_id || 'temp',
       force: true,
       character_data: this.tempForgedChar,
-    }).subscribe({
+    }).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
       next: (res) => {
         const nextUrl = sanitizePortraitUrl(res?.portrait_url);
         if (nextUrl && this.tempForgedChar) {
@@ -1099,8 +1107,8 @@ export class ForgeComponent implements OnInit, OnDestroy {
   }
 
   acceptAndEquipHero() {
-    if (!this.tempForgedChar) return;
-    this.loading = true;
+    if (!this.tempForgedChar || this.saving) return;
+    this.saving = true;
     this.saveError = null;
     const heroToSave = {
       ...this.tempForgedChar,
@@ -1111,7 +1119,7 @@ export class ForgeComponent implements OnInit, OnDestroy {
       .pipe(takeUntilDestroyed(this.destroyRef))
       .subscribe({
       next: (saved) => {
-        this.loading = false;
+        this.saving = false;
 
         // saveCharacter already equipped the hero and put them in the vault list;
         // this only covers an API that answered without a body.
@@ -1124,7 +1132,7 @@ export class ForgeComponent implements OnInit, OnDestroy {
         this.router.navigate(['/player']);
       },
       error: (err) => {
-        this.loading = false;
+        this.saving = false;
         const msg = err?.error?.detail || err?.message || 'Could not save character to database. Please try again.';
         this.saveError = msg;
         this.rollToast.showMessage('⚠️ SAVE FAILED', msg);
@@ -1136,17 +1144,17 @@ export class ForgeComponent implements OnInit, OnDestroy {
     this.clearTempHero();
   }
 
-  getClassColor(charClass: string): string {
+  readonly getClassColor = (charClass: string): string => {
     return this.classColors[charClass] || '#f39c12';
-  }
+  };
 
-  isPrimaryStat(charClass: string, stat: string): boolean {
+  readonly isPrimaryStat = (charClass: string, stat: string): boolean => {
     const primary = this.primaryStatsMap[charClass] || [];
     return primary.includes(stat);
-  }
+  };
 
-  getModifierString(val: number): string {
+  readonly getModifierString = (val: number): string => {
     const mod = Math.floor((val - 10) / 2);
     return mod >= 0 ? `+${mod}` : `${mod}`;
-  }
+  };
 }

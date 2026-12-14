@@ -1,4 +1,4 @@
-import { Injectable, inject, signal } from '@angular/core';
+import { Injectable, effect, inject, signal } from '@angular/core';
 import {
   VTTAnnotationPoint,
   VTTAoeTemplate,
@@ -70,6 +70,14 @@ export class WebSocketService {
    * Subscribers use it to re-sync whatever they missed while it was down.
    */
   public opened$ = new Subject<string>();
+
+  constructor() {
+    effect(() => {
+      if (!this.auth.token() && (this.socket || this.currentCampaignId)) {
+        this.disconnect();
+      }
+    });
+  }
 
   public connect(campaignId: string, identity: WsIdentity): void {
     this.clearReconnectTimer();
@@ -144,6 +152,7 @@ export class WebSocketService {
     };
 
     socket.onmessage = (event) => {
+      if (this.socket !== socket) return;
       this.lastMessageAt = Date.now();
       try {
         const data: WsMessage = JSON.parse(event.data);
@@ -178,6 +187,9 @@ export class WebSocketService {
       if (event.code === 1008) {
         console.warn(`[WebSocket] Rejected by server (unauthorized): ${campaignId}`);
         if (isCurrent) {
+          this.stopHeartbeat();
+          this.vttState.set(null);
+          this.activeVibePreset.set(null);
           this.connectionStatus.set('unauthorized');
           this.currentCampaignId = null;
           this.currentIdentity = null;

@@ -26,4 +26,6 @@
 </forge-shell>
 
 <app-roll-toast />
-<app-command-palette />
+@if (authService.isAuthenticated()) {
+  <app-command-palette />
+}

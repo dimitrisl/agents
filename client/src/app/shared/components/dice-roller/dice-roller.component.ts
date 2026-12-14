@@ -1,4 +1,4 @@
-import { Component, Input } from '@angular/core';
+import { ChangeDetectionStrategy, Component, Input } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { DiceRoll, DiceService, RollMode } from '../../../core/services/dice.service';
@@ -12,6 +12,7 @@ const MAX_DICE = 20;
   standalone: true,
   imports: [CommonModule, FormsModule, ForgeButtonDirective, ForgeInputDirective],
   templateUrl: './dice-roller.component.html',
+  changeDetection: ChangeDetectionStrategy.OnPush,
   host: {
     class: 'block',
   },
@@ -41,7 +42,7 @@ export class DiceRollerComponent {
     });
 
     this.lastRoll = roll;
-    this.rollHistory.unshift(roll);
+    this.rollHistory = [roll, ...this.rollHistory];
 
     this.rollToast.showRoll({
       title: `🎲 QUICK ROLL: ${this.diceCount}D${sides}${this.dice.modeLabel(roll.mode)}`,

@@ -21,6 +21,10 @@ export class HomebrewService {
   private itemsSubject = new BehaviorSubject<HomebrewItem[]>([]);
   public items$ = this.itemsSubject.asObservable();
 
+  reset(): void {
+    this.itemsSubject.next([]);
+  }
+
   loadHomebrew(campaignName: string): Observable<HomebrewItem[]> {
     return this.http.get<HomebrewItem[]>(campaignUrl(campaignName, 'homebrew')).pipe(
       tap(items => this.itemsSubject.next(items))
@@ -80,7 +84,7 @@ export class HomebrewService {
       }),
       shareReplay(1)
     );
-    download$.subscribe();
+    download$.subscribe({ error: () => {} });
     return download$;
   }
 

@@ -1,4 +1,5 @@
 import {
+  ChangeDetectionStrategy,
   Component,
   DestroyRef,
   ElementRef,
@@ -13,6 +14,7 @@ import { A11yModule } from '@angular/cdk/a11y';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { Router } from '@angular/router';
+import { AuthService } from '../../../core/services/auth.service';
 import { ForgeBadgeComponent, ForgeCardComponent, ForgeInputDirective } from '../../ui';
 
 export interface CommandItem {
@@ -30,6 +32,7 @@ export interface CommandItem {
   imports: [A11yModule, CommonModule, FormsModule, ForgeBadgeComponent, ForgeCardComponent, ForgeInputDirective],
   templateUrl: './command-palette.component.html',
   styleUrl: './command-palette.component.css',
+  changeDetection: ChangeDetectionStrategy.OnPush,
 })
 export class CommandPaletteComponent {
   @ViewChild('searchInput') searchInput?: ElementRef<HTMLInputElement>;
@@ -55,7 +58,10 @@ export class CommandPaletteComponent {
 
   filteredCommands: CommandItem[] = [...this.commands];
 
-  constructor(private router: Router) {
+  constructor(
+    private router: Router,
+    private authService: AuthService
+  ) {
     this.destroyRef.onDestroy(() => {
       for (const timer of this.pendingTimers) {
         clearTimeout(timer);
@@ -97,7 +103,12 @@ export class CommandPaletteComponent {
       typeof window.matchMedia === 'function' &&
       window.matchMedia('(max-width: 1023px)').matches;
 
-    const baseCommands = isMobile ? this.commands.filter((c) => c.route !== '/dm') : this.commands;
+    const isAdmin = !!this.authService.currentUser()?.is_admin;
+    const baseCommands = this.commands.filter((c) => {
+      if (isMobile && c.route === '/dm') return false;
+      if (!isAdmin && c.route === '/admin') return false;
+      return true;
+    });
     const query = this.searchQuery.toLowerCase().trim();
     if (!query) {
       this.filteredCommands = [...baseCommands];

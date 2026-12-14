@@ -22,14 +22,24 @@ export class BestiaryService {
   readonly isLoading = signal<boolean>(false);
   readonly error = signal<string | null>(null);
   readonly selectedMonster = signal<BestiaryMonster | null>(null);
+  private reqSeq = 0;
 
   constructor(private http: HttpClient) {}
+
+  reset(): void {
+    this.reqSeq++;
+    this.monsters.set([]);
+    this.isLoading.set(false);
+    this.error.set(null);
+    this.selectedMonster.set(null);
+  }
 
   /**
    * Search and filter Bestiary monsters from backend API.
    * Updates `monsters`, `isLoading`, and `error` signals when `syncSignal` is true.
    */
   getMonsters(filters: BestiaryFilterParams = {}, syncSignal: boolean = true): Observable<BestiaryMonster[]> {
+    const mySeq = syncSignal ? ++this.reqSeq : this.reqSeq;
     if (syncSignal) {
       this.isLoading.set(true);
       this.error.set(null);
@@ -73,13 +83,13 @@ export class BestiaryService {
         return monsters;
       }),
       tap((monsters) => {
-        if (syncSignal) {
+        if (syncSignal && mySeq === this.reqSeq) {
           this.monsters.set(monsters);
           this.isLoading.set(false);
         }
       }),
       catchError((err) => {
-        if (syncSignal) {
+        if (syncSignal && mySeq === this.reqSeq) {
           const errorMsg = err?.error?.detail || 'Failed to load monsters from bestiary.';
           this.error.set(errorMsg);
           this.isLoading.set(false);

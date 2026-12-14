@@ -131,10 +131,10 @@
       </div>
 
       <div class="flex min-w-0 flex-wrap items-center gap-2">
-        <button forgeButton variant="secondary" type="button" (click)="discard.emit()">
+        <button forgeButton variant="secondary" type="button" [disabled]="saving" (click)="discard.emit()">
           ✕ Discard
         </button>
-        <button forgeButton variant="primary" type="button" (click)="accept.emit()">
+        <button forgeButton variant="primary" type="button" [loading]="saving" (click)="accept.emit()">
           ✅ Accept &amp; Equip Hero
         </button>
       </div>

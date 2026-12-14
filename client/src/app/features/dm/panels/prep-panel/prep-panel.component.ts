@@ -1,6 +1,8 @@
-import { Component, Input, OnChanges, OnInit, SimpleChanges } from '@angular/core';
+import { Component, DestroyRef, Input, OnChanges, OnInit, SimpleChanges, inject } from '@angular/core';
+import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
+import { EMPTY, Subject, catchError, switchMap, tap } from 'rxjs';
 import {
   ForgeBadgeComponent,
   ForgeButtonDirective,
@@ -63,13 +65,56 @@ export class PrepPanelComponent implements OnInit, OnChanges {
   recapIsRevealed = false;
   isSavingRecap = false;
   togglingSessionId: string | null = null;
+  private readonly destroyRef = inject(DestroyRef);
+  private readonly sessionsLoad$ = new Subject<string>();
+  private readonly skeletonLoad$ = new Subject<string>();
 
   constructor(
     private sessionService: SessionService,
     private plotService: CampaignPlotService,
     private rollToast: RollToastService,
     private confirmDialog: ForgeConfirmService
-  ) {}
+  ) {
+    this.sessionsLoad$
+      .pipe(
+        switchMap((camp) =>
+          this.sessionService.getSessions(camp).pipe(
+            tap((res) => {
+              if (this.campaignName !== camp) return;
+              this.sessions = res;
+              if (this.sessions.length > 0) {
+                this.newSessionNumber = this.sessions[0].session_number + 1;
+              }
+            }),
+            catchError((err) => {
+              console.error('Failed to load sessions', err);
+              this.rollToast.showMessage('⚠️ LOAD FAILED', 'Failed to load session logs.');
+              return EMPTY;
+            })
+          )
+        ),
+        takeUntilDestroyed(this.destroyRef)
+      )
+      .subscribe();
+
+    this.skeletonLoad$
+      .pipe(
+        switchMap((camp) =>
+          this.plotService.getSkeleton(camp).pipe(
+            tap((res) => {
+              if (this.campaignName === camp) this.skeleton = res;
+            }),
+            catchError((err) => {
+              console.error('Failed to load skeleton', err);
+              this.rollToast.showMessage('⚠️ LOAD FAILED', 'Failed to load campaign skeleton.');
+              return EMPTY;
+            })
+          )
+        ),
+        takeUntilDestroyed(this.destroyRef)
+      )
+      .subscribe();
+  }
 
   ngOnInit(): void {
     if (this.campaignName) {
@@ -87,6 +132,10 @@ export class PrepPanelComponent implements OnInit, OnChanges {
       this.selectedFile = null;
       this.showRecapModal = false;
       this.editingSessionId = null;
+      this.isGeneratingPrep = false;
+      this.isProcessingSession = false;
+      this.isGeneratingOutlines = false;
+      this.isGeneratingJourney = false;
       this.isSavingRecap = false;
       this.togglingSessionId = null;
       this.loadSessions();
@@ -95,13 +144,8 @@ export class PrepPanelComponent implements OnInit, OnChanges {
   }
 
   loadSkeleton(): void {
-    this.plotService.getSkeleton(this.campaignName).subscribe({
-      next: (res) => this.skeleton = res,
-      error: (err) => {
-        console.error('Failed to load skeleton', err);
-        this.rollToast.showMessage('⚠️ LOAD FAILED', 'Failed to load campaign skeleton.');
-      }
-    });
+    if (!this.campaignName) return;
+    this.skeletonLoad$.next(this.campaignName);
   }
 
   saveSkeleton(): void {
@@ -147,18 +191,8 @@ export class PrepPanelComponent implements OnInit, OnChanges {
   }
 
   loadSessions(): void {
-    this.sessionService.getSessions(this.campaignName).subscribe({
-      next: (res) => {
-        this.sessions = res;
-        if (this.sessions.length > 0) {
-          this.newSessionNumber = this.sessions[0].session_number + 1;
-        }
-      },
-      error: (err) => {
-        console.error('Failed to load sessions', err);
-        this.rollToast.showMessage('⚠️ LOAD FAILED', 'Failed to load session logs.');
-      }
-    });
+    if (!this.campaignName) return;
+    this.sessionsLoad$.next(this.campaignName);
   }
 
   onFileSelected(event: any): void {

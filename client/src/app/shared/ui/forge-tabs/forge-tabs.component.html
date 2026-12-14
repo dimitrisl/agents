@@ -3,6 +3,7 @@
   <button
     *ngIf="overflowStart"
     type="button"
+    aria-label="Scroll tabs left"
     class="hidden sm:flex absolute left-0 top-0 bottom-0 w-8 z-10 items-center justify-center bg-gradient-to-r from-surface to-transparent text-ink opacity-0 group-hover:opacity-100 transition-opacity"
     (click)="scrollBy(-150)"
   >
@@ -41,6 +42,7 @@
   <button
     *ngIf="overflowEnd"
     type="button"
+    aria-label="Scroll tabs right"
     class="hidden sm:flex absolute right-0 top-0 bottom-0 w-8 z-10 items-center justify-center bg-gradient-to-l from-surface to-transparent text-ink opacity-0 group-hover:opacity-100 transition-opacity"
     (click)="scrollBy(150)"
   >

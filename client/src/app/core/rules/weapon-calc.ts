@@ -51,6 +51,46 @@ function weaponPropertiesText(weapon: Weapon): string {
   return String(raw || '').toLowerCase();
 }
 
+/** Returns the Monk's Martial Arts die string when active (unarmored, no shield, Monk >= 1), else null. */
+function activeMartialArtsDie(char?: CharacterSchema | null): string | null {
+  if (!char) return null;
+  let monkLvl = 0;
+  if (char.classes && char.classes.length > 0) {
+    const monk = char.classes.find((c) => (c.class_name || '').trim().toLowerCase() === 'monk');
+    monkLvl = monk?.level ?? 0;
+  } else if ((char.char_class || '').trim().toLowerCase() === 'monk') {
+    monkLvl = char.char_level || 1;
+  }
+  if (monkLvl < 1) return null;
+
+  const wearsArmorOrShield = (char.equipment || []).some((eq: any) => {
+    if (!eq?.equipped) return false;
+    const text = `${eq.name || ''} ${eq.type || ''}`.toLowerCase();
+    return (
+      /\b(armor|mail|plate|hide|leather|breastplate|shield|buckler)\b/.test(text) ||
+      (typeof eq.ac_base === 'number' && eq.ac_base > 0)
+    );
+  });
+  if (wearsArmorOrShield) return null;
+
+  const is2024 = String(char.dnd_edition || '').includes('2024');
+  if (is2024) {
+    return monkLvl >= 17 ? '1d12' : monkLvl >= 11 ? '1d10' : monkLvl >= 5 ? '1d8' : '1d6';
+  }
+  return monkLvl >= 17 ? '1d10' : monkLvl >= 11 ? '1d8' : monkLvl >= 5 ? '1d6' : '1d4';
+}
+
+function isMonkWeapon(weapon: Weapon): boolean {
+  const props = weaponPropertiesText(weapon);
+  const name = (weapon.name || '').toLowerCase();
+  if (props.includes('heavy') || props.includes('two-handed')) return false;
+  if (props.includes('ammunition') || /\b(bow|crossbow|sling|dart|blowgun)\b/.test(name)) {
+    return false;
+  }
+  if (props.includes('simple') && !props.includes('ranged')) return true;
+  return /unarmed|quarterstaff|shortsword|spear|dagger|club|mace|sickle|handaxe|light hammer|greatclub/.test(name);
+}
+
 /** Determines which ability modifier applies (DEX, STR, etc.). */
 export function resolveWeaponStat(weapon: Weapon, char?: CharacterSchema | null): string {
   if (weapon.ability_modifier) {
@@ -64,14 +104,16 @@ export function resolveWeaponStat(weapon: Weapon, char?: CharacterSchema | null)
   const range = (weapon.range || '').toLowerCase();
   const name = (weapon.name || '').toLowerCase();
 
-  const isRanged = range.includes('/') || /bow|crossbow|sling|dart|blowgun/.test(name);
+  const isStrictRanged =
+    props.includes('ammunition') || /\b(bow|crossbow|sling|dart|blowgun)\b/.test(name) || /longbow|shortbow/.test(name);
+  const isRanged = range.includes('/') || isStrictRanged;
   const isFinesse = props.includes('finesse') || /rapier|scimitar|dagger|shortsword|whip|dart/.test(name);
 
-  if (isRanged && !props.includes('thrown')) {
+  if (isStrictRanged || (isRanged && !props.includes('thrown'))) {
     return 'DEX';
   }
 
-  if (isFinesse && char?.stats) {
+  if ((isFinesse || (activeMartialArtsDie(char) !== null && isMonkWeapon(weapon))) && char?.stats) {
     const str = char.stats.STR ?? 10;
     const dex = char.stats.DEX ?? 10;
     return dex >= str ? 'DEX' : 'STR';
@@ -80,7 +122,7 @@ export function resolveWeaponStat(weapon: Weapon, char?: CharacterSchema | null)
   return 'STR';
 }
 
-/** Checks for Fighting Style: Archery (+2 to ranged attack rolls). */
+/** Checks for Fighting Style: Archery (+2 to ranged attack rolls; never melee thrown weapons). */
 export function getArcheryBonus(weapon: Weapon, char?: CharacterSchema | null): number {
   if (!char?.features_traits) return 0;
   const hasArchery = char.features_traits.some((f) => {
@@ -94,7 +136,10 @@ export function getArcheryBonus(weapon: Weapon, char?: CharacterSchema | null): 
   const range = (weapon.range || '').toLowerCase();
   const name = (weapon.name || '').toLowerCase();
   const props = weaponPropertiesText(weapon);
-  const isRanged = range.includes('/') || props.includes('ammunition') || /bow|crossbow|sling|dart|blowgun/.test(name);
+  const isStrictRanged =
+    props.includes('ammunition') ||
+    /longbow|shortbow|\b(bow|crossbow|sling|dart|blowgun)\b/.test(name);
+  const isRanged = isStrictRanged || (range.includes('/') && !props.includes('thrown'));
 
   return isRanged ? 2 : 0;
 }
@@ -169,6 +214,48 @@ export function getBracersOfArcheryBonus(weapon: Weapon, char?: CharacterSchema 
 export function calculateWeaponBreakdown(weapon: Weapon, char?: CharacterSchema | null): WeaponBreakdown {
   const stats = char?.stats || { STR: 10, DEX: 10, CON: 10, INT: 10, WIS: 10, CHA: 10 };
   const pb = char?.proficiency_bonus || 2;
+  const exhPenalty = exhaustionD20Penalty(char);
+  const dmAttack = char?.dm_modifiers?.attack_bonus ?? 0;
+  const dmDamage = char?.dm_modifiers?.damage_bonus ?? 0;
+  const isCustomFlag = weapon.is_custom === true || String(weapon.is_custom).toLowerCase() === 'true';
+
+  if (isCustomFlag) {
+    const rawDice = weapon.damage_dice || weapon.damage || '1d4';
+    const diceMatch = /(\d+d\d+)/.exec(rawDice);
+    const baseDice = diceMatch ? diceMatch[1] : '1d4';
+    const typeMatch = /\d\s*([a-zA-Z][a-zA-Z ]*)$/.exec(rawDice);
+    const damageType = weapon.damage_type || (typeMatch ? typeMatch[1].trim() : '');
+    const customAtk = Number.parseInt(String(weapon.attack_bonus || '0').replace(/\+/g, '').trim(), 10) || 0;
+    const customDmg = Number.parseInt(String(weapon.damage_bonus || '0').replace(/\+/g, '').trim(), 10) || 0;
+    const totalAttack = customAtk + dmAttack - exhPenalty;
+    const totalDamageBonus = customDmg + dmDamage;
+    const bonusString = totalDamageBonus !== 0 ? (totalDamageBonus > 0 ? `+${totalDamageBonus}` : `${totalDamageBonus}`) : '';
+    return {
+      attack: {
+        statName: 'NONE',
+        statMod: 0,
+        proficient: weapon.proficient !== false,
+        profBonus: 0,
+        magicBonus: 0,
+        fightingStyleBonus: 0,
+        miscBonus: customAtk,
+        total: totalAttack,
+        formulaText: `Custom (${customAtk >= 0 ? '+' + customAtk : customAtk}) = ${totalAttack >= 0 ? '+' + totalAttack : totalAttack}`,
+      },
+      damage: {
+        dice: baseDice,
+        statName: 'NONE',
+        statMod: 0,
+        magicBonus: 0,
+        fightingStyleBonus: 0,
+        miscBonus: customDmg,
+        totalBonus: totalDamageBonus,
+        damageType,
+        formulaText: `${baseDice}${bonusString} ${damageType}`.trim(),
+        notation: `${baseDice}${bonusString}`,
+      },
+    };
+  }
 
   // 1. Ability Mod
   const statName = resolveWeaponStat(weapon, char);
@@ -193,9 +280,6 @@ export function calculateWeaponBreakdown(weapon: Weapon, char?: CharacterSchema 
   const miscDamage = weapon.misc_damage_bonus ?? 0;
   const globalAttack = char?.magic_items_suppressed ? 0 : (char?.global_attack_bonus ?? 0);
   const globalDamage = char?.magic_items_suppressed ? 0 : (char?.global_damage_bonus ?? 0);
-  const dmAttack = char?.dm_modifiers?.attack_bonus ?? 0;
-  const dmDamage = char?.dm_modifiers?.damage_bonus ?? 0;
-  const exhPenalty = exhaustionD20Penalty(char);
 
   // Attack Breakdown
   const totalAttack = statMod + profBonus + magicBonus + archery + miscAttack + globalAttack + dmAttack - exhPenalty;
@@ -218,7 +302,15 @@ export function calculateWeaponBreakdown(weapon: Weapon, char?: CharacterSchema 
   // Damage Breakdown
   const rawDice = weapon.damage_dice || weapon.damage || '1d4';
   const diceMatch = /(\d+d\d+)/.exec(rawDice);
-  const baseDice = diceMatch ? diceMatch[1] : '1d4';
+  let baseDice = diceMatch ? diceMatch[1] : '1d4';
+  const maDie = activeMartialArtsDie(char);
+  if (maDie && isMonkWeapon(weapon)) {
+    const maM = /^1d(\d+)/.exec(maDie);
+    const curM = /^1d(\d+)/.exec(baseDice);
+    if (maM && curM && Number(maM[1]) > Number(curM[1])) {
+      baseDice = `1d${maM[1]}`;
+    }
+  }
 
   const typeMatch = /\d\s*([a-zA-Z][a-zA-Z ]*)$/.exec(rawDice);
   const damageType = weapon.damage_type || (typeMatch ? typeMatch[1].trim() : '');

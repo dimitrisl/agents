@@ -454,19 +454,31 @@ export class PlayerCombatRollService {
 
     if (char.wild_shape?.active) {
       const wsResult = applyWildShapeDamage(char, amount);
-      this.charState.activeCharacter.set(wsResult.char);
-      this.saveCoord.enqueueDebouncedSave(wsResult.char);
+      const heroHpAfter = wsResult.char.hp_current ?? wsResult.char.hp_max;
+      const droppedToZero = heroHpAfter <= 0;
+      const brokeConcentration = droppedToZero && !!wsResult.char.concentrating_on;
+      const prevSpell = wsResult.char.concentrating_on;
+      const finalWildChar = brokeConcentration
+        ? { ...wsResult.char, concentrating_on: undefined }
+        : wsResult.char;
+      this.charState.activeCharacter.set(finalWildChar);
+      this.saveCoord.enqueueDebouncedSave(finalWildChar);
       if (wsResult.reverted) {
-        const heroHpAfter = wsResult.char.hp_current ?? wsResult.char.hp_max;
         const msg =
           wsResult.excessCarriedOver > 0
             ? `Beast form dropped to 0 HP — ${wsResult.excessCarriedOver} excess damage carried over to hero.`
-            : heroHpAfter <= 0
+            : droppedToZero
               ? 'Returned to normal form at 0 HP.'
               : 'Beast form dropped to 0 HP — reverted to normal form.';
         this.rollToast.showMessage('🐻 WILD SHAPE REVERTED', msg);
       }
-      if (char.concentrating_on && amount > 0) {
+      if (brokeConcentration) {
+        this.showConcentrationPrompt.set(false);
+        this.rollToast.showMessage(
+          '💫 CONCENTRATION BROKEN',
+          `Dropped to 0 HP — automatically lost concentration on ${prevSpell}.`
+        );
+      } else if (finalWildChar.concentrating_on && amount > 0) {
         const dc = Math.max(10, Math.floor(amount / 2));
         this.concentrationDc.set(dc);
         this.showConcentrationPrompt.set(true);
@@ -490,11 +502,23 @@ export class PlayerCombatRollService {
 
     const currentHp = char.hp_current ?? char.hp_max;
     const newHp = Math.max(0, currentHp - remainingDamage);
-    const updated = { ...char, hp_current: newHp, hp_temp: newTemp };
+    const brokeConcentration = newHp <= 0 && !!char.concentrating_on;
+    const updated: CharacterSchema = {
+      ...char,
+      hp_current: newHp,
+      hp_temp: newTemp,
+      ...(brokeConcentration ? { concentrating_on: undefined } : {}),
+    };
     this.charState.activeCharacter.set(updated);
     this.saveCoord.enqueueDebouncedSave(updated);
 
-    if (char.concentrating_on && amount > 0) {
+    if (brokeConcentration) {
+      this.showConcentrationPrompt.set(false);
+      this.rollToast.showMessage(
+        '💫 CONCENTRATION BROKEN',
+        `Dropped to 0 HP — automatically lost concentration on ${char.concentrating_on}.`
+      );
+    } else if (newHp > 0 && char.concentrating_on && amount > 0) {
       const dc = Math.max(10, Math.floor(amount / 2));
       this.concentrationDc.set(dc);
       this.showConcentrationPrompt.set(true);
@@ -612,9 +636,22 @@ export class PlayerCombatRollService {
     const char = this.charState.activeCharacter();
     if (!char) return;
     if (delta > 0 && isDeceasedByExhaustion(char)) return;
-    const updated = { ...char, hp_current: adjustedHp(char, delta) };
+    const nextHp = adjustedHp(char, delta);
+    const brokeConcentration = nextHp <= 0 && !!char.concentrating_on;
+    const updated: CharacterSchema = {
+      ...char,
+      hp_current: nextHp,
+      ...(brokeConcentration ? { concentrating_on: undefined } : {}),
+    };
     this.charState.activeCharacter.set(updated);
     this.saveCoord.enqueueDebouncedSave(updated);
+    if (brokeConcentration) {
+      this.showConcentrationPrompt.set(false);
+      this.rollToast.showMessage(
+        '💫 CONCENTRATION BROKEN',
+        `Dropped to 0 HP — automatically lost concentration on ${char.concentrating_on}.`
+      );
+    }
   }
 
   adjustTempHp(delta: number): void {

@@ -111,7 +111,7 @@
       <div class="flex flex-col gap-2">
         <label for="entity-asset-image" class="text-label text-muted">Asset Image (Map/Portrait):</label>
         <div class="flex items-center gap-4">
-          <img *ngIf="selectedEntity.image_url" [src]="selectedEntity.image_url" alt="" class="w-16 h-16 object-cover rounded border border-hairline">
+          <img *ngIf="previewImageSrc" [src]="previewImageSrc" alt="" class="w-16 h-16 object-cover rounded border border-hairline">
           <input id="entity-asset-image" type="file" accept="image/*" (change)="onImageSelected($event)" class="text-sm">
           <button *ngIf="selectedImage" forgeButton variant="secondary" size="sm" (click)="uploadImage()" [disabled]="isUploadingImage">
             {{ isUploadingImage ? 'Uploading...' : 'Upload' }}

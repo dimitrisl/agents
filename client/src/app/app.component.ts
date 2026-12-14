@@ -1,4 +1,4 @@
-import { Component, signal } from '@angular/core';
+import { ChangeDetectionStrategy, Component, signal } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import {
@@ -24,6 +24,7 @@ const NAVIGATION_BAR_DELAY_MS = 150;
   standalone: true,
   imports: [CommonModule, RouterOutlet, NavbarComponent, RollToastComponent, CommandPaletteComponent, ForgeShellComponent],
   templateUrl: './app.component.html',
+  changeDetection: ChangeDetectionStrategy.OnPush,
 })
 export class AppComponent {
   title = 'Phyrexian Forge';
