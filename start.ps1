@@ -26,8 +26,8 @@ Write-Host "   Backend:  http://localhost:8000" -ForegroundColor White
 Write-Host "   Frontend: http://localhost:4200" -ForegroundColor White
 Write-Host "=====================================================" -ForegroundColor Cyan
 
-# Start FastAPI backend in a separate PowerShell window
-Start-Process powershell -ArgumentList "-NoExit", "-Command", "cd '$ProjectDir'; Write-Host '🚀 FastAPI Backend running on http://localhost:8000' -ForegroundColor Green; poetry run uvicorn server.main:app --reload --port 8000"
+# Start FastAPI backend in a separate PowerShell window (-WorkingDirectory avoids string quoting issues)
+Start-Process powershell -WorkingDirectory $ProjectDir -ArgumentList "-NoExit", "-Command", "Write-Host '🚀 FastAPI Backend running on http://localhost:8000' -ForegroundColor Green; poetry run uvicorn server.main:app --reload --port 8000"
 
 Start-Sleep -Seconds 2
 

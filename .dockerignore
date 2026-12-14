@@ -7,6 +7,21 @@
 .env
 .env.*
 !.env_example
+github_token.txt
+config.json
+*.pem
+*.key
+
+# Agent, IDE & Poetry metadata
+.agents
+.claude
+.vscode
+.devcontainer
+.poetry-cache
+.poetry-config
+.poetry-data
+scratch
+scripts/qa
 
 # Python local caches & virtualenvs
 .venv
@@ -27,9 +42,15 @@ client/coverage
 tests
 **/*.spec.ts
 
-# Runtime mutable media/data (persisted via Docker volumes; keep data/rules/)
+# Runtime mutable media/data & non-SRD copyrighted dumps (keep data/rules/ SRD files)
 data/portraits/*
 data/uploads/*
 data/module_pics/*
 data/audio/*
+data/vault/
+*bestiary-*.json
+*.5etools.json
+data/rules/*5etools*
+data/rules/*xmm*
+data/rules/*mm*raw*
 *.log

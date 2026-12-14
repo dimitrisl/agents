@@ -9,9 +9,14 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: backend-ci-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   test:
     runs-on: ubuntu-latest
+    timeout-minutes: 15
 
     steps:
     - name: Checkout repository
@@ -34,7 +39,7 @@ jobs:
       uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
       with:
         path: .venv
-        key: venv-${{ runner.os }}-${{ hashFiles('**/poetry.lock') }}-v2
+        key: venv-${{ runner.os }}-py3.13-${{ hashFiles('**/poetry.lock') }}-v2
 
     - name: Install dependencies
       run: poetry install --no-interaction
@@ -47,7 +52,7 @@ jobs:
 
     - name: Run Pytest
       run: |
-        mkdir -p data/portraits
-        poetry run pytest tests/ server/tests/ -v
+        mkdir -p data/portraits data/uploads data/module_pics
+        poetry run pytest tests/ server/tests/ -v --cov=backend --cov=server --cov-report=term-missing
       env:
         GEMINI_API_KEY: "dummy_key_for_tests"

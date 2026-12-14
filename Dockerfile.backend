@@ -23,7 +23,8 @@ COPY data/pdf_mappings ./data/pdf_mappings
 COPY scripts ./scripts
 
 RUN mkdir -p /app/data/portraits /app/data/uploads /app/data/module_pics \
-    && chown -R appuser:appuser /app
+    && printf '{}\n' > /app/config.json \
+    && chown -R appuser:appuser /app/data/portraits /app/data/uploads /app/data/module_pics /app/config.json
 
 USER appuser
 

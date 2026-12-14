@@ -71,6 +71,6 @@ target-version = "py313"
 select = ["E", "F", "W", "I"]
 ignore = ["E501"]
 
-[tool.poetry.scripts]
+[project.scripts]
 start = "server.main:main"
 test = "pytest:main"

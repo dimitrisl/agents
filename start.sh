@@ -6,8 +6,18 @@
 
 set -e
 
-# Ensure all child background jobs are killed on Ctrl+C or script exit
-trap 'kill $(jobs -p) 2>/dev/null' EXIT INT TERM
+BACKEND_PID=""
+cleanup() {
+    if [ -n "$BACKEND_PID" ] && kill -0 "$BACKEND_PID" 2>/dev/null; then
+        kill "$BACKEND_PID" 2>/dev/null || true
+    fi
+    local children
+    children=$(jobs -p 2>/dev/null || true)
+    if [ -n "$children" ]; then
+        kill $children 2>/dev/null || true
+    fi
+}
+trap cleanup EXIT INT TERM
 
 PROJECT_DIR="$( cd "$( dirname "${BASH_SOURCE[0]}" )" && pwd )"
 cd "$PROJECT_DIR"

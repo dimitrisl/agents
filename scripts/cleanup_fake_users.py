@@ -30,9 +30,18 @@ TEST_USERNAME_PATTERN = (
 TEST_EMAIL_PATTERN = r"@(example\.com|test\.com|phyrexian\.test|forge\.dnd)$"
 
 
+def _protected_usernames() -> set[str]:
+    extra = {
+        u.strip().lower()
+        for u in os.environ.get("PHYREXIAN_PROTECTED_USERS", "").split(",")
+        if u.strip()
+    }
+    return REAL_USERS | extra
+
+
 def _build_fake_user_query(include_unknown: bool = False) -> dict:
     """Build an explicit QA/test user query while never matching allowlisted real users."""
-    guard = {"username": {"$nin": list(REAL_USERS)}}
+    guard = {"username": {"$nin": sorted(_protected_usernames())}}
     if include_unknown:
         return guard
     return {
@@ -210,7 +219,9 @@ async def run_cleanup(dry_run: bool = True, include_unknown: bool = False):
     # Execute deletion
     print("\n🗑️ Executing deletion...")
     if fake_users:
-        res = await db.users.delete_many(fake_user_query)
+        matched_ids = [u["_id"] for u in fake_users if "_id" in u]
+        delete_filter = {"_id": {"$in": matched_ids}} if matched_ids else fake_user_query
+        res = await db.users.delete_many(delete_filter)
         print(f"   ✓ Deleted {res.deleted_count} fake users.")
 
     if fake_campaign_names:

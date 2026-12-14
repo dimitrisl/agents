@@ -2,10 +2,19 @@ services:
   mongodb:
     image: mongo:7
     restart: unless-stopped
+    environment:
+      MONGO_INITDB_ROOT_USERNAME: ${MONGO_INITDB_ROOT_USERNAME:-forge}
+      MONGO_INITDB_ROOT_PASSWORD: ${MONGO_INITDB_ROOT_PASSWORD:?Set MONGO_INITDB_ROOT_PASSWORD in your .env before starting Docker}
     volumes:
       - mongo_data:/data/db
+    networks:
+      - internal_net
     healthcheck:
-      test: ["CMD", "mongosh", "--quiet", "--eval", "db.adminCommand('ping').ok"]
+      test:
+        [
+          "CMD-SHELL",
+          "mongosh --quiet -u \"$${MONGO_INITDB_ROOT_USERNAME}\" -p \"$${MONGO_INITDB_ROOT_PASSWORD}\" --authenticationDatabase admin --eval \"db.adminCommand('ping').ok\" | grep -q 1",
+        ]
       interval: 10s
       timeout: 5s
       retries: 5
@@ -20,12 +29,13 @@ services:
       mongodb:
         condition: service_healthy
     environment:
-      MONGO_URI: mongodb://mongodb:27017
+      MONGO_URI: ${MONGO_URI:-mongodb://${MONGO_INITDB_ROOT_USERNAME:-forge}:${MONGO_INITDB_ROOT_PASSWORD}@mongodb:27017/?authSource=admin}
       DATABASE_NAME: ${DATABASE_NAME:-phyrexian_forge}
       JWT_SECRET_KEY: ${JWT_SECRET_KEY:?Set JWT_SECRET_KEY in your .env before starting Docker}
       GEMINI_API_KEY: ${GEMINI_API_KEY:-}
       CORS_ORIGINS: ${CORS_ORIGINS:-http://localhost:8080,http://localhost}
       DEBUG_MODE: ${DEBUG_MODE:-False}
+      ALLOW_LOCAL_AI_ENDPOINTS: ${ALLOW_LOCAL_AI_ENDPOINTS:-False}
       TRUSTED_PROXIES: ${TRUSTED_PROXIES:-127.0.0.1,::1,172.16.0.0/12}
       DISCORD_CLIENT_ID: ${DISCORD_CLIENT_ID:-}
       DISCORD_CLIENT_SECRET: ${DISCORD_CLIENT_SECRET:-}
@@ -35,6 +45,9 @@ services:
       - portraits_data:/app/data/portraits
       - uploads_data:/app/data/uploads
       - module_pics_data:/app/data/module_pics
+    networks:
+      - frontend_net
+      - internal_net
     ports:
       - "127.0.0.1:${BACKEND_PORT:-8000}:8000"
 
@@ -46,8 +59,15 @@ services:
     depends_on:
       backend:
         condition: service_healthy
+    networks:
+      - frontend_net
     ports:
-      - "${FRONTEND_PORT:-8080}:80"
+      - "${FRONTEND_PORT:-8080}:8080"
+
+networks:
+  frontend_net:
+  internal_net:
+    internal: true
 
 volumes:
   mongo_data:

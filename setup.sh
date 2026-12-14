@@ -29,7 +29,7 @@ elif command -v python &> /dev/null; then
     PYTHON_BIN="python"
 else
     echo -e "${RED}❌ Error: Python 3 is not installed or not in PATH.${NC}"
-    echo "Please install Python 3.11 - 3.13 from https://www.python.org/"
+    echo "Please install Python 3.13+ from https://www.python.org/"
     exit 1
 fi
 
@@ -83,19 +83,24 @@ if [ ! -f .env ]; then
     fi
 
     # Generate a random secret key for JWT if unset or still using the example placeholder
-    RANDOM_KEY=$($PYTHON_BIN -c "import secrets; print(secrets.token_hex(32))" 2>/dev/null || openssl rand -hex 32 2>/dev/null || echo "dev_jwt_secret_phyrexian_forge_$(date +%s)")
+    RANDOM_KEY=$($PYTHON_BIN -c "import secrets; print(secrets.token_hex(32))" 2>/dev/null || openssl rand -hex 32 2>/dev/null || true)
+    if [ -z "$RANDOM_KEY" ]; then
+        echo -e "${RED}❌ Error: Could not generate cryptographically secure JWT_SECRET_KEY.${NC}"
+        exit 1
+    fi
     if grep -q "JWT_SECRET_KEY=replace_with_a_secure_random_hex_string_in_production" .env; then
-        $PYTHON_BIN -c "from pathlib import Path; p = Path('.env'); p.write_text(p.read_text().replace('JWT_SECRET_KEY=replace_with_a_secure_random_hex_string_in_production', 'JWT_SECRET_KEY=$RANDOM_KEY'))"
+        $PYTHON_BIN -c "import sys; from pathlib import Path; p = Path('.env'); p.write_text(p.read_text().replace('JWT_SECRET_KEY=replace_with_a_secure_random_hex_string_in_production', f'JWT_SECRET_KEY={sys.argv[1]}'))" "$RANDOM_KEY"
     elif ! grep -q "^JWT_SECRET_KEY=" .env; then
         echo "JWT_SECRET_KEY=$RANDOM_KEY" >> .env
     fi
+    chmod 600 .env 2>/dev/null || true
     echo -e "${CYAN}ℹ️  Generated secure JWT_SECRET_KEY in .env${NC}"
 else
     echo -e "${GREEN}✓ Existing .env file found (skipping overwrite)${NC}"
 fi
 
 # Ensure required runtime asset directories exist
-mkdir -p data/portraits data/audio data/modules
+mkdir -p data/portraits data/uploads data/module_pics
 
 # 5. Backend Dependencies (Poetry)
 echo -e "\n${BOLD}[5/6] Installing Backend Dependencies (Poetry)...${NC}"
