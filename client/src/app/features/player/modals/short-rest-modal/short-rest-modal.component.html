@@ -24,7 +24,7 @@
 
   <div *ngIf="availableHitDice > 0" class="mt-4">
     <label for="short-rest-dice" class="mb-1 block text-label font-semibold text-muted">Number of Hit Dice to Spend:</label>
-    <input forgeInput id="short-rest-dice" type="number" [(ngModel)]="shortRestDiceToSpend" (ngModelChange)="shortRestDiceToSpendChange.emit($event)" [min]="canRecoverWithoutDice ? 0 : 1" [max]="selectedClassMaxDice" />
+    <input forgeInput id="short-rest-dice" type="number" [(ngModel)]="shortRestDiceToSpend" (ngModelChange)="shortRestDiceToSpendChange.emit($event)" [min]="0" [max]="selectedClassMaxDice" />
   </div>
 
   <div *ngIf="availableHitDice > 0 && shortRestDiceToSpend > 0" class="mt-4">
@@ -48,9 +48,9 @@
 
   <div *ngIf="availableHitDice === 0" class="mt-4 rounded-lg border border-red/40 bg-red/10 p-3 text-body text-red">
     ⚠️ You have no available Hit Dice remaining! Take a Long Rest to recover Hit Dice.
-    @if (canRecoverWithoutDice) {
-      <span class="mt-1 block text-label text-ink/90">You can still take this Short Rest to recover eligible spell slots.</span>
-    }
+    <span class="mt-1 block text-label text-ink/90">
+      You can still take a 0-Hit-Dice Short Rest to recharge short-rest abilities{{ canRecoverWithoutDice ? ' and eligible spell slots' : '' }}.
+    </span>
   </div>
 
   @for (sec of recoverySections; track sec.kind) {
@@ -167,7 +167,7 @@
   <div class="mt-5 flex flex-col gap-2 sm:flex-row sm:justify-end">
     <button forgeButton variant="secondary" type="button" (click)="openChange.emit(false)">Cancel</button>
     <button
-      *ngIf="(availableHitDice > 0 || canRecoverWithoutDice) && !recoveryBudgetInvalid"
+      *ngIf="!recoveryBudgetInvalid"
       forgeButton
       variant="primary"
       type="button"

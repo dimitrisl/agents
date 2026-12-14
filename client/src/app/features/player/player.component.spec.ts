@@ -723,6 +723,36 @@ describe('PlayerComponent — DM roll requests', () => {
       rollReq.flush({ roll: { id: 'r-fb2', ...rollReq.request.body, campaign_name: 'Curse of Strahd', sender_user_id: 'u1', created_at: '2026-11-12T10:04:00Z' } });
     });
 
+    it('casting a non-concentration ritual ends active concentration per longer-casting-time rules', () => {
+      const charState = TestBed.inject(CharacterStateService);
+      charState.activeCharacter.set({ ...HERO, char_level: 8, concentrating_on: 'Haste' });
+      jest.spyOn(TestBed.inject(SpellRulesService), 'profile').mockReturnValue(
+        of(
+          analyzeSpell({
+            name: 'Identify',
+            level: 1,
+            concentration: 'False',
+            ritual: 'True',
+            casting_time: '1 minute',
+            duration: 'Instantaneous',
+            description: 'You choose one object that you must touch throughout the casting of the spell.',
+          })
+        )
+      );
+      component.onCastSpell({ spellName: 'Identify', level: 1, isRitual: true });
+      expect(charState.activeCharacter()!.concentrating_on).toBe('');
+      expect(TestBed.inject(RollToastService).activeRoll()?.message).toContain('Haste ended');
+
+      // Hero switch while async spell profile resolves must not mutate or toast the new hero
+      const delayed$ = new Subject<any>();
+      jest.spyOn(TestBed.inject(SpellRulesService), 'profile').mockReturnValueOnce(delayed$);
+      charState.activeCharacter.set({ ...HERO, char_id: 'h1', concentrating_on: 'Bless' });
+      component.onCastSpell({ spellName: 'Identify', level: 1, isRitual: true });
+      charState.activeCharacter.set({ ...HERO, char_id: 'h2', concentrating_on: 'Hex' });
+      delayed$.next(analyzeSpell({ name: 'Identify', level: 1, concentration: 'False', ritual: 'True', duration: 'Instantaneous', description: 'Identify.' }));
+      expect(charState.activeCharacter()!.concentrating_on).toBe('Hex');
+    });
+
     it('casting a concentration spell saves slot and concentration together, without the chip flickering', () => {
       const charState = TestBed.inject(CharacterStateService);
       charState.activeCharacter.set({
@@ -2052,17 +2082,18 @@ describe('PlayerComponent — Campaign Locks, Rests, Exhaustion 6 Death & Athas 
     return { fixture, comp: fixture.componentInstance, http, charState, messages$ };
   };
 
-  it('blocks locked campaign rests & level-up, allows 1-shot DM unlocks via server rest endpoints, and auto-relocks', () => {
+  it('blocks locked campaign rests & level-up, allows 1-shot DM unlocks via server rest endpoints, and auto-relocks', async () => {
     const { comp, http, charState, fixture } = setupPlayer({
       dm_short_rest_unlocked: false,
       dm_long_rest_unlocked: false,
       dm_level_up_unlocked: false,
     });
+    const confirmSpy = jest.spyOn(TestBed.inject(ForgeConfirmService), 'ask').mockResolvedValue(true);
 
     // All three locked in campaign
     comp.openShortRestModal();
     expect(comp.showShortRestModal()).toBe(false);
-    comp.triggerLongRest();
+    await comp.triggerLongRest();
     comp.onLevelUp();
     http.expectNone(() => true);
 
@@ -2082,7 +2113,13 @@ describe('PlayerComponent — Campaign Locks, Rests, Exhaustion 6 Death & Athas 
     expect(charState.activeCharacter()!.dm_short_rest_unlocked).toBe(false);
     expect(charState.activeCharacter()!.hp_current).toBe(28);
 
-    comp.triggerLongRest();
+    // Canceling Long Rest confirmation aborts without calling backend
+    confirmSpy.mockResolvedValueOnce(false);
+    await comp.triggerLongRest();
+    http.expectNone((r) => r.method === 'POST' && r.url.endsWith(`/characters/${HERO.char_id}/long-rest`));
+
+    confirmSpy.mockResolvedValueOnce(true);
+    await comp.triggerLongRest();
     const lrReq = http.expectOne((r) => r.method === 'POST' && r.url.endsWith(`/characters/${HERO.char_id}/long-rest`));
     lrReq.flush({ ...charState.activeCharacter()!, hp_current: 44, dm_long_rest_unlocked: false, version: 4 });
     expect(charState.activeCharacter()!.dm_long_rest_unlocked).toBe(false);
@@ -3109,7 +3146,8 @@ describe('PlayerComponent — Campaign Locks, Rests, Exhaustion 6 Death & Athas 
     comp.applyDamage(11);
     expect(toastSpy).toHaveBeenCalledWith(
       '🐻 WILD SHAPE REVERTED',
-      'Beast form dropped to 0 HP — reverted to normal form.'
+      'Beast form dropped to 0 HP — reverted to normal form.',
+      expect.objectContaining({ label: 'Undo', callback: expect.any(Function) })
     );
 
     fixture.destroy();
@@ -3376,6 +3414,110 @@ describe('PlayerComponent — Campaign Locks, Rests, Exhaustion 6 Death & Athas 
     immediatePut.flush({ ...immediatePut.request.body, version: 2 });
     expect(charState.activeCharacter()?.companions?.[0]?.spell_slots?.['1']?.used).toBe(1);
     http.match(() => true).forEach((r) => r.flush(charState.activeCharacter()!));
+    fixture.destroy();
+  });
+
+  it('provides 1-tap HP Undo in RollToastService that restores HP, Temp HP, and Concentration', () => {
+    const messages$ = new Subject<WsMessage>();
+    const opened$ = new Subject<string>();
+    TestBed.configureTestingModule({
+      imports: [PlayerComponent],
+      providers: [
+        provideHttpClient(),
+        provideHttpClientTesting(),
+        provideRouter([]),
+        {
+          provide: WebSocketService,
+          useValue: {
+            messages$,
+            opened$,
+            vttState: signal(null),
+            connect: jest.fn(),
+            disconnect: jest.fn(),
+            sendMessage: () => true,
+          },
+        },
+      ],
+    });
+    const http = TestBed.inject(HttpTestingController);
+    const charState = TestBed.inject(CharacterStateService);
+    const toast = TestBed.inject(RollToastService);
+    charState.dndEdition.set('2024 Revision (5.5e)');
+    charState.activeCharacter.set({
+      ...HERO,
+      dnd_edition: '2024 Revision (5.5e)',
+      hp_current: 15,
+      hp_max: 30,
+      hp_temp: 5,
+      concentrating_on: 'Bless',
+    });
+
+    const fixture = TestBed.createComponent(PlayerComponent);
+    const comp = fixture.componentInstance;
+    fixture.detectChanges();
+    TestBed.flushEffects();
+    http.match((r) => r.method === 'GET').forEach((r) =>
+      r.flush({ characters: [charState.activeCharacter()], whispers: [], roll_requests: [], roll_logs: [] })
+    );
+
+    // Lethal hit drops HP to 0 and breaks Bless
+    comp.applyDamage(25);
+    expect(charState.activeCharacter()?.hp_current).toBe(0);
+    expect(charState.activeCharacter()?.hp_temp).toBe(0);
+    expect(charState.activeCharacter()?.concentrating_on).toBeUndefined();
+    expect(toast.activeRoll()?.action?.label).toBe('Undo');
+
+    // Clicking Undo restores HP, Temp HP, and Bless
+    toast.runAction();
+    expect(charState.activeCharacter()?.hp_current).toBe(15);
+    expect(charState.activeCharacter()?.hp_temp).toBe(5);
+    expect(charState.activeCharacter()?.concentrating_on).toBe('Bless');
+
+    http.match(() => true).forEach((r) => r.flush(charState.activeCharacter()!));
+    fixture.destroy();
+  });
+
+  it('shows sticky desktop edit banner, filters desktop whisper feed, and submits whisper on Enter (#320)', () => {
+    const { comp, http, fixture } = setupPlayer({ active_campaign: 'CurseOfStrahd' });
+
+    comp.companionModeOverride.set(false);
+    comp.editMode.set(true);
+    fixture.detectChanges();
+    expect(fixture.nativeElement.querySelector('[data-testid="desktop-edit-banner"]')).toBeTruthy();
+
+    comp.whisperHistory = [
+      { id: 'w1', sender: 'DM', recipient: 'All', message: 'Hear footsteps', timestamp: '2026-12-14T10:00:00Z' },
+    ];
+    comp.rollRequestHistory = [
+      {
+        id: 'rr1',
+        char_filename: 'hero.json',
+        char_name: HERO.char_name,
+        roll_type: 'skill_check',
+        stat: 'Perception',
+        status: 'pending',
+        created_at: '2026-12-14T10:01:00Z',
+      },
+    ];
+    (comp as any).rebuildInboxFeed();
+    comp.desktopFeedFilter.set('whispers');
+    expect(comp.filteredDesktopInboxFeed.length).toBe(1);
+    expect(comp.filteredDesktopInboxFeed[0].kind).toBe('whisper');
+    comp.desktopFeedFilter.set('rolls');
+    expect(comp.filteredDesktopInboxFeed.length).toBe(1);
+    expect(comp.filteredDesktopInboxFeed[0].kind).toBe('roll');
+
+    const sendSpy = jest.spyOn(comp, 'sendWhisperReply').mockImplementation(() => {});
+    const preventDefault = jest.fn();
+    comp.whisperReply = 'Ready!';
+    comp.onDesktopWhisperKeydown({ key: 'Enter', shiftKey: false, preventDefault } as unknown as KeyboardEvent);
+    expect(preventDefault).toHaveBeenCalled();
+    expect(sendSpy).toHaveBeenCalledTimes(1);
+
+    comp.onDesktopWhisperKeydown({ key: 'Enter', shiftKey: true, preventDefault } as unknown as KeyboardEvent);
+    expect(sendSpy).toHaveBeenCalledTimes(1);
+
+    http.match(() => true).forEach((r) => r.flush({}));
     fixture.destroy();
   });
 });

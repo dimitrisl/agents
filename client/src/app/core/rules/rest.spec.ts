@@ -231,6 +231,31 @@ describe('rest rules', () => {
       expect(outcome.hpAfter).toBe(40);
       expect(outcome.hitDiceUsed).toBe(3);
     });
+
+    it('allows 0-die short rests via allowZeroDice even with 0 hit dice left and handles NaN requests', () => {
+      const exhaustedFighter = hero({ char_level: 5, hit_dice_used: 5 });
+      expect(planShortRest(exhaustedFighter, 0)).toBeNull();
+      expect(planShortRest(exhaustedFighter, 0, undefined, { allowZeroDice: true })).toEqual({
+        diceSpent: 0,
+        dieSize: 10,
+        conModifier: 2,
+        conBonus: 0,
+      });
+
+      const activeFighter = hero({ char_level: 5, hit_dice_used: 0 });
+      expect(planShortRest(activeFighter, 0, undefined, { allowZeroDice: true })).toEqual({
+        diceSpent: 0,
+        dieSize: 10,
+        conModifier: 2,
+        conBonus: 0,
+      });
+      expect(planShortRest(activeFighter, Number.NaN)).toEqual({
+        diceSpent: 1,
+        dieSize: 10,
+        conModifier: 2,
+        conBonus: 2,
+      });
+    });
   });
 
   describe('rechargeShortRestResources', () => {

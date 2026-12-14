@@ -1,15 +1,61 @@
 <forge-modal [open]="open" (openChange)="openChange.emit($event)" title="🔑 Join Campaign">
-  <p class="mb-4 text-body text-muted">Enter the Invite Code provided by your DM:</p>
-  <input
-    forgeInput
-    type="text"
-    class="text-center text-title tracking-[2px]"
-    [(ngModel)]="joinInviteCode"
-    (ngModelChange)="joinInviteCodeChange.emit($event)"
-    placeholder="Paste invite code"
-  />
-  <div class="mt-5 flex flex-col gap-2 sm:flex-row sm:justify-end">
-    <button forgeButton variant="secondary" type="button" (click)="openChange.emit(false)">Cancel</button>
-    <button forgeButton variant="primary" type="button" (click)="joinCampaign.emit()">Join Realm</button>
-  </div>
+  <form class="flex flex-col gap-4" (ngSubmit)="onSubmit()">
+    @if (requireHeroSelection) {
+      @if (heroes.length > 0) {
+        <div>
+          <label for="join-campaign-hero" class="mb-1 block text-label font-semibold text-muted">
+            Select Hero
+          </label>
+          <select
+            forgeSelect
+            id="join-campaign-hero"
+            name="selectedHeroId"
+            class="w-full"
+            [ngModel]="selectedHeroId"
+            (ngModelChange)="selectedHeroIdChange.emit($event)"
+          >
+            @for (hero of heroes; track hero.char_id) {
+              <option [ngValue]="hero.char_id">
+                {{ hero.char_name }} (Lv {{ hero.char_level }} {{ hero.char_class }})
+              </option>
+            }
+          </select>
+        </div>
+      } @else {
+        <div class="rounded-xl border border-gold/40 bg-gold/10 p-3 text-body text-gold" role="alert">
+          You need at least one hero before joining a campaign. Create one in Character Forge first.
+        </div>
+      }
+    }
+
+    <div>
+      <label for="join-campaign-invite-code" class="mb-1 block text-body text-muted">
+        Enter the Invite Code provided by your DM:
+      </label>
+      <input
+        forgeInput
+        id="join-campaign-invite-code"
+        name="joinInviteCode"
+        type="text"
+        class="w-full text-center text-title tracking-[2px]"
+        [ngModel]="joinInviteCode"
+        (ngModelChange)="joinInviteCodeChange.emit($event)"
+        placeholder="Paste invite code"
+        cdkFocusInitial
+      />
+    </div>
+
+    <div class="mt-1 flex flex-col gap-2 sm:flex-row sm:justify-end">
+      <button forgeButton variant="secondary" type="button" (click)="openChange.emit(false)">Cancel</button>
+      <button
+        forgeButton
+        variant="primary"
+        type="submit"
+        [loading]="busy"
+        [disabled]="!canSubmit"
+      >
+        Join Realm
+      </button>
+    </div>
+  </form>
 </forge-modal>

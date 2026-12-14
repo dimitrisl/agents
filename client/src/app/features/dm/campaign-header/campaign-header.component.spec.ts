@@ -41,4 +41,32 @@ describe('CampaignHeaderComponent campaign switcher', () => {
     component.onCampaignPicked('Curse of Strahd');
     expect(events).toEqual(['name:Curse of Strahd', 'selected']);
   });
+
+  it('emits copyInvite on primary invite click and keeps regenerate/new/delete inside overflow menu (#319)', () => {
+    fixture.componentRef.setInput('hasParty', true);
+    fixture.detectChanges();
+
+    const copySpy = jest.spyOn(component.copyInvite, 'emit');
+    const regenSpy = jest.spyOn(component.generateInvite, 'emit');
+    const rollSpy = jest.spyOn(component.requestRoll, 'emit');
+
+    const copyBtn = fixture.nativeElement.querySelector('[data-testid="header-invite-btn"]') as HTMLButtonElement;
+    expect(copyBtn.textContent).toContain('Copy Invite');
+    copyBtn.click();
+    expect(copySpy).toHaveBeenCalledTimes(1);
+
+    const rollBtn = fixture.nativeElement.querySelector('[data-testid="header-request-roll-btn"]') as HTMLButtonElement;
+    rollBtn.click();
+    expect(rollSpy).toHaveBeenCalledTimes(1);
+
+    const menuToggle = fixture.nativeElement.querySelector('[data-testid="campaign-overflow-menu-btn"]') as HTMLButtonElement;
+    menuToggle.click();
+    fixture.detectChanges();
+
+    const regenBtn = fixture.nativeElement.querySelector('[data-testid="menu-regenerate-invite-btn"]') as HTMLButtonElement;
+    expect(regenBtn).toBeTruthy();
+    regenBtn.click();
+    expect(regenSpy).toHaveBeenCalledTimes(1);
+    expect(component.isCampaignMenuOpen).toBe(false);
+  });
 });

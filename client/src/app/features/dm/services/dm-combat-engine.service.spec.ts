@@ -75,4 +75,47 @@ describe('DmCombatEngineService', () => {
 
     http.expectNone((r) => r.url.includes('/encounter'));
   }));
+
+  it('reconciles lapsed party conditions when WS encounter_update advances rounds from popout VTT', () => {
+    const pushPartyState = jest.fn();
+    const setPartyMembers = jest.fn();
+    const member = {
+      name: 'Lyra',
+      char_id: 'lyra-1',
+      level: 5,
+      hp_current: 30,
+      hp_max: 30,
+      ac: 14,
+      conditions: ['Bless'],
+    } as any;
+    service.bindHost({
+      ...makeHost(),
+      getPartyMembers: () => [member],
+      setPartyMembers,
+      pushPartyState,
+    });
+    service.round = 1;
+
+    service.handleWsEncounterUpdate({
+      round: 2,
+      activeCombatantId: 'hero-1',
+      combatants: [
+        {
+          id: 'hero-1',
+          char_id: 'lyra-1',
+          name: 'Lyra',
+          initiative: 15,
+          hp: 30,
+          max_hp: 30,
+          ac: 14,
+          dex: 14,
+          is_player: true,
+          conditions: [{ name: 'Bless', expiresAtRound: 2 }],
+        },
+      ],
+    });
+
+    expect(pushPartyState).toHaveBeenCalledWith(expect.objectContaining({ name: 'Lyra' }), { conditions: [] });
+    expect(setPartyMembers).toHaveBeenCalledWith([expect.objectContaining({ conditions: [] })]);
+  });
 });

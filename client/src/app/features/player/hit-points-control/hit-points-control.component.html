@@ -77,6 +77,78 @@
     </button>
   </div>
 
+  <!-- Fast Inline Steppers & Custom Amount (avoids extra clicks for common combat hits) -->
+  <div
+    class="mt-2 flex items-center justify-center gap-1"
+    role="group"
+    aria-label="Fast HP amount adjustments"
+    data-testid="hp-quick-steppers"
+  >
+    <button
+      forgeButton
+      variant="secondary"
+      tone="danger"
+      size="sm"
+      type="button"
+      data-testid="hp-quick-minus-10"
+      aria-label="Take 10 damage"
+      (click)="applyQuickDelta(-10)"
+    >
+      -10
+    </button>
+    <button
+      forgeButton
+      variant="secondary"
+      tone="danger"
+      size="sm"
+      type="button"
+      data-testid="hp-quick-minus-5"
+      aria-label="Take 5 damage"
+      (click)="applyQuickDelta(-5)"
+    >
+      -5
+    </button>
+    <input
+      forgeInput
+      dense
+      type="number"
+      min="1"
+      max="999"
+      class="max-w-16 text-center font-mono tabular-nums"
+      placeholder="Amt"
+      aria-label="Custom HP damage or heal amount"
+      data-testid="hp-inline-amount"
+      [(ngModel)]="modifierAmount"
+      (keyup.enter)="applyHpChange(-1)"
+    />
+    <button
+      forgeButton
+      variant="secondary"
+      tone="success"
+      size="sm"
+      type="button"
+      data-testid="hp-quick-plus-5"
+      [disabled]="isDeceasedByExhaustion"
+      aria-label="Heal 5 hit points"
+      (click)="applyQuickDelta(5)"
+    >
+      +5
+    </button>
+    <button
+      forgeButton
+      variant="secondary"
+      tone="success"
+      size="sm"
+      type="button"
+      data-testid="hp-quick-plus-10"
+      [disabled]="isDeceasedByExhaustion"
+      aria-label="Heal 10 hit points"
+      (click)="applyQuickDelta(10)"
+    >
+      +10
+    </button>
+  </div>
+
   <!-- Temporary HP: its own centered stepper, always shown, so nothing shifts when it reaches 0 -->
   <div class="mt-1 flex items-center justify-center gap-1.5" role="group" aria-label="Temporary hit points">
     <button
@@ -207,13 +279,39 @@
     </div>
   </div>
 
-  <!-- Touch HP Quick-Pad Modal -->
+  <!-- Embedded Quick-Pad when hosted inside a parent mobile bottom sheet (no double-nested modal) -->
+  @if (embedQuickPad && showQuickPad()) {
+    <div
+      class="mt-3 rounded-xl border border-hairline bg-panel p-3"
+      data-testid="hp-embedded-quick-pad"
+    >
+      <div class="mb-3 flex items-center justify-between gap-2">
+        <span class="text-micro font-semibold uppercase text-muted">⚡ Quick HP Calculator</span>
+        <button
+          forgeButton
+          variant="ghost"
+          size="sm"
+          type="button"
+          (click)="closeQuickPad()"
+        >
+          Collapse
+        </button>
+      </div>
+      <ng-container *ngTemplateOutlet="quickPadContent"></ng-container>
+    </div>
+  }
+
+  <!-- Desktop Touch HP Quick-Pad Modal -->
   <forge-modal
-    [open]="showQuickPad()"
+    [open]="showQuickPad() && !embedQuickPad"
     (closed)="closeQuickPad()"
     title="⚡ Touch HP Calculator"
     maxWidth="400px"
   >
+    <ng-container *ngTemplateOutlet="quickPadContent"></ng-container>
+  </forge-modal>
+
+  <ng-template #quickPadContent>
     <div class="flex flex-col gap-4">
       <!-- Current State Summary -->
       <div class="flex items-center justify-between px-3 py-2 bg-tile/70 rounded-lg text-body">
@@ -579,5 +677,5 @@
         </div>
       }
     </div>
-  </forge-modal>
+  </ng-template>
 </section>

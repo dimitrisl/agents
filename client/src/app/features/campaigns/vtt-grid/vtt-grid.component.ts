@@ -6,6 +6,7 @@ import {
   ElementRef,
   Input,
   OnChanges,
+  OnDestroy,
   SimpleChanges,
   ViewChild,
   effect,
@@ -81,7 +82,7 @@ import {
   templateUrl: './vtt-grid.component.html',
   styleUrl: './vtt-grid.component.css',
 })
-export class VttGridComponent implements AfterViewInit, OnChanges {
+export class VttGridComponent implements AfterViewInit, OnChanges, OnDestroy {
   @Input() role: 'dm' | 'player' = 'player';
   @Input() characterName?: string;
   @Input() combatants: InitiativeCombatant[] = [];
@@ -101,6 +102,10 @@ export class VttGridComponent implements AfterViewInit, OnChanges {
     return this._fogCanvasRef;
   }
   @ViewChild('vttStage') vttStageRef?: ElementRef<HTMLDivElement>;
+  @ViewChild('vttCanvas') vttCanvasRef?: ElementRef<HTMLDivElement>;
+
+  armedRemoveTokenId: string | null = null;
+  private armRemoveTimer: ReturnType<typeof setTimeout> | null = null;
 
   readonly wsService = inject(WebSocketService);
   private readonly authService = inject(AuthService);
@@ -212,6 +217,13 @@ export class VttGridComponent implements AfterViewInit, OnChanges {
     this.renderFogCanvas();
   }
 
+  ngOnDestroy(): void {
+    if (this.armRemoveTimer) {
+      clearTimeout(this.armRemoveTimer);
+      this.armRemoveTimer = null;
+    }
+  }
+
   ngOnChanges(changes: SimpleChanges): void {
     const campaignChanged = !!(changes['campaignName'] && !changes['campaignName'].firstChange);
     const roleChanged = !!(changes['role'] && !changes['role'].firstChange);
@@ -221,6 +233,11 @@ export class VttGridComponent implements AfterViewInit, OnChanges {
   }
 
   private resetForContextChange(campaignChanged: boolean): void {
+    this.armedRemoveTokenId = null;
+    if (this.armRemoveTimer) {
+      clearTimeout(this.armRemoveTimer);
+      this.armRemoveTimer = null;
+    }
     this.scenePrep.resetContext();
     this.fog.resetContext();
     this.mapAssets.resetContext();
@@ -448,16 +465,51 @@ export class VttGridComponent implements AfterViewInit, OnChanges {
     }
   }
 
+  get unplacedCombatants(): InitiativeCombatant[] {
+    const tokens = this.displayState()?.tokens || [];
+    const placedIds = new Set(tokens.map((t) => t.id));
+    const combatantIds = new Set(this.combatants.map((c) => c.id));
+    const placedLegacyPlayerNames = new Set(
+      tokens
+        .filter((t) => !t.is_enemy && t.name && !combatantIds.has(t.id))
+        .map((t) => t.name.toLowerCase())
+    );
+    return this.combatants.filter(
+      (c) => !placedIds.has(c.id) && !(c.is_player && placedLegacyPlayerNames.has(c.name.toLowerCase()))
+    );
+  }
+
+  get selectedToken(): VTTToken | null {
+    const id = this.scenePrep.selectedTokenId;
+    if (!id) return null;
+    return (this.displayState()?.tokens || []).find((t) => t.id === id) || null;
+  }
+
+  private getViewportCenterCell(): { col: number; row: number } | undefined {
+    const canvas = this.vttCanvasRef?.nativeElement;
+    if (!canvas || !canvas.clientWidth || !canvas.clientHeight) return undefined;
+    const cellSize = this.displayState()?.grid?.cell_size || 50;
+    const scale = this.zoomLevel || 1;
+    const centerX = (canvas.scrollLeft + canvas.clientWidth / 2) / scale;
+    const centerY = (canvas.scrollTop + canvas.clientHeight / 2) / scale;
+    return {
+      col: Math.floor(centerX / cellSize),
+      row: Math.floor(centerY / cellSize),
+    };
+  }
+
   addCombatantToken(combatantId: string): void {
     if (!combatantId) return;
     const combatant = this.combatants.find((c) => c.id === combatantId);
     if (!combatant) return;
     const state = this.displayState();
+    const isPrep = !!this.prepScene();
     const token = buildCombatantToken(
       combatant,
       state?.tokens || [],
       state?.grid,
-      this.scenePrep.spawnEnemiesHidden
+      isPrep ? this.scenePrep.spawnEnemiesHidden : false,
+      this.getViewportCenterCell()
     );
     if (!token) return;
     if (!this.scenePrep.updateActiveTokens((tokens) => [...tokens, token])) {
@@ -465,8 +517,56 @@ export class VttGridComponent implements AfterViewInit, OnChanges {
     }
   }
 
+  placeAllUnplacedCombatants(): void {
+    if (this.role !== 'dm') return;
+    const state = this.displayState();
+    if (!state) return;
+    const pending = this.unplacedCombatants;
+    if (pending.length === 0) return;
+
+    const isPrep = !!this.prepScene();
+    const spawnHidden = isPrep ? this.scenePrep.spawnEnemiesHidden : false;
+    const center = this.getViewportCenterCell();
+    const added: VTTToken[] = [];
+    let runningTokens = [...(state.tokens || [])];
+
+    for (const combatant of pending) {
+      const token = buildCombatantToken(combatant, runningTokens, state.grid, spawnHidden, center);
+      if (token) {
+        added.push(token);
+        runningTokens = [...runningTokens, token];
+      }
+    }
+    if (added.length === 0) return;
+
+    const updatedPrep = this.scenePrep.updateActiveTokens((tokens) => [...tokens, ...added]);
+    if (!updatedPrep) {
+      for (const token of added) {
+        this.wsService.sendVttAddToken(token);
+      }
+    }
+  }
+
   removeToken(tokenId: string, event?: Event): void {
-    event?.stopPropagation();
+    if (event) {
+      event.stopPropagation();
+      if (this.armedRemoveTokenId !== tokenId) {
+        this.armedRemoveTokenId = tokenId;
+        if (this.armRemoveTimer) clearTimeout(this.armRemoveTimer);
+        this.armRemoveTimer = setTimeout(() => {
+          if (this.armedRemoveTokenId === tokenId) {
+            this.armedRemoveTokenId = null;
+            this.cdr.markForCheck();
+          }
+        }, 3000);
+        return;
+      }
+    }
+    this.armedRemoveTokenId = null;
+    if (this.armRemoveTimer) {
+      clearTimeout(this.armRemoveTimer);
+      this.armRemoveTimer = null;
+    }
     if (this.scenePrep.selectedTokenId === tokenId) {
       this.scenePrep.selectedTokenId = null;
     }

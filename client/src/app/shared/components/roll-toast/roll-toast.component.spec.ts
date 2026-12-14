@@ -92,4 +92,72 @@ describe('RollToastComponent', () => {
     component.onBackdropClick(mockEvent, roll);
     expect(dismissSpy).not.toHaveBeenCalled();
   });
+
+  it('dismisses active roll on Escape key and settles animation on skip (#320)', () => {
+    const dismissSpy = jest.spyOn(rollService, 'dismiss');
+    rollService.showRoll({
+      title: 'Perception',
+      expression: '1d20+4',
+      raw: 16,
+      modifier: 4,
+      total: 20,
+    });
+    fixture.detectChanges();
+
+    expect(component.diceSettled()).toBe(false);
+    component.skipRollAnimation();
+    expect(component.diceSettled()).toBe(true);
+
+    component.onEscapeKey();
+    expect(dismissSpy).toHaveBeenCalledTimes(1);
+  });
+
+  it('captures Escape ahead of body CDK listeners for blocking roll overlays while deferring message toasts to modals', () => {
+    const settleSpy = jest.spyOn(rollService, 'notifySettled');
+    const dismissSpy = jest.spyOn(rollService, 'dismiss');
+    rollService.showRoll({
+      title: 'Stealth',
+      expression: '1d20+5',
+      raw: 14,
+      modifier: 5,
+      total: 19,
+    });
+    fixture.detectChanges();
+
+    component.skipRollAnimation();
+    component.onDiceSettled();
+    expect(settleSpy).toHaveBeenCalledTimes(1);
+
+    const fakePane = document.createElement('div');
+    fakePane.className = 'cdk-overlay-pane';
+    const fakeChild = document.createElement('button');
+    fakePane.appendChild(fakeChild);
+    document.body.appendChild(fakePane);
+    const bodyEscapeSpy = jest.fn();
+    const onBodyKeydown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') bodyEscapeSpy();
+    };
+    document.body.addEventListener('keydown', onBodyKeydown);
+
+    try {
+      // Real bubbling Escape on a modal child must dismiss the active roll in capture phase
+      // BEFORE CDK's body listener receives the event.
+      fakeChild.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+      expect(dismissSpy).toHaveBeenCalledTimes(1);
+      expect(bodyEscapeSpy).not.toHaveBeenCalled();
+
+      // Passive message toast yields Escape to the open modal instead of dismissing early
+      rollService.showMessage('SAVED', 'Sheet saved');
+      fixture.detectChanges();
+      fakeChild.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+      expect(dismissSpy).toHaveBeenCalledTimes(1);
+      expect(bodyEscapeSpy).toHaveBeenCalledTimes(1);
+    } finally {
+      document.body.removeEventListener('keydown', onBodyKeydown);
+      fakePane.remove();
+    }
+
+    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+    expect(dismissSpy).toHaveBeenCalledTimes(2);
+  });
 });

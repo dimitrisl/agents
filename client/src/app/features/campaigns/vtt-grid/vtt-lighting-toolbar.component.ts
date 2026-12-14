@@ -85,19 +85,21 @@ export type VttLightingTool = 'none' | 'wall' | 'door';
           </button>
         }
 
-        <button
-          forgeButton
-          [variant]="spawnEnemiesHidden ? 'secondary' : 'ghost'"
-          [tone]="spawnEnemiesHidden ? 'accent' : undefined"
-          size="sm"
-          type="button"
-          [attr.aria-pressed]="spawnEnemiesHidden"
-          (click)="spawnEnemiesHiddenChange.emit(!spawnEnemiesHidden)"
-          title="Spawn newly added enemies hidden from players by default"
-          data-testid="vtt-spawn-hidden-toggle"
-        >
-          🙈 Spawn Hidden: {{ spawnEnemiesHidden ? 'ON' : 'OFF' }}
-        </button>
+        @if (isPrepMode) {
+          <button
+            forgeButton
+            [variant]="spawnEnemiesHidden ? 'secondary' : 'ghost'"
+            [tone]="spawnEnemiesHidden ? 'accent' : undefined"
+            size="sm"
+            type="button"
+            [attr.aria-pressed]="spawnEnemiesHidden"
+            (click)="spawnEnemiesHiddenChange.emit(!spawnEnemiesHidden)"
+            title="Spawn newly added enemies hidden during scene prep"
+            data-testid="vtt-spawn-hidden-toggle"
+          >
+            🙈 Spawn Hidden: {{ spawnEnemiesHidden ? 'ON' : 'OFF' }}
+          </button>
+        }
 
         <button
           forgeButton
@@ -126,12 +128,13 @@ export type VttLightingTool = 'none' | 'wall' | 'door';
         @if (role === 'dm' && tokens.length > 0) {
           <select
             forgeSelect
-            [dense]="true"
+            dense
+            inline
             [ngModel]="selectedTokenId"
             (ngModelChange)="selectedTokenIdChange.emit($event)"
             aria-label="Target token for light and darkvision"
             data-testid="vtt-light-token-select"
-            class="text-micro max-w-[130px]"
+            class="text-micro max-w-[140px]"
           >
             @for (tok of tokens; track tok.id) {
               <option [value]="tok.id">{{ tok.is_enemy ? '👹' : '🛡️' }} {{ tok.name }}</option>
@@ -141,7 +144,8 @@ export type VttLightingTool = 'none' | 'wall' | 'door';
 
         <select
           forgeSelect
-          [dense]="true"
+          dense
+          inline
           [ngModel]="activeLightPresetId"
           (ngModelChange)="onLightPreset($event)"
           aria-label="Carry light source preset"
@@ -156,7 +160,8 @@ export type VttLightingTool = 'none' | 'wall' | 'door';
         @if (role === 'dm') {
           <select
             forgeSelect
-            [dense]="true"
+            dense
+            inline
             [ngModel]="activeDarkvisionFt"
             (ngModelChange)="onDarkvisionChange($event)"
             aria-label="Selected token darkvision range"
@@ -178,6 +183,7 @@ export class VttLightingToolbarComponent {
   @Input() globalDarkness = false;
   @Input() lightingTool: VttLightingTool = 'none';
   @Input() wallCount = 0;
+  @Input() isPrepMode = false;
   @Input() spawnEnemiesHidden = true;
   @Input() canSetTokenLight = false;
   @Input() tokens: ReadonlyArray<VTTToken> = [];

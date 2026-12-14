@@ -16,6 +16,22 @@
         Homebrew
       </button>
     </div>
+  } @else {
+    <div class="flex items-center justify-between gap-2 rounded-xl border border-hairline bg-panel px-3 py-2 text-label text-muted">
+      <span class="min-w-0 truncate">Solo / Offline Hero · No campaign</span>
+      <button
+        forgeButton
+        variant="secondary"
+        tone="accent"
+        size="sm"
+        type="button"
+        data-testid="mobile-join-campaign-btn"
+        class="shrink-0"
+        (click)="joinCampaign.emit()"
+      >
+        🔑 Join
+      </button>
+    </div>
   }
 
   <!-- Compact Identity Strip -->

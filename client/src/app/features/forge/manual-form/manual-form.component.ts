@@ -614,6 +614,105 @@ export class ManualFormComponent {
     return false;
   }
 
+  onStandardStatChange(stat: string, nextVal: number | string): void {
+    this.assignFromPool(stat, nextVal, this.standardArrayValues);
+  }
+
+  onRolledStatChange(stat: string, nextVal: number | string): void {
+    this.assignFromPool(stat, nextVal, this.rolledScores);
+  }
+
+  /** Distinct rolled scores paired with swap/multiplicity hints for dropdown labels. */
+  distinctRolledOptionsFor(currentStat: string): Array<{ value: number; label: string }> {
+    const counts = new Map<number, number>();
+    for (const raw of this.rolledScores) {
+      const n = Number(raw);
+      if (Number.isFinite(n)) counts.set(n, (counts.get(n) ?? 0) + 1);
+    }
+    const result: Array<{ value: number; label: string }> = [];
+    for (const [value, count] of counts.entries()) {
+      const holders = this.statKeys.filter(
+        (key) => key !== currentStat && Number(this.manualStats[key]) === value
+      );
+      if (count > 1) {
+        result.push({
+          value,
+          label: holders.length >= count ? `${value} (×${count} · swap ${holders[0]})` : `${value} (×${count})`,
+        });
+      } else {
+        result.push({
+          value,
+          label: holders.length ? `${value} (swap ${holders[0]})` : `${value}`,
+        });
+      }
+    }
+    return result;
+  }
+
+  private assignFromPool(stat: string, nextVal: number | string, rawPool: Array<number | string>): void {
+    const target = Number(nextVal);
+    const prev = Number(this.manualStats[stat]);
+    const updated: Record<string, number> = { ...this.manualStats, [stat]: target };
+    const pool = rawPool.map(Number).filter(Number.isFinite);
+    const allowedTargetCount = pool.filter((v) => v === target).length;
+
+    if (allowedTargetCount > 0) {
+      const otherKeysHoldingTarget = this.statKeys.filter(
+        (key) => key !== stat && Number(this.manualStats[key]) === target
+      );
+      if (otherKeysHoldingTarget.length >= allowedTargetCount) {
+        const swapKey = otherKeysHoldingTarget[0];
+        const allowedPrevCount = pool.filter((v) => v === prev).length;
+        const otherPrevHolders = this.statKeys.filter(
+          (key) => key !== swapKey && Number(updated[key]) === prev
+        ).length;
+        if (
+          Number.isFinite(prev) &&
+          prev !== target &&
+          allowedPrevCount > 0 &&
+          otherPrevHolders < allowedPrevCount
+        ) {
+          updated[swapKey] = prev;
+        } else {
+          // Switching from another mode may leave an out-of-pool value in `prev`; assign an
+          // unused score from the active pool so selecting a value never creates duplicates.
+          const remainingCounts = new Map<number, number>();
+          for (const score of pool) {
+            remainingCounts.set(score, (remainingCounts.get(score) ?? 0) + 1);
+          }
+          for (const key of this.statKeys) {
+            if (key === swapKey) continue;
+            const val = Number(updated[key]);
+            const left = remainingCounts.get(val) ?? 0;
+            if (left > 0) remainingCounts.set(val, left - 1);
+          }
+          const unusedScore = pool.find((score) => (remainingCounts.get(score) ?? 0) > 0);
+          if (unusedScore !== undefined) {
+            updated[swapKey] = unusedScore;
+          }
+        }
+      }
+    }
+
+    this.manualStats = updated;
+    this.manualStatsChange.emit(this.manualStats);
+  }
+
+  isRolledInstanceUsed(index: number): boolean {
+    const score = Number(this.rolledScores[index]);
+    if (!Number.isFinite(score)) return false;
+    let occurrence = 0;
+    for (let i = 0; i <= index; i++) {
+      if (Number(this.rolledScores[i]) === score) {
+        occurrence += 1;
+      }
+    }
+    const assignedCount = this.statKeys.filter(
+      (key) => Number(this.manualStats[key]) === score
+    ).length;
+    return assignedCount >= occurrence;
+  }
+
   optimizeStats() {
     if (this.manualStatMethod !== 'standard') return;
     const array = [...this.standardArrayValues].sort((a, b) => b - a);

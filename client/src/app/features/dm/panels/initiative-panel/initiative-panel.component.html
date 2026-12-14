@@ -1,6 +1,6 @@
 <div class="flex min-w-0 flex-col">
   <div class="flex flex-col gap-4 p-4">
-    <div class="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+    <div class="flex flex-col gap-3 2xl:flex-row 2xl:items-center 2xl:justify-between">
       <div class="min-w-0">
         <h2 class="font-display text-title text-ink">⚔️ Initiative Combat Tracker</h2>
         <p class="mt-1 text-label text-muted">
@@ -8,7 +8,7 @@
         </p>
       </div>
 
-      <div class="flex shrink-0 flex-wrap gap-2">
+      <div class="flex flex-wrap gap-2">
         <button
           forgeButton
           variant="secondary"
@@ -101,10 +101,26 @@
       </div>
     </section>
 
-    <section class="overflow-hidden rounded-xl bg-panel" aria-labelledby="dm-add-combatant-heading">
-      <header class="bg-tile px-4 py-3 flex items-center justify-between">
+    <section class="rounded-xl bg-panel" aria-labelledby="dm-add-combatant-heading">
+      <header
+        class="bg-tile px-4 py-3 flex items-center justify-between"
+        [ngClass]="isAddCombatantOpen ? 'rounded-t-xl' : 'rounded-xl'"
+      >
         <h3 id="dm-add-combatant-heading" class="font-display text-title text-ink">Add Combatant</h3>
+        <button
+          forgeButton
+          variant="ghost"
+          size="sm"
+          type="button"
+          data-testid="toggle-add-combatant-btn"
+          [attr.aria-expanded]="isAddCombatantOpen"
+          (click)="toggleAddCombatant()"
+        >
+          {{ isAddCombatantOpen ? 'Hide' : '+ Add / Search' }}
+        </button>
       </header>
+
+      @if (isAddCombatantOpen) {
 
       <!-- Quick-Add Monster Search Bar -->
       <div class="border-b border-hairline/70 p-4">
@@ -186,32 +202,50 @@
                 aria-label="Search results"
               >
                 @if (quickAddResults.length > 0) {
-                  @for (monster of quickAddResults; track monster.id) {
-                    <button
-                      type="button"
-                      role="option"
-                      class="flex w-full items-center justify-between gap-3 p-3 text-left transition-colors hover:bg-tile focus-visible:bg-tile focus-visible:outline-none"
-                      (click)="selectMonster(monster)"
+                  @for (monster of quickAddResults; track monster.id || monster.name) {
+                    <div
+                      class="flex w-full items-center justify-between gap-2 p-2 pl-3 transition-colors hover:bg-tile"
                     >
-                      <div class="min-w-0 flex-1">
-                        <div class="flex items-center gap-2">
-                          <span class="truncate font-semibold text-ink">{{ monster.name }}</span>
-                          <forge-badge
-                            [tone]="monster.origin === 'official' ? 'accent' : 'muted'"
-                            size="sm"
-                          >
-                            {{ monster.origin === 'official' ? '🏛️ Official' : '🔒 Mine' }}
-                          </forge-badge>
+                      <button
+                        type="button"
+                        role="option"
+                        class="flex min-w-0 flex-1 items-center justify-between gap-3 py-1 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+                        (click)="selectMonster(monster)"
+                      >
+                        <div class="min-w-0 flex-1">
+                          <div class="flex items-center gap-2">
+                            <span class="truncate font-semibold text-ink">{{ monster.name }}</span>
+                            <forge-badge
+                              [tone]="monster.origin === 'official' ? 'accent' : 'muted'"
+                              size="sm"
+                            >
+                              {{ monster.origin === 'official' ? '🏛️ Official' : '🔒 Mine' }}
+                            </forge-badge>
+                          </div>
+                          <div class="text-label text-muted">
+                            {{ monster.size }} {{ monster.type }} · CR {{ monster.cr }}
+                          </div>
                         </div>
-                        <div class="text-label text-muted">
-                          {{ monster.size }} {{ monster.type }} · CR {{ monster.cr }}
+                        <div class="flex shrink-0 items-center gap-3 text-label">
+                          <span class="text-muted">AC <span class="font-semibold text-ink">{{ monster.ac }}</span></span>
+                          <span class="text-muted">HP <span class="font-semibold text-accent">{{ monster.hp }}</span></span>
                         </div>
-                      </div>
-                      <div class="flex shrink-0 items-center gap-3 text-label">
-                        <span class="text-muted">AC <span class="font-semibold text-ink">{{ monster.ac }}</span></span>
-                        <span class="text-muted">HP <span class="font-semibold text-accent">{{ monster.hp }}</span></span>
-                      </div>
-                    </button>
+                      </button>
+
+                      <button
+                        forgeButton
+                        variant="secondary"
+                        tone="accent"
+                        size="sm"
+                        type="button"
+                        class="shrink-0"
+                        [attr.aria-label]="'Quick spawn another ' + monster.name"
+                        [attr.data-testid]="'quick-spawn-' + monster.id"
+                        (click)="quickSpawnMonster(monster, $event)"
+                      >
+                        +1{{ quickSpawnCounts[monster.id || monster.name] ? ' (' + quickSpawnCounts[monster.id || monster.name] + ')' : '' }}
+                      </button>
+                    </div>
                   }
                 } @else if (!isSearching) {
                   <div class="p-4 text-center text-label text-muted">
@@ -234,12 +268,16 @@
         </div>
       </div>
 
-      <div class="grid grid-cols-1 gap-3 p-4 md:grid-cols-[minmax(0,1fr)_8rem_7rem_auto] md:items-end">
+      <form
+        class="grid grid-cols-1 gap-3 p-4 md:grid-cols-[minmax(0,1fr)_5.5rem_5.5rem_5.5rem_auto] md:items-end"
+        (ngSubmit)="onManualCombatantSubmit()"
+      >
         <div class="min-w-0">
           <label for="combatant-name" class="mb-2 block text-label font-semibold text-muted">Name</label>
           <input
             forgeInput
             id="combatant-name"
+            name="combatantName"
             type="text"
             placeholder="e.g. Goblin Warlord"
             [ngModel]="newCombatantName"
@@ -252,6 +290,7 @@
           <input
             forgeInput
             id="combatant-init"
+            name="combatantInit"
             type="number"
             [ngModel]="newCombatantInit"
             (ngModelChange)="newCombatantInitChange.emit($event)"
@@ -263,6 +302,7 @@
           <input
             forgeInput
             id="combatant-hp"
+            name="combatantHp"
             type="number"
             [ngModel]="newCombatantHp"
             (ngModelChange)="newCombatantHpChange.emit($event)"
@@ -274,6 +314,7 @@
           <input
             forgeInput
             id="combatant-ac"
+            name="combatantAc"
             type="number"
             [ngModel]="newCombatantAc"
             (ngModelChange)="newCombatantAcChange.emit($event)"
@@ -283,13 +324,14 @@
         <button
           forgeButton
           variant="secondary"
-          type="button"
+          type="submit"
           class="w-full md:w-auto"
-          (click)="addCombatant.emit()"
+          [disabled]="!newCombatantName.trim()"
         >
           + Add Monster
         </button>
-      </div>
+      </form>
+      }
     </section>
 
     @if (combatants.length === 0) {
@@ -416,9 +458,11 @@
                       inputmode="numeric"
                       class="max-w-20 text-center"
                       [attr.aria-label]="combatant.name + ' current hit points'"
+                      title="Type HP, -12, +8, or 45-12"
                       [value]="combatant.hp"
+                      (focus)="hpInput.select()"
                       (change)="onHpInput(combatant, hpInput)"
-                      (keydown.enter)="onHpInput(combatant, hpInput); hpInput.blur()"
+                      (keydown.enter)="hpInput.blur()"
                     />
                     <span class="whitespace-nowrap text-label text-muted">/ {{ combatant.max_hp }}</span>
                   </div>
@@ -543,17 +587,31 @@
                             [attr.for]="'condition-rounds-' + combatant.id"
                             class="mb-2 block text-label font-semibold text-muted"
                           >
-                            Duration in rounds — 0 lasts until removed
+                            Duration in rounds — 0 = ∞ (until removed)
                           </label>
-                          <input
-                            forgeInput
-                            [id]="'condition-rounds-' + combatant.id"
-                            type="number"
-                            min="0"
-                            class="max-w-24 text-center"
-                            [ngModel]="getConditionRounds(combatant)"
-                            (ngModelChange)="setConditionRounds(combatant, $event)"
-                          />
+                          <div class="flex flex-wrap items-center gap-2">
+                            <input
+                              forgeInput
+                              [id]="'condition-rounds-' + combatant.id"
+                              type="number"
+                              min="0"
+                              class="max-w-24 text-center"
+                              [ngModel]="getConditionRounds(combatant)"
+                              (ngModelChange)="setConditionRounds(combatant, $event)"
+                            />
+                            @for (preset of conditionDurationPresets; track preset) {
+                              <button
+                                forgeButton
+                                variant="secondary"
+                                size="sm"
+                                type="button"
+                                [tone]="getConditionRounds(combatant) === preset ? 'accent' : undefined"
+                                (click)="setConditionRounds(combatant, preset)"
+                              >
+                                {{ preset === 0 ? '∞' : preset + 'r' }}
+                              </button>
+                            }
+                          </div>
                         </div>
                         <p class="min-w-0 flex-1 text-label text-muted">
                           Applying a condition to <span class="text-ink">{{ combatant.name }}</span>.

@@ -48,11 +48,12 @@ export type VttTacticalTool = 'none' | 'aoe' | 'ping' | 'draw';
           }
           <select
             forgeSelect
-            [dense]="true"
+            dense
+            inline
             [ngModel]="aoeSizeFt"
             (ngModelChange)="aoeSizeFtChange.emit(+$event)"
             aria-label="AoE size in feet"
-            class="w-20 text-micro"
+            class="max-w-24 text-micro"
           >
             @for (sz of aoeSizes; track sz) {
               <option [ngValue]="sz">{{ sz }}ft</option>
@@ -60,11 +61,12 @@ export type VttTacticalTool = 'none' | 'aoe' | 'ping' | 'draw';
           </select>
           <select
             forgeSelect
-            [dense]="true"
+            dense
+            inline
             [ngModel]="aoeColor"
             (ngModelChange)="aoeColorChange.emit($event)"
             aria-label="AoE template color"
-            class="w-24 text-micro"
+            class="max-w-24 text-micro"
           >
             @for (c of colorOptions; track c.hex) {
               <option [ngValue]="c.hex">{{ c.label }}</option>
@@ -115,11 +117,12 @@ export type VttTacticalTool = 'none' | 'aoe' | 'ping' | 'draw';
         <div class="flex flex-wrap items-center gap-1 rounded-md border border-hairline bg-surface px-1.5 py-0.5">
           <select
             forgeSelect
-            [dense]="true"
+            dense
+            inline
             [ngModel]="drawColor"
             (ngModelChange)="drawColorChange.emit($event)"
             aria-label="Annotation color"
-            class="w-24 text-micro"
+            class="max-w-24 text-micro"
           >
             @for (c of colorOptions; track c.hex) {
               <option [ngValue]="c.hex">{{ c.label }}</option>
@@ -153,7 +156,8 @@ export type VttTacticalTool = 'none' | 'aoe' | 'ping' | 'draw';
         <div class="flex items-center gap-1 border-l border-hairline pl-2">
           <select
             forgeSelect
-            [dense]="true"
+            dense
+            inline
             [ngModel]="vibePreset || ''"
             (ngModelChange)="onVibeSelect($event)"
             aria-label="DM Ambient Vibe Shift"

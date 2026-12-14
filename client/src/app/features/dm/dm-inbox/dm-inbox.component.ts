@@ -7,6 +7,7 @@ import {
   Input,
   OnChanges,
   Output,
+  SimpleChanges,
   ViewChild,
 } from '@angular/core';
 import { CommonModule } from '@angular/common';
@@ -68,14 +69,23 @@ export class DmInboxComponent implements OnChanges, AfterViewChecked {
   @Output() reportWhisper = new EventEmitter<Whisper>();
 
   @ViewChild('feedList') private feedList?: ElementRef<HTMLElement>;
+  @ViewChild('replyInput') private replyInput?: ElementRef<HTMLTextAreaElement>;
 
   feed: InboxEntry[] = [];
 
   private pendingScroll = false;
 
-  ngOnChanges(): void {
-    this.feed = buildInboxFeed(this.whispers, this.rollRequests, this.rollLogs);
-    this.pendingScroll = true;
+  ngOnChanges(changes?: SimpleChanges): void {
+    const feedChanged =
+      !changes ||
+      Boolean(changes['whispers'] || changes['rollRequests'] || changes['rollLogs']);
+    if (feedChanged) {
+      this.feed = buildInboxFeed(this.whispers, this.rollRequests, this.rollLogs);
+    }
+    const justOpened = Boolean(changes?.['open']?.currentValue && !changes['open']?.previousValue);
+    if (feedChanged || justOpened || !changes) {
+      this.pendingScroll = true;
+    }
   }
 
   /** A chat thread is only useful if it lands on the newest message. */
@@ -88,6 +98,44 @@ export class DmInboxComponent implements OnChanges, AfterViewChecked {
 
   toggle(): void {
     this.openChange.emit(!this.open);
+  }
+
+  focusReplyComposer(): void {
+    setTimeout(() => {
+      this.replyInput?.nativeElement?.focus();
+    });
+  }
+
+  resolveReplyTarget(whisper: Whisper): string {
+    if (this.isFromDm(whisper)) {
+      if (whisper.recipient === 'All') return 'All';
+      const byId = whisper.recipient_character_id
+        ? this.partyMembers.find((m) => m.char_id === whisper.recipient_character_id)
+        : undefined;
+      if (byId) return byId.char_id || byId.name;
+      const byName = this.partyMembers.find((m) => m.name === whisper.recipient);
+      return byName?.char_id || byName?.name || whisper.recipient;
+    }
+
+    const byId = whisper.sender_character_id
+      ? this.partyMembers.find((m) => m.char_id === whisper.sender_character_id)
+      : undefined;
+    if (byId) return byId.char_id || byId.name;
+    const byName = this.partyMembers.find((m) => m.name === whisper.sender);
+    return byName?.char_id || byName?.name || whisper.sender;
+  }
+
+  replyToWhisper(whisper: Whisper): void {
+    this.replyRecipientChange.emit(this.resolveReplyTarget(whisper));
+    this.focusReplyComposer();
+  }
+
+  onReplyKeydown(event: KeyboardEvent): void {
+    if ((event.ctrlKey || event.metaKey) && event.key === 'Enter') {
+      if (!this.replyMessage.trim() || this.isSendingReply) return;
+      event.preventDefault();
+      this.sendReply.emit();
+    }
   }
 
   trackEntry(_index: number, entry: InboxEntry): string {

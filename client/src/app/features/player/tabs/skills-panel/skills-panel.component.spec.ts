@@ -45,12 +45,12 @@ describe('SkillsPanelComponent', () => {
     expect(component.openGroups).toEqual({ STR: true, DEX: false, INT: true, WIS: false, CHA: false });
   });
 
-  it('Collapse all / Expand all toggles every group', () => {
-    expect(component.allOpen).toBe(false); // INT/WIS/CHA start closed
-    component.toggleAll();
+  it('Collapse all / Expand all toggles every group (starting all expanded)', () => {
     expect(component.allOpen).toBe(true);
     component.toggleAll();
     expect(Object.values(component.openGroups).every((open) => !open)).toBe(true);
+    component.toggleAll();
+    expect(component.allOpen).toBe(true);
   });
 
   it('counts proficient skills per group', () => {
@@ -71,7 +71,25 @@ describe('SkillsPanelComponent', () => {
     const badges = Array.from(fixture.nativeElement.querySelectorAll('forge-badge')).map((b: any) =>
       b.textContent.trim()
     );
-    expect(badges.filter((t) => t === '10+ MIN').length).toBe(1); // Only Stealth in open DEX group (Insight WIS is collapsed)
+    expect(badges.filter((t) => t === '10+ MIN').length).toBe(2); // Stealth (DEX) + Insight (WIS) both start expanded
+  });
+
+  it('filters desktop skills by search query and locks proficiency/expertise editing behind editMode (#320)', () => {
+    fixture.detectChanges();
+    expect(
+      fixture.nativeElement.querySelector('button[aria-label*="Add proficiency"]')
+    ).toBeNull();
+
+    component.skillSearchQuery.set('stea');
+    fixture.detectChanges();
+    expect(shownSkills()).toEqual(['Stealth']);
+
+    fixture.componentRef.setInput('editMode', true);
+    component.skillSearchQuery.set('');
+    fixture.detectChanges();
+    expect(
+      fixture.nativeElement.querySelector('button[aria-label*="Add proficiency"]')
+    ).toBeTruthy();
   });
 
   describe('Mobile Companion compactMobile mode', () => {
@@ -116,5 +134,20 @@ describe('SkillsPanelComponent', () => {
       stealthRow.click();
       expect(rollSpy).toHaveBeenCalledWith({ name: 'Stealth', ability: 'DEX' });
     });
+  });
+
+  it('resets skillSearchQuery, proficiency filter, and expands all openGroups when switching heroes via heroKey', () => {
+    fixture.componentRef.setInput('heroKey', 'hero-1');
+    fixture.detectChanges();
+    component.toggleGroup('DEX');
+    component.skillSearchQuery.set('stealth');
+    component.setProficientOnly(true);
+    expect(component.openGroups['STR']).toBe(false);
+
+    fixture.componentRef.setInput('heroKey', 'hero-2');
+    fixture.detectChanges();
+    expect(component.skillSearchQuery()).toBe('');
+    expect(component.showProficientOnly).toBe(false);
+    expect(component.allOpen).toBe(true);
   });
 });

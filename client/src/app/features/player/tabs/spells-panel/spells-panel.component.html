@@ -282,6 +282,15 @@
                         <span class="shrink-0 text-label text-gold" title="Prepared" aria-label="Prepared">★</span>
                       }
                       <span class="min-w-0 flex-1 truncate text-body font-medium text-ink">{{ spell }}</span>
+                      @if (isConcentration(spell)) {
+                        <span
+                          class="shrink-0 rounded border border-gold/40 bg-gold/15 px-1 text-micro font-bold text-gold"
+                          title="Requires Concentration"
+                          aria-label="Concentration spell"
+                        >
+                          C
+                        </span>
+                      }
                       @if (group.level > 0 && isRitual(spell)) {
                         <span class="shrink-0 text-micro font-semibold text-cobalt" title="Ritual spell">🕯️</span>
                       }
@@ -949,27 +958,40 @@
         <button
           type="button"
           (click)="selectedFilter.set('all')"
-          class="px-2.5 py-1 rounded-lg text-xs font-bold transition-all shrink-0 cursor-pointer"
-          [ngClass]="selectedFilter() === 'all' ? 'bg-accent text-surface' : 'bg-surface text-muted hover:text-ink border border-hairline'"
+          class="min-h-7 shrink-0 rounded-lg border px-2.5 py-1 text-label font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+          [ngClass]="selectedFilter() === 'all' ? 'border-accent/40 bg-accent/15 text-accent' : 'border-hairline bg-surface text-muted hover:text-ink'"
         >
           All
         </button>
         <button
           type="button"
           (click)="selectedFilter.set('prepared')"
-          class="px-2.5 py-1 rounded-lg text-xs font-bold transition-all shrink-0 cursor-pointer flex items-center gap-1"
-          [ngClass]="selectedFilter() === 'prepared' ? 'bg-gold text-surface' : 'bg-surface text-muted hover:text-gold border border-hairline'"
+          class="flex min-h-7 shrink-0 items-center gap-1 rounded-lg border px-2.5 py-1 text-label font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+          [ngClass]="selectedFilter() === 'prepared' ? 'border-gold/40 bg-gold/15 text-gold' : 'border-hairline bg-surface text-muted hover:text-gold'"
         >
           <span>⭐ Prepared</span>
         </button>
         <button
           type="button"
           (click)="selectedFilter.set('cantrips')"
-          class="px-2.5 py-1 rounded-lg text-xs font-bold transition-all shrink-0 cursor-pointer"
-          [ngClass]="selectedFilter() === 'cantrips' ? 'bg-tile text-ink border border-accent/40' : 'bg-surface text-muted hover:text-ink border border-hairline'"
+          class="min-h-7 shrink-0 rounded-lg border px-2.5 py-1 text-label font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+          [ngClass]="selectedFilter() === 'cantrips' ? 'border-accent/40 bg-accent/15 text-accent' : 'border-hairline bg-surface text-muted hover:text-ink'"
         >
           Cantrips
         </button>
+        @for (lvl of mobileLevelPills; track lvl) {
+          @if (lvl > 0) {
+            <button
+              type="button"
+              (click)="selectedFilter.set(lvl)"
+              [attr.data-testid]="'desktop-spell-filter-' + lvl"
+              class="min-h-7 shrink-0 rounded-lg border px-2.5 py-1 text-label font-semibold tabular-nums transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+              [ngClass]="selectedFilter() === lvl ? 'border-accent/40 bg-accent/15 text-accent' : 'border-hairline bg-surface text-muted hover:text-ink'"
+            >
+              {{ ordinalLevel(lvl) }}
+            </button>
+          }
+        }
       </div>
     </div>
 
@@ -1014,6 +1036,7 @@
                 <ng-container trailing>
                   <forge-badge *ngIf="group.level > 0 && isAlwaysPrepared(spell)" tone="accent" size="sm">🔒 Always Prepared</forge-badge>
                   <forge-badge *ngIf="group.level > 0 && isPrepared(spell) && !isAlwaysPrepared(spell)" tone="gold" size="sm">Prepared</forge-badge>
+                  <forge-badge *ngIf="isConcentration(spell)" tone="gold" size="sm" title="Requires Concentration">🧠 C</forge-badge>
                   <forge-badge *ngIf="group.level > 0 && isRitual(spell)" tone="muted" size="sm">🕯️ Ritual</forge-badge>
                 </ng-container>
               </forge-list-row>

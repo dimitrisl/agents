@@ -2,6 +2,7 @@ import { HttpClient } from '@angular/common/http';
 import { DestroyRef, Injectable, OnDestroy, inject, signal } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { Router } from '@angular/router';
+import { finalize } from 'rxjs';
 import type { CharacterSchema } from '../../../core/models/character.model';
 import {
   CampaignMessages,
@@ -69,6 +70,7 @@ export class PlayerCampaignSyncService implements OnDestroy {
   private host: Partial<PlayerCampaignSyncHost> = {};
 
   showJoinModal = signal(false);
+  isJoining = signal(false);
   joinInviteCode = '';
   showWhisperInbox = signal(false);
   latestUnreadWhisper = signal<Whisper | null>(null);
@@ -1004,15 +1006,19 @@ export class PlayerCampaignSyncService implements OnDestroy {
   joinCampaign(): void {
     const char = this.charState.activeCharacter();
     const code = this.joinInviteCode.trim();
-    if (!char || !code) return;
+    if (!char || !code || this.isJoining()) return;
 
+    this.isJoining.set(true);
     this.http
       .post<any>(`${environment.apiBaseUrl}/campaigns/join`, {
         invite_code: code,
         char_filename: `${char.char_name.toLowerCase().replace(/\s+/g, '_')}_${char.char_id}.json`,
         character_id: char.char_id,
       })
-      .pipe(takeUntilDestroyed(this.destroyRef))
+      .pipe(
+        finalize(() => this.isJoining.set(false)),
+        takeUntilDestroyed(this.destroyRef)
+      )
       .subscribe({
         next: (res) => {
           this.showJoinModal.set(false);

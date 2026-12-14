@@ -1149,7 +1149,7 @@ afterEach(() => {
       expect(component.rollTargetMember).toBe('ALL');
       expect(component.rollType).toBe('initiative');
       expect(component.rollStat).toBe('Initiative');
-      expect(component.rollReason).toBe('Combat begins — roll Initiative!');
+      expect(component.rollReason).toBe('');
       expect(component.manualRoll).toBeNull();
 
       // Even if a caller mutated rollStat beforehand, sendRollRequest enforces stat: 'Initiative'
@@ -1194,13 +1194,49 @@ afterEach(() => {
 
       component.onRollTypeChange('saving_throw');
       expect(component.rollStat).toBe('DEX');
-      expect(component.rollReason).toBe('Dragon Breath Fire Save');
+      expect(component.rollReason).toBe('');
 
       // Custom DM reason is preserved when toggling rollType
       component.rollReason = 'Ambush from ceiling!';
       component.onRollTypeChange('initiative');
       expect(component.rollReason).toBe('Ambush from ceiling!');
       expect(component.rollStat).toBe('Initiative');
+    });
+
+    it('supports global roll requests, inbox whisper focusing, and pinned combat bar HP math (#319)', () => {
+      component.partyMembers = [hero('Elena', 4), hero('Bram', 4)];
+      component.partyComms.isSecretRoll = true;
+      component.rollReason = 'Stale';
+
+      component.openGlobalRollModal();
+      expect(component.showRollModal).toBe(true);
+      expect(component.rollTargetMember).toBe('ALL');
+      expect(component.rollReason).toBe('');
+      expect(component.partyComms.isSecretRoll).toBe(false);
+
+      component.openWhisperInbox('Bram');
+      expect(component.showDmInbox).toBe(true);
+      expect(component.partyComms.inboxReplyRecipient).toBe('Bram');
+
+      const goblin = {
+        id: 'gob-1',
+        name: 'Goblin',
+        initiative: 14,
+        hp: 30,
+        max_hp: 30,
+        ac: 15,
+        dex: 14,
+        is_player: false,
+        conditions: [],
+      };
+      component.combatants = [goblin];
+      component.adjustPinnedCombatantHp(goblin, -4);
+      expect(component.combatants[0].hp).toBe(26);
+
+      const input = { value: '26-12' } as HTMLInputElement;
+      component.onPinnedCombatantHpInput(component.combatants[0], input);
+      expect(component.combatants[0].hp).toBe(14);
+      expect(input.value).toBe('');
     });
   });
 });
@@ -1241,13 +1277,17 @@ describe('DmComponent — Master Modes & Tab Navigation', () => {
     it('returns live tabs by default via activeTabs getter', () => {
       expect(component.activeTabs).toBe(component.liveTabs);
       expect(component.activeTabs.map((t) => t.id)).toEqual(['initiative', 'vtt', 'scenes', 'party', 'loot', 'chronicle', 'notes']);
-      expect(component.activeTabs[0].label).toContain('Combat & Initiative');
-      expect(component.activeTabs[1].label).toContain('Tactical VTT Map');
-      expect(component.activeTabs[2].label).toContain('Scene Caster');
-      expect(component.activeTabs[3].label).toContain('Party Status');
-      expect(component.activeTabs[4].label).toContain('Loot & Treasury');
-      expect(component.activeTabs[5].label).toContain('Chronicle & Quests');
-      expect(component.activeTabs[6].label).toContain('Live Notes');
+      expect(component.activeTabs[0].label).toContain('Combat');
+      expect(component.activeTabs[1].label).toContain('VTT');
+      expect(component.activeTabs[2].label).toContain('Scenes');
+      expect(component.activeTabs[3].label).toContain('Party');
+      expect(component.activeTabs[4].label).toContain('Loot');
+      expect(component.activeTabs[5].label).toContain('Chronicle');
+      expect(component.activeTabs[6].label).toContain('Notes');
+
+      expect(component.isSidebarCollapsed).toBe(false);
+      component.toggleSidebar();
+      expect(component.isSidebarCollapsed).toBe(true);
     });
 
     it('exposes dmTabs as an alias to activeTabs for backward compatibility', () => {

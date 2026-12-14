@@ -162,9 +162,22 @@
     </ul>
   </div>
 } @else {
-  <!-- DESKTOP VTT VIEW (UNCHANGED) -->
+  <!-- DESKTOP VTT VIEW -->
   <forge-section variant="plain" density="compact" title="📜 Skill Proficiencies & Check Rollers">
     <div actions class="flex flex-wrap items-center gap-3">
+      <div class="relative w-44 sm:w-52">
+        <input
+          forgeInput
+          dense
+          type="text"
+          class="w-full pl-7"
+          placeholder="Search skills..."
+          aria-label="Filter desktop skills"
+          [ngModel]="skillSearchQuery()"
+          (ngModelChange)="skillSearchQuery.set($event)"
+        />
+        <span class="pointer-events-none absolute left-2 top-1/2 -translate-y-1/2 text-micro text-muted" aria-hidden="true">🔍</span>
+      </div>
       <label class="inline-flex items-center gap-2 text-label font-semibold text-muted">
         <forge-toggle
           [checked]="showProficientOnly"
@@ -192,7 +205,11 @@
     </div>
 
     <p class="text-label text-muted">
-      Click ⭐/⚪ to toggle proficiency, or EXP for expertise. Roll checks with 🎲 Roll.
+      @if (editMode) {
+        Click ⭐/⚪ to toggle proficiency, or EXP for expertise. Roll checks with 🎲 Roll.
+      } @else {
+        Roll checks with 🎲 Roll. Turn on <span class="font-semibold text-ink">⚡ Quick Edit</span> above to adjust proficiencies or expertise.
+      }
     </p>
 
     <div class="flex flex-col gap-2">
@@ -225,7 +242,9 @@
           @if (openGroups[attr]) {
             <div [id]="'skills-panel-' + attr" class="border-t border-hairline p-3">
               @if (visibleSkills(attr).length === 0) {
-                <p class="px-1 text-label text-muted">No proficient skills in {{ getAttributeFullName(attr) }}.</p>
+                <p class="px-1 text-label text-muted">
+                  {{ skillSearchQuery().trim() ? 'No skills match "' + skillSearchQuery().trim() + '" in ' + getAttributeFullName(attr) + '.' : 'No proficient skills in ' + getAttributeFullName(attr) + '.' }}
+                </p>
               } @else {
                 <div class="grid grid-cols-1 gap-2 md:grid-cols-2 2xl:grid-cols-3">
                   @for (skill of visibleSkills(attr); track skill.name) {
@@ -234,33 +253,53 @@
               >
                 <div class="min-w-36 flex-1">
                   <div class="flex items-center gap-2 min-w-0">
-                    <button
-                      type="button"
-                      class="text-sm transition-colors shrink-0 cursor-pointer hover:text-gold focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent rounded"
-                      [ngClass]="{
-                        'text-gold': isProficient(skill.name),
-                        'text-muted hover:text-ink': !isProficient(skill.name)
-                      }"
-                      (click)="toggleProficiency.emit(skill.name)"
-                      [attr.aria-label]="(isProficient(skill.name) ? 'Remove' : 'Add') + ' proficiency for ' + skill.name"
-                      [title]="isProficient(skill.name) ? 'Proficient (click to remove)' : 'Untrained (click to train)'"
-                    >
-                      {{ isProficient(skill.name) ? '⭐' : '⚪' }}
-                    </button>
+                    @if (editMode) {
+                      <button
+                        type="button"
+                        class="text-sm transition-colors shrink-0 cursor-pointer hover:text-gold focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent rounded"
+                        [ngClass]="{
+                          'text-gold': isProficient(skill.name),
+                          'text-muted hover:text-ink': !isProficient(skill.name)
+                        }"
+                        (click)="toggleProficiency.emit(skill.name)"
+                        [attr.aria-label]="(isProficient(skill.name) ? 'Remove' : 'Add') + ' proficiency for ' + skill.name"
+                        [title]="isProficient(skill.name) ? 'Proficient (click to remove)' : 'Untrained (click to train)'"
+                      >
+                        {{ isProficient(skill.name) ? '⭐' : '⚪' }}
+                      </button>
+                    } @else {
+                      <span
+                        class="text-sm shrink-0"
+                        [ngClass]="isProficient(skill.name) ? 'text-gold' : 'text-muted'"
+                        [title]="isProficient(skill.name) ? 'Proficient' : 'Untrained'"
+                        aria-hidden="true"
+                      >
+                        {{ isProficient(skill.name) ? '⭐' : '⚪' }}
+                      </span>
+                    }
                     <strong class="truncate text-body text-ink font-semibold" [title]="skill.name">{{ skill.name }}</strong>
                     @if (isProficient(skill.name)) {
-                    <button
-                      type="button"
-                      class="text-micro font-bold uppercase px-1.5 py-0.5 rounded transition-all"
-                      [ngClass]="{
-                        'bg-gold/20 text-gold border border-gold/40 shadow-sm': isExpertise(skill.name),
-                        'bg-panel text-muted border border-hairline hover:text-ink hover:border-muted': !isExpertise(skill.name)
-                      }"
-                      (click)="toggleExpertise.emit(skill.name)"
-                      [title]="isExpertise(skill.name) ? 'Expertise active (double PB) - click to remove' : 'Click to give Expertise (double PB)'"
-                    >
-                      {{ isExpertise(skill.name) ? '🌟 EXP' : 'EXP' }}
-                    </button>
+                      @if (editMode) {
+                        <button
+                          type="button"
+                          class="text-micro font-bold uppercase px-1.5 py-0.5 rounded transition-all"
+                          [ngClass]="{
+                            'bg-gold/20 text-gold border border-gold/40 shadow-sm': isExpertise(skill.name),
+                            'bg-panel text-muted border border-hairline hover:text-ink hover:border-muted': !isExpertise(skill.name)
+                          }"
+                          (click)="toggleExpertise.emit(skill.name)"
+                          [title]="isExpertise(skill.name) ? 'Expertise active (double PB) - click to remove' : 'Click to give Expertise (double PB)'"
+                        >
+                          {{ isExpertise(skill.name) ? '🌟 EXP' : 'EXP' }}
+                        </button>
+                      } @else if (isExpertise(skill.name)) {
+                        <span
+                          class="text-micro font-bold uppercase px-1.5 py-0.5 rounded bg-gold/20 text-gold border border-gold/40"
+                          title="Expertise active (double proficiency bonus)"
+                        >
+                          🌟 EXP
+                        </span>
+                      }
                     }
                   </div>
                 </div>

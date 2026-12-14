@@ -17,12 +17,12 @@ import {
   DamageDefensePill,
   DamageMitigationMode,
 } from '../../../core/rules';
-import { ForgeButtonDirective, ForgeIconComponent, ForgeModalComponent } from '../../../shared/ui';
+import { ForgeButtonDirective, ForgeIconComponent, ForgeInputDirective, ForgeModalComponent } from '../../../shared/ui';
 
 @Component({
   selector: 'app-hit-points-control',
   standalone: true,
-  imports: [CommonModule, FormsModule, ForgeButtonDirective, ForgeIconComponent, ForgeModalComponent],
+  imports: [CommonModule, FormsModule, ForgeButtonDirective, ForgeIconComponent, ForgeInputDirective, ForgeModalComponent],
   templateUrl: './hit-points-control.component.html',
   changeDetection: ChangeDetectionStrategy.OnPush,
 })
@@ -37,6 +37,7 @@ export class HitPointsControlComponent implements OnChanges {
   @Input() damageVulnerabilities: string[] = [];
   @Input() activeConditions: string[] = [];
   @Input() edition = '2014 Edition';
+  @Input() embedQuickPad = false;
 
   @Output() hpChange = new EventEmitter<number>();
   @Output() tempChange = new EventEmitter<number>();
@@ -51,6 +52,7 @@ export class HitPointsControlComponent implements OnChanges {
   @Output() applyHeal = new EventEmitter<number>();
   @Output() rollHeal = new EventEmitter<HealRollRequest>();
   @Output() setTempHp = new EventEmitter<number>();
+  @Output() applied = new EventEmitter<void>();
 
   modifierAmount: number | null = null;
   showQuickPad = signal(false);
@@ -183,12 +185,17 @@ export class HitPointsControlComponent implements OnChanges {
   }
 
   openQuickPad(initial = 0, mode: 'number' | 'dice' = 'number') {
+    const targetMode = mode === 'dice' && !this.isDeceasedByExhaustion ? 'dice' : 'number';
+    if (this.embedQuickPad && this.showQuickPad() && this.quickPadMode() === targetMode && initial === 0) {
+      this.closeQuickPad();
+      return;
+    }
     this.numpadValue.set(initial > 0 ? String(initial) : '0');
     this.mitigationMode.set('raw');
     this.selectedDefenseKey.set(null);
     this.selectedDefenseLabel.set(null);
     this.clearHealDice();
-    this.quickPadMode.set(mode === 'dice' && !this.isDeceasedByExhaustion ? 'dice' : 'number');
+    this.quickPadMode.set(targetMode);
     this.showQuickPad.set(true);
   }
 
@@ -256,6 +263,7 @@ export class HitPointsControlComponent implements OnChanges {
     const label = this.healPresetLabel() ?? undefined;
     this.rollHeal.emit({ dice, modifier, expression, label });
     this.closeQuickPad();
+    this.applied.emit();
   }
 
   closeQuickPad() {
@@ -323,6 +331,9 @@ export class HitPointsControlComponent implements OnChanges {
       }
     }
     this.closeQuickPad();
+    if (raw > 0) {
+      this.applied.emit();
+    }
   }
 
   executeHeal() {
@@ -332,6 +343,9 @@ export class HitPointsControlComponent implements OnChanges {
       this.applyHeal.emit(amt);
     }
     this.closeQuickPad();
+    if (amt > 0) {
+      this.applied.emit();
+    }
   }
 
   executeSetTemp() {
@@ -339,17 +353,34 @@ export class HitPointsControlComponent implements OnChanges {
     const amt = parseInt(this.numpadValue(), 10) || 0;
     this.setTempHp.emit(amt);
     this.closeQuickPad();
+    this.applied.emit();
+  }
+
+  applyQuickDelta(delta: number) {
+    if (delta === 0) return;
+    if (delta > 0) {
+      if (this.isDeceasedByExhaustion) return;
+      this.applyHeal.emit(delta);
+    } else {
+      this.applyDamage.emit(Math.abs(delta));
+    }
+    this.applied.emit();
   }
 
   applyHpChange(multiplier: number) {
     if (multiplier > 0 && this.isDeceasedByExhaustion) return;
-    const amount = this.modifierAmount || 1;
+    const parsed = Math.abs(Math.trunc(Number(this.modifierAmount) || 0));
+    const hadExplicitAmount = parsed > 0;
+    const amount = hadExplicitAmount ? parsed : 1;
     if (multiplier < 0) {
       this.applyDamage.emit(amount);
     } else {
       this.applyHeal.emit(amount);
     }
     this.modifierAmount = null;
+    if (hadExplicitAmount) {
+      this.applied.emit();
+    }
   }
 
   applyTempHpChange(multiplier: number) {

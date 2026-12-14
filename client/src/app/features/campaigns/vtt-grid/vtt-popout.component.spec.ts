@@ -26,7 +26,7 @@ describe('VttPopoutComponent', () => {
     sendVttToggle: jest.Mock;
     sendVttRequestSync: jest.Mock;
   };
-  let storageMock: { load: jest.Mock; keyFor: jest.Mock };
+  let storageMock: { load: jest.Mock; keyFor: jest.Mock; save: jest.Mock };
 
   beforeEach(async () => {
     paramMap$ = new BehaviorSubject(convertToParamMap({ campaign: 'Underdark Crypt' }));
@@ -44,6 +44,7 @@ describe('VttPopoutComponent', () => {
     };
     storageMock = {
       keyFor: jest.fn((camp: string) => `dnd.encounter.v1.${camp}`),
+      save: jest.fn(),
       load: jest.fn().mockReturnValue({
         round: 1,
         activeCombatantId: 'c1',
@@ -275,5 +276,90 @@ describe('VttPopoutComponent', () => {
 
     expect(component.errorMessage()).toContain('Underdark Crypt');
     expect(wsMock.connect).not.toHaveBeenCalled();
+  });
+
+  it('allows DM to advance and rewind encounter turns from the VTT popout bar (#320)', () => {
+    fixture.detectChanges();
+    httpMock.expectOne(`${environment.apiBaseUrl}/campaigns/`).flush([
+      { campaign_name: 'Underdark Crypt', role: 'dm' },
+    ]);
+    httpMock
+      .expectOne(`${environment.apiBaseUrl}/campaigns/Underdark%20Crypt/encounter`)
+      .flush(null);
+    wsMock.vttState.set({
+      is_active: true,
+      grid: { width: 20, height: 20, cell_size: 50 },
+      tokens: [],
+      fog: { enabled: false, revealed: [] },
+    });
+    fixture.detectChanges();
+
+    expect(fixture.nativeElement.querySelector('[data-testid="popout-turn-bar"]')).toBeTruthy();
+    component.stepPopoutTurn('next');
+    expect(component.round()).toBe(2);
+    expect(storageMock.save).not.toHaveBeenCalled();
+    const postNext = httpMock.expectOne(`${environment.apiBaseUrl}/campaigns/Underdark%20Crypt/encounter`);
+    expect(postNext.request.method).toBe('POST');
+    postNext.flush({});
+    expect(storageMock.save).toHaveBeenCalled();
+
+    component.stepPopoutTurn('prev');
+    expect(component.round()).toBe(1);
+    const postPrev = httpMock.expectOne(`${environment.apiBaseUrl}/campaigns/Underdark%20Crypt/encounter`);
+    expect(postPrev.request.method).toBe('POST');
+    postPrev.flush({});
+  });
+
+  it('serializes rapid stepPopoutTurn POSTs and ignores stale WS echoes while syncing', () => {
+    fixture.detectChanges();
+    httpMock.expectOne(`${environment.apiBaseUrl}/campaigns/`).flush([
+      { campaign_name: 'Underdark Crypt', role: 'dm' },
+    ]);
+    httpMock
+      .expectOne(`${environment.apiBaseUrl}/campaigns/Underdark%20Crypt/encounter`)
+      .flush(null);
+    fixture.detectChanges();
+
+    // Two rapid clicks back-to-back: only the first HTTP POST opens until flushed
+    component.stepPopoutTurn('next');
+    component.stepPopoutTurn('next');
+    expect(component.round()).toBe(3);
+
+    const req1 = httpMock.expectOne(`${environment.apiBaseUrl}/campaigns/Underdark%20Crypt/encounter`);
+    expect(req1.request.body.round).toBe(2);
+
+    // A stale round=2 WS echo arriving while round=3 is queued must NOT roll back the UI
+    wsMock.messages$.next({
+      type: 'encounter_update',
+      payload: { round: 2, activeCombatantId: 'c1', combatants: component.combatants() },
+    });
+    expect(component.round()).toBe(3);
+
+    req1.flush({});
+    const req2 = httpMock.expectOne(`${environment.apiBaseUrl}/campaigns/Underdark%20Crypt/encounter`);
+    expect(req2.request.body.round).toBe(3);
+    req2.flush({});
+  });
+
+  it('rolls back phantom local round and re-syncs from server when POST /encounter fails', () => {
+    fixture.detectChanges();
+    httpMock.expectOne(`${environment.apiBaseUrl}/campaigns/`).flush([
+      { campaign_name: 'Underdark Crypt', role: 'dm' },
+    ]);
+    httpMock
+      .expectOne(`${environment.apiBaseUrl}/campaigns/Underdark%20Crypt/encounter`)
+      .flush(null);
+    fixture.detectChanges();
+
+    component.stepPopoutTurn('next');
+    expect(component.round()).toBe(2);
+    const postReq = httpMock.expectOne(`${environment.apiBaseUrl}/campaigns/Underdark%20Crypt/encounter`);
+    postReq.flush({ detail: 'Network error' }, { status: 500, statusText: 'Server Error' });
+    expect(storageMock.save).not.toHaveBeenCalled();
+
+    // catchError triggers GET /encounter to restore authoritative state
+    const getRollback = httpMock.expectOne(`${environment.apiBaseUrl}/campaigns/Underdark%20Crypt/encounter`);
+    getRollback.flush({ round: 1, activeCombatantId: 'c1', combatants: component.combatants() });
+    expect(component.round()).toBe(1);
   });
 });

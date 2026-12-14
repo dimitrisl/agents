@@ -30,7 +30,19 @@ export class RollToastComponent {
   private fallbackTimers: Array<ReturnType<typeof setTimeout>> = [];
 
   constructor(public rollService: RollToastService) {
+    const captureEscape = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        this.onEscapeKey(event);
+      }
+    };
+    if (typeof document !== 'undefined') {
+      document.addEventListener('keydown', captureEscape, true);
+    }
+
     this.destroyRef.onDestroy(() => {
+      if (typeof document !== 'undefined') {
+        document.removeEventListener('keydown', captureEscape, true);
+      }
       this.clearReveal();
       this.clearFallbackTimers();
     });
@@ -41,7 +53,14 @@ export class RollToastComponent {
 
     effect(() => {
       const roll = this.rollService.activeRoll();
-      if (!roll || roll.message) return;
+      if (!roll || roll.message) {
+        untracked(() => {
+          this.clearReveal();
+          this.clearFallbackTimers();
+          this.isRolling.set(false);
+        });
+        return;
+      }
 
       untracked(() => {
         this.clearFallbackTimers();
@@ -74,8 +93,30 @@ export class RollToastComponent {
     this.fallbackTimers = [];
   }
 
+  onEscapeKey(event?: Event): void {
+    const roll = this.rollService.activeRoll();
+    if (!roll) return;
+    const hasOpenModal = typeof document !== 'undefined' && !!document.querySelector('.cdk-overlay-pane');
+    // Passive message toasts yield Escape to open dialogs; blocking 3D roll overlays consume Escape first
+    // in capture phase before CDK's body-level OverlayKeyboardDispatcher closes the underlying modal.
+    if (roll.message && hasOpenModal) return;
+    if (!roll.message && hasOpenModal) {
+      event?.stopPropagation?.();
+      (event as KeyboardEvent | undefined)?.stopImmediatePropagation?.();
+    }
+    this.rollService.dismiss();
+  }
+
+  skipRollAnimation(): void {
+    if (this.diceSettled()) return;
+    this.clearFallbackTimers();
+    this.isRolling.set(false);
+    this.onDiceSettled();
+  }
+
   onDiceSettled(): void {
     this.clearReveal();
+    if (this.diceSettled()) return;
     this.diceSettled.set(true);
     this.rollService.notifySettled();
   }

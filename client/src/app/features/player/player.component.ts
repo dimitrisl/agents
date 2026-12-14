@@ -236,6 +236,7 @@ export class PlayerComponent implements OnInit, OnDestroy, AfterViewChecked {
   mobileHeroSubTab = signal<'abilities' | 'senses'>('abilities');
   mobileTableSubTab = signal<'chat' | 'chronicle' | 'lore'>('chat');
   mobileTableFeedFilter = signal<'all' | 'whispers' | 'rolls'>('all');
+  desktopFeedFilter = signal<'all' | 'whispers' | 'rolls'>('all');
   showMobileQuickWhispers = signal(false);
   showMobileHeaderActions = signal(false);
   showMobileHpSheet = signal(false);
@@ -272,6 +273,7 @@ export class PlayerComponent implements OnInit, OnDestroy, AfterViewChecked {
   readonly spellCastPreview = this.combatRoll.spellCastPreview;
 
   readonly showJoinModal = this.campaignSync.showJoinModal;
+  readonly isJoining = this.campaignSync.isJoining;
   readonly showWhisperInbox = this.campaignSync.showWhisperInbox;
   readonly latestUnreadWhisper = this.campaignSync.latestUnreadWhisper;
   readonly unreadWhisperCount = this.campaignSync.unreadWhisperCount;
@@ -568,13 +570,23 @@ export class PlayerComponent implements OnInit, OnDestroy, AfterViewChecked {
   get pdfPreviewBlobUrl(): string | null { return this.restLevel.pdfPreviewBlobUrl; }
   set pdfPreviewBlobUrl(v: string | null) { this.restLevel.pdfPreviewBlobUrl = v; }
 
+  private pendingCampaignQuery: string | null = null;
+
   // --- Lifecycle Hooks ---
 
   ngOnInit(): void {
     this.charState
       .ensureLoaded()
       .pipe(takeUntilDestroyed(this.destroyRef))
-      .subscribe({ error: () => {} });
+      .subscribe({
+        next: () => {
+          if (this.pendingCampaignQuery) {
+            this.selectHeroForCampaignQuery(this.pendingCampaignQuery);
+            this.pendingCampaignQuery = null;
+          }
+        },
+        error: () => {},
+      });
 
     if (typeof window !== 'undefined' && typeof window.matchMedia === 'function') {
       this.mq = window.matchMedia('(max-width: 1023px)');
@@ -589,6 +601,14 @@ export class PlayerComponent implements OnInit, OnDestroy, AfterViewChecked {
     this.queryParamsSub = this.route.queryParams.pipe(takeUntilDestroyed(this.destroyRef)).subscribe((params) => {
       if (params['import'] === '1') {
         this.openImportModal();
+      }
+      const campaignParam = typeof params['campaign'] === 'string' ? params['campaign'].trim() : '';
+      if (campaignParam) {
+        this.pendingCampaignQuery = campaignParam;
+        if (this.charState.characters().length > 0) {
+          this.selectHeroForCampaignQuery(campaignParam);
+          this.pendingCampaignQuery = null;
+        }
       }
     });
 
@@ -660,6 +680,22 @@ export class PlayerComponent implements OnInit, OnDestroy, AfterViewChecked {
     this.router.navigate(['/forge']);
   }
 
+  private selectHeroForCampaignQuery(campaignName: string): void {
+    const target = campaignName.trim();
+    if (!target) return;
+    const match = this.charState
+      .characters()
+      .find((c) => (c.active_campaign || '').trim() === target);
+    if (!match?.char_id) return;
+
+    const matchIs2024 = (match.dnd_edition || '2014 Edition').includes('2024');
+    const activeIs2024 = this.charState.dndEdition().includes('2024');
+    if (matchIs2024 !== activeIs2024) {
+      this.charState.toggleEdition();
+    }
+    this.onSelectCharacter(match.char_id);
+  }
+
   onSelectCharacter(charId: string): void {
     if (!charId) return;
     const success = this.charState.selectCharacter(charId);
@@ -725,7 +761,14 @@ export class PlayerComponent implements OnInit, OnDestroy, AfterViewChecked {
   }
 
   get filteredMobileInboxFeed(): InboxEntry[] {
-    const filter = this.mobileTableFeedFilter();
+    return this.filterInboxFeed(this.mobileTableFeedFilter());
+  }
+
+  get filteredDesktopInboxFeed(): InboxEntry[] {
+    return this.filterInboxFeed(this.desktopFeedFilter());
+  }
+
+  private filterInboxFeed(filter: 'all' | 'whispers' | 'rolls'): InboxEntry[] {
     if (filter === 'all') return this.inboxFeed;
     if (filter === 'whispers') {
       return this.inboxFeed.filter((e) => e.kind === 'whisper');
@@ -890,6 +933,13 @@ export class PlayerComponent implements OnInit, OnDestroy, AfterViewChecked {
   toggleWhisperInbox(): void { this.campaignSync.toggleWhisperInbox(); }
   closeWhisperInbox(): void { this.campaignSync.closeWhisperInbox(); }
   sendWhisperReply(): void { this.campaignSync.sendWhisperReply(); }
+  onDesktopWhisperKeydown(event: KeyboardEvent): void {
+    if (event.key === 'Enter' && !event.shiftKey) {
+      if (!this.whisperReply.trim() || this.isSendingWhisperReply) return;
+      event.preventDefault();
+      this.sendWhisperReply();
+    }
+  }
   sendQuickWhisper(text: string): void { this.campaignSync.sendQuickWhisper(text); }
   reportWhisper(whisper: Whisper): Promise<void> { return this.campaignSync.reportWhisper(whisper); }
   joinCampaign(): void { this.campaignSync.joinCampaign(); }
@@ -899,7 +949,7 @@ export class PlayerComponent implements OnInit, OnDestroy, AfterViewChecked {
 
   openShortRestModal(): void { this.restLevel.openShortRestModal(); }
   executeShortRest(): void { this.restLevel.executeShortRest(); }
-  triggerLongRest(): void { this.restLevel.triggerLongRest(); }
+  triggerLongRest(): Promise<void> { return this.restLevel.triggerLongRest(); }
   onLevelUp(): void { this.restLevel.onLevelUp(); }
   onLevelUpChoicesChange(choices: Record<string, any>): void { this.restLevel.onLevelUpChoicesChange(choices); }
   applyLevelUp(): void { this.restLevel.applyLevelUp(); }

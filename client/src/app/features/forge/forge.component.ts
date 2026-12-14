@@ -838,11 +838,35 @@ export class ForgeComponent implements OnInit, OnDestroy {
     }
   }
 
+  onManualStatMethodChange(method: string): void {
+    this.manualStatMethod = method;
+    if (method === 'standard') {
+      this.reconcileStatsToPool(this.standardArrayValues);
+    } else if (method === 'rolled' && this.rolledScores.length === this.statKeys.length) {
+      this.reconcileStatsToPool(this.rolledScores);
+    }
+  }
+
+  private reconcileStatsToPool(pool: number[]): void {
+    if (pool.length !== this.statKeys.length) return;
+    const expected = [...pool].map(Number).sort((a, b) => a - b);
+    const current = this.statKeys.map((k) => Number(this.manualStats[k])).sort((a, b) => a - b);
+    const matches = expected.every((val, idx) => val === current[idx]);
+    if (matches) return;
+    const next: Record<string, number> = {};
+    this.statKeys.forEach((k, idx) => {
+      next[k] = pool[idx] ?? 10;
+    });
+    this.manualStats = next;
+  }
+
   roll4d6Stats() {
     this.rolledScores = this.dice.rollAbilityScores(6);
+    const updated: Record<string, number> = { ...this.manualStats };
     this.statKeys.forEach((k, idx) => {
-      this.manualStats[k] = this.rolledScores[idx] || 10;
+      updated[k] = this.rolledScores[idx] || 10;
     });
+    this.manualStats = updated;
   }
 
   readonly getFinalStat = (key: string): number => {

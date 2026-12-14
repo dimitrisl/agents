@@ -82,6 +82,7 @@ export class MobileHeroViewComponent implements OnChanges {
   @Output() removeCondition = new EventEmitter<string>();
   @Output() endConcentration = new EventEmitter<void>();
   @Output() browseHomebrew = new EventEmitter<void>();
+  @Output() joinCampaign = new EventEmitter<void>();
   @Output() openAcSheet = new EventEmitter<void>();
   @Output() charPatch = new EventEmitter<Partial<CharacterSchema>>();
 

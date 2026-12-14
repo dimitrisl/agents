@@ -5,6 +5,7 @@ import { SpellsPanelComponent } from './spells-panel.component';
 import { CharacterSchema } from '../../../../core/models/character.model';
 import { HapticsService } from '../../../../core/services/haptics.service';
 import { RollToastService } from '../../../../core/services/roll-toast.service';
+import { ForgeConfirmService } from '../../../../shared/ui';
 
 describe('SpellsPanelComponent', () => {
   let component: SpellsPanelComponent;
@@ -523,6 +524,103 @@ describe('SpellsPanelComponent', () => {
       fixture.detectChanges();
       expect(component.selectedFilter()).toBe('all');
       expect(component.searchQuery()).toBe('');
+    });
+
+    it('shows C concentration badge, filters desktop levels, and confirms before overwriting active concentration (#320)', async () => {
+      fixture.componentRef.setInput('compactMobile', false);
+      fixture.componentRef.setInput('char', {
+        ...mockChar,
+        concentrating_on: 'Bless',
+        spells: {
+          cantrips: ['Fire Bolt'],
+          level_1: ['Bless'],
+          level_2: ['Haste'],
+        },
+        spell_slots: {
+          '1': { max: 4, used: 0 },
+          '2': { max: 3, used: 0 },
+        },
+      });
+      fixture.componentRef.setInput('spellProfile', (name: string) =>
+        name === 'Haste' || name === 'Bless'
+          ? { name, baseLevel: 2, concentration: true, ritual: false, rollsOnCast: false }
+          : null
+      );
+      fixture.detectChanges();
+
+      expect((fixture.nativeElement as HTMLElement).textContent).toContain('C');
+
+      const level2Btn = (fixture.nativeElement as HTMLElement).querySelector(
+        '[data-testid="desktop-spell-filter-2"]'
+      ) as HTMLButtonElement;
+      level2Btn.click();
+      fixture.detectChanges();
+      expect(component.filteredSpellGroups.flatMap((g) => g.spells)).toEqual(['Haste']);
+
+      const confirmSvc = TestBed.inject(ForgeConfirmService);
+      const askSpy = jest.spyOn(confirmSvc, 'ask').mockResolvedValueOnce(false);
+      const castSpy = jest.spyOn(component.castSpell, 'emit');
+      const slotSpy = jest.spyOn(component.useSpellSlot, 'emit');
+
+      await component.castNow('Haste', 2, new MouseEvent('click'));
+      expect(askSpy).toHaveBeenCalledTimes(1);
+      expect(slotSpy).not.toHaveBeenCalled();
+      expect(castSpy).not.toHaveBeenCalled();
+
+      askSpy.mockResolvedValueOnce(true);
+      await component.castNow('Haste', 2, new MouseEvent('click'));
+      expect(slotSpy).toHaveBeenCalledWith(2);
+      expect(castSpy).toHaveBeenCalledWith({ spellName: 'Haste', level: 2, isRitual: false });
+    });
+
+    it('keeps spell detail open on cancelled concentration switch and warns before ritual breaks concentration', async () => {
+      fixture.componentRef.setInput('char', {
+        ...mockChar,
+        char_class: 'Wizard',
+        concentrating_on: 'Bless',
+        spells: {
+          cantrips: [],
+          level_1: ['Bless', 'Identify'],
+          level_2: ['Haste'],
+        },
+        spell_slots: {
+          '1': { max: 4, used: 0 },
+          '2': { max: 3, used: 0 },
+        },
+      });
+      fixture.componentRef.setInput('spellProfile', (name: string) =>
+        name === 'Haste'
+          ? { name, baseLevel: 2, concentration: true, ritual: false, rollsOnCast: false }
+          : { name, baseLevel: 1, concentration: name === 'Bless', ritual: name === 'Identify', rollsOnCast: false }
+      );
+      fixture.detectChanges();
+
+      const confirmSvc = TestBed.inject(ForgeConfirmService);
+      const castSpy = jest.spyOn(component.castSpell, 'emit');
+
+      component.openSpellDetail('Haste', 2);
+      jest.spyOn(confirmSvc, 'ask').mockResolvedValueOnce(false);
+      await component.castFromDetail('Haste', 2);
+      expect(component.selectedSpell()).toBe('Haste');
+      expect(castSpy).not.toHaveBeenCalled();
+
+      // Non-concentration ritual still prompts to break Bless during 10+ min casting time
+      jest.spyOn(confirmSvc, 'ask').mockResolvedValueOnce(true);
+      await component.castRitualFromDetail('Identify', 1);
+      expect(castSpy).toHaveBeenCalledWith({ spellName: 'Identify', level: 1, isRitual: true });
+      expect(component.selectedSpell()).toBeNull();
+
+      // Switching heroes while confirmation dialog awaits resolves without emitting for the new hero
+      let resolveAsk!: (val: boolean) => void;
+      jest.spyOn(confirmSvc, 'ask').mockReturnValueOnce(new Promise((r) => (resolveAsk = r)));
+      castSpy.mockClear();
+      const pending = component.castNow('Haste', 2);
+      fixture.componentRef.setInput('char', { ...mockChar, char_id: 'other-hero', char_name: 'Kael' });
+      fixture.detectChanges();
+      resolveAsk(true);
+      const didCast = await pending;
+      expect(didCast).toBe(false);
+      expect(castSpy).not.toHaveBeenCalled();
     });
   });
 });

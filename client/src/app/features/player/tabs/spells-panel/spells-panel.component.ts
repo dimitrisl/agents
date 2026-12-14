@@ -44,6 +44,7 @@ import {
 import {
   ForgeBadgeComponent,
   ForgeButtonDirective,
+  ForgeConfirmService,
   ForgeEmptyStateComponent,
   ForgeIconComponent,
   ForgeInputDirective,
@@ -98,6 +99,7 @@ export class SpellsPanelComponent implements OnInit, OnChanges {
 
   private readonly haptics = inject(HapticsService);
   private readonly toast = inject(RollToastService);
+  private readonly confirmDialog = inject(ForgeConfirmService);
 
   readonly spellLevels = [1, 2, 3, 4, 5, 6, 7, 8, 9];
   selectedSpell = signal<string | null>(null);
@@ -109,7 +111,7 @@ export class SpellsPanelComponent implements OnInit, OnChanges {
 
   // Search & Filter Pills (#173)
   searchQuery = signal<string>('');
-  selectedFilter = signal<'all' | 'prepared' | 'cantrips'>('all');
+  selectedFilter = signal<'all' | 'prepared' | 'cantrips' | number>('all');
 
   // Mobile Companion State
   mobileLevelFilter = signal<'all' | 'prepared' | number>('all');
@@ -142,15 +144,41 @@ export class SpellsPanelComponent implements OnInit, OnChanges {
     this.selectedSpell.set(spellName);
   }
 
-  castFromDetail(spellName: string, level: number): void {
-    this.castNow(spellName, level);
-    this.selectedSpell.set(null);
+  private currentHeroKey(): string {
+    return this.char ? (this.char.char_id || this.char.char_name) : '';
   }
 
-  castRitualFromDetail(spellName: string, level: number): void {
+  castFromDetail(spellName: string, level: number): void | Promise<void> {
+    const result = this.castNow(spellName, level);
+    if (result instanceof Promise) {
+      return result.then((didCast) => {
+        if (didCast) {
+          this.selectedSpell.set(null);
+        }
+      });
+    }
+    if (result) {
+      this.selectedSpell.set(null);
+    }
+  }
+
+  castRitualFromDetail(spellName: string, level: number): void | Promise<void> {
     if (!this.canRitualCast(spellName)) return;
+    const resolvedLevel = Math.max(1, level);
+    const previousConc = this.willOverwriteConcentration(spellName, true);
+    if (previousConc) {
+      const heroKey = this.currentHeroKey();
+      return this.confirmConcentrationSwitch(spellName, previousConc, true).then((confirmed) => {
+        if (!confirmed || this.currentHeroKey() !== heroKey || !this.canRitualCast(spellName)) return;
+        this.commitRitualFromDetail(spellName, resolvedLevel);
+      });
+    }
+    this.commitRitualFromDetail(spellName, resolvedLevel);
+  }
+
+  private commitRitualFromDetail(spellName: string, level: number): void {
     this.haptics.lightTap();
-    this.castSpell.emit({ spellName, level: Math.max(1, level), isRitual: true });
+    this.castSpell.emit({ spellName, level, isRitual: true });
     this.selectedSpell.set(null);
   }
 
@@ -494,6 +522,9 @@ export class SpellsPanelComponent implements OnInit, OnChanges {
         if (filter === 'cantrips' && group.level !== 0) {
           return { ...group, spells: [] };
         }
+        if (typeof filter === 'number' && group.level !== filter) {
+          return { ...group, spells: [] };
+        }
 
         const matchingSpells = group.spells.filter(spell => {
           if (filter === 'prepared' && !this.isPrepared(spell) && group.level > 0) {
@@ -539,6 +570,33 @@ export class SpellsPanelComponent implements OnInit, OnChanges {
 
   isRitual(spellName: string): boolean {
     return isRitualSpell(spellName, this.char?.dnd_edition, this.spellProfile(spellName));
+  }
+
+  isConcentration(spellName: string): boolean {
+    return Boolean(this.spellProfile(spellName)?.concentration);
+  }
+
+  private willOverwriteConcentration(spellName: string, isRitual = false): string | null {
+    const active = (this.char?.concentrating_on || '').trim();
+    if (!active) return null;
+    // Any ritual (+10 min casting time) requires concentration while casting per PHB 2014/2024.
+    if (!isRitual && !this.isConcentration(spellName)) return null;
+    return active.toLowerCase() !== spellName.trim().toLowerCase() ? active : null;
+  }
+
+  private confirmConcentrationSwitch(
+    spellName: string,
+    previousSpell: string,
+    isRitual = false
+  ): Promise<boolean> {
+    return this.confirmDialog.ask({
+      title: isRitual ? 'Break concentration for ritual?' : 'Switch concentration?',
+      message: isRitual
+        ? `Casting ${spellName} as a ritual (10+ min) will end your concentration on ${previousSpell}.`
+        : `Casting ${spellName} will end your concentration on ${previousSpell}.`,
+      confirmLabel: isRitual ? `Cast ${spellName} (Ritual)` : `Cast ${spellName}`,
+      tone: 'default',
+    });
   }
 
   canRitualCast(spellName: string): boolean {
@@ -591,17 +649,35 @@ export class SpellsPanelComponent implements OnInit, OnChanges {
    * One click: cantrips cast for free; leveled spells spend the lowest open slot
    * (the base level when there is one). The ▾ next to Cast is for upcasting.
    */
-  castNow(spellName: string, baseLevel: number, event?: Event) {
+  castNow(spellName: string, baseLevel: number, event?: Event): boolean | Promise<boolean> {
     event?.stopPropagation();
-    this.haptics.lightTap();
-
     const slot = this.lowestOpenSlot(baseLevel);
     if (slot === null) {
+      this.haptics.lightTap();
       this.toast.showMessage('⚠️ NO SPELL SLOTS', `No spell slots of level ${baseLevel} or higher left for ${spellName}.`);
-      return;
+      return false;
     }
+
+    const previousConc = this.willOverwriteConcentration(spellName);
+    if (previousConc) {
+      const heroKey = this.currentHeroKey();
+      return this.confirmConcentrationSwitch(spellName, previousConc).then((confirmed) => {
+        if (!confirmed || this.currentHeroKey() !== heroKey) return false;
+        if (slot > 0 && this.slotsRemaining(slot) <= 0) {
+          this.toast.showMessage('⚠️ NO SPELL SLOTS', `No level ${slot} spell slots remaining for ${spellName}.`);
+          return false;
+        }
+        this.haptics.lightTap();
+        if (slot > 0) this.useSpellSlot.emit(slot);
+        this.castSpell.emit({ spellName, level: slot, isRitual: false });
+        return true;
+      });
+    }
+
+    this.haptics.lightTap();
     if (slot > 0) this.useSpellSlot.emit(slot);
     this.castSpell.emit({ spellName, level: slot, isRitual: false });
+    return true;
   }
 
   openCastOptions(spellName: string, baseLevel: number, event?: Event) {
@@ -638,10 +714,31 @@ export class SpellsPanelComponent implements OnInit, OnChanges {
     return this.castMetamagicCost(baseLevel) + metamagicCost(option, baseLevel) <= (this.sorceryPool?.current ?? 0);
   }
 
-  confirmUpcast(slotLevel: number, isRitual = false) {
+  confirmUpcast(slotLevel: number, isRitual = false): void | Promise<void> {
     const target = this.upcastTarget();
     if (!target) return;
 
+    const previousConc = this.willOverwriteConcentration(target.spellName, isRitual);
+    if (previousConc) {
+      const heroKey = this.currentHeroKey();
+      return this.confirmConcentrationSwitch(target.spellName, previousConc, isRitual).then((confirmed) => {
+        if (!confirmed || this.currentHeroKey() !== heroKey) return;
+        if (!isRitual && slotLevel > 0 && this.slotsRemaining(slotLevel) <= 0) {
+          this.toast.showMessage('⚠️ NO SPELL SLOTS', `No level ${slotLevel} spell slots remaining for ${target.spellName}.`);
+          return;
+        }
+        this.commitUpcast(target, slotLevel, isRitual);
+      });
+    }
+
+    this.commitUpcast(target, slotLevel, isRitual);
+  }
+
+  private commitUpcast(
+    target: { spellName: string; baseLevel: number },
+    slotLevel: number,
+    isRitual: boolean
+  ): void {
     this.haptics.lightTap();
     if (!isRitual) {
       this.useSpellSlot.emit(slotLevel);

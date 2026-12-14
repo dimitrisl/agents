@@ -30,8 +30,8 @@
     </div>
   }
 
-  <!-- MOBILE COMPANION HEADER: Only show title bar when no hero is loaded; otherwise keep ultra-clean switcher + actions drawer (#209) -->
-  @if (isCompanionMode() && (!charState.activeCharacter() || charState.filteredCharacters().length > 1 || showMobileHeaderActions())) {
+  <!-- MOBILE COMPANION HEADER: Only show title bar when no hero is loaded or switching heroes (#209) -->
+  @if (isCompanionMode() && (!charState.activeCharacter() || charState.filteredCharacters().length > 1)) {
     <header class="mb-2 flex flex-col gap-2">
       @if (!charState.activeCharacter()) {
         <div class="flex items-center justify-between gap-2 border-b border-hairline pb-2">
@@ -47,7 +47,7 @@
             (click)="showMobileHeaderActions.set(!showMobileHeaderActions())"
             [attr.aria-expanded]="showMobileHeaderActions()"
             aria-controls="mobile-hero-actions-drawer"
-            aria-label="Toggle Hero Actions"
+            aria-label="Open Hero Actions Menu"
             class="shrink-0"
           >
             @if (showMobileHeaderActions()) {
@@ -69,62 +69,6 @@
             [portraitUrl]="charState.activeCharacter() ? getPortraitUrl(charState.activeCharacter()) : ''"
             (selectCharacter)="onSelectCharacter($event)"
           />
-        </div>
-      }
-
-      <!-- Collapsible Actions Drawer -->
-      @if (showMobileHeaderActions()) {
-        <div id="mobile-hero-actions-drawer" class="grid grid-cols-2 gap-2 rounded-xl border border-hairline bg-panel p-2.5 shadow-card">
-          <button
-            forgeButton
-            variant="primary"
-            size="sm"
-            type="button"
-            (click)="goToForge(); showMobileHeaderActions.set(false)"
-          >
-            ✦ New Hero
-          </button>
-          <button
-            *ngIf="charState.activeCharacter()"
-            forgeButton
-            variant="secondary"
-            size="sm"
-            type="button"
-            (click)="openEditModal(); showMobileHeaderActions.set(false)"
-          >
-            ✎ Edit Sheet
-          </button>
-          <button
-            *ngIf="charState.activeCharacter()"
-            forgeButton
-            variant="secondary"
-            size="sm"
-            type="button"
-            (click)="toggleEditMode(); showMobileHeaderActions.set(false)"
-          >
-            {{ editMode() ? "💾 Done Editing" : "⚡ Quick Edit" }}
-          </button>
-          <button
-            *ngIf="charState.activeCharacter()"
-            forgeButton
-            variant="secondary"
-            size="sm"
-            type="button"
-            (click)="showJoinModal.set(true); showMobileHeaderActions.set(false)"
-          >
-            🔑 Join Campaign
-          </button>
-          <button
-            *ngIf="charState.activeCharacter()"
-            forgeButton
-            variant="danger"
-            size="sm"
-            type="button"
-            (click)="onDeleteHero(); showMobileHeaderActions.set(false)"
-            class="col-span-2"
-          >
-            🗑️ Delete Hero
-          </button>
         </div>
       }
     </header>
@@ -548,7 +492,7 @@
           </button>
         </div>
 
-        <!-- Right Quick Controls: Rest & Tools • Visibility • Wake Lock • Quick Dice -->
+        <!-- Right Quick Controls: Rest & Tools • Actions • Visibility • Wake Lock • Quick Dice -->
         <div class="flex shrink-0 items-center gap-1">
           <button
             type="button"
@@ -559,6 +503,19 @@
           >
             <span aria-hidden="true">⛺</span>
             <span class="hidden sm:inline">Rest</span>
+          </button>
+
+          <button
+            type="button"
+            (click)="showMobileHeaderActions.set(!showMobileHeaderActions())"
+            [attr.aria-expanded]="showMobileHeaderActions()"
+            aria-controls="mobile-hero-actions-drawer"
+            aria-label="Open Hero Actions Menu"
+            title="Hero Actions (Join Campaign, Edit, New Hero)"
+            data-testid="mobile-hero-actions-btn"
+            class="flex min-h-8 min-w-8 items-center justify-center rounded-lg border border-hairline bg-panel px-2 text-label font-bold text-ink transition-colors hover:border-hairline-hover hover:bg-tile focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+          >
+            <span aria-hidden="true">⋯</span>
           </button>
 
           @if (char.active_campaign) {
@@ -750,6 +707,7 @@
           (removeCondition)="removeCondition($event)"
           (endConcentration)="endConcentration()"
           (browseHomebrew)="showHomebrewModal.set(true)"
+          (joinCampaign)="showJoinModal.set(true)"
           (openAcSheet)="showMobileAcSheet.set(true)"
           (charPatch)="onMobileHeroPatch($event)"
         ></app-mobile-hero-view>
@@ -807,6 +765,7 @@
       <!-- SKILLS TAB (Passives Bar + Filter Pills + Flat 18-Skill 1-Tap List) -->
       <div *ngIf="mobileActiveTab() === 'skills'" class="flex flex-col gap-3">
         <app-skills-panel
+          [heroKey]="char.char_id || char.char_name"
           [allSkills]="allSkills"
           [editMode]="editMode()"
           [compactMobile]="true"
@@ -1314,9 +1273,32 @@
               </div>
             </div>
 
+            @if (editMode()) {
+              <div
+                class="flex flex-wrap items-center justify-between gap-2 border-b border-gold/40 bg-gold/10 px-4 py-2"
+                role="status"
+                data-testid="desktop-edit-banner"
+              >
+                <span class="text-label font-semibold text-gold">
+                  ✎ Inline Quick Edit Active — click fields, skills, attacks, or spells to customize.
+                </span>
+                <button
+                  forgeButton
+                  variant="primary"
+                  size="sm"
+                  type="button"
+                  data-testid="desktop-edit-done-btn"
+                  (click)="toggleEditMode()"
+                >
+                  💾 Done &amp; Save
+                </button>
+              </div>
+            }
+
             <div class="min-w-0 p-4">
               <app-skills-panel
                 *ngIf="sheetSubTab() === 'skills'"
+                [heroKey]="char.char_id || char.char_name"
                 [allSkills]="allSkills"
                 [editMode]="editMode()"
                 [hasCheckDisadvantage]="hasCheckDisadvantage(char)"
@@ -1564,6 +1546,8 @@
           [damageVulnerabilities]="char.damage_vulnerabilities || []"
           [activeConditions]="char.conditions || []"
           [edition]="char.dnd_edition || charState.dndEdition()"
+          [embedQuickPad]="true"
+          (applied)="showMobileHpSheet.set(false)"
           (hpChange)="adjustHp($event)"
           (tempChange)="adjustTempHp($event)"
           (deathSaveChange)="setDeathSave($event.type, $event.value)"
@@ -1864,7 +1848,7 @@
               class="min-h-10"
               (click)="showMobileRestSheet.set(false); openEditModal()"
             >
-              ✎ Edit Sheet
+              ✎ Bio &amp; Stats
             </button>
             <button
               forgeButton
@@ -2030,6 +2014,7 @@
 
   <app-join-campaign-modal
     [open]="showJoinModal()"
+    [busy]="isJoining()"
     (openChange)="showJoinModal.set($event)"
     [(joinInviteCode)]="joinInviteCode"
     (joinCampaign)="joinCampaign()"
@@ -2087,6 +2072,68 @@
     (openChange)="onRollPromptOpenChange($event)"
   ></app-roll-request-modal>
 
+  <!-- Mobile Hero Actions Bottom Sheet (always reachable regardless of scroll position) -->
+  <forge-modal
+    [open]="isCompanionMode() && showMobileHeaderActions()"
+    [sheetOnMobile]="true"
+    (openChange)="showMobileHeaderActions.set($event)"
+    title="Hero Actions"
+    maxWidth="400px"
+  >
+    <div id="mobile-hero-actions-drawer" class="grid grid-cols-2 gap-2.5">
+      <button
+        forgeButton
+        variant="primary"
+        size="sm"
+        type="button"
+        (click)="goToForge(); showMobileHeaderActions.set(false)"
+      >
+        ✦ New Hero
+      </button>
+      <button
+        *ngIf="charState.activeCharacter()"
+        forgeButton
+        variant="secondary"
+        size="sm"
+        type="button"
+        (click)="openEditModal(); showMobileHeaderActions.set(false)"
+      >
+        ✎ Bio &amp; Stats
+      </button>
+      <button
+        *ngIf="charState.activeCharacter()"
+        forgeButton
+        variant="secondary"
+        size="sm"
+        type="button"
+        (click)="toggleEditMode(); showMobileHeaderActions.set(false)"
+      >
+        {{ editMode() ? "💾 Done Editing" : "⚡ Quick Edit" }}
+      </button>
+      <button
+        *ngIf="charState.activeCharacter()"
+        forgeButton
+        variant="secondary"
+        size="sm"
+        type="button"
+        (click)="showJoinModal.set(true); showMobileHeaderActions.set(false)"
+      >
+        🔑 Join Campaign
+      </button>
+      <button
+        *ngIf="charState.activeCharacter()"
+        forgeButton
+        variant="danger"
+        size="sm"
+        type="button"
+        (click)="onDeleteHero(); showMobileHeaderActions.set(false)"
+        class="col-span-2"
+      >
+        🗑️ Delete Hero
+      </button>
+    </div>
+  </forge-modal>
+
   <!-- Desktop Whisper Floating Dock (#26) - only shown when NOT companion mode -->
   <ng-container *ngIf="charState.activeCharacter() as char">
     <div *ngIf="char.active_campaign && !isCompanionMode()" class="whisper-dock">
@@ -2116,12 +2163,52 @@
           </button>
         </header>
 
+        <div
+          class="flex items-center gap-1 border-b border-hairline bg-panel px-3 py-1.5"
+          role="tablist"
+          aria-label="Filter DM inbox"
+          data-testid="desktop-chat-filters"
+        >
+          <button
+            type="button"
+            role="tab"
+            [attr.aria-selected]="desktopFeedFilter() === 'all'"
+            (click)="desktopFeedFilter.set('all')"
+            class="min-h-7 rounded-full border px-2.5 py-0.5 text-micro font-semibold transition-colors"
+            [ngClass]="desktopFeedFilter() === 'all' ? 'border-accent/40 bg-accent/15 text-accent' : 'border-hairline bg-surface text-muted hover:text-ink'"
+          >
+            All ({{ inboxFeed.length }})
+          </button>
+          <button
+            type="button"
+            role="tab"
+            [attr.aria-selected]="desktopFeedFilter() === 'whispers'"
+            data-testid="desktop-chat-filter-whispers"
+            (click)="desktopFeedFilter.set('whispers')"
+            class="min-h-7 rounded-full border px-2.5 py-0.5 text-micro font-semibold transition-colors"
+            [ngClass]="desktopFeedFilter() === 'whispers' ? 'border-accent/40 bg-accent/15 text-accent' : 'border-hairline bg-surface text-muted hover:text-ink'"
+          >
+            💬 Chat
+          </button>
+          <button
+            type="button"
+            role="tab"
+            [attr.aria-selected]="desktopFeedFilter() === 'rolls'"
+            data-testid="desktop-chat-filter-rolls"
+            (click)="desktopFeedFilter.set('rolls')"
+            class="min-h-7 rounded-full border px-2.5 py-0.5 text-micro font-semibold transition-colors"
+            [ngClass]="desktopFeedFilter() === 'rolls' ? 'border-accent/40 bg-accent/15 text-accent' : 'border-hairline bg-surface text-muted hover:text-ink'"
+          >
+            🎲 Rolls
+          </button>
+        </div>
+
         <div #whisperFeed class="whisper-list" role="log" aria-live="polite">
-          <div *ngIf="inboxFeed.length === 0" class="whisper-empty">
-            Nothing yet. Whispers, party rolls, and DM roll requests appear here as they happen.
+          <div *ngIf="filteredDesktopInboxFeed.length === 0" class="whisper-empty">
+            {{ desktopFeedFilter() === 'all' ? 'Nothing yet. Whispers, party rolls, and DM roll requests appear here as they happen.' : 'No entries match this filter yet.' }}
           </div>
 
-          @for (entry of inboxFeed; track entry.key) {
+          @for (entry of filteredDesktopInboxFeed; track entry.key) {
             @if (entry.kind === 'whisper') {
               <article
                 class="whisper-message"
@@ -2249,8 +2336,9 @@
             id="whisper-reply-input"
             rows="2"
             name="whisperReply"
-            placeholder="Answer the DM…"
+            placeholder="Answer the DM… (Enter to send, Shift+Enter for new line)"
             [(ngModel)]="whisperReply"
+            (keydown)="onDesktopWhisperKeydown($event)"
           ></textarea>
           <div class="whisper-reply-actions">
             <span class="text-micro text-muted">Private to the DM</span>

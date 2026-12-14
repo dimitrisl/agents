@@ -43,15 +43,18 @@
         forgeButton
         variant="secondary"
         type="button"
+        title="Edit name, class, AC, base stats, and backstory"
         (click)="editSheet.emit()"
       >
-        ✎ Edit Sheet
+        ✎ Bio &amp; Stats
       </button>
       <button
         *ngIf="activeCharacter"
         forgeButton
         variant="secondary"
+        [tone]="editMode ? 'accent' : undefined"
         type="button"
+        title="Toggle inline editing across Skills, Combat, Spells, and Bio tabs"
         (click)="quickEdit.emit()"
       >
         {{ editMode ? "💾 Done Editing" : "⚡ Quick Edit" }}

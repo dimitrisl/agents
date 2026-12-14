@@ -17,13 +17,12 @@
 }
 
 .roll-toast-overlay.message-only {
-  align-items: flex-end;
+  align-items: flex-start;
   background: transparent;
-  justify-content: flex-end;
-  /* Matches the card's own `100vw - 2rem` ceiling, so the narrowest phone still
-     has room for it instead of pushing the page sideways, and clears the fixed
-     Companion bottom navigation bar below 1024px. */
-  padding: 1rem 1rem calc(5rem + env(safe-area-inset-bottom));
+  justify-content: center;
+  /* Anchored top-center so non-dice system notifications stay opaque and clear of
+     top-right campaign/hero controls, bottom-right chat docks, and Companion nav. */
+  padding: calc(0.75rem + env(safe-area-inset-top)) 1rem 1rem;
   pointer-events: none;
 }
 
@@ -33,13 +32,13 @@
 
 @media (min-width: 640px) and (max-width: 1023px) {
   .roll-toast-overlay.message-only {
-    padding: 1.5rem 1.5rem calc(5rem + env(safe-area-inset-bottom));
+    padding: calc(1rem + env(safe-area-inset-top)) 1.5rem 1rem;
   }
 }
 
 @media (min-width: 1024px) {
   .roll-toast-overlay.message-only {
-    padding: 1.5rem;
+    padding: 1rem 1.5rem;
   }
 }
 
@@ -65,10 +64,10 @@
  * same indicator the sidebar's active link uses.
  */
 .message-only .roll-toast-card {
-  background: var(--bg-card);
-  border: 1px solid var(--border-card);
+  background: color-mix(in srgb, var(--bg-card-hover) 94%, var(--text-primary) 6%);
+  border: 1px solid color-mix(in srgb, var(--text-primary) 16%, transparent);
   border-radius: 14px;
-  box-shadow: var(--shadow-card);
+  box-shadow: 0 14px 36px rgba(0, 0, 0, 0.86);
   max-width: 26rem;
   min-width: min(20rem, calc(100vw - 2rem));
   padding: 0.75rem 1rem 0.75rem 1.5rem;

@@ -58,13 +58,13 @@
       </div>
     }
 
-    <!-- Controls -->
-    <div class="vtt-controls bg-panel border-b border-hairline p-2 flex gap-2 justify-between items-center z-10 relative">
-      <div class="flex gap-4 items-center flex-wrap">
-        <div class="flex items-center gap-2">
+    <!-- Controls Row 1: Primary Bar (Title, Spawner, Map/Scenes, Zoom, Window Controls) -->
+    <div class="vtt-controls bg-panel border-b border-hairline px-3 py-2 flex flex-col gap-2 z-10 relative">
+      <div class="flex w-full flex-wrap items-center justify-between gap-2">
+        <div class="flex min-w-0 flex-wrap items-center gap-2">
           <h3 class="text-ink font-bold tracking-wider">VTT Grid</h3>
           @if (displayState()?.scene_name) {
-            <span class="text-micro font-medium px-2 py-0.5 rounded bg-surface border border-hairline text-accent">
+            <span class="text-micro font-medium px-2 py-0.5 rounded bg-surface border border-hairline text-accent truncate max-w-44">
               🎬 {{ displayState()?.scene_name }}
             </span>
           }
@@ -77,23 +77,33 @@
               {{ vibe.icon }} {{ vibe.label }}
             </span>
           }
-        </div>
 
-        @if (role === 'dm') {
-          <div class="flex items-center gap-2">
-            <select #combatantSelect forgeSelect>
-              <option value="">-- Select Combatant --</option>
-              @for (c of combatants; track c.id) {
-                <option [value]="c.id">{{ c.name }}</option>
+          @if (role === 'dm') {
+            <div class="flex flex-wrap items-center gap-1.5 border-l border-hairline pl-2">
+              <select #combatantSelect forgeSelect dense inline class="max-w-44" aria-label="Select combatant to add to map">
+                <option value="">-- Combatant --</option>
+                @for (c of combatants; track c.id) {
+                  <option [value]="c.id">{{ c.name }}</option>
+                }
+              </select>
+              <button forgeButton variant="primary" size="sm" type="button" (click)="addCombatantToken(combatantSelect.value)">+ Token</button>
+              @if (unplacedCombatants.length > 0) {
+                <button
+                  forgeButton
+                  variant="secondary"
+                  tone="accent"
+                  size="sm"
+                  type="button"
+                  data-testid="vtt-place-unplaced-btn"
+                  title="Place all combatants not yet on the battlemap"
+                  (click)="placeAllUnplacedCombatants()"
+                >
+                  📍 Place Unplaced ({{ unplacedCombatants.length }})
+                </button>
               }
-            </select>
-            <button forgeButton variant="primary" size="sm" type="button" (click)="addCombatantToken(combatantSelect.value)">Add Token</button>
-          </div>
-          <button forgeButton variant="secondary" size="sm" type="button" (click)="changeBackground()">Set Map</button>
-          <button forgeButton variant="secondary" size="sm" type="button" (click)="openSceneModal()">🗺️ Scenes</button>
-
-          <!-- Fog DM Toolbar (#157) -->
-          <div class="flex items-center gap-2 border-l border-hairline pl-3">
+            </div>
+            <button forgeButton variant="secondary" size="sm" type="button" (click)="changeBackground()">Set Map</button>
+            <button forgeButton variant="secondary" size="sm" type="button" (click)="openSceneModal()">🗺️ Scenes</button>
             <button
               forgeButton
               [variant]="displayState()?.fog?.enabled ? 'primary' : 'secondary'"
@@ -104,8 +114,69 @@
             >
               🌫️ Fog: {{ displayState()?.fog?.enabled ? 'ON' : 'OFF' }}
             </button>
+          }
+        </div>
 
-            @if (displayState()?.fog?.enabled) {
+        <!-- Right Pinned Cluster: Ruler, Zoom, New Tab, Minimize/Expand, Close Grid -->
+        <div class="flex shrink-0 items-center gap-1.5 ml-auto">
+          <button
+            forgeButton
+            [variant]="rulerMode ? 'primary' : 'secondary'"
+            size="sm"
+            type="button"
+            (click)="toggleRuler()"
+            title="Measure distance in 5ft grid squares"
+          >
+            📏 Ruler
+          </button>
+          @if (rulerResult; as r) {
+            <span class="text-micro font-semibold text-gold px-1">
+              {{ r.feet }}ft ({{ r.cells }}sq)
+            </span>
+          }
+
+          <div class="flex items-center gap-0.5 border-x border-hairline px-1">
+            <button forgeButton variant="ghost" size="sm" type="button" (click)="adjustZoom(-0.25)" title="Zoom Out" aria-label="Zoom out">
+              −
+            </button>
+            <button forgeButton variant="ghost" size="sm" type="button" (click)="setZoom(1)" title="Reset Zoom (100%)" aria-label="Reset zoom">
+              {{ zoomPercent }}%
+            </button>
+            <button forgeButton variant="ghost" size="sm" type="button" (click)="adjustZoom(0.25)" title="Zoom In" aria-label="Zoom in">
+              +
+            </button>
+          </div>
+
+          @if (!fullscreen && campaignName) {
+            <button
+              forgeButton
+              variant="secondary"
+              size="sm"
+              type="button"
+              (click)="openInNewTab()"
+              title="Open tactical map with all utilities in a dedicated fullscreen browser tab"
+              data-testid="vtt-popout-btn"
+            >
+              ↗️ New Tab
+            </button>
+          }
+
+          @if (!fullscreen) {
+            <button forgeButton variant="secondary" size="sm" type="button" data-testid="vtt-minimize-btn" (click)="toggleMinimize()">
+              {{ isMinimized ? 'Expand' : 'Minimize' }}
+            </button>
+          }
+          @if (role === 'dm') {
+            <button forgeButton variant="danger" size="sm" type="button" (click)="closeGrid()">Close Grid</button>
+          }
+        </div>
+      </div>
+
+      <!-- Controls Row 2: Contextual Fog Brushes, Tactical/Lighting Tools & Selected Token Actions -->
+      @if (!isMinimized || fullscreen) {
+        <div class="flex w-full flex-wrap items-center gap-2 border-t border-hairline/70 pt-2">
+          @if (role === 'dm' && displayState()?.fog?.enabled) {
+            <div class="flex flex-wrap items-center gap-1 pr-2 border-r border-hairline">
               <button
                 forgeButton
                 [variant]="fogBrushMode === 'reveal' ? 'primary' : 'ghost'"
@@ -178,115 +249,97 @@
               >
                 Hide All
               </button>
-            }
-          </div>
-        }
-      </div>
+            </div>
+          }
 
-      <div class="flex gap-2 items-center flex-wrap">
-        <!-- Tactical Upgrades Toolbar (#265): AoE, Ping, Draw, Vibe Shift -->
-        <app-vtt-tactical-toolbar
-          [role]="role"
-          [activeTool]="tactical.tacticalTool"
-          [aoeShape]="tactical.aoeShape"
-          [aoeSizeFt]="tactical.aoeSizeFt"
-          [aoeColor]="tactical.aoeColor"
-          [drawColor]="tactical.drawColor"
-          [vibePreset]="wsService.activeVibePreset()"
-          (activeToolChange)="setTacticalTool($event)"
-          (aoeShapeChange)="tactical.aoeShape = $event"
-          (aoeSizeFtChange)="tactical.aoeSizeFt = $event"
-          (aoeColorChange)="tactical.aoeColor = $event"
-          (drawColorChange)="tactical.drawColor = $event"
-          (clearAoe)="clearAoeTemplates()"
-          (undoAnnotation)="undoAnnotation()"
-          (clearAnnotations)="clearAnnotations()"
-          (vibeChange)="onVibeShift($event)"
-        />
+          <app-vtt-tactical-toolbar
+            [role]="role"
+            [activeTool]="tactical.tacticalTool"
+            [aoeShape]="tactical.aoeShape"
+            [aoeSizeFt]="tactical.aoeSizeFt"
+            [aoeColor]="tactical.aoeColor"
+            [drawColor]="tactical.drawColor"
+            [vibePreset]="wsService.activeVibePreset()"
+            (activeToolChange)="setTacticalTool($event)"
+            (aoeShapeChange)="tactical.aoeShape = $event"
+            (aoeSizeFtChange)="tactical.aoeSizeFt = $event"
+            (aoeColorChange)="tactical.aoeColor = $event"
+            (drawColorChange)="tactical.drawColor = $event"
+            (clearAoe)="clearAoeTemplates()"
+            (undoAnnotation)="undoAnnotation()"
+            (clearAnnotations)="clearAnnotations()"
+            (vibeChange)="onVibeShift($event)"
+          />
 
-        <!-- Dynamic Lighting, Walls/Doors & Prep Controls (#279) -->
-        <app-vtt-lighting-toolbar
-          [role]="role"
-          [dynamicLightingEnabled]="!!displayState()?.dynamic_lighting_enabled"
-          [globalDarkness]="!!displayState()?.global_darkness"
-          [lightingTool]="tactical.lightingTool"
-          [wallCount]="(displayState()?.walls || []).length"
-          [spawnEnemiesHidden]="scenePrep.spawnEnemiesHidden"
-          [canSetTokenLight]="!!getControlledLightToken()"
-          [tokens]="displayState()?.tokens || []"
-          [selectedTokenId]="getControlledLightToken()?.id || ''"
-          [activeLightPresetId]="getActiveLightPresetId()"
-          [activeDarkvisionFt]="getActiveDarkvisionFt()"
-          (toggleDynamicLighting)="toggleDynamicLighting()"
-          (toggleDarkness)="toggleGlobalDarkness()"
-          (lightingToolChange)="setLightingTool($event)"
-          (clearWalls)="clearWalls()"
-          (spawnEnemiesHiddenChange)="scenePrep.spawnEnemiesHidden = $event"
-          (hideAllEnemies)="setAllEnemiesHidden($event)"
-          (selectedTokenIdChange)="selectToken($event)"
-          (lightPresetSelected)="applyLightPreset($event)"
-          (darkvisionSelected)="applyDarkvisionPreset($event)"
-        />
+          <app-vtt-lighting-toolbar
+            [role]="role"
+            [dynamicLightingEnabled]="!!displayState()?.dynamic_lighting_enabled"
+            [globalDarkness]="!!displayState()?.global_darkness"
+            [lightingTool]="tactical.lightingTool"
+            [wallCount]="(displayState()?.walls || []).length"
+            [isPrepMode]="!!prepScene()"
+            [spawnEnemiesHidden]="scenePrep.spawnEnemiesHidden"
+            [canSetTokenLight]="!!getControlledLightToken()"
+            [tokens]="displayState()?.tokens || []"
+            [selectedTokenId]="getControlledLightToken()?.id || ''"
+            [activeLightPresetId]="getActiveLightPresetId()"
+            [activeDarkvisionFt]="getActiveDarkvisionFt()"
+            (toggleDynamicLighting)="toggleDynamicLighting()"
+            (toggleDarkness)="toggleGlobalDarkness()"
+            (lightingToolChange)="setLightingTool($event)"
+            (clearWalls)="clearWalls()"
+            (spawnEnemiesHiddenChange)="scenePrep.spawnEnemiesHidden = $event"
+            (hideAllEnemies)="setAllEnemiesHidden($event)"
+            (selectedTokenIdChange)="selectToken($event)"
+            (lightPresetSelected)="applyLightPreset($event)"
+            (darkvisionSelected)="applyDarkvisionPreset($event)"
+          />
 
-        <!-- Zoom & Ruler Tools (#200) -->
-        <div class="flex items-center gap-1 border-r border-hairline pr-2">
-          <button
-            forgeButton
-            [variant]="rulerMode ? 'primary' : 'secondary'"
-            size="sm"
-            type="button"
-            (click)="toggleRuler()"
-            title="Measure distance in 5ft grid squares"
-          >
-            📏 Ruler
-          </button>
-          @if (rulerResult; as r) {
-            <span class="text-micro font-semibold text-gold px-1.5">
-              {{ r.feet }} ft ({{ r.cells }} sq)
-            </span>
+          @if (role === 'dm' && selectedToken; as selTok) {
+            <div
+              class="ml-auto flex items-center gap-1.5 rounded-lg border border-accent/40 bg-surface px-2 py-1"
+              data-testid="vtt-selected-token-bar"
+            >
+              <span class="text-micro font-semibold text-ink truncate max-w-28">{{ selTok.name }}</span>
+              <button
+                forgeButton
+                variant="ghost"
+                size="sm"
+                type="button"
+                (click)="toggleTokenHidden(selTok, $event)"
+                [title]="selTok.is_hidden ? 'Reveal token' : 'Hide token'"
+              >
+                {{ selTok.is_hidden ? '👁️ Show' : '🙈 Hide' }}
+              </button>
+              <button
+                forgeButton
+                variant="ghost"
+                size="sm"
+                type="button"
+                (click)="cycleTokenSize(selTok, $event)"
+                title="Cycle token grid size"
+              >
+                {{ getTokenScale(selTok) }}x
+              </button>
+              <button
+                forgeButton
+                variant="danger"
+                size="sm"
+                type="button"
+                data-testid="vtt-selected-token-delete-btn"
+                (click)="removeToken(selTok.id)"
+              >
+                🗑️ Remove
+              </button>
+            </div>
           }
         </div>
-
-        <div class="flex items-center gap-1 border-r border-hairline pr-2">
-          <button forgeButton variant="ghost" size="sm" type="button" (click)="adjustZoom(-0.25)" title="Zoom Out" aria-label="Zoom out">
-            −
-          </button>
-          <button forgeButton variant="ghost" size="sm" type="button" (click)="setZoom(1)" title="Reset Zoom (100%)" aria-label="Reset zoom">
-            {{ zoomPercent }}%
-          </button>
-          <button forgeButton variant="ghost" size="sm" type="button" (click)="adjustZoom(0.25)" title="Zoom In" aria-label="Zoom in">
-            +
-          </button>
-        </div>
-
-        @if (!fullscreen && campaignName) {
-          <button
-            forgeButton
-            variant="secondary"
-            size="sm"
-            type="button"
-            (click)="openInNewTab()"
-            title="Open tactical map with all utilities in a dedicated fullscreen browser tab"
-            data-testid="vtt-popout-btn"
-          >
-            ↗️ New Tab
-          </button>
-        }
-
-        @if (!fullscreen) {
-          <button forgeButton variant="secondary" size="sm" type="button" (click)="toggleMinimize()">
-            {{ isMinimized ? 'Expand' : 'Minimize' }}
-          </button>
-        }
-        @if (role === 'dm') {
-          <button forgeButton variant="danger" size="sm" type="button" (click)="closeGrid()">Close Grid</button>
-        }
-      </div>
+      }
     </div>
 
     <!-- The Grid Canvas -->
     @if (!isMinimized || fullscreen) {
-      <div class="vtt-canvas" (wheel)="onCanvasWheel($event)">
+      <div #vttCanvas class="vtt-canvas" (wheel)="onCanvasWheel($event)">
         <div
           class="vtt-stage-wrapper"
           [style.width.px]="getCanvasWidth() * zoomLevel"
@@ -452,8 +505,15 @@
                     <button (click)="cycleTokenSize(token, $event)" class="size-token-btn" type="button" title="Cycle Size (Medium/Large/Huge/Gargantuan)" aria-label="Cycle token size">
                       {{ getTokenScale(token) }}x
                     </button>
-                    <button (click)="removeToken(token.id, $event)" class="remove-token-btn" type="button" title="Remove Token" aria-label="Remove token">
-                      <forge-icon name="close" size="xs" />
+                    <button
+                      (click)="removeToken(token.id, $event)"
+                      class="remove-token-btn"
+                      [class.armed]="armedRemoveTokenId === token.id"
+                      type="button"
+                      [title]="armedRemoveTokenId === token.id ? 'Click again to remove token' : 'Remove Token (click twice to confirm)'"
+                      [attr.aria-label]="armedRemoveTokenId === token.id ? 'Confirm remove token' : 'Remove token'"
+                    >
+                      <forge-icon [name]="armedRemoveTokenId === token.id ? 'check' : 'close'" size="xs" />
                     </button>
                   </div>
                 }

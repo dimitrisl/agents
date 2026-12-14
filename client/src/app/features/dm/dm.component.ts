@@ -85,6 +85,7 @@ import {
   copyTextWithFallback,
   formatRollSummary,
   hpPercent as calcHpPercent,
+  parseHpExpression,
   sortCombatants as sortCombatantsPure,
 } from './services/dm-workspace.utils';
 import { DmStoryScenesService } from './services/dm-story-scenes.service';
@@ -150,13 +151,13 @@ export class DmComponent implements OnInit, OnDestroy {
   lastPrepTab: DmPrepTab = 'homebrew';
 
   readonly liveTabs: ForgeTab[] = [
-    { id: 'initiative', label: '⚔️ Combat & Initiative' },
-    { id: 'vtt', label: '🗺️ Tactical VTT Map' },
-    { id: 'scenes', label: '🎬 Scene Caster' },
-    { id: 'party', label: '🛡️ Party Status' },
-    { id: 'loot', label: '💰 Loot & Treasury' },
-    { id: 'chronicle', label: '📜 Chronicle & Quests' },
-    { id: 'notes', label: '📓 Live Notes' },
+    { id: 'initiative', label: '⚔️ Combat' },
+    { id: 'vtt', label: '🗺️ VTT' },
+    { id: 'scenes', label: '🎬 Scenes' },
+    { id: 'party', label: '🛡️ Party' },
+    { id: 'loot', label: '💰 Loot' },
+    { id: 'chronicle', label: '📜 Chronicle' },
+    { id: 'notes', label: '📓 Notes' },
   ];
 
   readonly prepTabs: ForgeTab[] = [
@@ -175,6 +176,7 @@ export class DmComponent implements OnInit, OnDestroy {
 
   @ViewChild(VttGridComponent) vttGrid?: VttGridComponent;
   @ViewChild(NotesPanelComponent) notesPanel?: NotesPanelComponent;
+  @ViewChild(DmInboxComponent) dmInbox?: DmInboxComponent;
 
   userCampaigns: Campaign[] = [];
   campaignName = '';
@@ -185,6 +187,11 @@ export class DmComponent implements OnInit, OnDestroy {
   isCreatingCampaign = false;
   isDeletingCampaign = false;
   isMobileViewport = signal<boolean>(false);
+  isSidebarCollapsed = false;
+
+  toggleSidebar(): void {
+    this.isSidebarCollapsed = !this.isSidebarCollapsed;
+  }
 
   showNewCampaignModal = false;
   showAddMemberModal = false;
@@ -902,6 +909,10 @@ export class DmComponent implements OnInit, OnDestroy {
           if (this.campaignName === targetCampaign) {
             this.inviteCode = res.invite_code;
           }
+          this.rollToast.showMessage(
+            '🔑 INVITE CODE UPDATED',
+            `New invite code "${res.invite_code}" is ready to share.`
+          );
         },
         error: (err) => {
           if (this.handleAuthFailure(err)) return;
@@ -968,8 +979,25 @@ export class DmComponent implements OnInit, OnDestroy {
   onRollTypeChange(newType: string): void { this.partyComms.onRollTypeChange(newType); }
   openSingleRollModal(m: PartyMember): void { this.partyComms.openSingleRollModal(m); }
   openInitiativeRollModal(): void { this.partyComms.openInitiativeRollModal(); }
+  openGlobalRollModal(): void { this.partyComms.openGlobalRollModal(); }
   sendRollRequest(manualVal?: number | null): void { this.partyComms.sendRollRequest(manualVal); }
   sendWhisper(): void { this.partyComms.sendWhisper(); }
+  openWhisperInbox(recipient = 'All'): void {
+    this.partyComms.inboxReplyRecipient = recipient;
+    this.partyComms.onDmInboxOpenChange(true);
+    setTimeout(() => this.dmInbox?.focusReplyComposer());
+  }
+  adjustPinnedCombatantHp(combatant: InitiativeCombatant, delta: number): void {
+    this.setCombatantHp(combatant, combatant.hp + delta);
+  }
+  onPinnedCombatantHpInput(combatant: InitiativeCombatant, input: HTMLInputElement): void {
+    const raw = (input.value || '').trim();
+    if (raw) {
+      const hp = parseHpExpression(raw, combatant.hp, combatant.max_hp);
+      this.setCombatantHp(combatant, hp);
+    }
+    input.value = '';
+  }
   private findPartyTarget(value: string): PartyMember | undefined { return this.partyComms.findTarget(value); }
 
   memberFor(combatant: InitiativeCombatant): PartyMember | null { return this.combatEngine.memberFor(combatant); }

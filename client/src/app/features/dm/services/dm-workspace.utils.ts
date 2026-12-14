@@ -486,3 +486,36 @@ export function copyTextWithFallback(
     fallback();
   }
 }
+
+/**
+ * Evaluates a DM HP field entry into a clamped target HP:
+ * - `+8` / `-12` apply a delta relative to `currentHp`
+ * - `45-12` / `30+5` evaluate inline base arithmetic directly
+ * - `24` sets an absolute HP value
+ */
+export function parseHpExpression(raw: string, currentHp: number, maxHp: number): number {
+  const trimmed = (raw || '').trim();
+  const upper = Math.max(0, maxHp);
+  const clamp = (val: number) => Math.max(0, Math.min(upper, val));
+
+  if (!trimmed) return currentHp;
+
+  const baseDeltaMatch = /^(\d+)\s*([+-])\s*(\d+)$/.exec(trimmed);
+  if (baseDeltaMatch) {
+    const base = parseInt(baseDeltaMatch[1], 10);
+    const delta = parseInt(baseDeltaMatch[3], 10);
+    return clamp(baseDeltaMatch[2] === '+' ? base + delta : base - delta);
+  }
+
+  if (/^[+-]\s*\d+$/.test(trimmed)) {
+    const delta = parseInt(trimmed.replace(/\s+/g, ''), 10);
+    return isNaN(delta) ? currentHp : clamp(currentHp + delta);
+  }
+
+  if (/^\d+$/.test(trimmed)) {
+    const typed = parseInt(trimmed, 10);
+    return isNaN(typed) ? currentHp : clamp(typed);
+  }
+
+  return currentHp;
+}

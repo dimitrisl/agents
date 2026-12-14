@@ -633,11 +633,15 @@ export class DmCombatEngineService implements OnDestroy {
       return;
     }
     if (payload && Array.isArray(payload.combatants)) {
+      const prevRound = this.round;
       this.combatants = sortCombatants(payload.combatants);
       this.syncPartyMembersOntoCombatants();
       this.activeCombatantId = payload.activeCombatantId ?? null;
       this.round = typeof payload.round === 'number' ? payload.round : 0;
       this.hasLiveEncounter = this.combatants.length > 0;
+      if (this.round !== prevRound && typeof this.host?.getPartyMembers === 'function') {
+        this.reconcileLapsedConditions();
+      }
       if (typeof payload.danger_indicator === 'string') {
         this.encounterDangerIndicator = payload.danger_indicator;
       }

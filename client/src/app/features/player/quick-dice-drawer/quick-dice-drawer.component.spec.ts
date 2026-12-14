@@ -98,4 +98,22 @@ describe('QuickDiceDrawerComponent', () => {
     );
     expect(showRollSpy.mock.calls[0][0].rolls?.length).toBe(3);
   });
+
+  it('decrements individual dice from the pool when remove badge is clicked (#320)', () => {
+    component.addDie(6);
+    component.addDie(6);
+    fixture.componentRef.setInput('open', true);
+    fixture.detectChanges();
+
+    expect(component.dicePool()[6]).toBe(2);
+    const removeBadge = document.querySelector('[data-testid="remove-die-6"]') as HTMLElement;
+    expect(removeBadge).toBeTruthy();
+    expect(removeBadge.tagName).toBe('BUTTON');
+    // Remove button must not be nested inside another <button>
+    expect(removeBadge.parentElement?.closest('button')).toBeNull();
+    removeBadge.click();
+    fixture.detectChanges();
+
+    expect(component.dicePool()[6]).toBe(1);
+  });
 });

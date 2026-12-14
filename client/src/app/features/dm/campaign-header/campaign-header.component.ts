@@ -1,4 +1,4 @@
-import { ChangeDetectionStrategy, Component, EventEmitter, Input, Output } from '@angular/core';
+import { ChangeDetectionStrategy, Component, ElementRef, EventEmitter, HostListener, Input, Output, ViewChild } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import {
   ForgeBadgeComponent,
@@ -25,13 +25,46 @@ export class CampaignHeaderComponent {
   @Input() inviteCode = '';
   /** `2014` / `2024` — the ruleset the DM tools are resolving against. */
   @Input() editionShort = '';
+  @Input() hasParty = false;
 
   @Output() campaignNameChange = new EventEmitter<string>();
   @Output() campaignSelected = new EventEmitter<void>();
   @Output() createCampaign = new EventEmitter<void>();
+  @Output() copyInvite = new EventEmitter<void>();
   @Output() generateInvite = new EventEmitter<void>();
   @Output() sendWhisper = new EventEmitter<void>();
+  @Output() requestRoll = new EventEmitter<void>();
   @Output() deleteCampaign = new EventEmitter<void>();
+
+  @ViewChild('campaignMenuBtn') campaignMenuBtn?: ElementRef<HTMLButtonElement>;
+
+  isCampaignMenuOpen = false;
+
+  constructor(private readonly elementRef: ElementRef) {}
+
+  @HostListener('document:click', ['$event'])
+  onDocumentClick(event: MouseEvent): void {
+    if (this.isCampaignMenuOpen && !this.elementRef.nativeElement.contains(event.target)) {
+      this.isCampaignMenuOpen = false;
+    }
+  }
+
+  @HostListener('document:keydown.escape')
+  onEscape(): void {
+    if (!this.isCampaignMenuOpen) return;
+    this.isCampaignMenuOpen = false;
+    this.campaignMenuBtn?.nativeElement.focus();
+  }
+
+  toggleCampaignMenu(event: Event): void {
+    event.stopPropagation();
+    this.isCampaignMenuOpen = !this.isCampaignMenuOpen;
+  }
+
+  triggerMenuAction(action: EventEmitter<void>): void {
+    this.isCampaignMenuOpen = false;
+    action.emit();
+  }
 
   get campaignOptions(): ForgeSwitcherOption[] {
     const names = this.userCampaigns.length

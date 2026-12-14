@@ -83,14 +83,11 @@ export class DmPartyCommsService {
   inboxReplyMessage = '';
   isSendingInboxReply = false;
 
-  private readonly defaultSaveReason = 'Dragon Breath Fire Save';
-  private readonly defaultInitiativeReason = 'Combat begins — roll Initiative!';
-
   showRollModal = false;
   rollTargetMember = '';
   rollType = 'saving_throw';
   rollStat = 'DEX';
-  rollReason = this.defaultSaveReason;
+  rollReason = '';
   isSecretRoll = false;
   manualRoll: number | null = null;
 
@@ -149,20 +146,12 @@ export class DmPartyCommsService {
 
   onRollTypeChange(newType: string): void {
     this.rollType = newType;
-    const isDefaultReason =
-      !this.rollReason.trim() ||
-      this.rollReason === this.defaultSaveReason ||
-      this.rollReason === this.defaultInitiativeReason;
-
     if (newType === 'skill_check') {
       this.rollStat = 'Perception';
-      if (isDefaultReason) this.rollReason = this.defaultSaveReason;
     } else if (newType === 'initiative') {
       this.rollStat = 'Initiative';
-      if (isDefaultReason) this.rollReason = this.defaultInitiativeReason;
     } else {
       this.rollStat = 'DEX';
-      if (isDefaultReason) this.rollReason = this.defaultSaveReason;
     }
   }
 
@@ -479,19 +468,29 @@ export class DmPartyCommsService {
 
   openSingleRollModal(m: PartyMember): void {
     this.rollTargetMember = m.char_id || m.name;
+    this.rollType = 'saving_throw';
+    this.rollStat = 'DEX';
+    this.rollReason = '';
+    this.isSecretRoll = false;
     this.manualRoll = null;
     this.showRollModal = true;
   }
 
-  openInitiativeRollModal(): void {
+  openGlobalRollModal(defaultType: 'saving_throw' | 'skill_check' | 'initiative' = 'saving_throw'): void {
     if (this.partyMembers.length === 0) return;
     this.rollTargetMember =
       this.partyMembers.length > 1
         ? 'ALL'
         : this.partyMembers[0].char_id || this.partyMembers[0].name;
+    this.rollReason = '';
+    this.isSecretRoll = false;
     this.manualRoll = null;
-    this.onRollTypeChange('initiative');
+    this.onRollTypeChange(defaultType);
     this.showRollModal = true;
+  }
+
+  openInitiativeRollModal(): void {
+    this.openGlobalRollModal('initiative');
   }
 
   sendRollRequest(manualVal?: number | null): void {
