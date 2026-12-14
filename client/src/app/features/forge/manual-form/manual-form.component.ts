@@ -662,7 +662,16 @@ export class ManualFormComponent {
       );
       if (otherKeysHoldingTarget.length >= allowedTargetCount) {
         const swapKey = otherKeysHoldingTarget[0];
-        if (Number.isFinite(prev) && prev !== target && pool.includes(prev)) {
+        const allowedPrevCount = pool.filter((v) => v === prev).length;
+        const otherPrevHolders = this.statKeys.filter(
+          (key) => key !== swapKey && Number(updated[key]) === prev
+        ).length;
+        if (
+          Number.isFinite(prev) &&
+          prev !== target &&
+          allowedPrevCount > 0 &&
+          otherPrevHolders < allowedPrevCount
+        ) {
           updated[swapKey] = prev;
         } else {
           // Switching from another mode may leave an out-of-pool value in `prev`; assign an

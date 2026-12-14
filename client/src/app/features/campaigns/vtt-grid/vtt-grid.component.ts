@@ -468,11 +468,14 @@ export class VttGridComponent implements AfterViewInit, OnChanges, OnDestroy {
   get unplacedCombatants(): InitiativeCombatant[] {
     const tokens = this.displayState()?.tokens || [];
     const placedIds = new Set(tokens.map((t) => t.id));
-    const placedPlayerNames = new Set(
-      tokens.filter((t) => !t.is_enemy && t.name).map((t) => t.name.toLowerCase())
+    const combatantIds = new Set(this.combatants.map((c) => c.id));
+    const placedLegacyPlayerNames = new Set(
+      tokens
+        .filter((t) => !t.is_enemy && t.name && !combatantIds.has(t.id))
+        .map((t) => t.name.toLowerCase())
     );
     return this.combatants.filter(
-      (c) => !placedIds.has(c.id) && !(c.is_player && placedPlayerNames.has(c.name.toLowerCase()))
+      (c) => !placedIds.has(c.id) && !(c.is_player && placedLegacyPlayerNames.has(c.name.toLowerCase()))
     );
   }
 

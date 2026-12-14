@@ -92,14 +92,13 @@ export class SkillsPanelComponent implements OnChanges {
     if (changes['heroKey'] && !changes['heroKey'].firstChange) {
       this.skillSearchQuery.set('');
       this.showProficientOnly = false;
-      this.openGroups =
-        this.openGroupsBeforeFilter ?? {
-          STR: true,
-          DEX: true,
-          INT: true,
-          WIS: true,
-          CHA: true,
-        };
+      this.openGroups = {
+        STR: true,
+        DEX: true,
+        INT: true,
+        WIS: true,
+        CHA: true,
+      };
       this.openGroupsBeforeFilter = null;
     }
   }

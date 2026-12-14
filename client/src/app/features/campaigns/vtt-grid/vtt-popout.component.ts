@@ -13,7 +13,7 @@ import { CommonModule } from '@angular/common';
 import { HttpClient } from '@angular/common/http';
 import { ActivatedRoute, RouterLink } from '@angular/router';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
-import { EMPTY, Subject, catchError, combineLatest, concatMap, finalize, of, switchMap } from 'rxjs';
+import { EMPTY, Subject, catchError, combineLatest, concatMap, finalize, of, switchMap, tap } from 'rxjs';
 import { environment } from '../../../../environments/environment';
 import { EncounterState, InitiativeCombatant } from '../../../core/models/initiative.model';
 import { EncounterStorageService, stepEncounterTurn } from '../../../core/services/encounter-storage.service';
@@ -58,7 +58,7 @@ interface CharacterListApiResponse {
     VttGridComponent,
   ],
   template: `
-    <div class="min-h-screen w-full bg-deep text-ink flex flex-col" data-testid="vtt-popout-root">
+    <div class="h-dvh w-full overflow-hidden bg-deep text-ink flex flex-col" data-testid="vtt-popout-root">
       @if (loading()) {
         <div class="flex flex-1 items-center justify-center p-8">
           <forge-spinner size="lg" label="Connecting to battlemap" />
@@ -162,6 +162,7 @@ interface CharacterListApiResponse {
 
         <app-vtt-grid
           #vttGrid
+          class="flex min-h-0 flex-1 flex-col"
           [role]="role()"
           [campaignName]="campaignName()!"
           [characterName]="characterName() ?? undefined"
@@ -249,12 +250,17 @@ export class VttPopoutComponent implements OnInit, OnDestroy {
               job.state
             )
             .pipe(
+              tap(() => {
+                if (job.epoch === this.turnSyncEpoch) {
+                  this.encounterStorage.save(job.campaign, job.state);
+                }
+              }),
               catchError(() => {
                 this.rollToast.showMessage(
                   '⚠️ ENCOUNTER SYNC FAILED',
-                  'Could not sync turn change to server — check your connection.'
+                  'Could not sync turn change to server — restored authoritative state.'
                 );
-                return EMPTY;
+                return this.fetchRemoteEncounter$(job.campaign, 'dm', true);
               }),
               finalize(() => {
                 if (job.epoch === this.turnSyncEpoch) {
@@ -428,7 +434,6 @@ export class VttPopoutComponent implements OnInit, OnDestroy {
       activeCombatantId: next.activeCombatantId,
       combatants: this.combatants(),
     };
-    this.encounterStorage.save(camp, state);
     this.pendingTurnSyncCount += 1;
     this.turnSync$.next({ campaign: camp, state, epoch: this.turnSyncEpoch });
     this.cdr.markForCheck();

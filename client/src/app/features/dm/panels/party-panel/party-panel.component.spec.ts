@@ -138,17 +138,29 @@ describe('PartyPanelComponent', () => {
     expect(component.conditionTone({ ...mockMember, conditions: ['poisoned'] }, 'Poisoned')).toBe('danger');
   });
 
-  it('evaluates inline HP math (45-12) and emits global requestRoll (#319)', () => {
+  it('evaluates inline HP math (45-12) and emits global requestRoll on button click (#319)', () => {
+    TestBed.configureTestingModule({
+      imports: [PartyPanelComponent],
+    });
+    const fixture = TestBed.createComponent(PartyPanelComponent);
+    const panel = fixture.componentInstance;
+    panel.campaignName = 'Iron Vault';
+
     let emittedHp: number | undefined;
-    component.setHp.subscribe((e) => (emittedHp = e.hp));
+    panel.setHp.subscribe((e) => (emittedHp = e.hp));
 
     const input = { value: '45-12' } as HTMLInputElement;
-    component.onHpInput(mockMember, input);
+    panel.onHpInput(mockMember, input);
     expect(input.value).toBe('33');
     expect(emittedHp).toBe(33);
 
-    const rollSpy = jest.spyOn(component.requestRoll, 'emit');
-    component.requestRoll.emit();
+    panel.partyMembers = [mockMember];
+    fixture.detectChanges();
+    const rollSpy = jest.spyOn(panel.requestRoll, 'emit');
+    const reqBtn = fixture.nativeElement.querySelector('[data-testid="party-request-roll-btn"]') as HTMLButtonElement;
+    expect(reqBtn).toBeTruthy();
+    expect(reqBtn.disabled).toBe(false);
+    reqBtn.click();
     expect(rollSpy).toHaveBeenCalledTimes(1);
   });
 });

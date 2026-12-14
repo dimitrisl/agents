@@ -18,8 +18,9 @@
   min-height: 48px;
 }
 .vtt-container.vtt-fullscreen {
-  height: 100vh;
-  height: 100dvh;
+  flex: 1 1 auto;
+  height: auto;
+  min-height: 0;
   margin-top: 0;
   border: none;
   border-radius: 0;

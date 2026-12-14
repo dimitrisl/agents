@@ -377,5 +377,12 @@ describe('ManualFormComponent', () => {
     component.onRolledStatChange('STR', 14);
     expect(component.manualStats['STR']).toBe(14);
     expect(component.manualStats['DEX']).toBe(16);
+
+    // Switching from Point Buy (multiple 15s) into Standard Array must not clone an over-allocated `prev`
+    component.manualStatMethod = 'standard';
+    component.manualStats = { STR: 15, DEX: 15, CON: 15, INT: 8, WIS: 8, CHA: 8 };
+    component.onStandardStatChange('STR', 8);
+    expect(component.manualStats['INT']).not.toBe(15);
+    expect(Object.values(component.manualStats).filter((v) => v === 15).length).toBeLessThanOrEqual(2);
   });
 });

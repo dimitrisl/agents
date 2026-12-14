@@ -136,9 +136,10 @@ describe('SkillsPanelComponent', () => {
     });
   });
 
-  it('resets skillSearchQuery, proficiency filter, and restores openGroups when switching heroes via heroKey', () => {
+  it('resets skillSearchQuery, proficiency filter, and expands all openGroups when switching heroes via heroKey', () => {
     fixture.componentRef.setInput('heroKey', 'hero-1');
     fixture.detectChanges();
+    component.toggleGroup('DEX');
     component.skillSearchQuery.set('stealth');
     component.setProficientOnly(true);
     expect(component.openGroups['STR']).toBe(false);
@@ -147,6 +148,6 @@ describe('SkillsPanelComponent', () => {
     fixture.detectChanges();
     expect(component.skillSearchQuery()).toBe('');
     expect(component.showProficientOnly).toBe(false);
-    expect(component.openGroups['STR']).toBe(true);
+    expect(component.allOpen).toBe(true);
   });
 });

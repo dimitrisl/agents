@@ -202,14 +202,14 @@
                 aria-label="Search results"
               >
                 @if (quickAddResults.length > 0) {
-                  @for (monster of quickAddResults; track monster.id) {
+                  @for (monster of quickAddResults; track monster.id || monster.name) {
                     <div
                       class="flex w-full items-center justify-between gap-2 p-2 pl-3 transition-colors hover:bg-tile"
                     >
                       <button
                         type="button"
                         role="option"
-                        class="flex min-w-0 flex-1 items-center justify-between gap-3 py-1 text-left focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-accent"
+                        class="flex min-w-0 flex-1 items-center justify-between gap-3 py-1 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
                         (click)="selectMonster(monster)"
                       >
                         <div class="min-w-0 flex-1">

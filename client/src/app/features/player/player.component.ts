@@ -273,6 +273,7 @@ export class PlayerComponent implements OnInit, OnDestroy, AfterViewChecked {
   readonly spellCastPreview = this.combatRoll.spellCastPreview;
 
   readonly showJoinModal = this.campaignSync.showJoinModal;
+  readonly isJoining = this.campaignSync.isJoining;
   readonly showWhisperInbox = this.campaignSync.showWhisperInbox;
   readonly latestUnreadWhisper = this.campaignSync.latestUnreadWhisper;
   readonly unreadWhisperCount = this.campaignSync.unreadWhisperCount;

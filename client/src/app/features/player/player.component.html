@@ -2014,6 +2014,7 @@
 
   <app-join-campaign-modal
     [open]="showJoinModal()"
+    [busy]="isJoining()"
     (openChange)="showJoinModal.set($event)"
     [(joinInviteCode)]="joinInviteCode"
     (joinCampaign)="joinCampaign()"

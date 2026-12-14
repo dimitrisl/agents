@@ -297,10 +297,11 @@ describe('VttPopoutComponent', () => {
     expect(fixture.nativeElement.querySelector('[data-testid="popout-turn-bar"]')).toBeTruthy();
     component.stepPopoutTurn('next');
     expect(component.round()).toBe(2);
-    expect(storageMock.save).toHaveBeenCalled();
+    expect(storageMock.save).not.toHaveBeenCalled();
     const postNext = httpMock.expectOne(`${environment.apiBaseUrl}/campaigns/Underdark%20Crypt/encounter`);
     expect(postNext.request.method).toBe('POST');
     postNext.flush({});
+    expect(storageMock.save).toHaveBeenCalled();
 
     component.stepPopoutTurn('prev');
     expect(component.round()).toBe(1);
@@ -338,5 +339,27 @@ describe('VttPopoutComponent', () => {
     const req2 = httpMock.expectOne(`${environment.apiBaseUrl}/campaigns/Underdark%20Crypt/encounter`);
     expect(req2.request.body.round).toBe(3);
     req2.flush({});
+  });
+
+  it('rolls back phantom local round and re-syncs from server when POST /encounter fails', () => {
+    fixture.detectChanges();
+    httpMock.expectOne(`${environment.apiBaseUrl}/campaigns/`).flush([
+      { campaign_name: 'Underdark Crypt', role: 'dm' },
+    ]);
+    httpMock
+      .expectOne(`${environment.apiBaseUrl}/campaigns/Underdark%20Crypt/encounter`)
+      .flush(null);
+    fixture.detectChanges();
+
+    component.stepPopoutTurn('next');
+    expect(component.round()).toBe(2);
+    const postReq = httpMock.expectOne(`${environment.apiBaseUrl}/campaigns/Underdark%20Crypt/encounter`);
+    postReq.flush({ detail: 'Network error' }, { status: 500, statusText: 'Server Error' });
+    expect(storageMock.save).not.toHaveBeenCalled();
+
+    // catchError triggers GET /encounter to restore authoritative state
+    const getRollback = httpMock.expectOne(`${environment.apiBaseUrl}/campaigns/Underdark%20Crypt/encounter`);
+    getRollback.flush({ round: 1, activeCombatantId: 'c1', combatants: component.combatants() });
+    expect(component.round()).toBe(1);
   });
 });

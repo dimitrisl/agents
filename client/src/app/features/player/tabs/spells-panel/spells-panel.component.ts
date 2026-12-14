@@ -144,6 +144,10 @@ export class SpellsPanelComponent implements OnInit, OnChanges {
     this.selectedSpell.set(spellName);
   }
 
+  private currentHeroKey(): string {
+    return this.char ? (this.char.char_id || this.char.char_name) : '';
+  }
+
   castFromDetail(spellName: string, level: number): void | Promise<void> {
     const result = this.castNow(spellName, level);
     if (result instanceof Promise) {
@@ -163,8 +167,9 @@ export class SpellsPanelComponent implements OnInit, OnChanges {
     const resolvedLevel = Math.max(1, level);
     const previousConc = this.willOverwriteConcentration(spellName, true);
     if (previousConc) {
+      const heroKey = this.currentHeroKey();
       return this.confirmConcentrationSwitch(spellName, previousConc, true).then((confirmed) => {
-        if (!confirmed) return;
+        if (!confirmed || this.currentHeroKey() !== heroKey || !this.canRitualCast(spellName)) return;
         this.commitRitualFromDetail(spellName, resolvedLevel);
       });
     }
@@ -655,8 +660,13 @@ export class SpellsPanelComponent implements OnInit, OnChanges {
 
     const previousConc = this.willOverwriteConcentration(spellName);
     if (previousConc) {
+      const heroKey = this.currentHeroKey();
       return this.confirmConcentrationSwitch(spellName, previousConc).then((confirmed) => {
-        if (!confirmed) return false;
+        if (!confirmed || this.currentHeroKey() !== heroKey) return false;
+        if (slot > 0 && this.slotsRemaining(slot) <= 0) {
+          this.toast.showMessage('⚠️ NO SPELL SLOTS', `No level ${slot} spell slots remaining for ${spellName}.`);
+          return false;
+        }
         this.haptics.lightTap();
         if (slot > 0) this.useSpellSlot.emit(slot);
         this.castSpell.emit({ spellName, level: slot, isRitual: false });
@@ -710,8 +720,13 @@ export class SpellsPanelComponent implements OnInit, OnChanges {
 
     const previousConc = this.willOverwriteConcentration(target.spellName, isRitual);
     if (previousConc) {
+      const heroKey = this.currentHeroKey();
       return this.confirmConcentrationSwitch(target.spellName, previousConc, isRitual).then((confirmed) => {
-        if (!confirmed) return;
+        if (!confirmed || this.currentHeroKey() !== heroKey) return;
+        if (!isRitual && slotLevel > 0 && this.slotsRemaining(slotLevel) <= 0) {
+          this.toast.showMessage('⚠️ NO SPELL SLOTS', `No level ${slotLevel} spell slots remaining for ${target.spellName}.`);
+          return;
+        }
         this.commitUpcast(target, slotLevel, isRitual);
       });
     }

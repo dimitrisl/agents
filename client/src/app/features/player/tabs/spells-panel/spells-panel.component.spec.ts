@@ -609,6 +609,18 @@ describe('SpellsPanelComponent', () => {
       await component.castRitualFromDetail('Identify', 1);
       expect(castSpy).toHaveBeenCalledWith({ spellName: 'Identify', level: 1, isRitual: true });
       expect(component.selectedSpell()).toBeNull();
+
+      // Switching heroes while confirmation dialog awaits resolves without emitting for the new hero
+      let resolveAsk!: (val: boolean) => void;
+      jest.spyOn(confirmSvc, 'ask').mockReturnValueOnce(new Promise((r) => (resolveAsk = r)));
+      castSpy.mockClear();
+      const pending = component.castNow('Haste', 2);
+      fixture.componentRef.setInput('char', { ...mockChar, char_id: 'other-hero', char_name: 'Kael' });
+      fixture.detectChanges();
+      resolveAsk(true);
+      const didCast = await pending;
+      expect(didCast).toBe(false);
+      expect(castSpy).not.toHaveBeenCalled();
     });
   });
 });
