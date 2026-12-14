@@ -247,7 +247,9 @@ export class PlayerRestLevelService implements OnDestroy {
       return;
     }
 
-    const plan = planShortRest(char, this.shortRestDiceToSpend, this.shortRestDieSize);
+    const plan = planShortRest(char, this.shortRestDiceToSpend, this.shortRestDieSize, {
+      allowZeroDice: true,
+    });
     if (!plan) return;
 
     const { diceSpent, dieSize, conBonus } = plan;
@@ -397,23 +399,41 @@ export class PlayerRestLevelService implements OnDestroy {
     announceShortRest();
   }
 
-  triggerLongRest(): void {
+  async triggerLongRest(): Promise<void> {
     const char = this.charState.activeCharacter();
     if (!char || this.isResting()) return;
     if (isDeceasedByExhaustion(char)) {
       this.rollToast.showMessage('💀 DECEASED', 'A character at Exhaustion Level 6 cannot Long Rest without DM intervention.');
       return;
     }
-    if (char.active_campaign) {
-      if (!char.dm_long_rest_unlocked) {
+    if (char.active_campaign && !char.dm_long_rest_unlocked) {
+      this.rollToast.showMessage('🔒 LONG REST LOCKED', 'Wait for the DM to unlock Long Rest (or trigger Party Long Rest).');
+      return;
+    }
+
+    const campaignNote = char.active_campaign
+      ? ' Consumes your 1-use DM Long Rest unlock.'
+      : '';
+    const confirmed = await this.confirmDialog.ask({
+      title: `🌙 Long Rest for ${char.char_name}?`,
+      message:
+        `Restores full HP (${char.hp_max}), spell slots, Hit Dice, and long-rest resources while clearing Temp HP, Death Saves, and active Concentration.${campaignNote}`,
+      confirmLabel: 'Complete Long Rest',
+    });
+    if (!confirmed) return;
+
+    const latestChar = this.charState.activeCharacter();
+    if (!latestChar || latestChar.char_id !== char.char_id || this.isResting()) return;
+    if (latestChar.active_campaign) {
+      if (!latestChar.dm_long_rest_unlocked) {
         this.rollToast.showMessage('🔒 LONG REST LOCKED', 'Wait for the DM to unlock Long Rest (or trigger Party Long Rest).');
         return;
       }
-      if (char.char_id) {
-        const targetCharId = char.char_id;
+      if (latestChar.char_id) {
+        const targetCharId = latestChar.char_id;
         this.isResting.set(true);
         this.charState
-          .applyLongRest(char.char_id, { expected_version: char.version })
+          .applyLongRest(latestChar.char_id, { expected_version: latestChar.version })
           .pipe(
             finalize(() => this.isResting.set(false)),
             takeUntilDestroyed(this.destroyRef)
@@ -438,8 +458,8 @@ export class PlayerRestLevelService implements OnDestroy {
       return;
     }
 
-    const rest = resolveLongRest(char);
-    let updated: CharacterSchema = applyExhaustionDelta(char, rest.exhaustionLevel);
+    const rest = resolveLongRest(latestChar);
+    let updated: CharacterSchema = applyExhaustionDelta(latestChar, rest.exhaustionLevel);
     updated = {
       ...updated,
       hp_max: rest.hpMax,
@@ -465,7 +485,7 @@ export class PlayerRestLevelService implements OnDestroy {
     this.saveCoord.saveCurrentChar();
     this.rollToast.showMessage(
       '🌙 LONG REST COMPLETED',
-      `Full HP, spell slots, and ${rest.hitDiceRecovered} Hit Dice restored for ${char.char_name}.`
+      `Full HP, spell slots, and ${rest.hitDiceRecovered} Hit Dice restored for ${latestChar.char_name}.`
     );
   }
 

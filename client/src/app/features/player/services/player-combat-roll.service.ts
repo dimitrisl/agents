@@ -447,10 +447,52 @@ export class PlayerCombatRollService {
 
   // --- HP, Damage, Healing, Death Saves & Concentration ---
 
+  private captureHpSnapshot(char: CharacterSchema) {
+    return {
+      charId: char.char_id,
+      hpCurrent: char.hp_current,
+      hpMax: char.hp_max,
+      hpTemp: char.hp_temp,
+      deathSaves: char.death_saves ? { ...char.death_saves } : undefined,
+      concentratingOn: char.concentrating_on,
+      wildShape: char.wild_shape ? JSON.parse(JSON.stringify(char.wild_shape)) : char.wild_shape,
+    };
+  }
+
+  private restoreHpSnapshot(snapshot: ReturnType<PlayerCombatRollService['captureHpSnapshot']>): void {
+    const current = this.charState.activeCharacter();
+    if (!current || current.char_id !== snapshot.charId) return;
+    const restored: CharacterSchema = {
+      ...current,
+      hp_current: snapshot.hpCurrent,
+      hp_temp: snapshot.hpTemp,
+      death_saves: snapshot.deathSaves,
+      concentrating_on: snapshot.concentratingOn,
+      wild_shape: snapshot.wildShape,
+    };
+    this.showConcentrationPrompt.set(false);
+    this.charState.activeCharacter.set(restored);
+    this.saveCoord.enqueueDebouncedSave(restored);
+    this.rollToast.showMessage(
+      '↩️ HP RESTORED',
+      `${restored.char_name}: ${restored.hp_current ?? restored.hp_max}/${restored.hp_max} HP` +
+        (restored.hp_temp ? ` (+${restored.hp_temp} Temp)` : '') +
+        '.'
+    );
+  }
+
+  private undoActionFor(snapshot: ReturnType<PlayerCombatRollService['captureHpSnapshot']>) {
+    return {
+      label: 'Undo',
+      callback: () => this.restoreHpSnapshot(snapshot),
+    };
+  }
+
   applyDamage(amount: number): void {
     const char = this.charState.activeCharacter();
     if (!char || amount <= 0) return;
     this.haptics.damageTaken();
+    const snapshot = this.captureHpSnapshot(char);
 
     if (char.wild_shape?.active) {
       const wsResult = applyWildShapeDamage(char, amount);
@@ -470,18 +512,28 @@ export class PlayerCombatRollService {
             : droppedToZero
               ? 'Returned to normal form at 0 HP.'
               : 'Beast form dropped to 0 HP — reverted to normal form.';
-        this.rollToast.showMessage('🐻 WILD SHAPE REVERTED', msg);
+        this.rollToast.showMessage('🐻 WILD SHAPE REVERTED', msg, this.undoActionFor(snapshot));
       }
       if (brokeConcentration) {
         this.showConcentrationPrompt.set(false);
         this.rollToast.showMessage(
           '💫 CONCENTRATION BROKEN',
-          `Dropped to 0 HP — automatically lost concentration on ${prevSpell}.`
+          `Dropped to 0 HP — automatically lost concentration on ${prevSpell}.`,
+          this.undoActionFor(snapshot)
         );
-      } else if (finalWildChar.concentrating_on && amount > 0) {
-        const dc = Math.max(10, Math.floor(amount / 2));
-        this.concentrationDc.set(dc);
-        this.showConcentrationPrompt.set(true);
+      } else {
+        if (!wsResult.reverted) {
+          this.rollToast.showMessage(
+            `🩸 -${amount} BEAST HP`,
+            `${finalWildChar.wild_shape?.beast_name || 'Wild Shape'}: ${finalWildChar.wild_shape?.beast_hp_current ?? 0}/${finalWildChar.wild_shape?.beast_hp_max ?? 0} HP.`,
+            this.undoActionFor(snapshot)
+          );
+        }
+        if (finalWildChar.concentrating_on && amount > 0) {
+          const dc = Math.max(10, Math.floor(amount / 2));
+          this.concentrationDc.set(dc);
+          this.showConcentrationPrompt.set(true);
+        }
       }
       return;
     }
@@ -516,12 +568,20 @@ export class PlayerCombatRollService {
       this.showConcentrationPrompt.set(false);
       this.rollToast.showMessage(
         '💫 CONCENTRATION BROKEN',
-        `Dropped to 0 HP — automatically lost concentration on ${char.concentrating_on}.`
+        `Dropped to 0 HP — automatically lost concentration on ${char.concentrating_on}.`,
+        this.undoActionFor(snapshot)
       );
-    } else if (newHp > 0 && char.concentrating_on && amount > 0) {
-      const dc = Math.max(10, Math.floor(amount / 2));
-      this.concentrationDc.set(dc);
-      this.showConcentrationPrompt.set(true);
+    } else {
+      this.rollToast.showMessage(
+        `🩸 -${amount} HP`,
+        `${updated.char_name}: ${newHp}/${updated.hp_max} HP` + (newTemp > 0 ? ` (+${newTemp} Temp).` : '.'),
+        this.undoActionFor(snapshot)
+      );
+      if (newHp > 0 && char.concentrating_on && amount > 0) {
+        const dc = Math.max(10, Math.floor(amount / 2));
+        this.concentrationDc.set(dc);
+        this.showConcentrationPrompt.set(true);
+      }
     }
   }
 
@@ -540,10 +600,11 @@ export class PlayerCombatRollService {
     );
   }
 
-  applyHeal(amount: number): void {
+  applyHeal(amount: number, suppressUndoToast = false): void {
     const char = this.charState.activeCharacter();
     if (!char || amount <= 0 || isDeceasedByExhaustion(char)) return;
     this.haptics.lightTap();
+    const snapshot = this.captureHpSnapshot(char);
 
     const currentHp = char.hp_current ?? char.hp_max;
     const newHp = Math.min(char.hp_max, currentHp + amount);
@@ -554,6 +615,13 @@ export class PlayerCombatRollService {
     };
     this.charState.activeCharacter.set(updated);
     this.saveCoord.enqueueDebouncedSave(updated);
+    if (!suppressUndoToast && newHp !== currentHp) {
+      this.rollToast.showMessage(
+        `💚 +${newHp - currentHp} HP`,
+        `${updated.char_name}: ${newHp}/${updated.hp_max} HP.`,
+        this.undoActionFor(snapshot)
+      );
+    }
   }
 
   rollAndApplyHeal(request: HealRollRequest): void {
@@ -592,7 +660,7 @@ export class PlayerCombatRollService {
 
     const total = Math.max(0, raw + modifier);
     if (total > 0) {
-      this.applyHeal(total);
+      this.applyHeal(total, true);
     } else {
       this.haptics.lightTap();
     }
@@ -636,6 +704,8 @@ export class PlayerCombatRollService {
     const char = this.charState.activeCharacter();
     if (!char) return;
     if (delta > 0 && isDeceasedByExhaustion(char)) return;
+    const snapshot = this.captureHpSnapshot(char);
+    const prevHp = char.hp_current ?? char.hp_max;
     const nextHp = adjustedHp(char, delta);
     const brokeConcentration = nextHp <= 0 && !!char.concentrating_on;
     const updated: CharacterSchema = {
@@ -649,7 +719,15 @@ export class PlayerCombatRollService {
       this.showConcentrationPrompt.set(false);
       this.rollToast.showMessage(
         '💫 CONCENTRATION BROKEN',
-        `Dropped to 0 HP — automatically lost concentration on ${char.concentrating_on}.`
+        `Dropped to 0 HP — automatically lost concentration on ${char.concentrating_on}.`,
+        this.undoActionFor(snapshot)
+      );
+    } else if (nextHp !== prevHp && Math.abs(nextHp - prevHp) >= 5) {
+      const diff = nextHp - prevHp;
+      this.rollToast.showMessage(
+        diff > 0 ? `💚 +${diff} HP` : `🩸 ${diff} HP`,
+        `${updated.char_name}: ${nextHp}/${updated.hp_max} HP.`,
+        this.undoActionFor(snapshot)
       );
     }
   }

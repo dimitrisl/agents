@@ -568,13 +568,23 @@ export class PlayerComponent implements OnInit, OnDestroy, AfterViewChecked {
   get pdfPreviewBlobUrl(): string | null { return this.restLevel.pdfPreviewBlobUrl; }
   set pdfPreviewBlobUrl(v: string | null) { this.restLevel.pdfPreviewBlobUrl = v; }
 
+  private pendingCampaignQuery: string | null = null;
+
   // --- Lifecycle Hooks ---
 
   ngOnInit(): void {
     this.charState
       .ensureLoaded()
       .pipe(takeUntilDestroyed(this.destroyRef))
-      .subscribe({ error: () => {} });
+      .subscribe({
+        next: () => {
+          if (this.pendingCampaignQuery) {
+            this.selectHeroForCampaignQuery(this.pendingCampaignQuery);
+            this.pendingCampaignQuery = null;
+          }
+        },
+        error: () => {},
+      });
 
     if (typeof window !== 'undefined' && typeof window.matchMedia === 'function') {
       this.mq = window.matchMedia('(max-width: 1023px)');
@@ -589,6 +599,14 @@ export class PlayerComponent implements OnInit, OnDestroy, AfterViewChecked {
     this.queryParamsSub = this.route.queryParams.pipe(takeUntilDestroyed(this.destroyRef)).subscribe((params) => {
       if (params['import'] === '1') {
         this.openImportModal();
+      }
+      const campaignParam = typeof params['campaign'] === 'string' ? params['campaign'].trim() : '';
+      if (campaignParam) {
+        this.pendingCampaignQuery = campaignParam;
+        if (this.charState.characters().length > 0) {
+          this.selectHeroForCampaignQuery(campaignParam);
+          this.pendingCampaignQuery = null;
+        }
       }
     });
 
@@ -658,6 +676,22 @@ export class PlayerComponent implements OnInit, OnDestroy, AfterViewChecked {
 
   goToForge(): void {
     this.router.navigate(['/forge']);
+  }
+
+  private selectHeroForCampaignQuery(campaignName: string): void {
+    const target = campaignName.trim();
+    if (!target) return;
+    const match = this.charState
+      .characters()
+      .find((c) => (c.active_campaign || '').trim() === target);
+    if (!match?.char_id) return;
+
+    const matchIs2024 = (match.dnd_edition || '2014 Edition').includes('2024');
+    const activeIs2024 = this.charState.dndEdition().includes('2024');
+    if (matchIs2024 !== activeIs2024) {
+      this.charState.toggleEdition();
+    }
+    this.onSelectCharacter(match.char_id);
   }
 
   onSelectCharacter(charId: string): void {
@@ -899,7 +933,7 @@ export class PlayerComponent implements OnInit, OnDestroy, AfterViewChecked {
 
   openShortRestModal(): void { this.restLevel.openShortRestModal(); }
   executeShortRest(): void { this.restLevel.executeShortRest(); }
-  triggerLongRest(): void { this.restLevel.triggerLongRest(); }
+  triggerLongRest(): Promise<void> { return this.restLevel.triggerLongRest(); }
   onLevelUp(): void { this.restLevel.onLevelUp(); }
   onLevelUpChoicesChange(choices: Record<string, any>): void { this.restLevel.onLevelUpChoicesChange(choices); }
   applyLevelUp(): void { this.restLevel.applyLevelUp(); }

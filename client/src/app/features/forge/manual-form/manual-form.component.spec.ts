@@ -334,4 +334,28 @@ describe('ManualFormComponent', () => {
     expect(component.manualClassChoiceConfig?.label).toBe('Fighting Style (Level 1)');
     expect(component.manualClassChoiceConfig?.options.some((o) => o.name === 'Fighting Style: Defense')).toBe(true);
   });
+
+  it('swaps Standard Array scores cleanly without locking dropdowns and tracks duplicate rolled scores', () => {
+    component.statKeys = ['STR', 'DEX', 'CON', 'INT', 'WIS', 'CHA'];
+    component.standardArrayValues = [15, 14, 13, 12, 10, 8];
+    component.manualStatMethod = 'standard';
+    component.manualStats = { STR: 15, DEX: 14, CON: 13, INT: 12, WIS: 10, CHA: 8 };
+
+    const emitSpy = jest.spyOn(component.manualStatsChange, 'emit');
+    component.onStandardStatChange('WIS', 15);
+    expect(component.manualStats).toEqual({
+      STR: 10,
+      DEX: 14,
+      CON: 13,
+      INT: 12,
+      WIS: 15,
+      CHA: 8,
+    });
+    expect(emitSpy).toHaveBeenCalledWith(component.manualStats);
+
+    component.rolledScores = [14, 14, 12, 11, 10, 8];
+    component.manualStats = { STR: 14, DEX: 12, CON: 11, INT: 10, WIS: 8, CHA: 9 };
+    expect(component.isRolledInstanceUsed(0)).toBe(true);
+    expect(component.isRolledInstanceUsed(1)).toBe(false);
+  });
 });

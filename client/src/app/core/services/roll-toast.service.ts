@@ -39,6 +39,7 @@ export interface ActiveRollEvent {
    */
   damageParts?: RollDamagePart[];
   message?: string;
+  action?: { label: string; callback: () => void };
 }
 
 export interface RollDamagePart {
@@ -101,17 +102,25 @@ export class RollToastService {
     }
   }
 
-  showMessage(title: string, message: string) {
+  showMessage(title: string, message: string, action?: ActiveRollEvent['action']) {
     const event: ActiveRollEvent = {
       title,
       expression: '',
       raw: 0,
       modifier: 0,
       total: 0,
-      message
+      message,
+      action,
     };
     this.activeRoll.set(event);
     this.armDismiss(event, MESSAGE_LIFETIME);
+  }
+
+  runAction() {
+    const action = this.activeRoll()?.action;
+    if (!action) return;
+    this.dismiss();
+    action.callback();
   }
 
   /** Called by the dice view once the physics simulation has settled. */

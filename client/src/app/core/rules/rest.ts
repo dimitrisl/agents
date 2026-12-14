@@ -98,7 +98,8 @@ export interface ShortRestPlan {
 export function planShortRest(
   char: CharacterSchema | null | undefined,
   requestedDice: number,
-  overrideDieSize?: number
+  overrideDieSize?: number,
+  options: { allowZeroDice?: boolean } = {}
 ): ShortRestPlan | null {
   if (!char) return null;
   const available = availableHitDice(char);
@@ -108,13 +109,17 @@ export function planShortRest(
   const canRecoverSlots = !!pact || hasShortRestSlotRecovery(char);
 
   if (available <= 0 || requestedDice <= 0) {
-    if (canRecoverSlots && (available <= 0 || requestedDice === 0)) {
-      return {
-        diceSpent: 0,
-        dieSize: resolvedDieSize,
-        conModifier: conMod,
-        conBonus: 0,
-      };
+    if ((options.allowZeroDice || canRecoverSlots) && (available <= 0 || requestedDice <= 0)) {
+      if (!options.allowZeroDice && canRecoverSlots && available > 0 && requestedDice < 0) {
+        // Preserve strict clamping on negative requests unless allowZeroDice is set.
+      } else {
+        return {
+          diceSpent: 0,
+          dieSize: resolvedDieSize,
+          conModifier: conMod,
+          conBonus: 0,
+        };
+      }
     }
     if (available <= 0) return null;
   }

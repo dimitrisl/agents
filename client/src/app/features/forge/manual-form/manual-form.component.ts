@@ -614,6 +614,42 @@ export class ManualFormComponent {
     return false;
   }
 
+  onStandardStatChange(stat: string, nextVal: number | string): void {
+    const target = Number(nextVal);
+    const prev = Number(this.manualStats[stat]);
+    const updated: Record<string, number> = { ...this.manualStats, [stat]: target };
+    if (Number.isFinite(prev) && prev !== target) {
+      const swapKey = this.statKeys.find(
+        (key) => key !== stat && Number(this.manualStats[key]) === target
+      );
+      if (swapKey) {
+        updated[swapKey] = prev;
+      }
+    }
+    this.manualStats = updated;
+    this.manualStatsChange.emit(this.manualStats);
+  }
+
+  onRolledStatChange(stat: string, nextVal: number | string): void {
+    this.manualStats = { ...this.manualStats, [stat]: Number(nextVal) };
+    this.manualStatsChange.emit(this.manualStats);
+  }
+
+  isRolledInstanceUsed(index: number): boolean {
+    const score = Number(this.rolledScores[index]);
+    if (!Number.isFinite(score)) return false;
+    let occurrence = 0;
+    for (let i = 0; i <= index; i++) {
+      if (Number(this.rolledScores[i]) === score) {
+        occurrence += 1;
+      }
+    }
+    const assignedCount = this.statKeys.filter(
+      (key) => Number(this.manualStats[key]) === score
+    ).length;
+    return assignedCount >= occurrence;
+  }
+
   optimizeStats() {
     if (this.manualStatMethod !== 'standard') return;
     const array = [...this.standardArrayValues].sort((a, b) => b - a);

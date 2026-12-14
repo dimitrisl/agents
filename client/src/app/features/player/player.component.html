@@ -548,7 +548,7 @@
           </button>
         </div>
 
-        <!-- Right Quick Controls: Rest & Tools • Visibility • Wake Lock • Quick Dice -->
+        <!-- Right Quick Controls: Rest & Tools • Actions • Visibility • Wake Lock • Quick Dice -->
         <div class="flex shrink-0 items-center gap-1">
           <button
             type="button"
@@ -559,6 +559,19 @@
           >
             <span aria-hidden="true">⛺</span>
             <span class="hidden sm:inline">Rest</span>
+          </button>
+
+          <button
+            type="button"
+            (click)="showMobileHeaderActions.set(!showMobileHeaderActions())"
+            [attr.aria-expanded]="showMobileHeaderActions()"
+            aria-controls="mobile-hero-actions-drawer"
+            aria-label="Open Hero Actions Menu"
+            title="Hero Actions (Join Campaign, Edit, New Hero)"
+            data-testid="mobile-hero-actions-btn"
+            class="flex min-h-8 min-w-8 items-center justify-center rounded-lg border border-hairline bg-panel px-2 text-label font-bold text-ink transition-colors hover:border-hairline-hover hover:bg-tile focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+          >
+            <span aria-hidden="true">⋯</span>
           </button>
 
           @if (char.active_campaign) {
@@ -750,6 +763,7 @@
           (removeCondition)="removeCondition($event)"
           (endConcentration)="endConcentration()"
           (browseHomebrew)="showHomebrewModal.set(true)"
+          (joinCampaign)="showJoinModal.set(true)"
           (openAcSheet)="showMobileAcSheet.set(true)"
           (charPatch)="onMobileHeroPatch($event)"
         ></app-mobile-hero-view>
@@ -1564,6 +1578,8 @@
           [damageVulnerabilities]="char.damage_vulnerabilities || []"
           [activeConditions]="char.conditions || []"
           [edition]="char.dnd_edition || charState.dndEdition()"
+          [embedQuickPad]="true"
+          (applied)="showMobileHpSheet.set(false)"
           (hpChange)="adjustHp($event)"
           (tempChange)="adjustTempHp($event)"
           (deathSaveChange)="setDeathSave($event.type, $event.value)"

@@ -305,4 +305,34 @@ describe('HitPointsControlComponent', () => {
     component.adjustHealModifier(-300);
     expect(component.healDiceModifier()).toBe(-99);
   });
+
+  it('supports inline fast HP steppers and embeds Quick Pad inline without nested modal on mobile', () => {
+    const dmgSpy = jest.spyOn(component.applyDamage, 'emit');
+    const healSpy = jest.spyOn(component.applyHeal, 'emit');
+    const appliedSpy = jest.spyOn(component.applied, 'emit');
+
+    fixture.componentRef.setInput('embedQuickPad', true);
+    fixture.detectChanges();
+
+    component.applyQuickDelta(-10);
+    expect(dmgSpy).toHaveBeenCalledWith(10);
+    expect(appliedSpy).toHaveBeenCalledTimes(1);
+
+    component.modifierAmount = 7;
+    component.applyHpChange(1);
+    expect(healSpy).toHaveBeenCalledWith(7);
+    expect(component.modifierAmount).toBeNull();
+    expect(appliedSpy).toHaveBeenCalledTimes(2);
+
+    component.openQuickPad();
+    fixture.detectChanges();
+    expect(component.showQuickPad()).toBe(true);
+    expect(fixture.nativeElement.querySelector('[data-testid="hp-embedded-quick-pad"]')).not.toBeNull();
+    expect(document.querySelectorAll('.cdk-dialog-container').length).toBe(0);
+
+    // Tapping Quick Pad toggle again collapses the embedded calculator
+    component.openQuickPad();
+    fixture.detectChanges();
+    expect(component.showQuickPad()).toBe(false);
+  });
 });

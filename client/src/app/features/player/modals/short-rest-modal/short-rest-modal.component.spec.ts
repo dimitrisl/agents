@@ -215,4 +215,18 @@ describe('ShortRestModalComponent', () => {
     expect(component.expendedCount(2)).toBe(1);
     expect(document.querySelector('#short-rest-manual-hp')).toBeNull();
   });
+
+  it('allows non-caster martial classes (Fighter/Monk) with 0 Hit Dice to complete Short Rest', () => {
+    jest.spyOn(component.executeShortRest, 'emit');
+    fixture.componentRef.setInput('availableHitDice', 0);
+    fixture.componentRef.setInput('hasPactSlots', false);
+    fixture.componentRef.setInput('open', true);
+    fixture.detectChanges();
+
+    const buttons = Array.from(document.querySelectorAll<HTMLButtonElement>('button'));
+    const completeBtn = buttons.find((b) => b.textContent?.includes('Complete Short Rest'));
+    expect(completeBtn).toBeDefined();
+    completeBtn!.click();
+    expect(component.executeShortRest.emit).toHaveBeenCalled();
+  });
 });
