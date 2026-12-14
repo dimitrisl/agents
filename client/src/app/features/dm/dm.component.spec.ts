@@ -1277,8 +1277,8 @@ describe('DmComponent — Master Modes & Tab Navigation', () => {
     it('returns live tabs by default via activeTabs getter', () => {
       expect(component.activeTabs).toBe(component.liveTabs);
       expect(component.activeTabs.map((t) => t.id)).toEqual(['initiative', 'vtt', 'scenes', 'party', 'loot', 'chronicle', 'notes']);
-      expect(component.activeTabs[0].label).toContain('Initiative');
-      expect(component.activeTabs[1].label).toContain('VTT Map');
+      expect(component.activeTabs[0].label).toContain('Combat');
+      expect(component.activeTabs[1].label).toContain('VTT');
       expect(component.activeTabs[2].label).toContain('Scenes');
       expect(component.activeTabs[3].label).toContain('Party');
       expect(component.activeTabs[4].label).toContain('Loot');

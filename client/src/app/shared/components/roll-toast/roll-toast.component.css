@@ -19,9 +19,9 @@
 .roll-toast-overlay.message-only {
   align-items: flex-start;
   background: transparent;
-  justify-content: flex-end;
-  /* Anchored top-right so non-dice system notifications never obscure bottom docks
-     (DM Inbox, Player Whisper Dock) or Mobile Companion bottom navigation. */
+  justify-content: center;
+  /* Anchored top-center so non-dice system notifications stay opaque and clear of
+     top-right campaign/hero controls, bottom-right chat docks, and Companion nav. */
   padding: calc(0.75rem + env(safe-area-inset-top)) 1rem 1rem;
   pointer-events: none;
 }
@@ -38,7 +38,7 @@
 
 @media (min-width: 1024px) {
   .roll-toast-overlay.message-only {
-    padding: 1.5rem;
+    padding: 1rem 1.5rem;
   }
 }
 
@@ -64,10 +64,10 @@
  * same indicator the sidebar's active link uses.
  */
 .message-only .roll-toast-card {
-  background: var(--bg-card);
-  border: 1px solid var(--border-card);
+  background: color-mix(in srgb, var(--bg-card-hover) 94%, var(--text-primary) 6%);
+  border: 1px solid color-mix(in srgb, var(--text-primary) 16%, transparent);
   border-radius: 14px;
-  box-shadow: var(--shadow-card);
+  box-shadow: 0 14px 36px rgba(0, 0, 0, 0.86);
   max-width: 26rem;
   min-width: min(20rem, calc(100vw - 2rem));
   padding: 0.75rem 1rem 0.75rem 1.5rem;

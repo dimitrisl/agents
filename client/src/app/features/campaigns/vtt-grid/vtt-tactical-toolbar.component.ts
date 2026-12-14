@@ -48,7 +48,8 @@ export type VttTacticalTool = 'none' | 'aoe' | 'ping' | 'draw';
           }
           <select
             forgeSelect
-            [dense]="true"
+            dense
+            inline
             [ngModel]="aoeSizeFt"
             (ngModelChange)="aoeSizeFtChange.emit(+$event)"
             aria-label="AoE size in feet"
@@ -60,7 +61,8 @@ export type VttTacticalTool = 'none' | 'aoe' | 'ping' | 'draw';
           </select>
           <select
             forgeSelect
-            [dense]="true"
+            dense
+            inline
             [ngModel]="aoeColor"
             (ngModelChange)="aoeColorChange.emit($event)"
             aria-label="AoE template color"
@@ -115,7 +117,8 @@ export type VttTacticalTool = 'none' | 'aoe' | 'ping' | 'draw';
         <div class="flex flex-wrap items-center gap-1 rounded-md border border-hairline bg-surface px-1.5 py-0.5">
           <select
             forgeSelect
-            [dense]="true"
+            dense
+            inline
             [ngModel]="drawColor"
             (ngModelChange)="drawColorChange.emit($event)"
             aria-label="Annotation color"
@@ -153,7 +156,8 @@ export type VttTacticalTool = 'none' | 'aoe' | 'ping' | 'draw';
         <div class="flex items-center gap-1 border-l border-hairline pl-2">
           <select
             forgeSelect
-            [dense]="true"
+            dense
+            inline
             [ngModel]="vibePreset || ''"
             (ngModelChange)="onVibeSelect($event)"
             aria-label="DM Ambient Vibe Shift"

@@ -80,7 +80,7 @@
 
           @if (role === 'dm') {
             <div class="flex flex-wrap items-center gap-1.5 border-l border-hairline pl-2">
-              <select #combatantSelect forgeSelect [dense]="true" class="max-w-40" aria-label="Select combatant to add to map">
+              <select #combatantSelect forgeSelect dense inline class="max-w-44" aria-label="Select combatant to add to map">
                 <option value="">-- Combatant --</option>
                 @for (c of combatants; track c.id) {
                   <option [value]="c.id">{{ c.name }}</option>

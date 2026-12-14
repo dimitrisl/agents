@@ -151,8 +151,8 @@ export class DmComponent implements OnInit, OnDestroy {
   lastPrepTab: DmPrepTab = 'homebrew';
 
   readonly liveTabs: ForgeTab[] = [
-    { id: 'initiative', label: '⚔️ Initiative' },
-    { id: 'vtt', label: '🗺️ VTT Map' },
+    { id: 'initiative', label: '⚔️ Combat' },
+    { id: 'vtt', label: '🗺️ VTT' },
     { id: 'scenes', label: '🎬 Scenes' },
     { id: 'party', label: '🛡️ Party' },
     { id: 'loot', label: '💰 Loot' },
