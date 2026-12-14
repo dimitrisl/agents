@@ -13,6 +13,17 @@
           ➕ Add Member
         </button>
         <button
+          forgeButton
+          variant="secondary"
+          size="sm"
+          type="button"
+          [disabled]="partyMembers.length === 0"
+          data-testid="party-request-roll-btn"
+          (click)="requestRoll.emit()"
+        >
+          🎲 Request Roll
+        </button>
+        <button
           *ngIf="partyMembers.length > 0"
           forgeButton
           variant="secondary"
@@ -233,7 +244,9 @@
                 inputmode="numeric"
                 class="max-w-20 text-center"
                 [attr.aria-label]="member.name + ' current hit points'"
+                title="Type HP, -12, +8, or 45-12"
                 [value]="member.hp_current"
+                (focus)="memberHp.select()"
                 (change)="onHpInput(member, memberHp)"
                 (keydown.enter)="onHpInput(member, memberHp); memberHp.blur()"
               />

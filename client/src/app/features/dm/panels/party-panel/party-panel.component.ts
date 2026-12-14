@@ -15,6 +15,7 @@ import {
   speedLockReason,
 } from '../../../../core/rules';
 import { BrokenPortraitTracker } from '../../../../core/utils/portrait';
+import { parseHpExpression } from '../../services/dm-workspace.utils';
 
 @Component({
   selector: 'app-party-panel',
@@ -57,6 +58,7 @@ export class PartyPanelComponent {
   @Output() quickStatRoll = new EventEmitter<{ member: PartyMember; stat: string }>();
   @Output() toggleCondition = new EventEmitter<{ member: PartyMember; condition: string }>();
   @Output() privateRollRequest = new EventEmitter<PartyMember>();
+  @Output() requestRoll = new EventEmitter<void>();
   @Output() removeMember = new EventEmitter<PartyMember>();
 
   get allMagicSuppressed(): boolean {
@@ -131,20 +133,7 @@ export class PartyPanelComponent {
    * roster holding a number nothing else in the workspace agreed with.
    */
   onHpInput(member: PartyMember, input: HTMLInputElement): void {
-    const raw = (input.value || '').trim();
-    let hp = member.hp_current;
-    if (raw.startsWith('+') || raw.startsWith('-')) {
-      const delta = parseInt(raw, 10);
-      if (!isNaN(delta)) {
-        hp = Math.max(0, Math.min(member.hp_max, member.hp_current + delta));
-      }
-    } else {
-      const typed = parseInt(raw, 10);
-      if (!isNaN(typed)) {
-        hp = Math.max(0, Math.min(member.hp_max, typed));
-      }
-    }
-
+    const hp = parseHpExpression(input.value || '', member.hp_current, member.hp_max);
     input.value = `${hp}`;
     this.setHp.emit({ member, hp });
   }

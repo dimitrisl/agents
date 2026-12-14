@@ -8,6 +8,7 @@ import {
   hpPercent,
   isSameHeroIdentity,
   mergePartyUpdatePayload,
+  parseHpExpression,
   sortCombatants,
   timestampSortValue,
 } from './dm-workspace.utils';
@@ -90,6 +91,20 @@ describe('dm-workspace.utils', () => {
       expect(merged.hp_max).toBe(30);
       expect(merged.conditions).toEqual(['Poisoned']);
       expect(merged.exhaustion_level).toBe(2);
+    });
+  });
+
+  describe('parseHpExpression (#319)', () => {
+    it('evaluates relative deltas, inline base±delta expressions, absolute numbers, clamping, and invalid text', () => {
+      expect(parseHpExpression('45-12', 45, 50)).toBe(33);
+      expect(parseHpExpression('20 + 15', 10, 50)).toBe(35);
+      expect(parseHpExpression('60-5', 20, 50)).toBe(50);
+      expect(parseHpExpression('10-40', 20, 50)).toBe(0);
+      expect(parseHpExpression('-12', 30, 50)).toBe(18);
+      expect(parseHpExpression('+8', 30, 50)).toBe(38);
+      expect(parseHpExpression('27', 30, 50)).toBe(27);
+      expect(parseHpExpression('abc', 30, 50)).toBe(30);
+      expect(parseHpExpression('', 30, 50)).toBe(30);
     });
   });
 });

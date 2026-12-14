@@ -88,4 +88,14 @@ describe('RollRequestModalComponent', () => {
 
     expect(spy).toHaveBeenCalledTimes(1);
   });
+
+  it('submits the roll request modal form via Enter/ngSubmit (#319)', () => {
+    fixture.detectChanges();
+    const spy = jest.spyOn(component.requestRoll, 'emit');
+
+    const form = document.querySelector('.cdk-overlay-container form') as HTMLFormElement;
+    expect(form).toBeTruthy();
+    form.dispatchEvent(new Event('submit'));
+    expect(spy).toHaveBeenCalledTimes(1);
+  });
 });

@@ -41,10 +41,13 @@
     [userCampaigns]="userCampaigns"
     [inviteCode]="inviteCode"
     [editionShort]="editionShort"
+    [hasParty]="partyMembers.length > 0"
     (campaignSelected)="onCampaignSelect()"
     (createCampaign)="openNewCampaignModal()"
+    (copyInvite)="copyInviteCode()"
     (generateInvite)="generateInviteCode()"
-    (sendWhisper)="showWhisperModal = true"
+    (sendWhisper)="openWhisperInbox()"
+    (requestRoll)="openGlobalRollModal()"
     (deleteCampaign)="deleteCampaign()"
   ></app-campaign-header>
 
@@ -55,9 +58,18 @@
           <header class="border-b border-hairline p-4">
             <p class="text-micro font-semibold uppercase text-muted">Session Board</p>
             <h2 class="mt-1 truncate font-display text-title text-ink">{{ campaignName }}</h2>
-            <p class="mt-1 truncate text-label text-muted">
-              {{ inviteCode ? 'Invite code · ' + inviteCode : 'No invite code yet' }}
-            </p>
+            <button
+              type="button"
+              class="mt-1 flex max-w-full items-center gap-1.5 truncate rounded text-left text-label text-muted transition-colors hover:text-ink focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-accent"
+              data-testid="sidebar-copy-invite-btn"
+              [title]="inviteCode ? 'Click to copy invite code' : 'Generate an invite code'"
+              (click)="inviteCode ? copyInviteCode() : generateInviteCode()"
+            >
+              <span class="truncate">{{ inviteCode ? '🔑 Invite · ' + inviteCode : '🔑 Generate invite code' }}</span>
+              @if (inviteCode) {
+                <span class="shrink-0 text-micro text-accent">Copy</span>
+              }
+            </button>
           </header>
 
           <div class="p-4">
@@ -230,7 +242,18 @@
                     Active: <span class="font-semibold text-ink">{{ currentTurnName }}</span>
                   </span>
                 </div>
-                <div class="flex items-center gap-2 shrink-0">
+                <div class="flex flex-wrap items-center gap-2 shrink-0">
+                  <button
+                    forgeButton
+                    variant="secondary"
+                    size="sm"
+                    type="button"
+                    [disabled]="partyMembers.length === 0"
+                    data-testid="pinned-request-roll-btn"
+                    (click)="openGlobalRollModal()"
+                  >
+                    🎲 Request Roll
+                  </button>
                   <button forgeButton variant="secondary" size="sm" [disabled]="round <= 0" (click)="previousTurn()">
                     ⬅️ Prev
                   </button>
@@ -247,7 +270,7 @@
               <div class="mt-2 flex items-center gap-2 overflow-x-auto pb-1" role="region" aria-label="Active combatants quick view">
                 @for (c of combatants; track c.id) {
                   <div
-                    class="flex items-center gap-2 px-2.5 py-1.5 rounded-lg border text-label shrink-0 transition-colors"
+                    class="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border text-label shrink-0 transition-colors"
                     [ngClass]="c.id === activeCombatantId ? 'bg-tile border-accent/40 ring-1 ring-accent' : 'bg-tile/40 border-hairline'"
                   >
                     <span class="font-semibold text-ink truncate max-w-28">{{ c.name }}</span>
@@ -255,6 +278,35 @@
                     <span class="text-micro font-bold" [ngClass]="c.hp <= 0 ? 'text-red' : 'text-accent'">
                       {{ c.hp }}/{{ c.max_hp }}
                     </span>
+                    <div class="flex items-center gap-0.5 rounded border border-hairline bg-surface px-1 py-0.5">
+                      <button
+                        type="button"
+                        class="px-1 text-micro font-bold text-red hover:bg-tile rounded"
+                        [attr.aria-label]="'Damage ' + c.name + ' by 1'"
+                        (click)="adjustPinnedCombatantHp(c, -1)"
+                      >
+                        −
+                      </button>
+                      <input
+                        #pinnedHpInput
+                        type="text"
+                        inputmode="numeric"
+                        class="w-11 bg-transparent text-center text-micro text-ink placeholder:text-muted/70 focus:outline-none"
+                        [attr.aria-label]="c.name + ' quick HP adjustment'"
+                        placeholder="±HP"
+                        title="Type -12, +8, or 45-12 and press Enter"
+                        (change)="onPinnedCombatantHpInput(c, pinnedHpInput)"
+                        (keydown.enter)="onPinnedCombatantHpInput(c, pinnedHpInput); pinnedHpInput.blur()"
+                      />
+                      <button
+                        type="button"
+                        class="px-1 text-micro font-bold text-emerald hover:bg-tile rounded"
+                        [attr.aria-label]="'Heal ' + c.name + ' by 1'"
+                        (click)="adjustPinnedCombatantHp(c, 1)"
+                      >
+                        +
+                      </button>
+                    </div>
                     <button
                       type="button"
                       class="text-micro text-muted hover:text-ink px-1 rounded hover:bg-surface"
@@ -381,6 +433,7 @@
             (quickStatRoll)="quickDmStatRoll($event.member, $event.stat)"
             (toggleCondition)="toggleCondition($event.member, $event.condition)"
             (privateRollRequest)="openSingleRollModal($event)"
+            (requestRoll)="openGlobalRollModal()"
             (distributeLoot)="openLootModal()"
             (longRest)="partyComms.longRestParty()"
             (removeMember)="removePartyMember($event)"

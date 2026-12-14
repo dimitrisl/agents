@@ -137,4 +137,18 @@ describe('PartyPanelComponent', () => {
     expect(component.hasCondition({ ...mockMember, conditions: ['poisoned'] }, 'Poisoned')).toBe(true);
     expect(component.conditionTone({ ...mockMember, conditions: ['poisoned'] }, 'Poisoned')).toBe('danger');
   });
+
+  it('evaluates inline HP math (45-12) and emits global requestRoll (#319)', () => {
+    let emittedHp: number | undefined;
+    component.setHp.subscribe((e) => (emittedHp = e.hp));
+
+    const input = { value: '45-12' } as HTMLInputElement;
+    component.onHpInput(mockMember, input);
+    expect(input.value).toBe('33');
+    expect(emittedHp).toBe(33);
+
+    const rollSpy = jest.spyOn(component.requestRoll, 'emit');
+    component.requestRoll.emit();
+    expect(rollSpy).toHaveBeenCalledTimes(1);
+  });
 });

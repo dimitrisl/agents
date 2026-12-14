@@ -4,13 +4,14 @@
   (openChange)="openChange.emit($event)"
   (closed)="closed.emit()"
 >
-  <div class="flex flex-col gap-4">
+  <form class="flex flex-col gap-4" (ngSubmit)="requestRoll.emit()">
     <label
       class="flex flex-col gap-2 text-label font-semibold uppercase tracking-wide text-muted"
     >
       Target Member:
       <select
         forgeSelect
+        name="rollTargetMember"
         [ngModel]="rollTargetMember"
         (ngModelChange)="rollTargetMemberChange.emit($event)"
       >
@@ -31,6 +32,7 @@
         Roll Type:
         <select
           forgeSelect
+          name="rollType"
           [ngModel]="rollType"
           (ngModelChange)="rollTypeChange.emit($event)"
         >
@@ -49,6 +51,7 @@
           <ng-template #statLabel>Stat:</ng-template>
           <select
             forgeSelect
+            name="rollStat"
             [ngModel]="rollStat"
             (ngModelChange)="rollStatChange.emit($event)"
           >
@@ -70,6 +73,7 @@
       <input
         forgeInput
         type="text"
+        name="rollReason"
         [ngModel]="rollReason"
         (ngModelChange)="rollReasonChange.emit($event)"
         [placeholder]="rollType === 'initiative' ? 'e.g. Combat begins — roll Initiative!' : 'e.g. Dragon Breath Fire Save'"
@@ -85,6 +89,7 @@
         type="number"
         min="1"
         max="20"
+        name="manualRoll"
         [ngModel]="manualRoll"
         (ngModelChange)="manualRollChange.emit($event)"
         placeholder="e.g. 17 (leave blank for player digital roll)"
@@ -99,6 +104,7 @@
         <input
           id="dm-secret-roll"
           type="checkbox"
+          name="isSecretRoll"
           class="h-4 w-4 accent-(--color-accent) focus-visible:outline-none"
           [ngModel]="isSecretRoll"
           (ngModelChange)="isSecretRollChange.emit($event)"
@@ -120,9 +126,9 @@
       >
         Cancel
       </button>
-      <button forgeButton type="button" (click)="requestRoll.emit()">
+      <button forgeButton type="submit">
         Request Roll
       </button>
     </div>
-  </div>
+  </form>
 </forge-modal>

@@ -36,36 +36,82 @@
     <div class="flex min-w-0 flex-wrap items-center gap-2">
       <button
         forgeButton
+        variant="secondary"
+        type="button"
+        [disabled]="!hasParty"
+        data-testid="header-request-roll-btn"
+        (click)="requestRoll.emit()"
+      >
+        🎲 Request Roll
+      </button>
+      <button
+        forgeButton
         variant="primary"
         type="button"
+        data-testid="header-whisper-btn"
         (click)="sendWhisper.emit()"
       >
-        💬 Send Whisper
+        💬 Whisper
       </button>
       <button
         forgeButton
         variant="secondary"
         type="button"
-        (click)="createCampaign.emit()"
+        data-testid="header-invite-btn"
+        [title]="inviteCode ? 'Copy invite code ' + inviteCode : 'Generate campaign invite code'"
+        (click)="inviteCode ? copyInvite.emit() : generateInvite.emit()"
       >
-        ➕ New Campaign
+        🔑 {{ inviteCode ? 'Copy Invite' : 'Invite Code' }}
       </button>
-      <button
-        forgeButton
-        variant="secondary"
-        type="button"
-        (click)="generateInvite.emit()"
-      >
-        🔑 Invite Code
-      </button>
-      <button
-        forgeButton
-        variant="danger"
-        type="button"
-        (click)="deleteCampaign.emit()"
-      >
-        🗑️ Delete Campaign
-      </button>
+
+      <div class="relative">
+        <button
+          forgeButton
+          variant="ghost"
+          type="button"
+          aria-label="Campaign actions"
+          data-testid="campaign-overflow-menu-btn"
+          [attr.aria-expanded]="isCampaignMenuOpen"
+          aria-haspopup="menu"
+          (click)="toggleCampaignMenu($event)"
+        >
+          ⋯
+        </button>
+
+        @if (isCampaignMenuOpen) {
+          <div
+            role="menu"
+            class="absolute right-0 top-full z-40 mt-1.5 w-56 overflow-hidden rounded-xl border border-hairline bg-surface p-1 shadow-xl"
+          >
+            <button
+              type="button"
+              role="menuitem"
+              class="flex w-full items-center gap-2 rounded-lg px-3 py-2 text-left text-label text-ink transition-colors hover:bg-tile"
+              (click)="triggerMenuAction(createCampaign)"
+            >
+              ➕ New Campaign
+            </button>
+            <button
+              type="button"
+              role="menuitem"
+              class="flex w-full items-center gap-2 rounded-lg px-3 py-2 text-left text-label text-ink transition-colors hover:bg-tile"
+              data-testid="menu-regenerate-invite-btn"
+              (click)="triggerMenuAction(generateInvite)"
+            >
+              🔄 Regenerate Invite Code
+            </button>
+            <div class="my-1 border-t border-hairline"></div>
+            <button
+              type="button"
+              role="menuitem"
+              class="flex w-full items-center gap-2 rounded-lg px-3 py-2 text-left text-label text-red transition-colors hover:bg-red/10"
+              (click)="triggerMenuAction(deleteCampaign)"
+            >
+              🗑️ Delete Campaign
+            </button>
+          </div>
+        }
+      </div>
     </div>
   </div>
 </header>

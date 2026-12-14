@@ -1149,7 +1149,7 @@ afterEach(() => {
       expect(component.rollTargetMember).toBe('ALL');
       expect(component.rollType).toBe('initiative');
       expect(component.rollStat).toBe('Initiative');
-      expect(component.rollReason).toBe('Combat begins — roll Initiative!');
+      expect(component.rollReason).toBe('');
       expect(component.manualRoll).toBeNull();
 
       // Even if a caller mutated rollStat beforehand, sendRollRequest enforces stat: 'Initiative'
@@ -1194,13 +1194,49 @@ afterEach(() => {
 
       component.onRollTypeChange('saving_throw');
       expect(component.rollStat).toBe('DEX');
-      expect(component.rollReason).toBe('Dragon Breath Fire Save');
+      expect(component.rollReason).toBe('');
 
       // Custom DM reason is preserved when toggling rollType
       component.rollReason = 'Ambush from ceiling!';
       component.onRollTypeChange('initiative');
       expect(component.rollReason).toBe('Ambush from ceiling!');
       expect(component.rollStat).toBe('Initiative');
+    });
+
+    it('supports global roll requests, inbox whisper focusing, and pinned combat bar HP math (#319)', () => {
+      component.partyMembers = [hero('Elena', 4), hero('Bram', 4)];
+      component.partyComms.isSecretRoll = true;
+      component.rollReason = 'Stale';
+
+      component.openGlobalRollModal();
+      expect(component.showRollModal).toBe(true);
+      expect(component.rollTargetMember).toBe('ALL');
+      expect(component.rollReason).toBe('');
+      expect(component.partyComms.isSecretRoll).toBe(false);
+
+      component.openWhisperInbox('Bram');
+      expect(component.showDmInbox).toBe(true);
+      expect(component.partyComms.inboxReplyRecipient).toBe('Bram');
+
+      const goblin = {
+        id: 'gob-1',
+        name: 'Goblin',
+        initiative: 14,
+        hp: 30,
+        max_hp: 30,
+        ac: 15,
+        dex: 14,
+        is_player: false,
+        conditions: [],
+      };
+      component.combatants = [goblin];
+      component.adjustPinnedCombatantHp(goblin, -4);
+      expect(component.combatants[0].hp).toBe(26);
+
+      const input = { value: '26-12' } as HTMLInputElement;
+      component.onPinnedCombatantHpInput(component.combatants[0], input);
+      expect(component.combatants[0].hp).toBe(14);
+      expect(input.value).toBe('');
     });
   });
 });

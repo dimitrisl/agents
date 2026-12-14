@@ -5,8 +5,10 @@ import {
   EventEmitter,
   HostListener,
   Input,
+  OnChanges,
   OnDestroy,
   Output,
+  SimpleChanges,
 } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
@@ -28,6 +30,7 @@ import type { BestiaryMonster } from '../../../../core/models/bestiary.model';
 import type { LootContainer } from '../../../../core/models/campaign-loot.model';
 import type { PartyMember } from '../../../../core/models/party.model';
 import { BrokenPortraitTracker } from '../../../../core/utils/portrait';
+import { parseHpExpression } from '../../services/dm-workspace.utils';
 
 /** The three dots the tracker draws for each half of a death-save tally. */
 const DEATH_SAVE_SLOTS = [1, 2, 3];
@@ -48,8 +51,9 @@ const DEATH_SAVE_SLOTS = [1, 2, 3];
   templateUrl: './initiative-panel.component.html',
   changeDetection: ChangeDetectionStrategy.OnPush,
 })
-export class InitiativePanelComponent implements OnDestroy {
+export class InitiativePanelComponent implements OnChanges, OnDestroy {
   readonly portraits = new BrokenPortraitTracker();
+  readonly conditionDurationPresets = [0, 1, 2, 10] as const;
   @Input() combatants: InitiativeCombatant[] = [];
   @Input() activeCombatantId: string | null = null;
   @Input() round = 0;
@@ -140,6 +144,10 @@ export class InitiativePanelComponent implements OnDestroy {
   /** Local to the panel: a destructive action asks before it fires. */
   showEndCombatConfirm = false;
 
+  /** Auto-collapses once combat enters Round 1+ so the turn list rises higher. */
+  isAddCombatantOpen = true;
+  quickSpawnCounts: Record<string, number> = {};
+
   /** Which combatant has its condition palette open, and the duration to apply. */
   private openConditionsFor: string | null = null;
   private conditionRounds: Record<string, number> = {};
@@ -150,6 +158,18 @@ export class InitiativePanelComponent implements OnDestroy {
       .subscribe((query) => {
         this.emitSearch(query);
       });
+  }
+
+  ngOnChanges(changes: SimpleChanges): void {
+    if (changes['round']) {
+      const prev = changes['round'].previousValue;
+      const curr = this.round;
+      if ((prev === undefined || prev === 0) && curr > 0) {
+        this.isAddCombatantOpen = false;
+      } else if (prev > 0 && curr === 0) {
+        this.isAddCombatantOpen = true;
+      }
+    }
   }
 
   ngOnDestroy(): void {
@@ -170,8 +190,30 @@ export class InitiativePanelComponent implements OnDestroy {
 
   onSearchInput(value: string): void {
     this.quickAddQuery = value;
+    if (!value.trim()) {
+      this.quickSpawnCounts = {};
+    }
     this.isDropdownOpen = true;
     this.searchSubject.next(value);
+  }
+
+  toggleAddCombatant(): void {
+    this.isAddCombatantOpen = !this.isAddCombatantOpen;
+  }
+
+  onManualCombatantSubmit(): void {
+    if (!this.newCombatantName.trim()) return;
+    this.addCombatant.emit();
+  }
+
+  quickSpawnMonster(monster: BestiaryMonster, event: Event): void {
+    event.stopPropagation();
+    this.addMonster.emit(monster);
+    const key = monster.id || monster.name;
+    this.quickSpawnCounts = {
+      ...this.quickSpawnCounts,
+      [key]: (this.quickSpawnCounts[key] ?? 0) + 1,
+    };
   }
 
   toggleSource(source: 'official' | 'mine' | 'community'): void {
@@ -212,10 +254,11 @@ export class InitiativePanelComponent implements OnDestroy {
     this.closeDropdown();
     this.quickAddQuery = '';
     this.quickAddResults = [];
+    this.quickSpawnCounts = {};
   }
 
   getConditionRounds(combatant: InitiativeCombatant): number {
-    return this.conditionRounds[combatant.id] ?? 1;
+    return this.conditionRounds[combatant.id] ?? 0;
   }
 
   setConditionRounds(combatant: InitiativeCombatant, rounds: number): void {
@@ -284,20 +327,7 @@ export class InitiativePanelComponent implements OnDestroy {
   }
 
   onHpInput(combatant: InitiativeCombatant, input: HTMLInputElement): void {
-    const raw = (input.value || '').trim();
-    let hp = combatant.hp;
-    if (raw.startsWith('+') || raw.startsWith('-')) {
-      const delta = parseInt(raw, 10);
-      if (!isNaN(delta)) {
-        hp = Math.max(0, Math.min(combatant.max_hp, combatant.hp + delta));
-      }
-    } else {
-      const typed = parseInt(raw, 10);
-      if (!isNaN(typed)) {
-        hp = Math.max(0, Math.min(combatant.max_hp, typed));
-      }
-    }
-
+    const hp = parseHpExpression(input.value || '', combatant.hp, combatant.max_hp);
     input.value = `${hp}`;
     this.hpChange.emit({ combatant, hp });
   }

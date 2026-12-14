@@ -48,20 +48,31 @@
               </time>
             </div>
             <p class="inbox-text">{{ entry.whisper.message }}</p>
-            <div class="flex items-center justify-between text-micro text-muted">
+            <div class="flex items-center justify-between gap-2 text-micro text-muted">
               <p class="message-status">💬 {{ whisperDirection(entry.whisper) }}</p>
-              <button
-                *ngIf="!isFromDm(entry.whisper) && !entry.whisper.has_open_report"
-                type="button"
-                class="text-crimson/80 hover:text-crimson text-micro hover:underline cursor-pointer"
-                (click)="reportWhisper.emit(entry.whisper)"
-                title="Report whisper to moderators"
-              >
-                🚩 Report
-              </button>
-              <span *ngIf="entry.whisper.has_open_report" class="text-micro text-gold">
-                🚩 Reported
-              </span>
+              <div class="flex shrink-0 items-center gap-2">
+                <button
+                  type="button"
+                  class="text-micro font-semibold text-accent hover:underline cursor-pointer"
+                  data-testid="inbox-reply-btn"
+                  [title]="'Reply to ' + (isFromDm(entry.whisper) ? entry.whisper.recipient : entry.whisper.sender)"
+                  (click)="replyToWhisper(entry.whisper)"
+                >
+                  ↩ Reply
+                </button>
+                <button
+                  *ngIf="!isFromDm(entry.whisper) && !entry.whisper.has_open_report"
+                  type="button"
+                  class="text-crimson/80 hover:text-crimson text-micro hover:underline cursor-pointer"
+                  (click)="reportWhisper.emit(entry.whisper)"
+                  title="Report whisper to moderators"
+                >
+                  🚩 Report
+                </button>
+                <span *ngIf="entry.whisper.has_open_report" class="text-micro text-gold">
+                  🚩 Reported
+                </span>
+              </div>
             </div>
           </article>
         } @else if (entry.kind === 'campaign_roll') {
@@ -165,13 +176,16 @@
 
       <label class="sr-only" for="dm-inbox-reply">Whisper message</label>
       <textarea
+        #replyInput
         forgeTextarea
         id="dm-inbox-reply"
         rows="2"
         name="replyMessage"
-        placeholder="Whisper back…"
+        placeholder="Whisper back… (Ctrl+Enter to send)"
+        title="Ctrl+Enter or Cmd+Enter to send"
         [ngModel]="replyMessage"
         (ngModelChange)="replyMessageChange.emit($event)"
+        (keydown)="onReplyKeydown($event)"
       ></textarea>
 
       <div class="inbox-reply-actions">

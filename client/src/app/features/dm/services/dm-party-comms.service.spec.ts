@@ -73,4 +73,55 @@ describe('DmPartyCommsService', () => {
     );
     expect(toastSpy.showMessage).toHaveBeenCalledWith('❌ ERROR', 'Invalid action type');
   });
+
+  it('resets stale roll modal state cleanly on open and keeps rollReason blank instead of prefilling examples (#319)', () => {
+    service.partyMembers = [
+      {
+        char_id: 'c1',
+        name: 'Lyra',
+        char_class: 'Bard',
+        level: 4,
+        hp_current: 28,
+        hp_max: 28,
+        ac: 14,
+        conditions: [],
+      },
+      {
+        char_id: 'c2',
+        name: 'Bram',
+        char_class: 'Fighter',
+        level: 4,
+        hp_current: 36,
+        hp_max: 36,
+        ac: 18,
+        conditions: [],
+      },
+    ];
+
+    service.rollType = 'skill_check';
+    service.rollStat = 'Stealth';
+    service.rollReason = 'Stale reason from earlier';
+    service.isSecretRoll = true;
+    service.manualRoll = 19;
+
+    service.openSingleRollModal(service.partyMembers[0]);
+    expect(service.rollTargetMember).toBe('c1');
+    expect(service.rollType).toBe('saving_throw');
+    expect(service.rollStat).toBe('DEX');
+    expect(service.rollReason).toBe('');
+    expect(service.isSecretRoll).toBe(false);
+    expect(service.manualRoll).toBeNull();
+
+    service.isSecretRoll = true;
+    service.rollReason = 'Temporary note';
+    service.openGlobalRollModal();
+    expect(service.rollTargetMember).toBe('ALL');
+    expect(service.rollType).toBe('saving_throw');
+    expect(service.rollReason).toBe('');
+    expect(service.isSecretRoll).toBe(false);
+
+    service.onRollTypeChange('initiative');
+    expect(service.rollStat).toBe('Initiative');
+    expect(service.rollReason).toBe('');
+  });
 });

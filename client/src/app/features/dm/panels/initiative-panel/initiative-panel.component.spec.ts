@@ -186,4 +186,73 @@ describe('InitiativePanelComponent', () => {
       expect(spy).toHaveBeenCalledTimes(1);
     });
   });
+
+  describe('DM combat ergonomics (#319)', () => {
+    const dummyCombatant = {
+      id: 'c1',
+      name: 'Orc',
+      initiative: 12,
+      hp: 45,
+      max_hp: 45,
+      ac: 13,
+      dex: 12,
+      is_player: false,
+      conditions: [],
+    };
+
+    it('quickSpawnMonster emits addMonster repeatedly without closing dropdown and defaults condition duration to 0 (∞)', () => {
+      let count = 0;
+      component.addMonster.subscribe(() => {
+        count += 1;
+      });
+      component.isDropdownOpen = true;
+      component.quickAddQuery = 'Goblin';
+      component.quickAddResults = [mockMonster];
+
+      component.quickSpawnMonster(mockMonster, new Event('click'));
+      component.quickSpawnMonster(mockMonster, new Event('click'));
+
+      expect(count).toBe(2);
+      expect(component.isDropdownOpen).toBe(true);
+      expect(component.quickAddQuery).toBe('Goblin');
+      expect(component.quickSpawnCounts[mockMonster.id || mockMonster.name]).toBe(2);
+      expect(component.getConditionRounds(dummyCombatant)).toBe(0);
+    });
+
+    it('evaluates inline HP math such as 45-12 and 20+5 on onHpInput', () => {
+      let emittedHp: number | undefined;
+      component.hpChange.subscribe((e) => (emittedHp = e.hp));
+
+      const subInput = { value: '45-12' } as HTMLInputElement;
+      component.onHpInput(dummyCombatant, subInput);
+      expect(subInput.value).toBe('33');
+      expect(emittedHp).toBe(33);
+
+      const addInput = { value: '20 + 5' } as HTMLInputElement;
+      component.onHpInput(dummyCombatant, addInput);
+      expect(addInput.value).toBe('25');
+      expect(emittedHp).toBe(25);
+    });
+
+    it('ignores empty manual submit and auto-collapses Add Combatant when round reaches 1', () => {
+      let added = 0;
+      component.addCombatant.subscribe(() => {
+        added += 1;
+      });
+      component.newCombatantName = '   ';
+      component.onManualCombatantSubmit();
+      expect(added).toBe(0);
+
+      component.newCombatantName = 'Bugbear';
+      component.onManualCombatantSubmit();
+      expect(added).toBe(1);
+
+      expect(component.isAddCombatantOpen).toBe(true);
+      component.round = 1;
+      component.ngOnChanges({
+        round: { previousValue: 0, currentValue: 1, firstChange: false, isFirstChange: () => false },
+      });
+      expect(component.isAddCombatantOpen).toBe(false);
+    });
+  });
 });

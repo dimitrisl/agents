@@ -160,4 +160,73 @@ describe('DmInboxComponent', () => {
       })
     ).toBe('Initiative roll');
   });
+
+  it('does not reset scroll position when only composer inputs change and replies directly to sender (#319)', () => {
+    const whisper: Whisper = {
+      id: 'w-reply-1',
+      sender: 'Krag',
+      sender_character_id: 'char-krag',
+      recipient: 'DM',
+      message: 'Check for traps',
+      timestamp: '2026-10-24 10:15:00',
+    };
+
+    component.open = true;
+    component.partyMembers = [
+      {
+        char_id: 'char-krag',
+        name: 'Krag',
+        char_class: 'Rogue',
+        level: 4,
+        hp_current: 24,
+        hp_max: 24,
+        ac: 15,
+        conditions: [],
+      },
+    ];
+    component.whispers = [whisper];
+    component.ngOnChanges({
+      whispers: {
+        previousValue: [],
+        currentValue: [whisper],
+        firstChange: false,
+        isFirstChange: () => false,
+      },
+    });
+    fixture.detectChanges();
+
+    const feedEl = fixture.nativeElement.querySelector('.inbox-list') as HTMLElement;
+    feedEl.scrollTop = 10;
+    const scrollSetterSpy = jest.spyOn(feedEl, 'scrollTop', 'set');
+
+    component.replyMessage = 'T';
+    component.ngOnChanges({
+      replyMessage: {
+        previousValue: '',
+        currentValue: 'T',
+        firstChange: false,
+        isFirstChange: () => false,
+      },
+    });
+    fixture.detectChanges();
+    expect(scrollSetterSpy).not.toHaveBeenCalled();
+
+    let emittedRecipient: string | undefined;
+    component.replyRecipientChange.subscribe((r) => (emittedRecipient = r));
+    const replyBtn = fixture.nativeElement.querySelector('[data-testid="inbox-reply-btn"]') as HTMLButtonElement;
+    replyBtn.click();
+    expect(emittedRecipient).toBe('char-krag');
+
+    const sendSpy = jest.spyOn(component.sendReply, 'emit');
+    const preventDefault = jest.fn();
+    component.replyMessage = 'Looks safe';
+    component.onReplyKeydown({
+      ctrlKey: true,
+      metaKey: false,
+      key: 'Enter',
+      preventDefault,
+    } as unknown as KeyboardEvent);
+    expect(preventDefault).toHaveBeenCalled();
+    expect(sendSpy).toHaveBeenCalledTimes(1);
+  });
 });
