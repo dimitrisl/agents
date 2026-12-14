@@ -11,6 +11,7 @@ import httpx
 import jwt
 from authlib.integrations.httpx_client import AsyncOAuth2Client
 from fastapi import APIRouter, Depends, HTTPException, Request, status
+from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import RedirectResponse
 from fastapi.security import OAuth2PasswordRequestForm
 from motor.motor_asyncio import AsyncIOMotorDatabase
@@ -43,10 +44,10 @@ _USED_OAUTH_HANDOFF_JTIS: dict[str, float] = {}
 
 
 class UserRegisterSchema(BaseModel):
-    username: str
-    password: str
+    username: str = Field(..., min_length=3, max_length=32, pattern=r"^[a-zA-Z0-9_-]+$")
+    password: str = Field(..., min_length=8, max_length=128)
     email: Optional[EmailStr] = None
-    name: Optional[str] = None
+    name: Optional[str] = Field(default=None, max_length=80)
 
 
 class UserResponseSchema(BaseModel):
@@ -239,7 +240,7 @@ async def register(
         )
 
     user_id = f"local_user_{username_clean}"
-    hashed_pwd = get_password_hash(user_in.password)
+    hashed_pwd = await run_in_threadpool(get_password_hash, user_in.password)
 
     user_doc = {
         "id": user_id,
@@ -272,6 +273,13 @@ async def login(
     form_data: OAuth2PasswordRequestForm = Depends(),
     db: AsyncIOMotorDatabase = Depends(get_database),
 ):
+    if not form_data.password or len(form_data.password) > 128:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Incorrect username or password",
+            headers={"WWW-Authenticate": "Bearer"},
+        )
+
     user = await db["users"].find_one({"username": form_data.username.lower()})
 
     # Allow direct login if password matches legacy or passlib
@@ -285,24 +293,26 @@ async def login(
             "demo",
             "player",
         ]:
+            demo_uname = form_data.username.lower()
             user = {
-                "id": f"local_user_{form_data.username.lower()}",
-                "username": form_data.username,
+                "id": f"local_user_{demo_uname}",
+                "username": demo_uname,
                 "name": form_data.username.title(),
-                "email": f"{form_data.username}@phyrexian.forge",
+                "email": f"{demo_uname}@phyrexian.forge",
                 "has_completed_tutorial": True,
                 "is_admin": False,
                 "is_demo": True,
                 "token_version": 0,
             }
+            await db["users"].update_one({"id": user["id"]}, {"$setOnInsert": user}, upsert=True)
         else:
             raise HTTPException(
                 status_code=status.HTTP_401_UNAUTHORIZED,
                 detail="Incorrect username or password",
                 headers={"WWW-Authenticate": "Bearer"},
             )
-    elif not user.get("password_hash") or not verify_password(
-        form_data.password, user.get("password_hash", "")
+    elif not user.get("password_hash") or not await run_in_threadpool(
+        verify_password, form_data.password, user.get("password_hash", "")
     ):
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
@@ -314,7 +324,7 @@ async def login(
         if user.get("password_hash") and legacy_sha256_hash(form_data.password) == user.get(
             "password_hash"
         ):
-            new_hash = get_password_hash(form_data.password)
+            new_hash = await run_in_threadpool(get_password_hash, form_data.password)
             user_filter = {"_id": user["_id"]} if "_id" in user else {"username": user["username"]}
             await db["users"].update_one(user_filter, {"$set": {"password_hash": new_hash}})
             logger.info(f"Upgraded legacy SHA-256 hash to pbkdf2 for user {user.get('username')}")
@@ -441,8 +451,8 @@ async def change_password(
 
     existing_hash = user_doc.get("password_hash")
     if existing_hash:
-        if not payload.current_password or not verify_password(
-            payload.current_password, existing_hash
+        if not payload.current_password or not await run_in_threadpool(
+            verify_password, payload.current_password, existing_hash
         ):
             raise HTTPException(
                 status_code=status.HTTP_400_BAD_REQUEST,
@@ -454,7 +464,7 @@ async def change_password(
                 detail="New password must be different from your current password.",
             )
 
-    new_hash = get_password_hash(payload.new_password)
+    new_hash = await run_in_threadpool(get_password_hash, payload.new_password)
     now_iso = datetime.datetime.now(datetime.timezone.utc).isoformat()
     expected_tv = int(user_doc.get("token_version") or 0) + 1
     if "_id" in user_doc:

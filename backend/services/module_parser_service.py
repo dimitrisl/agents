@@ -1,6 +1,7 @@
 import logging
 import os
 import re
+import tempfile
 from typing import Any, Dict, List
 
 import pdfplumber
@@ -174,8 +175,21 @@ class ModuleParserService:
         if page_num <= 0:
             return None
 
+        raw_pdf = str(pdf_path or "").strip()
+        if not raw_pdf or not raw_pdf.lower().endswith(".pdf"):
+            return None
+        resolved_pdf = os.path.realpath(raw_pdf)
+        allowed_roots = (
+            os.path.realpath("data"),
+            os.path.realpath(tempfile.gettempdir()),
+            os.path.realpath("."),
+        )
+        if not any(os.path.commonpath([root, resolved_pdf]) == root for root in allowed_roots):
+            logger.warning("Blocked disallowed pdf_path: %r", pdf_path)
+            return None
+
         try:
-            with pdfplumber.open(pdf_path) as pdf:
+            with pdfplumber.open(resolved_pdf) as pdf:
                 # Page numbers are 1-indexed, pdfplumber is 0-indexed
                 if page_num > len(pdf.pages):
                     return None

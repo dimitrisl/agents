@@ -60,7 +60,15 @@ async def upload_asset(
         "kind": kind if kind in ("map", "token", "scene") else "map",
         "created_at": datetime.now(timezone.utc),
     }
-    await db["campaign_assets"].insert_one(asset_doc)
+    try:
+        await db["campaign_assets"].insert_one(asset_doc)
+    except Exception:
+        try:
+            if os.path.exists(file_path):
+                os.remove(file_path)
+        except OSError:
+            pass
+        raise
 
     encoded_name = quote(name, safe="")
     return {
@@ -118,8 +126,8 @@ async def get_asset(
     campaign_member: dict = Depends(require_campaign_member()),
 ):
     """Retrieve an uploaded asset."""
-    file_path = os.path.abspath(os.path.join(ASSETS_DIR, filename))
-    base_dir = os.path.abspath(ASSETS_DIR)
+    file_path = os.path.realpath(os.path.join(ASSETS_DIR, filename))
+    base_dir = os.path.realpath(ASSETS_DIR)
 
     if os.path.commonpath([base_dir, file_path]) != base_dir:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Invalid filename")

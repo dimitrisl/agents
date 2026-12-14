@@ -1,5 +1,6 @@
 """Pydantic request and response schemas for the Campaigns router package."""
 
+import re
 from typing import Any, Dict, List, Literal, Optional
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
@@ -27,9 +28,23 @@ class CampaignSchema(BaseModel):
     @field_validator("campaign_name")
     @classmethod
     def validate_campaign_name(cls, v: str) -> str:
-        if "%" in v or "/" in v or "\\" in v:
-            raise ValueError("Campaign name cannot contain '%', '/', or '\\'.")
-        return v
+        cleaned = str(v or "").strip()
+        if not cleaned:
+            raise ValueError("Campaign name cannot be empty.")
+        if len(cleaned) > 100:
+            raise ValueError("Campaign name cannot exceed 100 characters.")
+        if cleaned in (".", ".."):
+            raise ValueError("Campaign name cannot be '.' or '..'.")
+        if (
+            re.search(r"[\x00-\x1f\x7f]", cleaned)
+            or "%" in cleaned
+            or "/" in cleaned
+            or "\\" in cleaned
+        ):
+            raise ValueError(
+                "Campaign name contains invalid characters ('%', '/', '\\', or control chars)."
+            )
+        return cleaned
 
 
 class PlayerCampaignSchema(BaseModel):

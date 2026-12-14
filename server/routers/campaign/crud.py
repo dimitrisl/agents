@@ -216,6 +216,54 @@ async def save_campaign(
     return CampaignSchema(**camp_dict)
 
 
+async def _detach_character_from_prior_campaign(
+    db: AsyncIOMotorDatabase,
+    char_id: str,
+    party_filename: str,
+    prior_campaign: str,
+    user_id: str,
+) -> None:
+    """Remove character & stale non-DM membership from its previous campaign when switching."""
+    prior_camp = await db["campaigns"].find_one({"campaign_name": prior_campaign})
+    pull_targets = {char_id, f"{char_id}.json", party_filename}
+    if prior_camp:
+        for entry in prior_camp.get("party") or []:
+            if (
+                entry == char_id
+                or entry == f"{char_id}.json"
+                or entry == party_filename
+                or str(entry).endswith(f"_{char_id}.json")
+            ):
+                pull_targets.add(entry)
+    await db["campaigns"].update_one(
+        {"campaign_name": prior_campaign},
+        {
+            "$pull": {
+                "party": {"$in": list(pull_targets)},
+                "vtt_state.tokens": {"id": char_id},
+            }
+        },
+    )
+
+    prior_member = await db["campaign_members"].find_one(
+        {"campaign_id": prior_campaign, "user_id": user_id}
+    )
+    if not prior_member:
+        return
+    remaining_ids = [cid for cid in _member_character_ids(prior_member) if cid != char_id]
+    if not remaining_ids and prior_member.get("role") != "dm":
+        await db["campaign_members"].delete_one({"campaign_id": prior_campaign, "user_id": user_id})
+    else:
+        next_primary = remaining_ids[0] if remaining_ids else None
+        upd: Dict[str, Any] = {"$set": {"character_ids": remaining_ids}}
+        if prior_member.get("character_id") == char_id:
+            upd["$set"]["character_id"] = next_primary
+        await db["campaign_members"].update_one(
+            {"campaign_id": prior_campaign, "user_id": user_id},
+            upd,
+        )
+
+
 @router.post("/join", response_model=Dict[str, Any])
 @limiter.limit("5/minute")
 async def join_campaign_by_code(
@@ -255,8 +303,11 @@ async def join_campaign_by_code(
         for entry in party_entries
     )
 
+    target_name = camp["campaign_name"]
+    prior_campaign = str(char.get("active_campaign") or "").strip()
+
     existing_member = await db["campaign_members"].find_one(
-        {"campaign_id": camp["campaign_name"], "user_id": current_user["id"]}
+        {"campaign_id": target_name, "user_id": current_user["id"]}
     )
     if existing_member:
         member_char_ids = _member_character_ids(existing_member)
@@ -298,6 +349,11 @@ async def join_campaign_by_code(
                 detail=f"User is already a member of campaign '{camp['campaign_name']}'.",
             ) from e
 
+    if prior_campaign and prior_campaign != target_name:
+        await _detach_character_from_prior_campaign(
+            db, char_id, party_filename, prior_campaign, current_user["id"]
+        )
+
     await db["campaigns"].update_one(
         {"campaign_name": camp["campaign_name"]}, {"$addToSet": {"party": party_filename}}
     )
@@ -316,9 +372,16 @@ async def join_campaign_by_code(
         resynced.pop("_id", None)
         join_updates = {**resynced, **join_updates}
 
+    char_update_ops: Dict[str, Any]
+    if isinstance(char.get("version"), int):
+        char_update_ops = {"$set": join_updates, "$inc": {"version": 1}}
+    else:
+        join_updates["version"] = 1
+        char_update_ops = {"$set": join_updates}
+
     await db["characters"].update_one(
         {"char_id": char_id, "owner_id": current_user["id"]},
-        {"$set": join_updates},
+        char_update_ops,
     )
     await sync_companions_campaign_for_character(db, char_id, camp["campaign_name"])
 
@@ -368,6 +431,12 @@ async def add_party_member(
         raise HTTPException(status_code=403, detail="Character not found or you do not own it.")
 
     party_filename = _build_canonical_party_filename(char, char_id, payload.char_filename)
+    prior_campaign = str(char.get("active_campaign") or "").strip()
+    if prior_campaign and prior_campaign != name:
+        await _detach_character_from_prior_campaign(
+            db, char_id, party_filename, prior_campaign, current_user["id"]
+        )
+
     await db["campaigns"].update_one(
         {"campaign_name": name}, {"$addToSet": {"party": party_filename}}
     )
@@ -382,9 +451,16 @@ async def add_party_member(
         resynced.pop("_id", None)
         add_updates = {**resynced, **add_updates}
 
+    add_ops: Dict[str, Any]
+    if isinstance(char.get("version"), int):
+        add_ops = {"$set": add_updates, "$inc": {"version": 1}}
+    else:
+        add_updates["version"] = 1
+        add_ops = {"$set": add_updates}
+
     await db["characters"].update_one(
         {"char_id": char_id, "owner_id": current_user["id"]},
-        {"$set": add_updates},
+        add_ops,
     )
     await sync_companions_campaign_for_character(db, char_id, name)
 

@@ -1,6 +1,7 @@
 """Campaign notes, world-lore entities, and story skeleton outlines."""
 
 import datetime
+import logging
 import sys
 from typing import List
 
@@ -22,6 +23,7 @@ from server.dependencies.campaign import require_campaign_member, require_campai
 from server.rate_limiter import limiter
 from server.routers.campaign.schemas import CampaignNotesRequest
 
+logger = logging.getLogger("PhyrexianForge.CampaignChronicle")
 router = APIRouter()
 session_service = SessionService()
 _DEFAULT_SESSION_SERVICE = session_service
@@ -298,4 +300,7 @@ async def generate_campaign_outlines(
         return updated
 
     except Exception as e:
-        raise HTTPException(status_code=500, detail=str(e))
+        logger.error("Failed to generate story outlines for '%s': %s", name, e, exc_info=True)
+        raise HTTPException(
+            status_code=500, detail="Failed to generate story outlines due to an internal error."
+        )

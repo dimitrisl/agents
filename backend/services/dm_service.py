@@ -36,6 +36,29 @@ _XP_THRESHOLDS: dict[int, tuple[int, int, int, int]] = {
     19: (2400, 4900, 7300, 10900),
     20: (2800, 5700, 8500, 12700),
 }
+# 2024 DMG XP budgets per hero: (Low, Moderate, High, Beyond High 1.5x)
+_XP_THRESHOLDS_2024: dict[int, tuple[int, int, int, int]] = {
+    1: (50, 75, 100, 150),
+    2: (100, 150, 200, 300),
+    3: (150, 225, 400, 600),
+    4: (250, 375, 500, 750),
+    5: (500, 750, 1100, 1650),
+    6: (600, 1000, 1400, 2100),
+    7: (750, 1300, 1700, 2550),
+    8: (1000, 1700, 2100, 3150),
+    9: (1300, 2000, 2600, 3900),
+    10: (1600, 2300, 3100, 4650),
+    11: (1900, 2900, 4100, 6150),
+    12: (2200, 3700, 4700, 7050),
+    13: (2600, 4200, 5400, 8100),
+    14: (2900, 4900, 6200, 9300),
+    15: (3300, 5400, 7800, 11700),
+    16: (3800, 6100, 9800, 14700),
+    17: (4500, 7200, 11700, 17550),
+    18: (5000, 8700, 14200, 21300),
+    19: (5500, 10700, 17200, 25800),
+    20: (6400, 13200, 22000, 33000),
+}
 _DIFFICULTY_INDEX = {
     "easy": 0,
     "low": 0,
@@ -150,8 +173,10 @@ def _build_deterministic_encounter(
 
     lvl = max(1, min(20, int(avg_level or 1)))
     p_size = max(1, int(party_size or 4))
+    is_2024 = "2024" in str(edition or "")
     diff_idx = _DIFFICULTY_INDEX.get((difficulty or "medium").strip().lower(), 1)
-    budget = _XP_THRESHOLDS[lvl][diff_idx] * p_size
+    table = _XP_THRESHOLDS_2024 if is_2024 else _XP_THRESHOLDS
+    budget = table[lvl][diff_idx] * p_size
 
     candidates = [
         m for m in all_monsters if 0 < _monster_xp(m) <= budget and (m.get("hp") or 0) > 0
@@ -170,8 +195,8 @@ def _build_deterministic_encounter(
     chosen = candidates[0]
     unit_xp = max(10, _monster_xp(chosen))
     quantity = max(1, min(6, budget // unit_xp))
-    # Account roughly for 5e multi-monster multiplier when >= 2 foes
-    if quantity >= 3:
+    # Account roughly for 2014 5e multi-monster multiplier (removed in 2024 DMG)
+    if not is_2024 and quantity >= 3:
         quantity = max(1, quantity // 2)
 
     encounter_dict = {

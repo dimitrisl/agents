@@ -42,6 +42,29 @@ _WARLOCK_PACT_SLOTS: Dict[int, Tuple[int, int]] = {
 }
 
 
+_FULL_CASTER_CLASSES = frozenset({"bard", "cleric", "druid", "sorcerer", "wizard"})
+_HALF_CASTER_CLASSES = frozenset({"paladin", "ranger", "artificer"})
+
+
+def infer_caster_type(
+    class_name: str, subclass: str = "", raw_caster_type: Any = None
+) -> Optional[str]:
+    """Resolve caster progression ('full', 'half', 'third', 'pact', or None) for a class entry."""
+    if raw_caster_type:
+        return str(raw_caster_type).strip().lower()
+    cname = (class_name or "").strip().lower()
+    sub = (subclass or "").strip().lower()
+    if cname == "warlock":
+        return "pact"
+    if cname in _FULL_CASTER_CLASSES:
+        return "full"
+    if cname in _HALF_CASTER_CLASSES:
+        return "half"
+    if "eldritch knight" in sub or "arcane trickster" in sub:
+        return "third"
+    return None
+
+
 def calculate_max_spell_slots(
     char_class: str,
     level: int,
@@ -89,22 +112,6 @@ def calculate_max_spell_slots(
             }
         ]
 
-    full_casters = {"bard", "cleric", "druid", "sorcerer", "wizard"}
-    half_casters = {"paladin", "ranger", "artificer"}
-
-    def _infer_ctype(cname: str, sub: str, raw_ctype: Any) -> str | None:
-        if raw_ctype:
-            return str(raw_ctype).lower()
-        if cname == "warlock":
-            return "pact"
-        if cname in full_casters:
-            return "full"
-        if cname in half_casters:
-            return "half"
-        if "eldritch knight" in sub or "arcane trickster" in sub:
-            return "third"
-        return None
-
     total_caster_level = 0
     warlock_level = 0
     spellcasting_classes = 0
@@ -116,7 +123,7 @@ def calculate_max_spell_slots(
             cls.get("subclass") or (subclass if cname == (char_class or "").lower() else "") or ""
         ).lower()
         lvl = cls.get("level", 1)
-        ctype = _infer_ctype(cname, sub, cls.get("caster_type"))
+        ctype = infer_caster_type(cname, sub, cls.get("caster_type"))
 
         if ctype == "pact" or cname == "warlock":
             warlock_level += lvl
@@ -151,7 +158,7 @@ def calculate_max_spell_slots(
             cname = (target_cls.get("class_name") or "").lower()
             sub = (target_cls.get("subclass") or "").lower()
             lvl = target_cls.get("level", 1)
-            ctype = _infer_ctype(cname, sub, target_cls.get("caster_type"))
+            ctype = infer_caster_type(cname, sub, target_cls.get("caster_type"))
 
             if ctype == "pact" or cname == "warlock":
                 if warlock_level in warlock_slots:

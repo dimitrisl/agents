@@ -230,8 +230,10 @@ def calculate_weapon_stats(
     has_agonizing_blast = False
     if features_traits:
         for f in features_traits:
-            f_name = (f if isinstance(f, str) else f.get("name", "")).lower()
-            f_desc = ("" if isinstance(f, str) else f.get("description", "")).lower()
+            if not isinstance(f, (str, dict)):
+                continue
+            f_name = (f if isinstance(f, str) else (f.get("name") or "")).lower()
+            f_desc = ("" if isinstance(f, str) else (f.get("description") or "")).lower()
             if (
                 "archery" in f_name
                 or "+2 bonus to attack rolls you make with ranged weapons" in f_desc

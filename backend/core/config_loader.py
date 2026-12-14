@@ -6,7 +6,7 @@ from typing import Optional
 
 logger = logging.getLogger("DnDAssistant.Config")
 
-CONFIG_FILE = "config.json"
+CONFIG_FILE = os.environ.get("CONFIG_FILE", "config.json")
 
 # Providers & curated catalog selectable from Settings. Free-tier Gemini models
 # have no Pro equivalent on the free API quota, so "pro" calls stay on the

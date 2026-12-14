@@ -66,25 +66,7 @@ class ScenePrepSaveRequest(BaseModel):
 async def _broadcast_active_vtt_sync(campaign_name: str, state) -> None:
     from server.routers.websocket_router import manager
 
-    connections = manager.active_connections.get(campaign_name)
-    if not connections:
-        return
-    state_dump = state.model_dump()
-    dead = []
-    for conn in list(connections):
-        payload = (
-            state_dump
-            if conn.is_dm
-            else VTTService.redact_for_player(
-                state, player_character_name=conn.character
-            ).model_dump()
-        )
-        try:
-            await conn.websocket.send_json({"type": "vtt_sync", "payload": payload})
-        except Exception:
-            dead.append(conn)
-    for conn in dead:
-        await manager.disconnect(campaign_name, conn.websocket)
+    await manager.broadcast_vtt_state(campaign_name, state)
 
 
 @router.post(

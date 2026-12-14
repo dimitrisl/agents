@@ -47,16 +47,6 @@ def get_real_ip(request: Request) -> str:
     """
     remote_ip = get_remote_address(request)
     if is_trusted_proxy(remote_ip):
-        real_ip = request.headers.get("x-real-ip")
-        if real_ip:
-            candidate = real_ip.strip()
-            if candidate:
-                try:
-                    ipaddress.ip_address(candidate)
-                    return candidate
-                except ValueError:
-                    pass
-
         forwarded = request.headers.get("x-forwarded-for")
         if forwarded:
             # Walk right-to-left skipping trusted proxies: clients control leftmost values,
@@ -74,6 +64,16 @@ def get_real_ip(request: Request) -> str:
                     return candidate
             if first_valid_ip is not None:
                 return first_valid_ip
+
+        real_ip = request.headers.get("x-real-ip")
+        if real_ip:
+            candidate = real_ip.strip()
+            if candidate:
+                try:
+                    ipaddress.ip_address(candidate)
+                    return candidate
+                except ValueError:
+                    pass
     return remote_ip
 
 

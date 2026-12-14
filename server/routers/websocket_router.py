@@ -2,7 +2,7 @@ import asyncio
 import json
 import logging
 from dataclasses import dataclass
-from typing import Dict, Iterable, List, Optional, Set
+from typing import Any, Dict, Iterable, List, Optional, Set
 
 from fastapi import APIRouter, WebSocket, WebSocketDisconnect, status
 from pydantic import ValidationError
@@ -164,34 +164,68 @@ class ConnectionManager:
             target_uids = {str(uid) for uid in user_ids if uid}
 
         dead_connections: List[CampaignConnection] = []
+        recipients: List[CampaignConnection] = []
         for connection in list(connections):
             if dm_only and not connection.is_dm:
                 continue
             if player_only and connection.is_dm:
                 continue
 
-            # Check targeting
+            # Check targeting (fail-closed when user_ids given without user_id & targets)
             if targets is not None or target_uids is not None:
                 if not connection.is_dm:
                     if target_uids is not None:
                         if connection.user_id:
                             if not connection.is_user(target_uids):
                                 continue
-                        else:
-                            if targets is not None and not connection.is_character(targets):
-                                continue
+                        elif targets is None or not connection.is_character(targets):
+                            continue
                     elif targets is not None:
                         if not connection.is_character(targets):
                             continue
+            recipients.append(connection)
 
+        async def _send(conn: CampaignConnection) -> None:
             try:
-                await connection.websocket.send_json(message)
+                await asyncio.wait_for(conn.websocket.send_json(message), timeout=5.0)
             except Exception as e:
                 logger.warning(f"Error sending WebSocket message: {e}")
-                dead_connections.append(connection)
+                dead_connections.append(conn)
+
+        if recipients:
+            await asyncio.gather(*(_send(c) for c in recipients))
 
         for connection in dead_connections:
             await self.disconnect(campaign_id, connection.websocket)
+
+    async def broadcast_vtt_state(self, campaign_id: str, state: Any) -> None:
+        """Concurrently send redacted/full vtt_sync payloads with send timeout & dead cleanup."""
+        connections = list(self.active_connections.get(campaign_id) or [])
+        if not connections:
+            return
+        state_dump = state.model_dump()
+        dead_connections: List[CampaignConnection] = []
+
+        async def _send_vtt(conn: CampaignConnection) -> None:
+            payload = (
+                state_dump
+                if conn.is_dm
+                else VTTService.redact_for_player(
+                    state, player_character_name=conn.character
+                ).model_dump()
+            )
+            try:
+                await asyncio.wait_for(
+                    conn.websocket.send_json({"type": "vtt_sync", "payload": payload}),
+                    timeout=5.0,
+                )
+            except Exception as e:
+                logger.warning(f"Error sending VTT WebSocket message: {e}")
+                dead_connections.append(conn)
+
+        await asyncio.gather(*(_send_vtt(c) for c in connections))
+        for conn in dead_connections:
+            await self.disconnect(campaign_id, conn.websocket)
 
     async def disconnect_user(self, user_id: str) -> None:
         """Closes and disconnects all active sockets for a specific user across all campaigns."""
@@ -267,7 +301,10 @@ async def campaign_websocket_endpoint(
         )
     except Exception as e:
         logger.warning(f"WebSocket auth frame failed: {e}")
-        await websocket.close(code=status.WS_1008_POLICY_VIOLATION)
+        try:
+            await websocket.close(code=status.WS_1008_POLICY_VIOLATION)
+        except Exception:
+            pass
         return
 
     try:
@@ -276,7 +313,10 @@ async def campaign_websocket_endpoint(
             raise ValueError("Password change required")
     except Exception as e:
         logger.warning(f"Unauthorized WebSocket connection attempt: {e}")
-        await websocket.close(code=status.WS_1008_POLICY_VIOLATION)
+        try:
+            await websocket.close(code=status.WS_1008_POLICY_VIOLATION)
+        except Exception:
+            pass
         return
 
     decoded_id = campaign_id
@@ -513,29 +553,7 @@ async def campaign_websocket_endpoint(
                             new_state = await vtt_service.hide_all_fog(db, decoded_id)
 
                     if new_state:
-                        state_dump = new_state.model_dump()
-
-                        connections = manager.active_connections.get(decoded_id)
-                        if connections:
-                            dead_connections = []
-                            for connection in list(connections):
-                                payload_to_send = (
-                                    state_dump
-                                    if connection.is_dm
-                                    else VTTService.redact_for_player(
-                                        new_state, player_character_name=connection.character
-                                    ).model_dump()
-                                )
-                                try:
-                                    await connection.websocket.send_json(
-                                        {"type": "vtt_sync", "payload": payload_to_send}
-                                    )
-                                except Exception as e:
-                                    logger.warning(f"Error sending WebSocket message: {e}")
-                                    dead_connections.append(connection)
-
-                            for connection in dead_connections:
-                                await manager.disconnect(decoded_id, connection.websocket)
+                        await manager.broadcast_vtt_state(decoded_id, new_state)
 
                 except ValidationError as e:
                     logger.warning(f"Invalid VTT schema payload: {e}")

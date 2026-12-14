@@ -552,9 +552,11 @@ class LangChainProvider(LLMProvider):
             try:
                 raw_text = _extract_message_text(llm.invoke(fallback_msgs))
                 parsed = parse_json_payload(raw_text)
-                if isinstance(parsed, dict):
-                    return schema.model_validate(parsed).model_dump()
-                return parsed
+                if not isinstance(parsed, dict):
+                    raise ValueError(
+                        f"Expected JSON object matching {schema.__name__}, got {type(parsed).__name__}."
+                    )
+                return schema.model_validate(parsed).model_dump()
             except json.JSONDecodeError as exc:
                 logger.error(
                     "Structured JSON fallback decode error (%s/%s): %s", provider, model_name, exc

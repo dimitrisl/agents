@@ -1,5 +1,7 @@
 """Phase A of character stat sync: inputs, base_stats, classes, auto-equip, and 2024 Origin normalization."""
 
+import re
+
 from backend.services.stats.core import (
     _find_catalog_item,
     _is_shield_item,
@@ -134,13 +136,14 @@ def run_normalization_phase(ctx: SyncContext) -> None:
     classes_list = char_data.get("classes", []) or []
     all_class_names = {char_class_lower}
     for c in classes_list:
-        c_name = (c.get("class_name") if isinstance(c, dict) else str(c)).lower()
+        c_name = ((c.get("class_name") or "") if isinstance(c, dict) else str(c or "")).lower()
         if c_name:
             all_class_names.add(c_name)
 
     features_list = char_data.get("features_traits", []) or []
     has_monk_unarmored = "monk" in all_class_names or any(
-        "unarmored defense" in (f.get("name") if isinstance(f, dict) else str(f)).lower()
+        "unarmored defense"
+        in ((f.get("name") or "") if isinstance(f, dict) else str(f or "")).lower()
         and ("monk" in str(f).lower() or "wisdom" in str(f).lower())
         for f in features_list
     )
@@ -163,7 +166,7 @@ def run_normalization_phase(ctx: SyncContext) -> None:
                 continue
             item_name = (equip.get("name") or "").strip()
             item_data = _find_catalog_item(item_name, all_catalog_items)
-            item_type = (item_data.get("type") if item_data else "").lower()
+            item_type = ((item_data.get("type") or "") if item_data else "").lower()
             lower_name = item_name.lower()
 
             # Shield detection
@@ -435,8 +438,7 @@ def run_normalization_phase(ctx: SyncContext) -> None:
             },
         }
 
-        origin_feat_keywords = (
-            "origin feat",
+        origin_feat_names = {
             "alert",
             "savage attacker",
             "skilled",
@@ -447,9 +449,21 @@ def run_normalization_phase(ctx: SyncContext) -> None:
             "crafter",
             "healer",
             "lucky",
-        )
+        }
+
+        def _is_origin_feat_entry(entry: dict) -> bool:
+            raw_src = str(entry.get("source") or "").strip().lower()
+            if raw_src in ("race", "species", "lineage", "racial trait"):
+                return False
+            raw_name = str(entry.get("name") or "").strip().lower()
+            if "origin feat" in raw_src or raw_name.startswith("origin feat"):
+                return True
+            stripped = re.sub(r"^(?:origin\s+)?feat:\s*", "", raw_name)
+            stripped = re.sub(r"\s*\([^)]*\)$", "", stripped).strip()
+            return stripped in origin_feat_names
+
         has_origin_feat = any(
-            any(kw in (f.get("name") or "").lower() for kw in origin_feat_keywords)
+            _is_origin_feat_entry(f)
             for f in char_data.get("features_traits", [])
             if isinstance(f, dict)
         )

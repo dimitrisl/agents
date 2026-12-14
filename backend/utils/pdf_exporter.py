@@ -246,7 +246,10 @@ class PDFMappingProvider:
             try:
                 from backend.repositories.rules_repository import RulesRepository
 
-                all_spells_list = RulesRepository().get_all_spells("2014")
+                repo = RulesRepository()
+                all_spells_list = list(repo.get_all_spells("2014")) + list(
+                    repo.get_all_spells("2024")
+                )
                 spell_level_lookup = {
                     s["name"].lower(): s.get("level", 1)
                     for s in all_spells_list

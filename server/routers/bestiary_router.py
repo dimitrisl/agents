@@ -173,6 +173,8 @@ async def list_monsters(
 
         query = {"$and": and_clauses} if and_clauses else {}
         cursor = db["custom_monsters"].find(query)
+        if hasattr(cursor, "limit"):
+            cursor = cursor.limit(1000)
         async for doc in cursor:
             doc.pop("_id", None)
             combined_results.append(doc)

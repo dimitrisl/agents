@@ -77,7 +77,7 @@ def calculate_ac(
         max_attunement = 3
         if features:
             for f in features:
-                fname = (f.get("name") if isinstance(f, dict) else str(f)).lower()
+                fname = ((f.get("name") or "") if isinstance(f, dict) else str(f or "")).lower()
                 if "magic item master" in fname:
                     max_attunement = max(max_attunement, 6)
                 elif "magic item savant" in fname:
@@ -124,25 +124,36 @@ def calculate_ac(
 
     has_monk_unarmored = (char_class or "").strip().lower() == "monk"
     has_barbarian_unarmored = (char_class or "").strip().lower() == "barbarian"
-    has_draconic_resilience = "draconic" in str(subclass or "").lower()
     is_2024_ac = "2024" in str(edition or "")
+    has_draconic_resilience = False
     has_dance_unarmored = False
-    if is_2024_ac:
-        if classes:
-            for c_entry in classes:
-                if not isinstance(c_entry, dict):
-                    continue
-                cn = str(c_entry.get("class_name") or "").strip().lower()
-                csub = str(
-                    c_entry.get("subclass")
-                    or (subclass if cn == (char_class or "").strip().lower() else "")
-                ).lower()
-                clvl = int(c_entry.get("level") or 0)
-                if cn == "bard" and "college of dance" in csub and clvl >= 3:
-                    has_dance_unarmored = True
-                    break
-        elif (
-            (char_class or "").strip().lower() == "bard"
+    if classes:
+        for c_entry in classes:
+            if not isinstance(c_entry, dict):
+                continue
+            cn = str(c_entry.get("class_name") or "").strip().lower()
+            csub = str(
+                c_entry.get("subclass")
+                or (subclass if cn == (char_class or "").strip().lower() else "")
+            ).lower()
+            clvl = int(c_entry.get("level") or 0)
+            if cn == "monk":
+                has_monk_unarmored = True
+            elif cn == "barbarian":
+                has_barbarian_unarmored = True
+            elif cn == "sorcerer" and "draconic" in csub:
+                if not is_2024_ac or clvl >= 3:
+                    has_draconic_resilience = True
+            elif is_2024_ac and cn == "bard" and "college of dance" in csub and clvl >= 3:
+                has_dance_unarmored = True
+    else:
+        if "draconic" in str(subclass or "").lower() and (
+            not is_2024_ac or char_level is None or int(char_level) >= 3
+        ):
+            has_draconic_resilience = True
+        if (
+            is_2024_ac
+            and (char_class or "").strip().lower() == "bard"
             and "college of dance" in str(subclass or "").lower()
             and (char_level is None or int(char_level) >= 3)
         ):

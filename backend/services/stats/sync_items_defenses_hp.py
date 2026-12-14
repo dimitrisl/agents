@@ -467,7 +467,8 @@ def run_items_defenses_hp_phase(ctx: SyncContext) -> None:
 
     # Subclass Draconic Sorcery / Draconic Bloodline grants +1 HP per Sorcerer level
     has_draconic_feat = any(
-        isinstance(f, dict) and "draconic resilience" in f.get("name", "").lower() for f in features
+        isinstance(f, dict) and "draconic resilience" in (f.get("name") or "").lower()
+        for f in features
     )
     draconic_sorcerer_levels = 0
     has_sorcerer_class = any((cls.get("class_name") or "").lower() == "sorcerer" for cls in classes)

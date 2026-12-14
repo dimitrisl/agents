@@ -270,7 +270,13 @@ def forge_character_manual(
             name = f_data["name"] if f_data else f_clean
             desc = f_data.get("description", "") if f_data else ""
             category = f_data.get("category", "General Feats") if f_data else "General Feats"
-            adv_level = 1 if "origin" in category.lower() or "2024" in edition else 4
+            cat_low = category.lower()
+            if "origin" in cat_low:
+                adv_level = 1
+            elif "epic boon" in cat_low:
+                adv_level = 19
+            else:
+                adv_level = 4
             advancements.append(
                 {
                     "level": adv_level,

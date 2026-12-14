@@ -36,7 +36,7 @@ def _needs_subclass(
     return target_class_level >= subclass_level
 
 
-SUBCLASS_FEATURE_LEVELS = {
+SUBCLASS_FEATURE_LEVELS_2014 = {
     "Barbarian": [3, 6, 10, 14],
     "Bard": [3, 6, 14],
     "Cleric": [1, 2, 6, 8, 17],
@@ -51,6 +51,24 @@ SUBCLASS_FEATURE_LEVELS = {
     "Wizard": [2, 6, 10, 14],
     "Artificer": [3, 5, 9, 15],
 }
+
+SUBCLASS_FEATURE_LEVELS_2024 = {
+    "Barbarian": [3, 6, 10, 14],
+    "Bard": [3, 6, 14],
+    "Cleric": [3, 6, 17],
+    "Druid": [3, 6, 10, 14],
+    "Fighter": [3, 7, 10, 15, 18],
+    "Monk": [3, 6, 11, 17],
+    "Paladin": [3, 7, 15, 20],
+    "Ranger": [3, 7, 11, 15],
+    "Rogue": [3, 9, 13, 17],
+    "Sorcerer": [3, 6, 14, 18],
+    "Warlock": [3, 6, 10, 14],
+    "Wizard": [3, 6, 10, 14],
+    "Artificer": [3, 6, 10, 14],
+}
+
+SUBCLASS_FEATURE_LEVELS = SUBCLASS_FEATURE_LEVELS_2014
 
 
 KNOWN_SUBCLASS_FEATURES = {
@@ -168,7 +186,8 @@ def _generate_dynamic_future_milestones(
     else:
         asi_milestones = [4, 8, 12, 16, 19]
 
-    subclass_milestones = SUBCLASS_FEATURE_LEVELS.get(target_class, [3, 7, 11, 15])
+    milestone_table = SUBCLASS_FEATURE_LEVELS_2024 if is_2024 else SUBCLASS_FEATURE_LEVELS_2014
+    subclass_milestones = milestone_table.get(target_class, [3, 7, 11, 15])
     start_lvl = target_class_level
     end_lvl = min(20, target_class_level + 5) if target_class_level < 18 else 20
 
@@ -256,7 +275,21 @@ def _generate_dynamic_future_milestones(
                 details.append(known_match)
             else:
                 sub_mech = repo.get_subclass_mechanics(target_class, edition)
-                sub_info = sub_mech.get("subclasses", {}).get(subclass, {}) if subclass else {}
+                subclasses_map = (
+                    sub_mech.get("subclasses", {}) if isinstance(sub_mech, dict) else {}
+                )
+                sub_info = (
+                    next(
+                        (
+                            v
+                            for k, v in subclasses_map.items()
+                            if str(k).strip().lower() == subclass.strip().lower()
+                        ),
+                        {},
+                    )
+                    if subclass
+                    else {}
+                )
                 scaling_found = []
                 for k, val in sub_info.get("scaling", {}).items():
                     for step in val.get("steps", []):

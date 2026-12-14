@@ -25,6 +25,30 @@ XP_THRESHOLDS = {
     20: {"easy": 2800, "medium": 5700, "hard": 8500, "deadly": 12700},
 }
 
+# 2024 DMG Chapter 4 XP Budgets per Character (Low / Moderate / High)
+XP_THRESHOLDS_2024 = {
+    1: {"low": 50, "moderate": 75, "high": 100},
+    2: {"low": 100, "moderate": 150, "high": 200},
+    3: {"low": 150, "moderate": 225, "high": 400},
+    4: {"low": 250, "moderate": 375, "high": 500},
+    5: {"low": 500, "moderate": 750, "high": 1100},
+    6: {"low": 600, "moderate": 1000, "high": 1400},
+    7: {"low": 750, "moderate": 1300, "high": 1700},
+    8: {"low": 1000, "moderate": 1700, "high": 2100},
+    9: {"low": 1300, "moderate": 2000, "high": 2600},
+    10: {"low": 1600, "moderate": 2300, "high": 3100},
+    11: {"low": 1900, "moderate": 2900, "high": 4100},
+    12: {"low": 2200, "moderate": 3700, "high": 4700},
+    13: {"low": 2600, "moderate": 4200, "high": 5400},
+    14: {"low": 2900, "moderate": 4900, "high": 6200},
+    15: {"low": 3300, "moderate": 5400, "high": 7800},
+    16: {"low": 3800, "moderate": 6100, "high": 9800},
+    17: {"low": 4500, "moderate": 7200, "high": 11700},
+    18: {"low": 5000, "moderate": 8700, "high": 14200},
+    19: {"low": 5500, "moderate": 10700, "high": 17200},
+    20: {"low": 6400, "moderate": 13200, "high": 22000},
+}
+
 CR_XP_MAP = {
     "0": 10,
     "1/8": 25,
@@ -154,7 +178,9 @@ async def calculate_danger_indicator(
     if not heroes or not enemies:
         return "Trivial"
 
+    is_2024 = "2024" in str(edition)
     party_thresholds = {"easy": 0, "medium": 0, "hard": 0, "deadly": 0}
+    party_thresholds_2024 = {"low": 0, "moderate": 0, "high": 0}
 
     # Pre-fetch all heroes from DB to get their levels
     char_ids = [h.get("char_id") for h in heroes if h.get("char_id")]
@@ -170,8 +196,12 @@ async def calculate_danger_indicator(
         level = char_level_map.get(char_id, 1) if char_id else 1
         level = max(1, min(20, int(level)))
 
-        for k in party_thresholds:
-            party_thresholds[k] += XP_THRESHOLDS[level][k]
+        if is_2024:
+            for k in party_thresholds_2024:
+                party_thresholds_2024[k] += XP_THRESHOLDS_2024[level][k]
+        else:
+            for k in party_thresholds:
+                party_thresholds[k] += XP_THRESHOLDS[level][k]
 
     enemy_base_xp = 0
     num_enemies = len(enemies)
@@ -200,7 +230,6 @@ async def calculate_danger_indicator(
         cr_str = estimate_cr_from_hp(max_hp)
         enemy_base_xp += CR_XP_MAP.get(cr_str, 50)
 
-    is_2024 = "2024" in str(edition)
     if is_2024:
         # 2024 DMG rules eliminated monster count multipliers
         multiplier = 1.0
@@ -223,6 +252,17 @@ async def calculate_danger_indicator(
                 pass
 
     adjusted_enemy_xp = enemy_base_xp * multiplier
+
+    if is_2024:
+        if adjusted_enemy_xp < int(party_thresholds_2024["low"] * 0.5):
+            return "Trivial"
+        if adjusted_enemy_xp < party_thresholds_2024["low"]:
+            return "Easy"
+        if adjusted_enemy_xp < party_thresholds_2024["moderate"]:
+            return "Medium"
+        if adjusted_enemy_xp < party_thresholds_2024["high"]:
+            return "Hard"
+        return "Deadly"
 
     if adjusted_enemy_xp < party_thresholds["easy"]:
         return "Trivial"

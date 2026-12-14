@@ -93,18 +93,21 @@ async def compare_rule_editions(
 async def validate_rules(
     payload: CharacterValidationRequest, current_user: dict = Depends(get_current_user)
 ):
-    corrected, issues = deterministic_validate_build(payload.character)
-    is_valid = len(issues) == 0
-    synced_preview = sync_character_stats(copy.deepcopy(corrected))
-    suggestions = collect_build_suggestions(synced_preview)
-    return {
-        "validation_result": {
-            "is_valid": is_valid,
-            "issues": issues,
-            "suggestions": suggestions,
-            "corrections": corrected,
+    def _run_validation():
+        corrected, issues = deterministic_validate_build(payload.character)
+        is_valid = len(issues) == 0
+        synced_preview = sync_character_stats(copy.deepcopy(corrected))
+        suggestions = collect_build_suggestions(synced_preview)
+        return {
+            "validation_result": {
+                "is_valid": is_valid,
+                "issues": issues,
+                "suggestions": suggestions,
+                "corrections": corrected,
+            }
         }
-    }
+
+    return await run_in_threadpool(_run_validation)
 
 
 @router.post("/autofix", response_model=RulesAutofixResponse)

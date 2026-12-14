@@ -1,6 +1,5 @@
 """Persistent VTT scenes CRUD, activation, and history."""
 
-import asyncio
 import datetime
 import logging
 import os
@@ -346,18 +345,5 @@ async def activate_campaign_scene(
 
 
 async def _broadcast_vtt_sync(manager: Any, campaign_name: str, state: VTTStateSchema) -> None:
-    """Concurrently send redacted/full vtt_sync payloads to connected room clients."""
-    connections = list(manager.active_connections.get(campaign_name) or [])
-    if not connections:
-        return
-    state_dump = state.model_dump()
-
-    async def _dispatch(conn: Any) -> None:
-        payload = (
-            state_dump
-            if conn.is_dm
-            else VTTService.redact_for_player(state, conn.character).model_dump()
-        )
-        await conn.websocket.send_json({"type": "vtt_sync", "payload": payload})
-
-    await asyncio.gather(*(_dispatch(c) for c in connections), return_exceptions=True)
+    """Broadcast redacted/full vtt_sync payloads via the shared ConnectionManager helper."""
+    await manager.broadcast_vtt_state(campaign_name, state)

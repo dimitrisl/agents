@@ -386,6 +386,39 @@ def test_iron_arbiter_full_4_session_2_player_campaign_playtest():
                             "label": "Sorcerer Subclass",
                             "options": ["Draconic Sorcery"],
                         },
+                    ],
+                },
+                "user_choices": {
+                    "level_up_class": "Sorcerer",
+                    "subclass_0": "Draconic Sorcery",
+                },
+            },
+            headers=p1_headers,
+        )
+        assert lvl_up_res.status_code == 200
+        p1_lvl3 = lvl_up_res.json()
+        assert p1_lvl3["subclass"] == "Draconic Sorcery"
+        # IA-11: At Level 3 (CHA 19 = +4, DEX 14 = +2), 2024 Draconic AC = 10 + 2 + 4 = 16
+        assert p1_lvl3["armor_class"] == 16
+
+        # Unlock Level 4 to verify ASI +2 CHA clamping at 20 -> AC 17
+        assert (
+            client.post(
+                "/api/v1/campaigns/Shadows of Mirrodin/party/action-unlock",
+                json={"action_type": "level_up", "unlocked": True, "char_id": p1_id},
+                headers=dm_headers,
+            ).status_code
+            == 200
+        )
+        lvl_up4_res = client.post(
+            "/api/v1/forge/level-up-apply",
+            json={
+                "character_id": p1_id,
+                "analysis": {
+                    "hp_increase": 6,
+                    "new_total_hp": 28,
+                    "automatic_changes": [],
+                    "choices_required": [
                         {
                             "type": "feat",
                             "label": "Ability Score Improvement",
@@ -395,21 +428,19 @@ def test_iron_arbiter_full_4_session_2_player_campaign_playtest():
                 },
                 "user_choices": {
                     "level_up_class": "Sorcerer",
-                    "subclass_0": "Draconic Sorcery",
-                    "feat_1": "+2 to one Stat",
-                    "feat_stat1_1": "CHA",
+                    "feat_0": "+2 to one Stat",
+                    "feat_stat1_0": "CHA",
                 },
             },
             headers=p1_headers,
         )
-        assert lvl_up_res.status_code == 200
-        p1_lvl3 = lvl_up_res.json()
-        assert p1_lvl3["stats"]["CHA"] == 20  # Clamped at 20!
-        assert p1_lvl3["subclass"] == "Draconic Sorcery"
-        # IA-11: At Level 3, 2024 Draconic Sorcerer unarmored AC = 10 + DEX (+2) + CHA (+5) = 17
-        assert p1_lvl3["armor_class"] == 17
-        sp_pool = next(r for r in p1_lvl3["class_resources"] if r["name"] == "Sorcery Points")
-        assert sp_pool["current"] == 2 and sp_pool["max"] == 3  # Gained +1 delta!
+        assert lvl_up4_res.status_code == 200
+        p1_lvl4 = lvl_up4_res.json()
+        assert p1_lvl4["stats"]["CHA"] == 20  # Clamped at 20!
+        # IA-11: At Level 4 with CHA 20 (+5), 2024 Draconic Sorcerer unarmored AC = 10 + 2 + 5 = 17
+        assert p1_lvl4["armor_class"] == 17
+        sp_pool = next(r for r in p1_lvl4["class_resources"] if r["name"] == "Sorcery Points")
+        assert sp_pool["current"] == 3 and sp_pool["max"] == 4  # Gained +1 delta!
 
         # Session 4: IA-04 Multiclass Paladin 4 / Warlock 2 & IA-10 Attunement Cap & IA-12 PDF Export
         kaelen_mc = copy.deepcopy(p2_char)

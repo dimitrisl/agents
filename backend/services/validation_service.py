@@ -1238,7 +1238,7 @@ def get_max_attunement_slots(char_data: Dict[str, Any]) -> int:
             artificer_level = 1
 
     for f in char_data.get("features_traits", []) or []:
-        fname = (f.get("name") if isinstance(f, dict) else str(f)).lower()
+        fname = ((f.get("name") or "") if isinstance(f, dict) else str(f or "")).lower()
         if "magic item master" in fname:
             artificer_level = max(artificer_level, 18)
         elif "magic item savant" in fname:
@@ -1314,7 +1314,9 @@ def deterministic_validate_build(char_data: Dict[str, Any]) -> tuple[Dict[str, A
             attuned_items_count += 1
         if isinstance(equip, dict) and equip.get("equipped", False):
             item_name = equip.get("name", "").lower()
-            item_db = items_lookup.get(item_name)
+            item_db = items_lookup.get(item_name) or items_lookup.get(
+                _strip_armor_modifiers(item_name)
+            )
             if item_db:
                 item_type = item_db.get("type", "").lower()
 

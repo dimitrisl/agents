@@ -4,6 +4,8 @@ import logging
 import os
 from typing import Any, Dict, Optional
 
+from backend.utils.path_safety import safe_path
+
 logger = logging.getLogger("PhyrexianForge.CampaignService")
 
 
@@ -88,7 +90,13 @@ async def delete_campaign_cascade(
             async for asset in assets_cursor:
                 filename = asset.get("filename")
                 if filename:
-                    file_path = os.path.join("data", "uploads", filename)
+                    try:
+                        file_path = safe_path("data/uploads", filename)
+                    except ValueError:
+                        logger.warning(
+                            "Skipping unsafe asset filename during cascade: %r", filename
+                        )
+                        continue
                     if os.path.exists(file_path):
                         try:
                             os.remove(file_path)

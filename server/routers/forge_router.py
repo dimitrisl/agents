@@ -291,9 +291,8 @@ async def get_level_up_recommendations(
             cache_owner_id=current_user.get("id"),
         )
     except Exception as e:
-        raise HTTPException(
-            status_code=500, detail=f"Failed to generate level up recommendations: {e}"
-        )
+        logger.error("Failed to generate level up recommendations: %s", e, exc_info=True)
+        raise HTTPException(status_code=500, detail="Failed to generate level up recommendations.")
 
     return LevelUpRecommendationsResponse.model_validate(recommendations, strict=False)
 
@@ -401,6 +400,8 @@ async def apply_level_up(
             detail="Dead characters (Exhaustion Level 6) cannot level up unless waived by the DM.",
         )
 
+    pre_level_char_doc = copy.deepcopy(char_doc)
+
     # Consume 1-shot DM Level Up unlock atomically on successful completion.
     char_doc["dm_level_up_unlocked"] = False
 
@@ -472,6 +473,44 @@ async def apply_level_up(
     pre_subclass = (target_class_entry.get("subclass") if target_class_entry else None) or (
         char_doc.get("subclass") if is_primary_target else None
     )
+    # Compute authoritative level-up entitlements from pre-level snapshot (never trust client `analysis.choices_required`)
+    from backend.services.forge.level_up_analysis import analyze_level_up as _auth_analyze_level_up
+
+    authoritative_analysis = await run_in_threadpool(
+        _auth_analyze_level_up, pre_level_char_doc, payload.user_choices or {}
+    )
+    auth_choices = authoritative_analysis.get("choices_required") or []
+    auth_subclass_choices = [c for c in auth_choices if c.get("type") == "subclass"]
+    auth_feat_slots = sum(1 for c in auth_choices if c.get("type") == "feat")
+    auth_spell_types = ("spell", "spell_secret_1", "spell_secret_2")
+    auth_spell_slots_count = sum(1 for c in auth_choices if c.get("type") in auth_spell_types)
+
+    def _norm_auth_spell(val: Any) -> str:
+        return str(val or "").strip().lower().replace("\u2019", "'").replace("\u2018", "'")
+
+    allowed_spell_names_low = {
+        _norm_auth_spell(opt)
+        for c in auth_choices
+        if c.get("type") in auth_spell_types
+        for opt in (c.get("options") or [])
+    }
+    pre_spells_raw = pre_level_char_doc.get("spells")
+    pre_known_spells_low: set[str] = set()
+    if isinstance(pre_spells_raw, dict):
+        for lst in pre_spells_raw.values():
+            if isinstance(lst, list):
+                for sp in lst:
+                    pre_known_spells_low.add(
+                        _norm_auth_spell(sp.get("name") if isinstance(sp, dict) else sp)
+                    )
+    auth_expertise_slots = sum(1 for c in auth_choices if c.get("type") == "expertise")
+    allowed_expertise_low = {
+        str(opt).strip().lower()
+        for c in auth_choices
+        if c.get("type") == "expertise"
+        for opt in (c.get("options") or [])
+    }
+
     # Resolve any newly selected subclass before computing HP vitals so unlocks (e.g. 2024 L3 Draconic) match analyze_level_up
     chosen_subclass = pre_subclass
     if payload.user_choices:
@@ -483,13 +522,24 @@ async def apply_level_up(
                 key_parts[0] if (len(key_parts) == 2 and key_parts[1].isdigit()) else choice_key
             )
             if base_type == "subclass":
-                chosen_subclass = choice_val
+                clean_sub = str(choice_val).strip()
+                if pre_subclass and clean_sub.lower() != str(pre_subclass).strip().lower():
+                    raise HTTPException(
+                        status_code=status.HTTP_400_BAD_REQUEST,
+                        detail="Cannot replace an existing subclass during level-up.",
+                    )
+                if not pre_subclass and not auth_subclass_choices:
+                    raise HTTPException(
+                        status_code=status.HTTP_400_BAD_REQUEST,
+                        detail=f"Subclass selection is not unlocked at {target_class} level {new_class_level}.",
+                    )
+                chosen_subclass = clean_sub
                 for cls in char_doc["classes"]:
                     if cls.get("class_name", "").lower() == target_class.lower():
-                        cls["subclass"] = choice_val
+                        cls["subclass"] = clean_sub
                         break
                 if target_class.lower() == char_doc.get("char_class", "").lower():
-                    char_doc["subclass"] = choice_val
+                    char_doc["subclass"] = clean_sub
 
     old_con = int((char_doc.get("stats") or {}).get("CON", 10) or 10)
     vitals = get_level_up_vitals(
@@ -651,6 +701,9 @@ async def apply_level_up(
     pre_level_tools = list(char_doc.get("tool_proficiencies") or [])
     multiclass_skill_selected = False
     multiclass_tool_selected = False
+    feat_selections_count = 0
+    spell_selections_count = 0
+    expertise_selections_count = 0
     structured_entries: list[tuple[str, str, str]] = []
     selected_spells_in_payload: set[str] = set()
     if payload.user_choices:
@@ -741,6 +794,27 @@ async def apply_level_up(
                 selected_spells_in_payload.add(norm_val)
                 spell_level = matched_spell.get("level")
                 canonical_name = matched_spell.get("name") or clean_val
+                spell_selections_count += 1
+                if spell_selections_count > auth_spell_slots_count:
+                    raise HTTPException(
+                        status_code=status.HTTP_400_BAD_REQUEST,
+                        detail=(
+                            f"Spell selection count exceeds allowed picks "
+                            f"({auth_spell_slots_count}) for {target_class} level {new_class_level}."
+                        ),
+                    )
+                canon_sp_norm = _norm_auth_spell(canonical_name)
+                if (not allowed_spell_names_low and canon_sp_norm not in pre_known_spells_low) or (
+                    canon_sp_norm not in allowed_spell_names_low
+                    and canon_sp_norm not in pre_known_spells_low
+                ):
+                    raise HTTPException(
+                        status_code=status.HTTP_400_BAD_REQUEST,
+                        detail=(
+                            f"Spell '{canonical_name}' is not permitted for "
+                            f"{target_class} level {new_class_level}."
+                        ),
+                    )
                 spells_dict = char_doc.setdefault("spells", {})
 
                 if spell_level == 0:
@@ -763,6 +837,15 @@ async def apply_level_up(
                 if not any(_norm_sp(s) == canon_norm for s in prepared_list):
                     prepared_list.append(canonical_name)
             elif choice_type == "feat" or "feat" in choice_label.lower():
+                feat_selections_count += 1
+                if feat_selections_count > auth_feat_slots:
+                    raise HTTPException(
+                        status_code=status.HTTP_400_BAD_REQUEST,
+                        detail=(
+                            f"ASI / Feat selection is not permitted at {target_class} level "
+                            f"{new_class_level} (maximum {auth_feat_slots} allowed)."
+                        ),
+                    )
                 if choice_val == "+2 to one Stat":
                     stat1_key, _ = stat_choice_keys_for(choice_key)
                     stat1 = _norm_stat(payload.user_choices.get(stat1_key))
@@ -865,6 +948,20 @@ async def apply_level_up(
             elif "expertise" in choice_label.lower():
                 exp_list = char_doc.setdefault("skill_expertise", [])
                 clean_exp = str(choice_val).strip()
+                expertise_selections_count += 1
+                if expertise_selections_count > auth_expertise_slots:
+                    raise HTTPException(
+                        status_code=status.HTTP_400_BAD_REQUEST,
+                        detail=(
+                            f"Expertise selection is not permitted at {target_class} level "
+                            f"{new_class_level} (maximum {auth_expertise_slots} allowed)."
+                        ),
+                    )
+                if allowed_expertise_low and clean_exp.lower() not in allowed_expertise_low:
+                    raise HTTPException(
+                        status_code=status.HTTP_400_BAD_REQUEST,
+                        detail=f"Skill '{clean_exp}' is not an eligible Expertise choice.",
+                    )
                 if clean_exp and not any(
                     str(s or "").strip().lower() == clean_exp.lower() for s in exp_list
                 ):
@@ -1029,7 +1126,9 @@ async def apply_level_up(
     )
 
     await load_character_companions_from_db(db, char_doc)
-    synced_char = sync_character_stats(char_doc, homebrew_content=homebrew_items)
+    synced_char = await run_in_threadpool(
+        sync_character_stats, char_doc, homebrew_content=homebrew_items
+    )
     if not is_deceased_by_exhaustion(synced_char):
         synced_char["hp_current"] = synced_char.get("hp_max", char_doc.get("hp_max", 10))
 
