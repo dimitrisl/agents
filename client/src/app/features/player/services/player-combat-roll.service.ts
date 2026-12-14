@@ -1019,16 +1019,18 @@ export class PlayerCombatRollService {
       .profile(castEvent.spellName, edition)
       .pipe(takeUntilDestroyed(this.destroyRef))
       .subscribe((profile) => {
+        const latestChar = this.charState.activeCharacter();
+        if (!latestChar || latestChar.char_id !== char.char_id) return;
         let endedConcentration: string | null = null;
         if (profile?.concentration) {
           endedConcentration = this.startConcentration(castEvent.spellName);
-        } else if (castEvent.isRitual && char.concentrating_on) {
+        } else if (castEvent.isRitual && latestChar.concentrating_on) {
           // PHB 2014 p. 203 / PHB 2024 p. 236: longer casting times (+10 min ritual)
           // require concentration while casting and end any prior active spell.
-          endedConcentration = char.concentrating_on;
-          this.saveConditions({ conditions: char.conditions || [], concentratingOn: '' });
+          endedConcentration = latestChar.concentrating_on;
+          this.saveConditions({ conditions: latestChar.conditions || [], concentratingOn: '' });
         }
-        this.showCast(char, castEvent, profile, endedConcentration);
+        this.showCast(latestChar, castEvent, profile, endedConcentration);
       });
   }
 
@@ -1054,7 +1056,8 @@ export class PlayerCombatRollService {
   private startConcentration(spellName: string): string | null {
     const char = this.charState.activeCharacter();
     if (!char) return null;
-    const previous = char.concentrating_on && char.concentrating_on !== spellName ? char.concentrating_on : null;
+    const active = (char.concentrating_on || '').trim();
+    const previous = active && active.toLowerCase() !== spellName.trim().toLowerCase() ? active : null;
     this.saveConditions({ conditions: char.conditions || [], concentratingOn: spellName });
     return previous;
   }

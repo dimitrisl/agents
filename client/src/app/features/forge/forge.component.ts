@@ -840,9 +840,11 @@ export class ForgeComponent implements OnInit, OnDestroy {
 
   roll4d6Stats() {
     this.rolledScores = this.dice.rollAbilityScores(6);
+    const updated: Record<string, number> = { ...this.manualStats };
     this.statKeys.forEach((k, idx) => {
-      this.manualStats[k] = this.rolledScores[idx] || 10;
+      updated[k] = this.rolledScores[idx] || 10;
     });
+    this.manualStats = updated;
   }
 
   readonly getFinalStat = (key: string): number => {

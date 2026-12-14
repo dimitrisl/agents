@@ -53,7 +53,7 @@
               <div class="flex shrink-0 items-center gap-2">
                 <button
                   type="button"
-                  class="text-micro font-semibold text-accent hover:underline cursor-pointer"
+                  class="inline-flex min-h-7 items-center rounded px-1.5 text-micro font-semibold text-accent hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
                   data-testid="inbox-reply-btn"
                   [title]="'Reply to ' + (isFromDm(entry.whisper) ? entry.whisper.recipient : entry.whisper.sender)"
                   (click)="replyToWhisper(entry.whisper)"
@@ -63,7 +63,7 @@
                 <button
                   *ngIf="!isFromDm(entry.whisper) && !entry.whisper.has_open_report"
                   type="button"
-                  class="text-crimson/80 hover:text-crimson text-micro hover:underline cursor-pointer"
+                  class="inline-flex min-h-7 items-center rounded px-1.5 text-micro text-crimson/80 hover:text-crimson hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
                   (click)="reportWhisper.emit(entry.whisper)"
                   title="Report whisper to moderators"
                 >

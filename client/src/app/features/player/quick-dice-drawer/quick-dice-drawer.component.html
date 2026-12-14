@@ -44,29 +44,28 @@
 
     <!-- Dice Buttons Grid (Fat-finger friendly) -->
     <div class="grid grid-cols-4 gap-2">
-      <button
-        *ngFor="let sides of [4, 6, 8, 10, 12, 20, 100]"
-        type="button"
-        (click)="addDie(sides)"
-        (contextmenu)="$event.preventDefault(); removeDie(sides, $event)"
-        [title]="'Left-click to add d' + sides + (dicePool()[sides] > 0 ? '; click badge or right-click to remove 1' : '')"
-        class="relative h-14 min-h-12.5 rounded-xl bg-panel hover:bg-tile border border-hairline transition-colors flex flex-col items-center justify-center cursor-pointer group"
-      >
-        <span class="font-display font-extrabold text-lg text-ink">d{{ sides }}</span>
-        <span
-          *ngIf="dicePool()[sides] > 0"
-          role="button"
-          tabindex="0"
-          [attr.aria-label]="'Remove 1 d' + sides"
-          [attr.data-testid]="'remove-die-' + sides"
-          (click)="removeDie(sides, $event)"
-          (keydown.enter)="$event.preventDefault(); removeDie(sides, $event)"
-          (keydown.space)="$event.preventDefault(); removeDie(sides, $event)"
-          class="absolute -top-1.5 -right-1.5 px-1.5 py-0.5 bg-accent text-surface text-[10px] font-black rounded-full shadow-md hover:bg-red hover:text-ink transition-colors"
+      <div *ngFor="let sides of [4, 6, 8, 10, 12, 20, 100]" class="relative">
+        <button
+          type="button"
+          (click)="addDie(sides)"
+          (contextmenu)="$event.preventDefault(); removeDie(sides, $event)"
+          [title]="'Left-click to add d' + sides + (dicePool()[sides] > 0 ? '; click badge or right-click to remove 1' : '')"
+          class="flex h-14 min-h-12.5 w-full flex-col items-center justify-center rounded-xl border border-hairline bg-panel transition-colors hover:bg-tile focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
         >
-          {{ dicePool()[sides] }} ×
-        </span>
-      </button>
+          <span class="font-display text-title font-extrabold text-ink">d{{ sides }}</span>
+        </button>
+        @if (dicePool()[sides] > 0) {
+          <button
+            type="button"
+            [attr.aria-label]="'Remove 1 d' + sides"
+            [attr.data-testid]="'remove-die-' + sides"
+            (click)="removeDie(sides, $event)"
+            class="absolute -right-2 -top-2 z-10 inline-flex min-h-7 min-w-7 items-center justify-center rounded-full border border-accent/60 bg-surface px-1.5 text-micro font-bold text-accent shadow-card transition-colors hover:border-red hover:bg-red/20 hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+          >
+            {{ dicePool()[sides] }}×
+          </button>
+        }
+      </div>
 
       <!-- Clear Button in grid -->
       <button

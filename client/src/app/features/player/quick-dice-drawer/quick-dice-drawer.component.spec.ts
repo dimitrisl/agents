@@ -108,6 +108,9 @@ describe('QuickDiceDrawerComponent', () => {
     expect(component.dicePool()[6]).toBe(2);
     const removeBadge = document.querySelector('[data-testid="remove-die-6"]') as HTMLElement;
     expect(removeBadge).toBeTruthy();
+    expect(removeBadge.tagName).toBe('BUTTON');
+    // Remove button must not be nested inside another <button>
+    expect(removeBadge.parentElement?.closest('button')).toBeNull();
     removeBadge.click();
     fixture.detectChanges();
 

@@ -6,6 +6,7 @@ import {
   OnDestroy,
   OnInit,
   ViewChild,
+  inject,
   signal,
 } from '@angular/core';
 import { CommonModule } from '@angular/common';
@@ -16,6 +17,7 @@ import { EMPTY, Subject, catchError, combineLatest, concatMap, finalize, of, swi
 import { environment } from '../../../../environments/environment';
 import { EncounterState, InitiativeCombatant } from '../../../core/models/initiative.model';
 import { EncounterStorageService, stepEncounterTurn } from '../../../core/services/encounter-storage.service';
+import { RollToastService } from '../../../core/services/roll-toast.service';
 import { WebSocketService } from '../../../core/services/websocket.service';
 import {
   ForgeBadgeComponent,
@@ -184,6 +186,7 @@ export class VttPopoutComponent implements OnInit, OnDestroy {
   readonly round = signal<number>(0);
   readonly vttState;
   readonly connectionStatus;
+  private readonly rollToast = inject(RollToastService);
   private readonly turnSync$ = new Subject<{
     campaign: string;
     state: EncounterState;
@@ -246,7 +249,13 @@ export class VttPopoutComponent implements OnInit, OnDestroy {
               job.state
             )
             .pipe(
-              catchError(() => EMPTY),
+              catchError(() => {
+                this.rollToast.showMessage(
+                  '⚠️ ENCOUNTER SYNC FAILED',
+                  'Could not sync turn change to server — check your connection.'
+                );
+                return EMPTY;
+              }),
               finalize(() => {
                 if (job.epoch === this.turnSyncEpoch) {
                   this.pendingTurnSyncCount = Math.max(0, this.pendingTurnSyncCount - 1);

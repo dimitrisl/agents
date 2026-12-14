@@ -742,6 +742,15 @@ describe('PlayerComponent — DM roll requests', () => {
       component.onCastSpell({ spellName: 'Identify', level: 1, isRitual: true });
       expect(charState.activeCharacter()!.concentrating_on).toBe('');
       expect(TestBed.inject(RollToastService).activeRoll()?.message).toContain('Haste ended');
+
+      // Hero switch while async spell profile resolves must not mutate or toast the new hero
+      const delayed$ = new Subject<any>();
+      jest.spyOn(TestBed.inject(SpellRulesService), 'profile').mockReturnValueOnce(delayed$);
+      charState.activeCharacter.set({ ...HERO, char_id: 'h1', concentrating_on: 'Bless' });
+      component.onCastSpell({ spellName: 'Identify', level: 1, isRitual: true });
+      charState.activeCharacter.set({ ...HERO, char_id: 'h2', concentrating_on: 'Hex' });
+      delayed$.next(analyzeSpell({ name: 'Identify', level: 1, concentration: 'False', ritual: 'True', duration: 'Instantaneous', description: 'Identify.' }));
+      expect(charState.activeCharacter()!.concentrating_on).toBe('Hex');
     });
 
     it('casting a concentration spell saves slot and concentration together, without the chip flickering', () => {

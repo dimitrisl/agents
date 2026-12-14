@@ -424,6 +424,13 @@ export class PlayerRestLevelService implements OnDestroy {
 
     const latestChar = this.charState.activeCharacter();
     if (!latestChar || latestChar.char_id !== char.char_id || this.isResting()) return;
+    if (isDeceasedByExhaustion(latestChar)) {
+      this.rollToast.showMessage(
+        '💀 EXHAUSTION 6',
+        `${latestChar.char_name} is deceased at Exhaustion 6 — ask the DM before resting.`
+      );
+      return;
+    }
     if (latestChar.active_campaign) {
       if (!latestChar.dm_long_rest_unlocked) {
         this.rollToast.showMessage('🔒 LONG REST LOCKED', 'Wait for the DM to unlock Long Rest (or trigger Party Long Rest).');

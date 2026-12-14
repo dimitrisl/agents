@@ -511,8 +511,8 @@
                     [ngModel]="manualStats[stat]"
                     (ngModelChange)="onRolledStatChange(stat, $event)"
                   >
-                    <option *ngFor="let val of rolledScores" [ngValue]="val">
-                      {{ val }}
+                    <option *ngFor="let opt of distinctRolledOptionsFor(stat)" [ngValue]="opt.value">
+                      {{ opt.label }}
                     </option>
                   </select>
                 </div>

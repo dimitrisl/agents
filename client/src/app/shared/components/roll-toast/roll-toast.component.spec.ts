@@ -112,8 +112,9 @@ describe('RollToastComponent', () => {
     expect(dismissSpy).toHaveBeenCalledTimes(1);
   });
 
-  it('guards settled idempotency and lets active modals consume Escape ahead of passive message toasts', () => {
+  it('captures Escape ahead of body CDK listeners for blocking roll overlays while deferring message toasts to modals', () => {
     const settleSpy = jest.spyOn(rollService, 'notifySettled');
+    const dismissSpy = jest.spyOn(rollService, 'dismiss');
     rollService.showRoll({
       title: 'Stealth',
       expression: '1d20+5',
@@ -127,21 +128,36 @@ describe('RollToastComponent', () => {
     component.onDiceSettled();
     expect(settleSpy).toHaveBeenCalledTimes(1);
 
-    const dismissSpy = jest.spyOn(rollService, 'dismiss');
-    rollService.showMessage('SAVED', 'Sheet saved');
-    fixture.detectChanges();
-
     const fakePane = document.createElement('div');
     fakePane.className = 'cdk-overlay-pane';
+    const fakeChild = document.createElement('button');
+    fakePane.appendChild(fakeChild);
     document.body.appendChild(fakePane);
+    const bodyEscapeSpy = jest.fn();
+    const onBodyKeydown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') bodyEscapeSpy();
+    };
+    document.body.addEventListener('keydown', onBodyKeydown);
+
     try {
-      component.onEscapeKey();
-      expect(dismissSpy).not.toHaveBeenCalled();
+      // Real bubbling Escape on a modal child must dismiss the active roll in capture phase
+      // BEFORE CDK's body listener receives the event.
+      fakeChild.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+      expect(dismissSpy).toHaveBeenCalledTimes(1);
+      expect(bodyEscapeSpy).not.toHaveBeenCalled();
+
+      // Passive message toast yields Escape to the open modal instead of dismissing early
+      rollService.showMessage('SAVED', 'Sheet saved');
+      fixture.detectChanges();
+      fakeChild.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+      expect(dismissSpy).toHaveBeenCalledTimes(1);
+      expect(bodyEscapeSpy).toHaveBeenCalledTimes(1);
     } finally {
+      document.body.removeEventListener('keydown', onBodyKeydown);
       fakePane.remove();
     }
 
-    component.onEscapeKey();
-    expect(dismissSpy).toHaveBeenCalledTimes(1);
+    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+    expect(dismissSpy).toHaveBeenCalledTimes(2);
   });
 });

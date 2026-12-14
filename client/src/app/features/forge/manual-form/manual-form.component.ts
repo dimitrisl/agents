@@ -615,31 +615,46 @@ export class ManualFormComponent {
   }
 
   onStandardStatChange(stat: string, nextVal: number | string): void {
-    const target = Number(nextVal);
-    const prev = Number(this.manualStats[stat]);
-    const updated: Record<string, number> = { ...this.manualStats, [stat]: target };
-    if (
-      Number.isFinite(prev) &&
-      prev !== target &&
-      this.standardArrayValues.includes(prev)
-    ) {
-      const swapKey = this.statKeys.find(
-        (key) => key !== stat && Number(this.manualStats[key]) === target
-      );
-      if (swapKey) {
-        updated[swapKey] = prev;
-      }
-    }
-    this.manualStats = updated;
-    this.manualStatsChange.emit(this.manualStats);
+    this.assignFromPool(stat, nextVal, this.standardArrayValues);
   }
 
   onRolledStatChange(stat: string, nextVal: number | string): void {
+    this.assignFromPool(stat, nextVal, this.rolledScores);
+  }
+
+  /** Distinct rolled scores paired with swap/multiplicity hints for dropdown labels. */
+  distinctRolledOptionsFor(currentStat: string): Array<{ value: number; label: string }> {
+    const counts = new Map<number, number>();
+    for (const raw of this.rolledScores) {
+      const n = Number(raw);
+      if (Number.isFinite(n)) counts.set(n, (counts.get(n) ?? 0) + 1);
+    }
+    const result: Array<{ value: number; label: string }> = [];
+    for (const [value, count] of counts.entries()) {
+      const holders = this.statKeys.filter(
+        (key) => key !== currentStat && Number(this.manualStats[key]) === value
+      );
+      if (count > 1) {
+        result.push({
+          value,
+          label: holders.length >= count ? `${value} (×${count} · swap ${holders[0]})` : `${value} (×${count})`,
+        });
+      } else {
+        result.push({
+          value,
+          label: holders.length ? `${value} (swap ${holders[0]})` : `${value}`,
+        });
+      }
+    }
+    return result;
+  }
+
+  private assignFromPool(stat: string, nextVal: number | string, rawPool: Array<number | string>): void {
     const target = Number(nextVal);
     const prev = Number(this.manualStats[stat]);
     const updated: Record<string, number> = { ...this.manualStats, [stat]: target };
-    const rolledPool = this.rolledScores.map(Number).filter(Number.isFinite);
-    const allowedTargetCount = rolledPool.filter((v) => v === target).length;
+    const pool = rawPool.map(Number).filter(Number.isFinite);
+    const allowedTargetCount = pool.filter((v) => v === target).length;
 
     if (allowedTargetCount > 0) {
       const otherKeysHoldingTarget = this.statKeys.filter(
@@ -647,22 +662,22 @@ export class ManualFormComponent {
       );
       if (otherKeysHoldingTarget.length >= allowedTargetCount) {
         const swapKey = otherKeysHoldingTarget[0];
-        if (Number.isFinite(prev) && prev !== target && rolledPool.includes(prev)) {
+        if (Number.isFinite(prev) && prev !== target && pool.includes(prev)) {
           updated[swapKey] = prev;
         } else {
-          // Switching from another mode may leave a non-rolled value in `prev`; assign an
-          // unused score from the rolled pool so no single rolled score can be cloned.
+          // Switching from another mode may leave an out-of-pool value in `prev`; assign an
+          // unused score from the active pool so selecting a value never creates duplicates.
           const remainingCounts = new Map<number, number>();
-          for (const score of rolledPool) {
+          for (const score of pool) {
             remainingCounts.set(score, (remainingCounts.get(score) ?? 0) + 1);
           }
           for (const key of this.statKeys) {
-            const val = Number(updated[key]);
             if (key === swapKey) continue;
+            const val = Number(updated[key]);
             const left = remainingCounts.get(val) ?? 0;
             if (left > 0) remainingCounts.set(val, left - 1);
           }
-          const unusedScore = rolledPool.find((score) => (remainingCounts.get(score) ?? 0) > 0);
+          const unusedScore = pool.find((score) => (remainingCounts.get(score) ?? 0) > 0);
           if (unusedScore !== undefined) {
             updated[swapKey] = unusedScore;
           }
