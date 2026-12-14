@@ -618,7 +618,11 @@ export class ManualFormComponent {
     const target = Number(nextVal);
     const prev = Number(this.manualStats[stat]);
     const updated: Record<string, number> = { ...this.manualStats, [stat]: target };
-    if (Number.isFinite(prev) && prev !== target) {
+    if (
+      Number.isFinite(prev) &&
+      prev !== target &&
+      this.standardArrayValues.includes(prev)
+    ) {
       const swapKey = this.statKeys.find(
         (key) => key !== stat && Number(this.manualStats[key]) === target
       );
@@ -631,7 +635,42 @@ export class ManualFormComponent {
   }
 
   onRolledStatChange(stat: string, nextVal: number | string): void {
-    this.manualStats = { ...this.manualStats, [stat]: Number(nextVal) };
+    const target = Number(nextVal);
+    const prev = Number(this.manualStats[stat]);
+    const updated: Record<string, number> = { ...this.manualStats, [stat]: target };
+    const rolledPool = this.rolledScores.map(Number).filter(Number.isFinite);
+    const allowedTargetCount = rolledPool.filter((v) => v === target).length;
+
+    if (allowedTargetCount > 0) {
+      const otherKeysHoldingTarget = this.statKeys.filter(
+        (key) => key !== stat && Number(this.manualStats[key]) === target
+      );
+      if (otherKeysHoldingTarget.length >= allowedTargetCount) {
+        const swapKey = otherKeysHoldingTarget[0];
+        if (Number.isFinite(prev) && prev !== target && rolledPool.includes(prev)) {
+          updated[swapKey] = prev;
+        } else {
+          // Switching from another mode may leave a non-rolled value in `prev`; assign an
+          // unused score from the rolled pool so no single rolled score can be cloned.
+          const remainingCounts = new Map<number, number>();
+          for (const score of rolledPool) {
+            remainingCounts.set(score, (remainingCounts.get(score) ?? 0) + 1);
+          }
+          for (const key of this.statKeys) {
+            const val = Number(updated[key]);
+            if (key === swapKey) continue;
+            const left = remainingCounts.get(val) ?? 0;
+            if (left > 0) remainingCounts.set(val, left - 1);
+          }
+          const unusedScore = rolledPool.find((score) => (remainingCounts.get(score) ?? 0) > 0);
+          if (unusedScore !== undefined) {
+            updated[swapKey] = unusedScore;
+          }
+        }
+      }
+    }
+
+    this.manualStats = updated;
     this.manualStatsChange.emit(this.manualStats);
   }
 

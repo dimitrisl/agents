@@ -41,7 +41,14 @@ export class RollToastComponent {
 
     effect(() => {
       const roll = this.rollService.activeRoll();
-      if (!roll || roll.message) return;
+      if (!roll || roll.message) {
+        untracked(() => {
+          this.clearReveal();
+          this.clearFallbackTimers();
+          this.isRolling.set(false);
+        });
+        return;
+      }
 
       untracked(() => {
         this.clearFallbackTimers();
@@ -74,11 +81,17 @@ export class RollToastComponent {
     this.fallbackTimers = [];
   }
 
-  @HostListener('document:keydown.escape')
-  onEscapeKey(): void {
-    if (this.rollService.activeRoll()) {
-      this.rollService.dismiss();
+  @HostListener('document:keydown.escape', ['$event'])
+  onEscapeKey(event?: Event): void {
+    const roll = this.rollService.activeRoll();
+    if (!roll) return;
+    const hasOpenModal = typeof document !== 'undefined' && !!document.querySelector('.cdk-overlay-pane');
+    // Passive message toasts yield Escape to open dialogs; blocking 3D roll overlays consume Escape first.
+    if (roll.message && hasOpenModal) return;
+    if (!roll.message && hasOpenModal) {
+      (event as KeyboardEvent | undefined)?.stopImmediatePropagation?.();
     }
+    this.rollService.dismiss();
   }
 
   skipRollAnimation(): void {
@@ -90,6 +103,7 @@ export class RollToastComponent {
 
   onDiceSettled(): void {
     this.clearReveal();
+    if (this.diceSettled()) return;
     this.diceSettled.set(true);
     this.rollService.notifySettled();
   }

@@ -30,8 +30,8 @@
     </div>
   }
 
-  <!-- MOBILE COMPANION HEADER: Only show title bar when no hero is loaded; otherwise keep ultra-clean switcher + actions drawer (#209) -->
-  @if (isCompanionMode() && (!charState.activeCharacter() || charState.filteredCharacters().length > 1 || showMobileHeaderActions())) {
+  <!-- MOBILE COMPANION HEADER: Only show title bar when no hero is loaded or switching heroes (#209) -->
+  @if (isCompanionMode() && (!charState.activeCharacter() || charState.filteredCharacters().length > 1)) {
     <header class="mb-2 flex flex-col gap-2">
       @if (!charState.activeCharacter()) {
         <div class="flex items-center justify-between gap-2 border-b border-hairline pb-2">
@@ -47,7 +47,7 @@
             (click)="showMobileHeaderActions.set(!showMobileHeaderActions())"
             [attr.aria-expanded]="showMobileHeaderActions()"
             aria-controls="mobile-hero-actions-drawer"
-            aria-label="Toggle Hero Actions"
+            aria-label="Open Hero Actions Menu"
             class="shrink-0"
           >
             @if (showMobileHeaderActions()) {
@@ -69,62 +69,6 @@
             [portraitUrl]="charState.activeCharacter() ? getPortraitUrl(charState.activeCharacter()) : ''"
             (selectCharacter)="onSelectCharacter($event)"
           />
-        </div>
-      }
-
-      <!-- Collapsible Actions Drawer -->
-      @if (showMobileHeaderActions()) {
-        <div id="mobile-hero-actions-drawer" class="grid grid-cols-2 gap-2 rounded-xl border border-hairline bg-panel p-2.5 shadow-card">
-          <button
-            forgeButton
-            variant="primary"
-            size="sm"
-            type="button"
-            (click)="goToForge(); showMobileHeaderActions.set(false)"
-          >
-            ✦ New Hero
-          </button>
-          <button
-            *ngIf="charState.activeCharacter()"
-            forgeButton
-            variant="secondary"
-            size="sm"
-            type="button"
-            (click)="openEditModal(); showMobileHeaderActions.set(false)"
-          >
-            ✎ Bio &amp; Stats
-          </button>
-          <button
-            *ngIf="charState.activeCharacter()"
-            forgeButton
-            variant="secondary"
-            size="sm"
-            type="button"
-            (click)="toggleEditMode(); showMobileHeaderActions.set(false)"
-          >
-            {{ editMode() ? "💾 Done Editing" : "⚡ Quick Edit" }}
-          </button>
-          <button
-            *ngIf="charState.activeCharacter()"
-            forgeButton
-            variant="secondary"
-            size="sm"
-            type="button"
-            (click)="showJoinModal.set(true); showMobileHeaderActions.set(false)"
-          >
-            🔑 Join Campaign
-          </button>
-          <button
-            *ngIf="charState.activeCharacter()"
-            forgeButton
-            variant="danger"
-            size="sm"
-            type="button"
-            (click)="onDeleteHero(); showMobileHeaderActions.set(false)"
-            class="col-span-2"
-          >
-            🗑️ Delete Hero
-          </button>
         </div>
       }
     </header>
@@ -821,6 +765,7 @@
       <!-- SKILLS TAB (Passives Bar + Filter Pills + Flat 18-Skill 1-Tap List) -->
       <div *ngIf="mobileActiveTab() === 'skills'" class="flex flex-col gap-3">
         <app-skills-panel
+          [heroKey]="char.char_id || char.char_name"
           [allSkills]="allSkills"
           [editMode]="editMode()"
           [compactMobile]="true"
@@ -1353,6 +1298,7 @@
             <div class="min-w-0 p-4">
               <app-skills-panel
                 *ngIf="sheetSubTab() === 'skills'"
+                [heroKey]="char.char_id || char.char_name"
                 [allSkills]="allSkills"
                 [editMode]="editMode()"
                 [hasCheckDisadvantage]="hasCheckDisadvantage(char)"
@@ -2124,6 +2070,68 @@
     (dismiss)="dismissRollPrompt()"
     (openChange)="onRollPromptOpenChange($event)"
   ></app-roll-request-modal>
+
+  <!-- Mobile Hero Actions Bottom Sheet (always reachable regardless of scroll position) -->
+  <forge-modal
+    [open]="isCompanionMode() && showMobileHeaderActions()"
+    [sheetOnMobile]="true"
+    (openChange)="showMobileHeaderActions.set($event)"
+    title="Hero Actions"
+    maxWidth="400px"
+  >
+    <div id="mobile-hero-actions-drawer" class="grid grid-cols-2 gap-2.5">
+      <button
+        forgeButton
+        variant="primary"
+        size="sm"
+        type="button"
+        (click)="goToForge(); showMobileHeaderActions.set(false)"
+      >
+        ✦ New Hero
+      </button>
+      <button
+        *ngIf="charState.activeCharacter()"
+        forgeButton
+        variant="secondary"
+        size="sm"
+        type="button"
+        (click)="openEditModal(); showMobileHeaderActions.set(false)"
+      >
+        ✎ Bio &amp; Stats
+      </button>
+      <button
+        *ngIf="charState.activeCharacter()"
+        forgeButton
+        variant="secondary"
+        size="sm"
+        type="button"
+        (click)="toggleEditMode(); showMobileHeaderActions.set(false)"
+      >
+        {{ editMode() ? "💾 Done Editing" : "⚡ Quick Edit" }}
+      </button>
+      <button
+        *ngIf="charState.activeCharacter()"
+        forgeButton
+        variant="secondary"
+        size="sm"
+        type="button"
+        (click)="showJoinModal.set(true); showMobileHeaderActions.set(false)"
+      >
+        🔑 Join Campaign
+      </button>
+      <button
+        *ngIf="charState.activeCharacter()"
+        forgeButton
+        variant="danger"
+        size="sm"
+        type="button"
+        (click)="onDeleteHero(); showMobileHeaderActions.set(false)"
+        class="col-span-2"
+      >
+        🗑️ Delete Hero
+      </button>
+    </div>
+  </forge-modal>
 
   <!-- Desktop Whisper Floating Dock (#26) - only shown when NOT companion mode -->
   <ng-container *ngIf="charState.activeCharacter() as char">

@@ -111,4 +111,37 @@ describe('RollToastComponent', () => {
     component.onEscapeKey();
     expect(dismissSpy).toHaveBeenCalledTimes(1);
   });
+
+  it('guards settled idempotency and lets active modals consume Escape ahead of passive message toasts', () => {
+    const settleSpy = jest.spyOn(rollService, 'notifySettled');
+    rollService.showRoll({
+      title: 'Stealth',
+      expression: '1d20+5',
+      raw: 14,
+      modifier: 5,
+      total: 19,
+    });
+    fixture.detectChanges();
+
+    component.skipRollAnimation();
+    component.onDiceSettled();
+    expect(settleSpy).toHaveBeenCalledTimes(1);
+
+    const dismissSpy = jest.spyOn(rollService, 'dismiss');
+    rollService.showMessage('SAVED', 'Sheet saved');
+    fixture.detectChanges();
+
+    const fakePane = document.createElement('div');
+    fakePane.className = 'cdk-overlay-pane';
+    document.body.appendChild(fakePane);
+    try {
+      component.onEscapeKey();
+      expect(dismissSpy).not.toHaveBeenCalled();
+    } finally {
+      fakePane.remove();
+    }
+
+    component.onEscapeKey();
+    expect(dismissSpy).toHaveBeenCalledTimes(1);
+  });
 });

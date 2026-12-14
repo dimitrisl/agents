@@ -358,4 +358,23 @@ describe('ManualFormComponent', () => {
     expect(component.isRolledInstanceUsed(0)).toBe(true);
     expect(component.isRolledInstanceUsed(1)).toBe(false);
   });
+
+  it('conserves rolled score multiset on reassignment and skips swap for non-array previous values', () => {
+    component.statKeys = ['STR', 'DEX', 'CON', 'INT', 'WIS', 'CHA'];
+    component.standardArrayValues = [15, 14, 13, 12, 10, 8];
+    component.manualStatMethod = 'standard';
+    component.manualStats = { STR: 18, DEX: 15, CON: 14, INT: 13, WIS: 12, CHA: 10 };
+    component.onStandardStatChange('STR', 15);
+    // Out-of-array 18 must NOT be swapped into DEX
+    expect(component.manualStats['DEX']).toBe(15);
+    expect(component.manualStats['STR']).toBe(15);
+
+    component.manualStatMethod = 'roll';
+    component.rolledScores = [16, 14, 14, 12, 10, 8];
+    component.manualStats = { STR: 16, DEX: 14, CON: 12, INT: 10, WIS: 8, CHA: 14 };
+    // Setting STR from 16 -> 14 exceeds the two rolled 14s and swaps DEX back to 16
+    component.onRolledStatChange('STR', 14);
+    expect(component.manualStats['STR']).toBe(14);
+    expect(component.manualStats['DEX']).toBe(16);
+  });
 });

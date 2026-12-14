@@ -572,5 +572,43 @@ describe('SpellsPanelComponent', () => {
       expect(slotSpy).toHaveBeenCalledWith(2);
       expect(castSpy).toHaveBeenCalledWith({ spellName: 'Haste', level: 2, isRitual: false });
     });
+
+    it('keeps spell detail open on cancelled concentration switch and warns before ritual breaks concentration', async () => {
+      fixture.componentRef.setInput('char', {
+        ...mockChar,
+        char_class: 'Wizard',
+        concentrating_on: 'Bless',
+        spells: {
+          cantrips: [],
+          level_1: ['Bless', 'Identify'],
+          level_2: ['Haste'],
+        },
+        spell_slots: {
+          '1': { max: 4, used: 0 },
+          '2': { max: 3, used: 0 },
+        },
+      });
+      fixture.componentRef.setInput('spellProfile', (name: string) =>
+        name === 'Haste'
+          ? { name, baseLevel: 2, concentration: true, ritual: false, rollsOnCast: false }
+          : { name, baseLevel: 1, concentration: name === 'Bless', ritual: name === 'Identify', rollsOnCast: false }
+      );
+      fixture.detectChanges();
+
+      const confirmSvc = TestBed.inject(ForgeConfirmService);
+      const castSpy = jest.spyOn(component.castSpell, 'emit');
+
+      component.openSpellDetail('Haste', 2);
+      jest.spyOn(confirmSvc, 'ask').mockResolvedValueOnce(false);
+      await component.castFromDetail('Haste', 2);
+      expect(component.selectedSpell()).toBe('Haste');
+      expect(castSpy).not.toHaveBeenCalled();
+
+      // Non-concentration ritual still prompts to break Bless during 10+ min casting time
+      jest.spyOn(confirmSvc, 'ask').mockResolvedValueOnce(true);
+      await component.castRitualFromDetail('Identify', 1);
+      expect(castSpy).toHaveBeenCalledWith({ spellName: 'Identify', level: 1, isRitual: true });
+      expect(component.selectedSpell()).toBeNull();
+    });
   });
 });

@@ -1,4 +1,4 @@
-import { ChangeDetectionStrategy, Component, ElementRef, EventEmitter, HostListener, Input, Output } from '@angular/core';
+import { ChangeDetectionStrategy, Component, ElementRef, EventEmitter, HostListener, Input, Output, ViewChild } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import {
   ForgeBadgeComponent,
@@ -36,6 +36,8 @@ export class CampaignHeaderComponent {
   @Output() requestRoll = new EventEmitter<void>();
   @Output() deleteCampaign = new EventEmitter<void>();
 
+  @ViewChild('campaignMenuBtn') campaignMenuBtn?: ElementRef<HTMLButtonElement>;
+
   isCampaignMenuOpen = false;
 
   constructor(private readonly elementRef: ElementRef) {}
@@ -47,9 +49,11 @@ export class CampaignHeaderComponent {
     }
   }
 
-  @HostListener('keydown.escape')
+  @HostListener('document:keydown.escape')
   onEscape(): void {
+    if (!this.isCampaignMenuOpen) return;
     this.isCampaignMenuOpen = false;
+    this.campaignMenuBtn?.nativeElement.focus();
   }
 
   toggleCampaignMenu(event: Event): void {

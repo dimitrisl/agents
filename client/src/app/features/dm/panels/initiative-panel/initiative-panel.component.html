@@ -462,7 +462,7 @@
                       [value]="combatant.hp"
                       (focus)="hpInput.select()"
                       (change)="onHpInput(combatant, hpInput)"
-                      (keydown.enter)="onHpInput(combatant, hpInput); hpInput.blur()"
+                      (keydown.enter)="hpInput.blur()"
                     />
                     <span class="whitespace-nowrap text-label text-muted">/ {{ combatant.max_hp }}</span>
                   </div>

@@ -1019,7 +1019,15 @@ export class PlayerCombatRollService {
       .profile(castEvent.spellName, edition)
       .pipe(takeUntilDestroyed(this.destroyRef))
       .subscribe((profile) => {
-        const endedConcentration = profile?.concentration ? this.startConcentration(castEvent.spellName) : null;
+        let endedConcentration: string | null = null;
+        if (profile?.concentration) {
+          endedConcentration = this.startConcentration(castEvent.spellName);
+        } else if (castEvent.isRitual && char.concentrating_on) {
+          // PHB 2014 p. 203 / PHB 2024 p. 236: longer casting times (+10 min ritual)
+          // require concentration while casting and end any prior active spell.
+          endedConcentration = char.concentrating_on;
+          this.saveConditions({ conditions: char.conditions || [], concentratingOn: '' });
+        }
         this.showCast(char, castEvent, profile, endedConcentration);
       });
   }
@@ -1060,7 +1068,9 @@ export class PlayerCombatRollService {
     const slotText = event.level === 0 ? 'Cantrip' : event.isRitual ? 'Ritual · +10 min · 0 Slots' : `Level ${event.level}`;
     const concentrationText = profile?.concentration
       ? ` 🧠 Concentrating${endedConcentration ? ` — ${endedConcentration} ended` : ''}.`
-      : '';
+      : endedConcentration
+        ? ` 🧠 Concentration on ${endedConcentration} ended (longer cast).`
+        : '';
     const metamagicText = event.metamagic?.length
       ? ` 🔮 ${event.metamagic.map((name) => name.replace(' Spell', '')).join(' + ')}`
       : '';

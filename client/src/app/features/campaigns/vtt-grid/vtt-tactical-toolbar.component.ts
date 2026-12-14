@@ -49,7 +49,6 @@ export type VttTacticalTool = 'none' | 'aoe' | 'ping' | 'draw';
           <select
             forgeSelect
             dense
-            inline
             [ngModel]="aoeSizeFt"
             (ngModelChange)="aoeSizeFtChange.emit(+$event)"
             aria-label="AoE size in feet"
@@ -62,7 +61,6 @@ export type VttTacticalTool = 'none' | 'aoe' | 'ping' | 'draw';
           <select
             forgeSelect
             dense
-            inline
             [ngModel]="aoeColor"
             (ngModelChange)="aoeColorChange.emit($event)"
             aria-label="AoE template color"
@@ -118,7 +116,6 @@ export type VttTacticalTool = 'none' | 'aoe' | 'ping' | 'draw';
           <select
             forgeSelect
             dense
-            inline
             [ngModel]="drawColor"
             (ngModelChange)="drawColorChange.emit($event)"
             aria-label="Annotation color"

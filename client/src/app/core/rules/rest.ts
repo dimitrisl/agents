@@ -103,14 +103,15 @@ export function planShortRest(
 ): ShortRestPlan | null {
   if (!char) return null;
   const available = availableHitDice(char);
+  const normalizedRequested = Number.isFinite(requestedDice) ? Math.floor(requestedDice) : 0;
   const conMod = conModifier(char);
   const resolvedDieSize = overrideDieSize && overrideDieSize > 0 ? overrideDieSize : hitDieSize(char);
   const pact = warlockPactDetails(char);
   const canRecoverSlots = !!pact || hasShortRestSlotRecovery(char);
 
-  if (available <= 0 || requestedDice <= 0) {
-    if ((options.allowZeroDice || canRecoverSlots) && (available <= 0 || requestedDice <= 0)) {
-      if (!options.allowZeroDice && canRecoverSlots && available > 0 && requestedDice < 0) {
+  if (available <= 0 || normalizedRequested <= 0) {
+    if ((options.allowZeroDice || canRecoverSlots) && (available <= 0 || normalizedRequested <= 0)) {
+      if (!options.allowZeroDice && canRecoverSlots && available > 0 && normalizedRequested < 0) {
         // Preserve strict clamping on negative requests unless allowZeroDice is set.
       } else {
         return {
@@ -134,7 +135,7 @@ export function planShortRest(
     }
   }
 
-  const diceSpent = Math.min(maxForDie, Math.max(1, requestedDice));
+  const diceSpent = Math.min(maxForDie, Math.max(1, normalizedRequested));
 
   return {
     diceSpent,

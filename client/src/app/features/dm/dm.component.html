@@ -211,7 +211,7 @@
                     <div class="flex items-center gap-1 opacity-85 group-hover:opacity-100">
                       <button
                         type="button"
-                        class="rounded px-1 py-0.5 hover:bg-tile hover:text-ink focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-accent"
+                        class="inline-flex min-h-7 min-w-7 items-center justify-center rounded px-1.5 hover:bg-tile hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
                         [attr.aria-label]="'Request roll from ' + member.name"
                         [title]="'Request roll from ' + member.name"
                         (click)="openSingleRollModal(member)"
@@ -220,7 +220,7 @@
                       </button>
                       <button
                         type="button"
-                        class="rounded px-1 py-0.5 hover:bg-tile hover:text-ink focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-accent"
+                        class="inline-flex min-h-7 min-w-7 items-center justify-center rounded px-1.5 hover:bg-tile hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
                         [attr.aria-label]="'Whisper ' + member.name"
                         [title]="'Whisper ' + member.name"
                         (click)="openWhisperInbox(member.char_id || member.name)"
@@ -340,10 +340,10 @@
                     <span class="text-micro font-bold" [ngClass]="c.hp <= 0 ? 'text-red' : 'text-accent'">
                       {{ c.hp }}/{{ c.max_hp }}
                     </span>
-                    <div class="flex items-center gap-0.5 rounded border border-hairline bg-surface px-1 py-0.5">
+                    <div class="flex items-center gap-0.5 rounded border border-hairline bg-surface px-0.5">
                       <button
                         type="button"
-                        class="px-1 text-micro font-bold text-red hover:bg-tile rounded"
+                        class="inline-flex min-h-7 min-w-7 items-center justify-center rounded text-micro font-bold text-red hover:bg-tile focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
                         [attr.aria-label]="'Damage ' + c.name + ' by 1'"
                         (click)="adjustPinnedCombatantHp(c, -1)"
                       >
@@ -353,7 +353,7 @@
                         #pinnedHpInput
                         type="text"
                         inputmode="numeric"
-                        class="w-11 bg-transparent text-center text-micro text-ink placeholder:text-muted/70 focus:outline-none"
+                        class="w-11 bg-transparent text-center text-micro text-ink placeholder:text-muted/70 focus:outline-none focus-visible:ring-2 focus-visible:ring-accent"
                         [attr.aria-label]="c.name + ' quick HP adjustment'"
                         placeholder="±HP"
                         title="Type -12, +8, or 45-12 and press Enter"
@@ -362,7 +362,7 @@
                       />
                       <button
                         type="button"
-                        class="px-1 text-micro font-bold text-emerald hover:bg-tile rounded"
+                        class="inline-flex min-h-7 min-w-7 items-center justify-center rounded text-micro font-bold text-emerald hover:bg-tile focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
                         [attr.aria-label]="'Heal ' + c.name + ' by 1'"
                         (click)="adjustPinnedCombatantHp(c, 1)"
                       >
@@ -371,7 +371,7 @@
                     </div>
                     <button
                       type="button"
-                      class="text-micro text-muted hover:text-ink px-1 rounded hover:bg-surface"
+                      class="inline-flex min-h-7 min-w-7 items-center justify-center rounded text-micro text-muted hover:bg-surface hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
                       (click)="openStatblock(c)"
                       [attr.aria-label]="'View statblock for ' + c.name"
                       title="View Statblock"

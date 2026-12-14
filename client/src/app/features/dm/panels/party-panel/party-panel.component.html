@@ -248,7 +248,7 @@
                 [value]="member.hp_current"
                 (focus)="memberHp.select()"
                 (change)="onHpInput(member, memberHp)"
-                (keydown.enter)="onHpInput(member, memberHp); memberHp.blur()"
+                (keydown.enter)="memberHp.blur()"
               />
               <button
                 forgeButton

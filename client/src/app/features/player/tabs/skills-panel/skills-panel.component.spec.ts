@@ -135,4 +135,16 @@ describe('SkillsPanelComponent', () => {
       expect(rollSpy).toHaveBeenCalledWith({ name: 'Stealth', ability: 'DEX' });
     });
   });
+
+  it('resets skillSearchQuery and proficiency filter when switching heroes via heroKey', () => {
+    fixture.componentRef.setInput('heroKey', 'hero-1');
+    fixture.detectChanges();
+    component.skillSearchQuery.set('stealth');
+    component.setProficientOnly(true);
+
+    fixture.componentRef.setInput('heroKey', 'hero-2');
+    fixture.detectChanges();
+    expect(component.skillSearchQuery()).toBe('');
+    expect(component.showProficientOnly).toBe(false);
+  });
 });

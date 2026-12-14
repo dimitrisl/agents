@@ -308,4 +308,35 @@ describe('VttPopoutComponent', () => {
     expect(postPrev.request.method).toBe('POST');
     postPrev.flush({});
   });
+
+  it('serializes rapid stepPopoutTurn POSTs and ignores stale WS echoes while syncing', () => {
+    fixture.detectChanges();
+    httpMock.expectOne(`${environment.apiBaseUrl}/campaigns/`).flush([
+      { campaign_name: 'Underdark Crypt', role: 'dm' },
+    ]);
+    httpMock
+      .expectOne(`${environment.apiBaseUrl}/campaigns/Underdark%20Crypt/encounter`)
+      .flush(null);
+    fixture.detectChanges();
+
+    // Two rapid clicks back-to-back: only the first HTTP POST opens until flushed
+    component.stepPopoutTurn('next');
+    component.stepPopoutTurn('next');
+    expect(component.round()).toBe(3);
+
+    const req1 = httpMock.expectOne(`${environment.apiBaseUrl}/campaigns/Underdark%20Crypt/encounter`);
+    expect(req1.request.body.round).toBe(2);
+
+    // A stale round=2 WS echo arriving while round=3 is queued must NOT roll back the UI
+    wsMock.messages$.next({
+      type: 'encounter_update',
+      payload: { round: 2, activeCombatantId: 'c1', combatants: component.combatants() },
+    });
+    expect(component.round()).toBe(3);
+
+    req1.flush({});
+    const req2 = httpMock.expectOne(`${environment.apiBaseUrl}/campaigns/Underdark%20Crypt/encounter`);
+    expect(req2.request.body.round).toBe(3);
+    req2.flush({});
+  });
 });

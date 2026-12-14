@@ -12,7 +12,7 @@ import { CommonModule } from '@angular/common';
 import { HttpClient } from '@angular/common/http';
 import { ActivatedRoute, RouterLink } from '@angular/router';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
-import { EMPTY, catchError, combineLatest, of, switchMap } from 'rxjs';
+import { EMPTY, Subject, catchError, combineLatest, concatMap, finalize, of, switchMap } from 'rxjs';
 import { environment } from '../../../../environments/environment';
 import { EncounterState, InitiativeCombatant } from '../../../core/models/initiative.model';
 import { EncounterStorageService, stepEncounterTurn } from '../../../core/services/encounter-storage.service';
@@ -184,6 +184,13 @@ export class VttPopoutComponent implements OnInit, OnDestroy {
   readonly round = signal<number>(0);
   readonly vttState;
   readonly connectionStatus;
+  private readonly turnSync$ = new Subject<{
+    campaign: string;
+    state: EncounterState;
+    epoch: number;
+  }>();
+  private turnSyncEpoch = 0;
+  private pendingTurnSyncCount = 0;
 
   private readonly storageListener = (event: StorageEvent) => {
     // Only the DM reads browser-local encounter storage; players must ONLY ever receive
@@ -215,6 +222,7 @@ export class VttPopoutComponent implements OnInit, OnDestroy {
       .pipe(takeUntilDestroyed(this.destroyRef))
       .subscribe((msg) => {
         if (msg.type === 'encounter_update') {
+          if (this.pendingTurnSyncCount > 0) return;
           if (msg.payload) {
             this.applyEncounterState(msg.payload as EncounterState);
           } else {
@@ -222,6 +230,33 @@ export class VttPopoutComponent implements OnInit, OnDestroy {
           }
         }
       });
+
+    this.turnSync$
+      .pipe(
+        concatMap((job) => {
+          if (job.epoch !== this.turnSyncEpoch || job.campaign !== this.campaignName()) {
+            if (job.epoch === this.turnSyncEpoch) {
+              this.pendingTurnSyncCount = Math.max(0, this.pendingTurnSyncCount - 1);
+            }
+            return EMPTY;
+          }
+          return this.http
+            .post(
+              `${environment.apiBaseUrl}/campaigns/${encodeURIComponent(job.campaign)}/encounter`,
+              job.state
+            )
+            .pipe(
+              catchError(() => EMPTY),
+              finalize(() => {
+                if (job.epoch === this.turnSyncEpoch) {
+                  this.pendingTurnSyncCount = Math.max(0, this.pendingTurnSyncCount - 1);
+                }
+              })
+            );
+        }),
+        takeUntilDestroyed(this.destroyRef)
+      )
+      .subscribe();
 
     // Re-sync encounter state after any WebSocket reconnect so missed turns catch up cleanly
     this.wsService.opened$
@@ -385,13 +420,8 @@ export class VttPopoutComponent implements OnInit, OnDestroy {
       combatants: this.combatants(),
     };
     this.encounterStorage.save(camp, state);
-    this.http
-      .post(`${environment.apiBaseUrl}/campaigns/${encodeURIComponent(camp)}/encounter`, state)
-      .pipe(
-        catchError(() => EMPTY),
-        takeUntilDestroyed(this.destroyRef)
-      )
-      .subscribe();
+    this.pendingTurnSyncCount += 1;
+    this.turnSync$.next({ campaign: camp, state, epoch: this.turnSyncEpoch });
     this.cdr.markForCheck();
   }
 
@@ -438,6 +468,8 @@ export class VttPopoutComponent implements OnInit, OnDestroy {
   }
 
   private clearEncounterState(): void {
+    this.turnSyncEpoch += 1;
+    this.pendingTurnSyncCount = 0;
     this.combatants.set([]);
     this.activeCombatantId.set(null);
     this.round.set(0);

@@ -144,15 +144,36 @@ export class SpellsPanelComponent implements OnInit, OnChanges {
     this.selectedSpell.set(spellName);
   }
 
-  async castFromDetail(spellName: string, level: number): Promise<void> {
-    await this.castNow(spellName, level);
-    this.selectedSpell.set(null);
+  castFromDetail(spellName: string, level: number): void | Promise<void> {
+    const result = this.castNow(spellName, level);
+    if (result instanceof Promise) {
+      return result.then((didCast) => {
+        if (didCast) {
+          this.selectedSpell.set(null);
+        }
+      });
+    }
+    if (result) {
+      this.selectedSpell.set(null);
+    }
   }
 
-  castRitualFromDetail(spellName: string, level: number): void {
+  castRitualFromDetail(spellName: string, level: number): void | Promise<void> {
     if (!this.canRitualCast(spellName)) return;
+    const resolvedLevel = Math.max(1, level);
+    const previousConc = this.willOverwriteConcentration(spellName, true);
+    if (previousConc) {
+      return this.confirmConcentrationSwitch(spellName, previousConc, true).then((confirmed) => {
+        if (!confirmed) return;
+        this.commitRitualFromDetail(spellName, resolvedLevel);
+      });
+    }
+    this.commitRitualFromDetail(spellName, resolvedLevel);
+  }
+
+  private commitRitualFromDetail(spellName: string, level: number): void {
     this.haptics.lightTap();
-    this.castSpell.emit({ spellName, level: Math.max(1, level), isRitual: true });
+    this.castSpell.emit({ spellName, level, isRitual: true });
     this.selectedSpell.set(null);
   }
 
@@ -550,17 +571,25 @@ export class SpellsPanelComponent implements OnInit, OnChanges {
     return Boolean(this.spellProfile(spellName)?.concentration);
   }
 
-  private willOverwriteConcentration(spellName: string): string | null {
+  private willOverwriteConcentration(spellName: string, isRitual = false): string | null {
     const active = (this.char?.concentrating_on || '').trim();
-    if (!active || !this.isConcentration(spellName)) return null;
+    if (!active) return null;
+    // Any ritual (+10 min casting time) requires concentration while casting per PHB 2014/2024.
+    if (!isRitual && !this.isConcentration(spellName)) return null;
     return active.toLowerCase() !== spellName.trim().toLowerCase() ? active : null;
   }
 
-  private confirmConcentrationSwitch(spellName: string, previousSpell: string): Promise<boolean> {
+  private confirmConcentrationSwitch(
+    spellName: string,
+    previousSpell: string,
+    isRitual = false
+  ): Promise<boolean> {
     return this.confirmDialog.ask({
-      title: 'Switch concentration?',
-      message: `Casting ${spellName} will end your concentration on ${previousSpell}.`,
-      confirmLabel: `Cast ${spellName}`,
+      title: isRitual ? 'Break concentration for ritual?' : 'Switch concentration?',
+      message: isRitual
+        ? `Casting ${spellName} as a ritual (10+ min) will end your concentration on ${previousSpell}.`
+        : `Casting ${spellName} will end your concentration on ${previousSpell}.`,
+      confirmLabel: isRitual ? `Cast ${spellName} (Ritual)` : `Cast ${spellName}`,
       tone: 'default',
     });
   }
@@ -615,28 +644,30 @@ export class SpellsPanelComponent implements OnInit, OnChanges {
    * One click: cantrips cast for free; leveled spells spend the lowest open slot
    * (the base level when there is one). The ▾ next to Cast is for upcasting.
    */
-  castNow(spellName: string, baseLevel: number, event?: Event): void | Promise<void> {
+  castNow(spellName: string, baseLevel: number, event?: Event): boolean | Promise<boolean> {
     event?.stopPropagation();
     const slot = this.lowestOpenSlot(baseLevel);
     if (slot === null) {
       this.haptics.lightTap();
       this.toast.showMessage('⚠️ NO SPELL SLOTS', `No spell slots of level ${baseLevel} or higher left for ${spellName}.`);
-      return;
+      return false;
     }
 
     const previousConc = this.willOverwriteConcentration(spellName);
     if (previousConc) {
       return this.confirmConcentrationSwitch(spellName, previousConc).then((confirmed) => {
-        if (!confirmed) return;
+        if (!confirmed) return false;
         this.haptics.lightTap();
         if (slot > 0) this.useSpellSlot.emit(slot);
         this.castSpell.emit({ spellName, level: slot, isRitual: false });
+        return true;
       });
     }
 
     this.haptics.lightTap();
     if (slot > 0) this.useSpellSlot.emit(slot);
     this.castSpell.emit({ spellName, level: slot, isRitual: false });
+    return true;
   }
 
   openCastOptions(spellName: string, baseLevel: number, event?: Event) {
@@ -677,9 +708,9 @@ export class SpellsPanelComponent implements OnInit, OnChanges {
     const target = this.upcastTarget();
     if (!target) return;
 
-    const previousConc = this.willOverwriteConcentration(target.spellName);
+    const previousConc = this.willOverwriteConcentration(target.spellName, isRitual);
     if (previousConc) {
-      return this.confirmConcentrationSwitch(target.spellName, previousConc).then((confirmed) => {
+      return this.confirmConcentrationSwitch(target.spellName, previousConc, isRitual).then((confirmed) => {
         if (!confirmed) return;
         this.commitUpcast(target, slotLevel, isRitual);
       });

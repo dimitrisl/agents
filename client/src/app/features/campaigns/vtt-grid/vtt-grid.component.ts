@@ -233,6 +233,11 @@ export class VttGridComponent implements AfterViewInit, OnChanges, OnDestroy {
   }
 
   private resetForContextChange(campaignChanged: boolean): void {
+    this.armedRemoveTokenId = null;
+    if (this.armRemoveTimer) {
+      clearTimeout(this.armRemoveTimer);
+      this.armRemoveTimer = null;
+    }
     this.scenePrep.resetContext();
     this.fog.resetContext();
     this.mapAssets.resetContext();

@@ -723,6 +723,27 @@ describe('PlayerComponent — DM roll requests', () => {
       rollReq.flush({ roll: { id: 'r-fb2', ...rollReq.request.body, campaign_name: 'Curse of Strahd', sender_user_id: 'u1', created_at: '2026-11-12T10:04:00Z' } });
     });
 
+    it('casting a non-concentration ritual ends active concentration per longer-casting-time rules', () => {
+      const charState = TestBed.inject(CharacterStateService);
+      charState.activeCharacter.set({ ...HERO, char_level: 8, concentrating_on: 'Haste' });
+      jest.spyOn(TestBed.inject(SpellRulesService), 'profile').mockReturnValue(
+        of(
+          analyzeSpell({
+            name: 'Identify',
+            level: 1,
+            concentration: 'False',
+            ritual: 'True',
+            casting_time: '1 minute',
+            duration: 'Instantaneous',
+            description: 'You choose one object that you must touch throughout the casting of the spell.',
+          })
+        )
+      );
+      component.onCastSpell({ spellName: 'Identify', level: 1, isRitual: true });
+      expect(charState.activeCharacter()!.concentrating_on).toBe('');
+      expect(TestBed.inject(RollToastService).activeRoll()?.message).toContain('Haste ended');
+    });
+
     it('casting a concentration spell saves slot and concentration together, without the chip flickering', () => {
       const charState = TestBed.inject(CharacterStateService);
       charState.activeCharacter.set({

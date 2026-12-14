@@ -66,6 +66,7 @@
 
       <div class="relative">
         <button
+          #campaignMenuBtn
           forgeButton
           variant="ghost"
           type="button"
@@ -81,12 +82,12 @@
         @if (isCampaignMenuOpen) {
           <div
             role="menu"
-            class="absolute right-0 top-full z-40 mt-1.5 w-56 overflow-hidden rounded-xl border border-hairline bg-surface p-1 shadow-xl"
+            class="absolute right-0 top-full z-40 mt-1.5 w-56 overflow-hidden rounded-xl border border-hairline bg-surface p-1 shadow-card"
           >
             <button
               type="button"
               role="menuitem"
-              class="flex w-full items-center gap-2 rounded-lg px-3 py-2 text-left text-label text-ink transition-colors hover:bg-tile"
+              class="flex min-h-9 w-full items-center gap-2 rounded-lg px-3 py-2 text-left text-label text-ink transition-colors hover:bg-tile focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
               (click)="triggerMenuAction(createCampaign)"
             >
               ➕ New Campaign
@@ -94,7 +95,7 @@
             <button
               type="button"
               role="menuitem"
-              class="flex w-full items-center gap-2 rounded-lg px-3 py-2 text-left text-label text-ink transition-colors hover:bg-tile"
+              class="flex min-h-9 w-full items-center gap-2 rounded-lg px-3 py-2 text-left text-label text-ink transition-colors hover:bg-tile focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
               data-testid="menu-regenerate-invite-btn"
               (click)="triggerMenuAction(generateInvite)"
             >
@@ -104,7 +105,7 @@
             <button
               type="button"
               role="menuitem"
-              class="flex w-full items-center gap-2 rounded-lg px-3 py-2 text-left text-label text-red transition-colors hover:bg-red/10"
+              class="flex min-h-9 w-full items-center gap-2 rounded-lg px-3 py-2 text-left text-label text-red transition-colors hover:bg-red/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
               (click)="triggerMenuAction(deleteCampaign)"
             >
               🗑️ Delete Campaign

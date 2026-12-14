@@ -1,4 +1,4 @@
-import { ChangeDetectionStrategy, Component, EventEmitter, Input, Output, signal } from '@angular/core';
+import { ChangeDetectionStrategy, Component, EventEmitter, Input, OnChanges, Output, SimpleChanges, signal } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import {
@@ -29,7 +29,8 @@ export type MobileSkillFilter = 'ALL' | 'PROF' | 'STR' | 'DEX' | 'INT' | 'WIS' |
   templateUrl: './skills-panel.component.html',
   changeDetection: ChangeDetectionStrategy.OnPush,
 })
-export class SkillsPanelComponent {
+export class SkillsPanelComponent implements OnChanges {
+  @Input() heroKey = '';
   @Input() allSkills: SkillDefinition[] = [];
   @Input() editMode = false;
   @Input() compactMobile = false;
@@ -86,6 +87,14 @@ export class SkillsPanelComponent {
 
   /** Which groups were open before "Proficient only", restored when it is switched off. */
   private openGroupsBeforeFilter: { [key: string]: boolean } | null = null;
+
+  ngOnChanges(changes: SimpleChanges): void {
+    if (changes['heroKey'] && !changes['heroKey'].firstChange) {
+      this.skillSearchQuery.set('');
+      this.showProficientOnly = false;
+      this.openGroupsBeforeFilter = null;
+    }
+  }
 
   toggleGroup(attr: string): void {
     this.openGroups = { ...this.openGroups, [attr]: !this.openGroups[attr] };
