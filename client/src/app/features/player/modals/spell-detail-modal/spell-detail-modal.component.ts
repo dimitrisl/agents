@@ -4,8 +4,9 @@ import { CommonModule } from '@angular/common';
 import { HttpClient } from '@angular/common/http';
 import { environment } from '../../../../../environments/environment';
 import { CharacterStateService } from '../../../../core/services/character-state.service';
-import { DiceService } from '../../../../core/services/dice.service';
+import { DiceService, RollMode } from '../../../../core/services/dice.service';
 import { RollToastService } from '../../../../core/services/roll-toast.service';
+import { resolveEffectiveRoll } from '../../services/player-sheet.utils';
 import { ForgeBadgeComponent, ForgeButtonDirective, ForgeModalComponent, ForgeSpinnerComponent } from '../../../../shared/ui';
 
 @Component({
@@ -23,6 +24,7 @@ export class SpellDetailModalComponent implements OnInit {
   @Input() spellLevel?: number;
   @Input() canCast = false;
   @Input() canCastAsRitual = false;
+  @Input() rollMode: RollMode = 'normal';
 
   @Output() close = new EventEmitter<void>();
   @Output() cast = new EventEmitter<void>();
@@ -106,11 +108,12 @@ export class SpellDetailModalComponent implements OnInit {
 
     const modifierStr = char.spell_attack_bonus || '+0';
     const modifier = parseInt(modifierStr.replace('+', ''), 10) || 0;
+    const { resolved, noteSuffix } = resolveEffectiveRoll(char, 'attack', this.rollMode, 'SPELL');
 
-    const result = this.dice.rollD20(modifier, 'normal');
+    const result = this.dice.rollD20(modifier, resolved.mode);
 
     this.toast.showRoll({
-      title: `${this.spellName} Attack`,
+      title: `${this.spellName} Attack${this.dice.modeLabel(result.mode)}${noteSuffix}`,
       rollType: 'spell',
       ...result
     });

@@ -1,4 +1,4 @@
-import { Component, DestroyRef, effect, inject, signal, untracked } from '@angular/core';
+import { ChangeDetectionStrategy, Component, DestroyRef, effect, inject, signal, untracked } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { RollToastService } from '../../../core/services/roll-toast.service';
 import { Dice3dComponent } from '../dice-3d/dice-3d.component';
@@ -13,6 +13,7 @@ const REVEAL_FALLBACK = 6500;
   imports: [CommonModule, Dice3dComponent, ForgeBadgeComponent, ForgeButtonDirective, ForgeIconComponent],
   templateUrl: './roll-toast.component.html',
   styleUrl: './roll-toast.component.css',
+  changeDetection: ChangeDetectionStrategy.OnPush,
 })
 export class RollToastComponent {
   private readonly destroyRef = inject(DestroyRef);

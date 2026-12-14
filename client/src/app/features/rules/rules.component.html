@@ -196,9 +196,7 @@
                   </div>
                   <forge-skeleton [lines]="4" />
                 </section>
-              }
-
-              @if (oracleAnswer && !oracleLoading) {
+              } @else if (oracleAnswer) {
                 <section
                   class="overflow-hidden rounded-xl bg-panel"
                   aria-labelledby="rules-oracle-answer"
@@ -300,9 +298,7 @@
                   </div>
                   <forge-skeleton [lines]="4" />
                 </section>
-              }
-
-              @if (compareAnswer && !compareLoading) {
+              } @else if (compareAnswer) {
                 <section
                   class="overflow-hidden rounded-xl bg-panel"
                   aria-labelledby="rules-compare-answer"
@@ -413,9 +409,7 @@
                   </div>
                   <forge-skeleton [lines]="4" />
                 </section>
-              }
-
-              @if (validationResult && !auditLoading) {
+              } @else if (validationResult) {
                 <section
                   class="overflow-hidden rounded-xl bg-panel"
                   aria-labelledby="rules-audit-result"

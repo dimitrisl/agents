@@ -78,7 +78,7 @@ export function hasRemarkableAthlete(char: CharacterSchema | null | undefined): 
     char.classes?.some(
       (c) =>
         (c.class_name || '').toLowerCase() === 'fighter' &&
-        (c.subclass || '').toLowerCase() === 'champion' &&
+        (c.subclass || '').toLowerCase().includes('champion') &&
         (c.level || 0) >= minLevel
     )
   ) {
@@ -86,7 +86,7 @@ export function hasRemarkableAthlete(char: CharacterSchema | null | undefined): 
   }
   if (
     (char.char_class || '').toLowerCase() === 'fighter' &&
-    (char.subclass || '').toLowerCase() === 'champion' &&
+    (char.subclass || '').toLowerCase().includes('champion') &&
     (char.char_level || 1) >= minLevel
   ) {
     return true;

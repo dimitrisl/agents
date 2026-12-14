@@ -185,7 +185,7 @@ export class VttPopoutComponent implements OnInit, OnDestroy {
           if (!activeCamp || openedCamp !== activeCamp || this.loading()) {
             return EMPTY;
           }
-          return this.fetchRemoteEncounter$(activeCamp, this.role());
+          return this.fetchRemoteEncounter$(activeCamp, this.role(), true);
         }),
         takeUntilDestroyed(this.destroyRef)
       )
@@ -323,7 +323,11 @@ export class VttPopoutComponent implements OnInit, OnDestroy {
     }
   }
 
-  private fetchRemoteEncounter$(campaign: string, resolvedRole: 'dm' | 'player') {
+  private fetchRemoteEncounter$(
+    campaign: string,
+    resolvedRole: 'dm' | 'player',
+    forceSync = false
+  ) {
     return this.http
       .get<EncounterState | null>(
         `${environment.apiBaseUrl}/campaigns/${encodeURIComponent(campaign)}/encounter`
@@ -331,7 +335,7 @@ export class VttPopoutComponent implements OnInit, OnDestroy {
       .pipe(
         switchMap((enc) => {
           if (enc && Array.isArray(enc.combatants)) {
-            if (resolvedRole === 'player' || this.combatants().length === 0) {
+            if (forceSync || resolvedRole === 'player' || this.combatants().length === 0) {
               this.applyEncounterState(enc);
             }
           } else if (resolvedRole === 'player') {

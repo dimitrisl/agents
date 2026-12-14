@@ -83,13 +83,16 @@ export class DiceService {
    * in the client. Swap the generator here and every roll follows.
    */
   rollDie(sides: number): number {
-    return Math.floor(Math.random() * sides) + 1;
+    const safeSides = Math.max(1, Math.trunc(Number(sides) || 1));
+    return Math.floor(Math.random() * safeSides) + 1;
   }
 
   roll({ sides, numDice = 1, modifier = 0, mode = 'normal', minD20 }: RollOptions): DiceRoll {
+    const safeSides = Math.max(1, Math.min(1000, Math.trunc(Number(sides) || 1)));
+    const safeNumDice = Math.max(1, Math.min(100, Math.trunc(Number(numDice) || 1)));
     // Advantage is a d20 mechanic: it has no meaning on 2d6, so it is dropped
     // rather than silently applied to the wrong thing.
-    const modeApplies = mode !== 'normal' && sides === 20 && numDice === 1;
+    const modeApplies = mode !== 'normal' && safeSides === 20 && safeNumDice === 1;
     const effectiveMode: RollMode = modeApplies ? mode : 'normal';
 
     let rolls: number[];
@@ -99,25 +102,25 @@ export class DiceService {
       rolls = [this.rollDie(20), this.rollDie(20)];
       raw = mode === 'advantage' ? Math.max(...rolls) : Math.min(...rolls);
     } else {
-      rolls = Array.from({ length: numDice }, () => this.rollDie(sides));
+      rolls = Array.from({ length: safeNumDice }, () => this.rollDie(safeSides));
       raw = rolls.reduce((sum, value) => sum + value, 0);
     }
 
-    if (sides === 20 && numDice === 1 && minD20 && minD20 > 1 && raw < minD20) {
+    if (safeSides === 20 && safeNumDice === 1 && minD20 && minD20 > 1 && raw < minD20) {
       raw = Math.min(20, minD20);
     }
 
     return {
-      expression: this.format(numDice, sides, raw, modifier),
-      numDice,
-      sides,
+      expression: this.format(safeNumDice, safeSides, raw, modifier),
+      numDice: safeNumDice,
+      sides: safeSides,
       modifier,
       rolls,
       raw,
       total: raw + modifier,
       mode: effectiveMode,
-      isNat20: sides === 20 && raw === 20,
-      isNat1: sides === 20 && raw === 1,
+      isNat20: safeSides === 20 && safeNumDice === 1 && raw === 20,
+      isNat1: safeSides === 20 && safeNumDice === 1 && raw === 1,
     };
   }
 

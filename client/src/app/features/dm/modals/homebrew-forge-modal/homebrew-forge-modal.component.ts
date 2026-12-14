@@ -1,6 +1,8 @@
-import { Component, Input, Output, EventEmitter, inject } from '@angular/core';
+import { Component, DestroyRef, Input, Output, EventEmitter, inject } from '@angular/core';
+import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
+import { Observable } from 'rxjs';
 import { HomebrewService, HomebrewItem } from '../../../../core/services/homebrew.service';
 import { RollToastService } from '../../../../core/services/roll-toast.service';
 import { ForgeButtonDirective, ForgeIconComponent } from '../../../../shared/ui';
@@ -16,6 +18,7 @@ export class HomebrewForgeModalComponent {
   @Input() campaignName: string | null = null;
   @Output() closeModal = new EventEmitter<void>();
 
+  private readonly destroyRef = inject(DestroyRef);
   homebrewService = inject(HomebrewService);
   rollToast = inject(RollToastService);
 
@@ -25,6 +28,7 @@ export class HomebrewForgeModalComponent {
   // AI Form state
   aiPrompt = '';
   isForging = false;
+  isSaving = false;
 
   // Manual Form State
   formData: Partial<HomebrewItem> = {
@@ -56,7 +60,9 @@ export class HomebrewForgeModalComponent {
   forgeWithAI() {
     if (!this.aiPrompt || !this.campaignName) return;
     this.isForging = true;
-    this.homebrewService.forgeWithAI(this.campaignName, this.aiPrompt, this.selectedType).subscribe({
+    const forge$ = this.homebrewService.forgeWithAI(this.campaignName, this.aiPrompt, this.selectedType);
+    (typeof forge$?.pipe === 'function' ? forge$.pipe(takeUntilDestroyed(this.destroyRef)) : forge$)
+      .subscribe({
       next: (result) => {
         this.isForging = false;
         if (!result || typeof result !== 'object') {
@@ -100,7 +106,11 @@ export class HomebrewForgeModalComponent {
   }
 
   save() {
-    if (!this.campaignName) return;
+    if (!this.campaignName || this.isSaving) return;
+    if (!(this.formData.name || '').trim()) {
+      this.rollToast.showMessage('⚠️ MISSING NAME', 'Please enter a name for the homebrew item.');
+      return;
+    }
     const finalData: Record<string, any> = {
       name: this.formData.name || '',
       description: this.formData['description'] || '',
@@ -139,12 +149,19 @@ export class HomebrewForgeModalComponent {
       finalData['traits'] = this.parseMonsterEntries(this.formData['traits_text'], 'Trait');
     }
 
-    this.homebrewService.saveHomebrew(this.campaignName, finalData).subscribe({
-      next: () => {
-        this.rollToast.showMessage('✅ ITEM SAVED', 'Homebrew item saved successfully.');
-        this.closeModal.emit();
-      },
-      error: () => this.rollToast.showMessage('❌ SAVE FAILED', 'Failed to save homebrew item.')
-    });
+    this.isSaving = true;
+    const save$ = this.homebrewService.saveHomebrew(this.campaignName, finalData);
+    (typeof save$?.pipe === 'function' ? save$.pipe(takeUntilDestroyed(this.destroyRef)) : save$)
+      .subscribe({
+        next: () => {
+          this.isSaving = false;
+          this.rollToast.showMessage('✅ ITEM SAVED', 'Homebrew item saved successfully.');
+          this.closeModal.emit();
+        },
+        error: () => {
+          this.isSaving = false;
+          this.rollToast.showMessage('❌ SAVE FAILED', 'Failed to save homebrew item.');
+        },
+      });
   }
 }

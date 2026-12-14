@@ -1305,7 +1305,7 @@ export function computeSidekickState(
       name: '[Sidekick] Helpful Aid',
       kind: 'utility',
       attack_bonus: 0,
-      damage: effLevel >= 6 ? '1d6' : '0',
+      damage: effLevel >= 20 ? '2d6' : effLevel >= 6 ? '1d6' : '0',
       damage_type: 'utility',
       notes: `Bonus Action Help (30 ft.): grants Advantage + ${helpBonus}.`,
     });

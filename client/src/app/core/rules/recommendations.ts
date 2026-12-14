@@ -445,6 +445,9 @@ export function getBackgroundSkills(background: string, is2024: boolean = false)
   if (is2024 && norm === 'Criminal') {
     return ['Sleight of Hand', 'Stealth'];
   }
+  if (is2024 && norm === 'Sailor') {
+    return ['Acrobatics', 'Perception'];
+  }
   return BACKGROUND_SKILLS_MAP[norm];
 }
 
@@ -458,6 +461,7 @@ export const BACKGROUND_ORIGIN_FEAT_MAP: Record<string, string> = {
   Guard: 'Alert',
   Guide: 'Magic Initiate',
   Hermit: 'Healer',
+  Merchant: 'Lucky',
   Noble: 'Skilled',
   Sage: 'Magic Initiate',
   Sailor: 'Tavern Brawler',

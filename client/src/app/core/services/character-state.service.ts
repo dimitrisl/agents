@@ -476,13 +476,13 @@ export class CharacterStateService {
   }
 
   /** Clears every cached signal so the next consumer refetches (used on logout). */
-  reset(): void {
+  reset(ownerId?: string | null): void {
     this.loaded = false;
     this.vaultStatus.set('idle');
     this.isOfflineCached.set(false);
     this.cachedAt.set(null);
     this.clearActiveSnapshot();
-    this.clearOfflineOutbox();
+    this.clearOfflineOutbox(ownerId);
     try {
       localStorage.removeItem(ACTIVE_CHARACTER_KEY);
       localStorage.removeItem(ACTIVE_EDITION_KEY);
@@ -568,11 +568,21 @@ export class CharacterStateService {
     this.pendingOfflineMutations.set(next);
   }
 
-  clearOfflineOutbox(): void {
+  clearOfflineOutbox(ownerId?: string | null): void {
+    const targetOwner = ownerId === undefined ? this.readCurrentUserId() : ownerId;
     this.pendingOfflineMutations.set([]);
     this.activeSyncConflict.set(null);
     try {
-      localStorage.removeItem(OFFLINE_OUTBOX_KEY);
+      if (!targetOwner) {
+        localStorage.removeItem(OFFLINE_OUTBOX_KEY);
+        return;
+      }
+      const remaining = this.readRawOfflineOutbox().filter((e) => e.ownerId !== targetOwner);
+      if (remaining.length === 0) {
+        localStorage.removeItem(OFFLINE_OUTBOX_KEY);
+      } else {
+        localStorage.setItem(OFFLINE_OUTBOX_KEY, JSON.stringify(remaining));
+      }
     } catch {
       // Ignore storage errors.
     }
@@ -802,7 +812,9 @@ export class CharacterStateService {
   saveCharacter(char: CharacterSchema): Observable<CharacterSchema> {
     return this.http.post<CharacterSchema>(this.API_URL, char).pipe(
       tap((saved) => {
-        this.activeCharacter.set(saved);
+        if (!this.activeCharacter() || this.activeCharacter()?.char_id === saved.char_id) {
+          this.activeCharacter.set(saved);
+        }
         this.upsertCharacter(saved);
       })
     );
@@ -811,7 +823,9 @@ export class CharacterStateService {
   updateCharacter(id: string, char: CharacterSchema): Observable<CharacterSchema> {
     return this.http.put<CharacterSchema>(`${this.API_URL}/${id}`, char).pipe(
       tap((updated) => {
-        this.activeCharacter.set(updated);
+        if (!this.activeCharacter() || this.activeCharacter()?.char_id === updated.char_id) {
+          this.activeCharacter.set(updated);
+        }
         this.upsertCharacter(updated);
       })
     );
@@ -831,7 +845,9 @@ export class CharacterStateService {
   ): Observable<CharacterSchema> {
     return this.http.post<CharacterSchema>(`${this.API_URL}/${id}/short-rest`, payload).pipe(
       tap((updated) => {
-        this.activeCharacter.set(updated);
+        if (!this.activeCharacter() || this.activeCharacter()?.char_id === updated.char_id) {
+          this.activeCharacter.set(updated);
+        }
         this.upsertCharacter(updated);
       })
     );
@@ -843,7 +859,9 @@ export class CharacterStateService {
   ): Observable<CharacterSchema> {
     return this.http.post<CharacterSchema>(`${this.API_URL}/${id}/long-rest`, payload).pipe(
       tap((updated) => {
-        this.activeCharacter.set(updated);
+        if (!this.activeCharacter() || this.activeCharacter()?.char_id === updated.char_id) {
+          this.activeCharacter.set(updated);
+        }
         this.upsertCharacter(updated);
       })
     );
@@ -852,7 +870,9 @@ export class CharacterStateService {
   addHomebrewToCharacter(charId: string, itemId: string): Observable<CharacterSchema> {
     return this.http.post<CharacterSchema>(`${this.API_URL}/${charId}/homebrew/${itemId}`, {}).pipe(
       tap((updated) => {
-        this.activeCharacter.set(updated);
+        if (!this.activeCharacter() || this.activeCharacter()?.char_id === updated.char_id) {
+          this.activeCharacter.set(updated);
+        }
         this.upsertCharacter(updated);
       })
     );

@@ -641,18 +641,21 @@ export class Dice3dComponent implements AfterViewInit, OnChanges, OnDestroy {
   /** Distinct numbers for every face, with `value` on the face that lands up. */
   private faceLabels(faceCount: number, sides: number, value: number, upFace: number): string[] {
     const pool: number[] = [];
+    const safeSides = Math.max(1, Math.trunc(sides || 1));
 
-    if (sides === faceCount) {
+    if (safeSides === faceCount) {
       for (let n = 1; n <= faceCount; n++) {
         if (n !== value) pool.push(n);
       }
     } else {
-      // Odd die size (d100 and friends): fill the remaining faces with other
-      // plausible results so only the landing face has to be exact.
+      // Odd die size (d100, d3, coin, etc.): fill the remaining faces with other
+      // plausible results so only the landing face has to be exact. Once all unique
+      // non-target values are used (e.g., d3 on a d6 mesh), repeat safely.
       const used = new Set([value]);
+      const uniqueCapacity = Math.min(faceCount - 1, safeSides - 1);
       while (pool.length < faceCount - 1) {
-        const candidate = 1 + Math.floor(Math.random() * sides);
-        if (used.has(candidate)) continue;
+        const candidate = 1 + Math.floor(Math.random() * safeSides);
+        if (pool.length < uniqueCapacity && used.has(candidate)) continue;
         used.add(candidate);
         pool.push(candidate);
       }

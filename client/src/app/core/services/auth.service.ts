@@ -11,6 +11,8 @@ import {
 import { CharacterStateService } from './character-state.service';
 import { CampaignLootService } from './campaign-loot.service';
 import { ChronicleService } from './chronicle.service';
+import { BestiaryService } from './bestiary.service';
+import { HomebrewService } from './homebrew.service';
 import { SILENT_HTTP_ERRORS } from '../interceptors/error.interceptor';
 import { environment } from '../../../environments/environment';
 
@@ -47,7 +49,9 @@ export class AuthService {
     private router: Router,
     private charState: CharacterStateService,
     @Optional() private campaignLootService?: CampaignLootService,
-    @Optional() private chronicleService?: ChronicleService
+    @Optional() private chronicleService?: ChronicleService,
+    @Optional() private bestiaryService?: BestiaryService,
+    @Optional() private homebrewService?: HomebrewService
   ) {
     const isOAuthCallback =
       typeof window !== 'undefined' &&
@@ -186,6 +190,7 @@ export class AuthService {
 
   logout() {
     this.sessionGeneration++;
+    const prevUserId = this.currentUser()?.id || this.readCachedUser()?.id || null;
     localStorage.removeItem(this.TOKEN_STORAGE_KEY);
     localStorage.removeItem(this.USER_STORAGE_KEY);
     localStorage.removeItem('phyrexian_forge_temp_hero');
@@ -197,9 +202,11 @@ export class AuthService {
     this.currentUser$ = null;
     // The vault & campaign loot caches are root singletons, so both must be dropped
     // on logout to prevent heroes or DM-only hidden corpses/notes from leaking.
-    this.charState.reset();
+    this.charState.reset(prevUserId);
     this.campaignLootService?.reset(null);
     this.chronicleService?.reset(null);
+    this.bestiaryService?.reset();
+    this.homebrewService?.reset();
     this.clearOfflineServiceWorkerDataCaches();
     this.router.navigate(['/login']);
   }

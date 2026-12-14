@@ -162,15 +162,13 @@ export function warlockPactDetails(
 ): WarlockPactDetails | null {
   if (!char) return null;
   let wLevel = 0;
-  const mainClass = (char.char_class || '').toLowerCase();
-  if (mainClass.includes('warlock')) {
-    wLevel = char.char_level || 1;
-  }
   if (char.classes && char.classes.length > 0) {
-    const wEntry = char.classes.find(c => (c.class_name || '').toLowerCase().includes('warlock'));
+    const wEntry = char.classes.find((c) => (c.class_name || '').toLowerCase().includes('warlock'));
     if (wEntry) {
       wLevel = wEntry.level || 1;
     }
+  } else if ((char.char_class || '').toLowerCase().includes('warlock')) {
+    wLevel = char.char_level || 1;
   }
 
   if (wLevel <= 0) return null;

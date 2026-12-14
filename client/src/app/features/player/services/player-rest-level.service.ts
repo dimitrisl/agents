@@ -63,6 +63,7 @@ export class PlayerRestLevelService implements OnDestroy {
 
   // Short Rest state
   showShortRestModal = signal(false);
+  isResting = signal(false);
   shortRestDiceToSpend = 1;
   shortRestDieSize = 8;
   shortRestManualHp: number | null = null;
@@ -170,7 +171,22 @@ export class PlayerRestLevelService implements OnDestroy {
 
   resetForHeroSwitch(): void {
     this.showShortRestModal.set(false);
+    this.isResting.set(false);
+    this.showLevelUpModal.set(false);
+    this.levelUpLoading.set(false);
+    this.isApplyingLevelUp.set(false);
+    this.levelUpAnalysis = null;
+    this.levelUpUserChoices = {};
+    this.showValidationModal.set(false);
+    this.isValidating = false;
+    this.isAutoFixing = false;
+    this.validationResult = null;
+    this.isGeneratingStrategy.set(false);
+    this.strategyGuideText = null;
+    this.showPortraitModal.set(false);
     this.isUpdatingPortrait.set(false);
+    this.portraitPrompt = '';
+    this.closePdfPreview();
     this.shortRestArcaneRecovery = {};
     this.shortRestNaturalRecovery = {};
     this.shortRestHarnessSlot = null;
@@ -221,7 +237,7 @@ export class PlayerRestLevelService implements OnDestroy {
 
   executeShortRest(): void {
     const char = this.charState.activeCharacter();
-    if (!char) return;
+    if (!char || this.isResting()) return;
     if (isDeceasedByExhaustion(char)) {
       this.rollToast.showMessage('💀 DECEASED', 'A character at Exhaustion Level 6 cannot Short Rest without DM intervention.');
       return;
@@ -307,6 +323,8 @@ export class PlayerRestLevelService implements OnDestroy {
     };
 
     if (char.active_campaign && char.char_id) {
+      const targetCharId = char.char_id;
+      this.isResting.set(true);
       this.charState
         .applyShortRest(char.char_id, {
           dice_to_spend: diceSpent,
@@ -317,9 +335,13 @@ export class PlayerRestLevelService implements OnDestroy {
           ...(harnessSlot ? { harness_divine_power_slot: harnessSlot } : {}),
           expected_version: char.version,
         })
-        .pipe(takeUntilDestroyed(this.destroyRef))
+        .pipe(
+          finalize(() => this.isResting.set(false)),
+          takeUntilDestroyed(this.destroyRef)
+        )
         .subscribe({
           next: (syncedChar) => {
+            if (this.charState.activeCharacter()?.char_id !== targetCharId) return;
             this.saveCoord.rememberVersion(syncedChar);
             this.showShortRestModal.set(false);
             announceShortRest();
@@ -377,7 +399,7 @@ export class PlayerRestLevelService implements OnDestroy {
 
   triggerLongRest(): void {
     const char = this.charState.activeCharacter();
-    if (!char) return;
+    if (!char || this.isResting()) return;
     if (isDeceasedByExhaustion(char)) {
       this.rollToast.showMessage('💀 DECEASED', 'A character at Exhaustion Level 6 cannot Long Rest without DM intervention.');
       return;
@@ -388,11 +410,17 @@ export class PlayerRestLevelService implements OnDestroy {
         return;
       }
       if (char.char_id) {
+        const targetCharId = char.char_id;
+        this.isResting.set(true);
         this.charState
           .applyLongRest(char.char_id, { expected_version: char.version })
-          .pipe(takeUntilDestroyed(this.destroyRef))
+          .pipe(
+            finalize(() => this.isResting.set(false)),
+            takeUntilDestroyed(this.destroyRef)
+          )
           .subscribe({
             next: (syncedChar) => {
+              if (this.charState.activeCharacter()?.char_id !== targetCharId) return;
               this.saveCoord.rememberVersion(syncedChar);
               this.rollToast.showMessage(
                 '🌙 LONG REST COMPLETED',

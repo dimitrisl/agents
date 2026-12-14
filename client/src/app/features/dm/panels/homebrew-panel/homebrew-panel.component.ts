@@ -1,4 +1,5 @@
-import { Component, EventEmitter, Input, OnInit, Output, inject } from '@angular/core';
+import { Component, DestroyRef, EventEmitter, Input, OnChanges, OnInit, Output, SimpleChanges, inject } from '@angular/core';
+import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { HomebrewService, HomebrewItem } from '../../../../core/services/homebrew.service';
@@ -87,7 +88,7 @@ const MONSTER_CRS = [
   templateUrl: './homebrew-panel.component.html',
   styleUrl: './homebrew-panel.component.css',
 })
-export class HomebrewPanelComponent implements OnInit {
+export class HomebrewPanelComponent implements OnInit, OnChanges {
   @Input() campaignName: string | null = null;
   @Input() edition = 'all';
 
@@ -95,6 +96,7 @@ export class HomebrewPanelComponent implements OnInit {
   @Output() addToInitiative = new EventEmitter<BestiaryMonster>();
   @Output() viewStatblock = new EventEmitter<BestiaryMonster>();
 
+  private readonly destroyRef = inject(DestroyRef);
   homebrewService = inject(HomebrewService);
   bestiaryService = inject(BestiaryService);
   private rollToast = inject(RollToastService);
@@ -125,12 +127,33 @@ export class HomebrewPanelComponent implements OnInit {
 
   ngOnInit() {
     if (this.campaignName) {
-      this.homebrewService.loadHomebrew(this.campaignName).subscribe();
+      this.homebrewService
+        .loadHomebrew(this.campaignName)
+        .pipe(takeUntilDestroyed(this.destroyRef))
+        .subscribe();
     }
     if (this.edition && this.edition !== 'all') {
       this.editionFilter = this.edition;
     }
     this.loadBestiary();
+  }
+
+  ngOnChanges(changes: SimpleChanges): void {
+    if (changes['campaignName'] && !changes['campaignName'].firstChange) {
+      this.showForgeModal = false;
+      if (this.campaignName) {
+        this.homebrewService
+          .loadHomebrew(this.campaignName)
+          .pipe(takeUntilDestroyed(this.destroyRef))
+          .subscribe();
+      } else {
+        this.homebrewService.reset();
+      }
+    }
+    if (changes['edition'] && !changes['edition'].firstChange) {
+      this.editionFilter = this.edition && this.edition !== 'all' ? this.edition : 'all';
+      this.loadBestiary();
+    }
   }
 
   loadBestiary(): void {
@@ -144,6 +167,7 @@ export class HomebrewPanelComponent implements OnInit {
         include_mine: this.includeMine,
         include_community: this.includeCommunity,
       })
+      .pipe(takeUntilDestroyed(this.destroyRef))
       .subscribe({
         error: (err) => {
           if (!isReportedGlobally(err)) {
