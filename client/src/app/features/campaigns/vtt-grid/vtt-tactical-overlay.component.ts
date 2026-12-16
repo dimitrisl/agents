@@ -47,6 +47,18 @@ import { AoeSvgGeometry, buildAoeSvgGeometry, buildPolylinePoints } from '../../
       .vtt-ping-dot {
         stroke: var(--color-obsidian);
       }
+      .vtt-ann-erasable {
+        cursor: pointer;
+      }
+      .vtt-ann-erasable:hover .vtt-ann-stroke,
+      .vtt-ann-erasable:focus-visible .vtt-ann-stroke {
+        stroke: var(--color-red);
+        stroke-dasharray: 6 4;
+        opacity: 1;
+      }
+      .vtt-ann-erasable:focus-visible {
+        outline: none;
+      }
       @media (prefers-reduced-motion: reduce) {
         .vtt-ping-ring {
           animation: none;
@@ -148,15 +160,51 @@ import { AoeSvgGeometry, buildAoeSvgGeometry, buildPolylinePoints } from '../../
 
       <!-- Persisted Freehand Annotations -->
       @for (ann of annotations; track ann.id) {
-        <polyline
-          [attr.points]="polylineFor(ann.points)"
-          fill="none"
-          [attr.stroke]="ann.color"
-          [attr.stroke-width]="ann.stroke_width || 3"
-          stroke-linecap="round"
-          stroke-linejoin="round"
-          opacity="0.9"
-        />
+        @if (eraseMode && canRemoveAnnotation(ann)) {
+          <g
+            class="vtt-ann-erasable"
+            data-annotation-erase="true"
+            [attr.data-annotation-id]="ann.id"
+            role="button"
+            tabindex="0"
+            [attr.aria-label]="'Erase freehand drawing' + (ann.author_name ? ' by ' + ann.author_name : '')"
+            (click)="onRemoveAnnotation($event, ann.id)"
+            (keydown.enter)="onRemoveAnnotation($event, ann.id)"
+            (keydown.space)="onRemoveAnnotation($event, ann.id)"
+          >
+            <polyline
+              class="vtt-ann-stroke"
+              [attr.points]="polylineFor(ann.points)"
+              fill="none"
+              [attr.stroke]="ann.color"
+              [attr.stroke-width]="ann.stroke_width || 3"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+              opacity="0.9"
+            />
+            <!-- Wide transparent stroke makes thin freehand lines effortless to click or tap -->
+            <polyline
+              class="pointer-events-auto"
+              [attr.points]="polylineFor(ann.points)"
+              fill="none"
+              stroke="transparent"
+              stroke-width="18"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+            />
+          </g>
+        } @else {
+          <polyline
+            [attr.data-annotation-id]="ann.id"
+            [attr.points]="polylineFor(ann.points)"
+            fill="none"
+            [attr.stroke]="ann.color"
+            [attr.stroke-width]="ann.stroke_width || 3"
+            stroke-linecap="round"
+            stroke-linejoin="round"
+            opacity="0.9"
+          />
+        }
       }
 
       <!-- Active Freehand Draft Stroke -->
@@ -214,11 +262,13 @@ export class VttTacticalOverlayComponent {
   @Input() aoeTemplates: ReadonlyArray<VTTAoeTemplate> = [];
   @Input() draftAoe: VTTAoeTemplate | null = null;
   @Input() annotations: ReadonlyArray<VTTAnnotation> = [];
+  @Input() eraseMode = false;
   @Input() draftStroke: ReadonlyArray<VTTAnnotationPoint> = [];
   @Input() draftStrokeColor = '#38bdf8';
   @Input() pings: ReadonlyArray<VTTPingEvent> = [];
 
   @Output() removeAoe = new EventEmitter<string>();
+  @Output() removeAnnotation = new EventEmitter<string>();
 
   geometryFor(tpl: VTTAoeTemplate): AoeSvgGeometry {
     return buildAoeSvgGeometry(tpl, this.cellSize);
@@ -233,9 +283,20 @@ export class VttTacticalOverlayComponent {
     return !!this.currentUserId && tpl.owner_id === this.currentUserId;
   }
 
+  canRemoveAnnotation(ann: VTTAnnotation): boolean {
+    if (this.role === 'dm') return true;
+    return !!this.currentUserId && ann.author_id === this.currentUserId;
+  }
+
   onRemoveAoe(event: Event, id: string): void {
     event.preventDefault();
     event.stopPropagation();
     this.removeAoe.emit(id);
+  }
+
+  onRemoveAnnotation(event: Event, id: string): void {
+    event.preventDefault();
+    event.stopPropagation();
+    this.removeAnnotation.emit(id);
   }
 }

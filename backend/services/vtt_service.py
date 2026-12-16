@@ -1219,6 +1219,45 @@ class VTTService:
             return self._state_from_camp(updated_camp)
         return await self.get_vtt_state(db, campaign_name)
 
+    async def remove_annotation(
+        self,
+        db: Any,
+        campaign_name: str,
+        annotation_id: Optional[str],
+        role: str,
+        user_id: Optional[str],
+    ) -> VTTStateSchema:
+        ann_id = str(annotation_id or "").strip()
+        if not ann_id:
+            return await self.get_vtt_state(db, campaign_name)
+        if role != "dm" and not user_id:
+            return await self.get_vtt_state(db, campaign_name)
+
+        active_scene_id, is_active, camp = await self._get_campaign_vtt_context(db, campaign_name)
+        vibe = self._vibe_of(camp)
+
+        pull_cond: dict[str, Any] = {"id": ann_id}
+        if role != "dm":
+            pull_cond["author_id"] = str(user_id)
+
+        if active_scene_id:
+            updated = await _atomic_find_and_update(
+                _col(db, "campaign_scenes"),
+                {"scene_id": active_scene_id},
+                {"$pull": {"annotations": pull_cond}},
+            )
+            if updated:
+                return self._state_from_scene(updated, is_active=is_active, vibe_preset=vibe)
+
+        updated_camp = await _atomic_find_and_update(
+            _col(db, "campaigns"),
+            {"campaign_name": campaign_name},
+            {"$pull": {"vtt_state.annotations": pull_cond}},
+        )
+        if updated_camp:
+            return self._state_from_camp(updated_camp)
+        return await self.get_vtt_state(db, campaign_name)
+
     async def clear_annotations(
         self,
         db: Any,

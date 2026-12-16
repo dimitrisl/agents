@@ -667,6 +667,7 @@ export class VttGridComponent implements AfterViewInit, OnChanges, OnDestroy {
   onStagePointerDown(event: PointerEvent): void {
     this.tactical.onStagePointerDown(event, {
       role: this.role,
+      currentUserId: this.currentUserId,
       rulerMode: this.rulerMode,
       fogActive: !!this.fog.fogBrushMode,
       stageEl: this.vttStageRef?.nativeElement,
@@ -677,7 +678,15 @@ export class VttGridComponent implements AfterViewInit, OnChanges, OnDestroy {
   }
 
   onStagePointerMove(event: PointerEvent): void {
-    this.tactical.onStagePointerMove(event, this.vttStageRef?.nativeElement, this.zoomLevel, this.getCanvasWidth(), this.getCanvasHeight());
+    this.tactical.onStagePointerMove(
+      event,
+      this.vttStageRef?.nativeElement,
+      this.zoomLevel,
+      this.getCanvasWidth(),
+      this.getCanvasHeight(),
+      this.role,
+      this.currentUserId
+    );
   }
 
   onStagePointerUp(_event: PointerEvent): void { this.tactical.onStagePointerUp(this.role); }
@@ -685,6 +694,7 @@ export class VttGridComponent implements AfterViewInit, OnChanges, OnDestroy {
   isTokenAffectedByAoe(token: VTTToken): boolean { return this.tactical.isTokenAffectedByAoe(token); }
   removeAoeTemplate(id: string): void { this.tactical.removeAoeTemplate(id); }
   clearAoeTemplates(): void { this.tactical.clearAoeTemplates(); }
+  removeAnnotation(id: string): void { this.tactical.removeAnnotation(id); }
   undoAnnotation(): void { this.tactical.undoAnnotation(); }
   clearAnnotations(): void { this.tactical.clearAnnotations(); }
   onVibeShift(preset: VTTVibePreset | null): void { this.tactical.onVibeShift(preset, this.role); }

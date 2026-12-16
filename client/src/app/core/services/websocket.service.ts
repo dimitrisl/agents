@@ -402,6 +402,10 @@ export class WebSocketService {
     return this.sendMessage({ type: 'vtt_annotation_undo', payload: {} });
   }
 
+  public sendVttAnnotationRemove(id: string): boolean {
+    return this.sendMessage({ type: 'vtt_annotation_remove', payload: { id } });
+  }
+
   public sendVttAnnotationClear(): boolean {
     return this.sendMessage({ type: 'vtt_annotation_clear', payload: {} });
   }

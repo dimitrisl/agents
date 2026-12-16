@@ -243,6 +243,64 @@ def test_annotations_crud_caps_and_ownership_undo_clear():
     asyncio.run(_run())
 
 
+def test_remove_annotation_by_id_and_ownership_rbac():
+    db = _AsyncDB()
+    _seed_campaign(db)
+    svc = VTTService()
+
+    async def _run():
+        s1 = await svc.add_annotation(
+            db,
+            "Tactical Arena",
+            {"points": [{"x": 0, "y": 0}, {"x": 40, "y": 40}], "color": "#ef4444"},
+            user_id="dm-1",
+            author_name="DM",
+        )
+        dm_id = s1.annotations[0].id
+
+        s2 = await svc.add_annotation(
+            db,
+            "Tactical Arena",
+            {"points": [{"x": 100, "y": 100}, {"x": 140, "y": 140}], "color": "#38bdf8"},
+            user_id="p1",
+            author_name="Aelar",
+        )
+        p1_id = s2.annotations[-1].id
+
+        s3 = await svc.add_annotation(
+            db,
+            "Tactical Arena",
+            {"points": [{"x": 200, "y": 200}, {"x": 240, "y": 240}], "color": "#22c55e"},
+            user_id="p2",
+            author_name="Thorin",
+        )
+        p2_id = s3.annotations[-1].id
+
+        # Player 1 CANNOT erase DM's or Player 2's stroke
+        st_blocked = await svc.remove_annotation(
+            db, "Tactical Arena", dm_id, role="player", user_id="p1"
+        )
+        assert [a.id for a in st_blocked.annotations] == [dm_id, p1_id, p2_id]
+
+        # Player 1 CAN erase their own specific middle stroke (leaving DM & P2 intact)
+        st_p1_removed = await svc.remove_annotation(
+            db, "Tactical Arena", p1_id, role="player", user_id="p1"
+        )
+        assert [a.id for a in st_p1_removed.annotations] == [dm_id, p2_id]
+
+        # Empty ID is a safe no-op
+        st_noop = await svc.remove_annotation(db, "Tactical Arena", "", role="dm", user_id="dm-1")
+        assert [a.id for a in st_noop.annotations] == [dm_id, p2_id]
+
+        # DM CAN erase any player's stroke directly by ID
+        st_dm_removed = await svc.remove_annotation(
+            db, "Tactical Arena", p2_id, role="dm", user_id="dm-1"
+        )
+        assert [a.id for a in st_dm_removed.annotations] == [dm_id]
+
+    asyncio.run(_run())
+
+
 def test_vibe_shift_persistence_and_ping_validation():
     db = _AsyncDB()
     _seed_campaign(db)

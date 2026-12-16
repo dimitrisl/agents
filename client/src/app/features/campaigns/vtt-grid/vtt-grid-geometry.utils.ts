@@ -1,5 +1,5 @@
 import { InitiativeCombatant } from '../../../core/models/initiative.model';
-import { VTTToken } from '../../../core/models/vtt.model';
+import { VTTAnnotation, VTTToken } from '../../../core/models/vtt.model';
 import { extractDarkvisionFromSenses } from '../../../core/rules/vtt-lighting';
 
 /** Builds a new VTT token for a combatant with collision-safe naming/ID and grid slot placement. */
@@ -297,4 +297,64 @@ export function hexToRgba(hexColor: string, alpha: number, fallback: string): st
   const b = parseInt(clean.slice(4, 6), 16);
   if ([r, g, b].some((n) => Number.isNaN(n))) return fallback;
   return `rgba(${r}, ${g}, ${b}, ${alpha})`;
+}
+
+/** Shortest Euclidean distance from point `(px, py)` to line segment `(x1, y1)-(x2, y2)`. */
+export function distancePointToSegment(
+  px: number,
+  py: number,
+  x1: number,
+  y1: number,
+  x2: number,
+  y2: number
+): number {
+  const dx = x2 - x1;
+  const dy = y2 - y1;
+  const lenSq = dx * dx + dy * dy;
+  if (lenSq <= 0.0001) {
+    return Math.hypot(px - x1, py - y1);
+  }
+  const t = Math.max(0, Math.min(1, ((px - x1) * dx + (py - y1) * dy) / lenSq));
+  return Math.hypot(px - (x1 + t * dx), py - (y1 + t * dy));
+}
+
+/**
+ * Finds the top-most erasable freehand annotation whose polyline passes within
+ * `tolerancePx` of `point`. Enforces DM-all / Player-own RBAC filtering.
+ */
+export function findHitAnnotationId(
+  point: { x: number; y: number },
+  annotations: ReadonlyArray<VTTAnnotation>,
+  opts: {
+    role: 'dm' | 'player';
+    currentUserId: string | null;
+    tolerancePx?: number;
+    excludeIds?: ReadonlySet<string>;
+  }
+): string | null {
+  const baseTolerance = opts.tolerancePx ?? 12;
+  for (let i = annotations.length - 1; i >= 0; i--) {
+    const ann = annotations[i];
+    if (!ann?.id || opts.excludeIds?.has(ann.id) || !Array.isArray(ann.points) || ann.points.length === 0) {
+      continue;
+    }
+    if (opts.role !== 'dm' && (!opts.currentUserId || ann.author_id !== opts.currentUserId)) {
+      continue;
+    }
+    const threshold = Math.max(baseTolerance, (ann.stroke_width || 3) * 2.5);
+    if (ann.points.length === 1) {
+      if (Math.hypot(point.x - ann.points[0].x, point.y - ann.points[0].y) <= threshold) {
+        return ann.id;
+      }
+      continue;
+    }
+    for (let j = 0; j < ann.points.length - 1; j++) {
+      const a = ann.points[j];
+      const b = ann.points[j + 1];
+      if (distancePointToSegment(point.x, point.y, a.x, a.y, b.x, b.y) <= threshold) {
+        return ann.id;
+      }
+    }
+  }
+  return null;
 }

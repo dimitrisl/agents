@@ -348,7 +348,7 @@
           <div
             #vttStage
             class="vtt-stage"
-            [class.touch-none]="tactical.tacticalTool === 'aoe' || tactical.tacticalTool === 'draw' || tactical.lightingTool !== 'none'"
+            [class.touch-none]="tactical.tacticalTool === 'aoe' || tactical.tacticalTool === 'draw' || tactical.tacticalTool === 'erase' || tactical.lightingTool !== 'none'"
             [class.cursor-crosshair]="tactical.tacticalTool !== 'none' || tactical.lightingTool !== 'none'"
             [style.width.px]="getCanvasWidth()"
             [style.height.px]="getCanvasHeight()"
@@ -390,10 +390,12 @@
               [aoeTemplates]="displayState()?.aoe_templates || []"
               [draftAoe]="tactical.draftAoe"
               [annotations]="displayState()?.annotations || []"
+              [eraseMode]="tactical.tacticalTool === 'erase'"
               [draftStroke]="tactical.draftStroke"
               [draftStrokeColor]="tactical.drawColor"
               [pings]="activePings"
               (removeAoe)="removeAoeTemplate($event)"
+              (removeAnnotation)="removeAnnotation($event)"
             />
 
             <!-- Fog of War HTML5 Canvas Overlay (#157) -->

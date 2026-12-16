@@ -393,6 +393,7 @@ async def campaign_websocket_endpoint(
                 "vtt_aoe_remove",
                 "vtt_aoe_clear",
                 "vtt_annotation_add",
+                "vtt_annotation_remove",
                 "vtt_annotation_undo",
                 "vtt_annotation_clear",
                 "vtt_ping",
@@ -455,6 +456,10 @@ async def campaign_websocket_endpoint(
                     elif event_type == "vtt_annotation_add":
                         new_state = await vtt_service.add_annotation(
                             db, decoded_id, vtt_payload, user_id, sender_label
+                        )
+                    elif event_type == "vtt_annotation_remove":
+                        new_state = await vtt_service.remove_annotation(
+                            db, decoded_id, vtt_payload.get("id"), db_role, user_id
                         )
                     elif event_type == "vtt_annotation_undo":
                         new_state = await vtt_service.undo_annotation(

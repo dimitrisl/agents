@@ -4,6 +4,7 @@ import { HttpTestingController, provideHttpClientTesting } from '@angular/common
 import { Subject } from 'rxjs';
 import { VttGridComponent } from './vtt-grid.component';
 import { AssetService } from '../../../core/services/asset.service';
+import { AuthService } from '../../../core/services/auth.service';
 import { WebSocketService } from '../../../core/services/websocket.service';
 import { ForgeConfirmService } from '../../../shared/ui';
 import { VTTScene, VTTSceneHistory } from '../../../core/models/vtt.model';
@@ -1129,5 +1130,123 @@ describe('VttGridComponent', () => {
     component.removeToken('g1', new MouseEvent('click'));
     expect(component.armedRemoveTokenId).toBeNull();
     expect(removeTokenSpy).toHaveBeenCalledWith('g1');
+  });
+
+  it('erases individual freehand drawings by click or drag across Live VTT and Offline Prep with RBAC', () => {
+    const authService = TestBed.inject(AuthService);
+    const removeAnnSpy = jest.spyOn(wsService, 'sendVttAnnotationRemove').mockReturnValue(true);
+
+    wsService.vttState.set({
+      is_active: true,
+      grid: { width: 20, height: 20, cell_size: 50 },
+      tokens: [],
+      fog: { enabled: false, revealed: [] },
+      annotations: [
+        {
+          id: 'ann-dm',
+          author_id: 'dm-1',
+          color: '#ef4444',
+          stroke_width: 3,
+          points: [
+            { x: 20, y: 20 },
+            { x: 80, y: 20 },
+          ],
+        },
+        {
+          id: 'ann-p1',
+          author_id: 'player-1',
+          color: '#38bdf8',
+          stroke_width: 3,
+          points: [
+            { x: 20, y: 100 },
+            { x: 80, y: 100 },
+          ],
+        },
+      ],
+    });
+
+    const stageEl = document.createElement('div');
+    jest.spyOn(stageEl, 'getBoundingClientRect').mockReturnValue({
+      left: 0,
+      top: 0,
+      width: 1000,
+      height: 1000,
+      right: 1000,
+      bottom: 1000,
+      x: 0,
+      y: 0,
+      toJSON: () => ({}),
+    });
+    component.vttStageRef = { nativeElement: stageEl } as any;
+
+    const makePointerEvent = (x: number, y: number): PointerEvent =>
+      ({
+        button: 0,
+        clientX: x,
+        clientY: y,
+        altKey: false,
+        pointerId: 1,
+        target: stageEl,
+        currentTarget: stageEl,
+        preventDefault: jest.fn(),
+      }) as unknown as PointerEvent;
+
+    // 1. DM activates erase tool and drags across both strokes -> sends one remove per stroke
+    component.role = 'dm';
+    component.setTacticalTool('erase');
+    component.onStagePointerDown(makePointerEvent(50, 20));
+    component.onStagePointerMove(makePointerEvent(50, 22)); // Same stroke -> deduplicated
+    component.onStagePointerMove(makePointerEvent(50, 100)); // Second stroke -> erased
+    component.onStagePointerUp();
+
+    // Trailing synthetic click right after pointerup must not double-send
+    component.removeAnnotation('ann-dm');
+
+    expect(removeAnnSpy).toHaveBeenCalledTimes(2);
+    expect(removeAnnSpy).toHaveBeenNthCalledWith(1, 'ann-dm');
+    expect(removeAnnSpy).toHaveBeenNthCalledWith(2, 'ann-p1');
+
+    // 2. Player can drag-erase own stroke but cannot erase DM's stroke
+    removeAnnSpy.mockClear();
+    component.role = 'player';
+    authService.currentUser.set({ id: 'player-1', username: 'Hero', role: 'player' } as any);
+    component.onStagePointerDown(makePointerEvent(50, 20)); // DM stroke -> ignored
+    component.onStagePointerMove(makePointerEvent(50, 100)); // Own stroke -> erased
+    component.onStagePointerUp();
+
+    expect(removeAnnSpy).toHaveBeenCalledTimes(1);
+    expect(removeAnnSpy).toHaveBeenCalledWith('ann-p1');
+
+    // 3. Offline Scene Prep Mode removes only the targeted annotation locally without WS call
+    removeAnnSpy.mockClear();
+    component.role = 'dm';
+    component.scenePrep.prepScene.set({
+      ...MOCK_SCENE,
+      annotations: [
+        {
+          id: 'prep-1',
+          color: '#ef4444',
+          stroke_width: 3,
+          points: [
+            { x: 10, y: 10 },
+            { x: 60, y: 10 },
+          ],
+        },
+        {
+          id: 'prep-2',
+          color: '#38bdf8',
+          stroke_width: 3,
+          points: [
+            { x: 10, y: 80 },
+            { x: 60, y: 80 },
+          ],
+        },
+      ],
+    });
+    component.tactical.clearDrafts();
+    component.removeAnnotation('prep-1');
+
+    expect(removeAnnSpy).not.toHaveBeenCalled();
+    expect(component.scenePrep.prepScene()?.annotations?.map((a) => a.id)).toEqual(['prep-2']);
   });
 });
