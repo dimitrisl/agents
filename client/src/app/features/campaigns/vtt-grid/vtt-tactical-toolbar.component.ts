@@ -8,7 +8,7 @@ import {
 } from '../../../core/models/vtt.model';
 import { ForgeButtonDirective, ForgeSelectDirective } from '../../../shared/ui';
 
-export type VttTacticalTool = 'none' | 'aoe' | 'ping' | 'draw';
+export type VttTacticalTool = 'none' | 'aoe' | 'ping' | 'draw' | 'erase';
 
 @Component({
   selector: 'app-vtt-tactical-toolbar',
@@ -113,6 +113,20 @@ export type VttTacticalTool = 'none' | 'aoe' | 'ping' | 'draw';
         ✏️ Draw
       </button>
 
+      <!-- Freehand Drawing Eraser -->
+      <button
+        forgeButton
+        [variant]="activeTool === 'erase' ? 'primary' : 'secondary'"
+        size="sm"
+        type="button"
+        [attr.aria-pressed]="activeTool === 'erase'"
+        (click)="toggleTool('erase')"
+        title="Erase individual drawings (click or drag across strokes)"
+        data-testid="vtt-tool-erase"
+      >
+        🧹 Erase
+      </button>
+
       @if (activeTool === 'draw') {
         <div class="flex flex-wrap items-center gap-1 rounded-md border border-hairline bg-surface px-1.5 py-0.5">
           <select
@@ -147,6 +161,34 @@ export type VttTacticalTool = 'none' | 'aoe' | 'ping' | 'draw';
             [title]="role === 'dm' ? 'Clear all annotations' : 'Clear your annotations'"
           >
             Clear
+          </button>
+        </div>
+      }
+
+      @if (activeTool === 'erase') {
+        <div class="flex flex-wrap items-center gap-1 rounded-md border border-hairline bg-surface px-1.5 py-0.5">
+          <span class="px-1 text-micro text-muted">
+            {{ role === 'dm' ? 'Click or drag drawings to erase' : 'Click or drag your drawings to erase' }}
+          </span>
+          <button
+            forgeButton
+            variant="ghost"
+            size="sm"
+            type="button"
+            (click)="undoAnnotation.emit()"
+            title="Undo last annotation"
+          >
+            ↩ Undo
+          </button>
+          <button
+            forgeButton
+            variant="ghost"
+            size="sm"
+            type="button"
+            (click)="clearAnnotations.emit()"
+            [title]="role === 'dm' ? 'Clear all annotations' : 'Clear your annotations'"
+          >
+            Clear All
           </button>
         </div>
       }

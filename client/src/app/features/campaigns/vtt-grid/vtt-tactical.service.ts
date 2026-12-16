@@ -16,7 +16,7 @@ import { DraftWallLine } from './vtt-lighting-overlay.component';
 import { VttLightingTool } from './vtt-lighting-toolbar.component';
 import { VttTacticalTool } from './vtt-tactical-toolbar.component';
 import { VttScenePrepService } from './vtt-scene-prep.service';
-import { getStagePointFromClient } from './vtt-grid-geometry.utils';
+import { findHitAnnotationId, getStagePointFromClient } from './vtt-grid-geometry.utils';
 
 /** Component-scoped handler for AoE templates, freehand drawings, map pings, vibes, and wall drawing pointers. */
 @Injectable()
@@ -39,12 +39,16 @@ export class VttTacticalService {
   activePings: VTTPingEvent[] = [];
   private isDraggingAoe = false;
   private isDrawingAnnotation = false;
+  private isErasingAnnotations = false;
+  private erasedInGestureIds = new Set<string>();
+  private eraseResetTimer: ReturnType<typeof setTimeout> | null = null;
   private pingTimers = new Set<ReturnType<typeof setTimeout>>();
 
   initPingListener(onUpdate: () => void): void {
     this.destroyRef.onDestroy(() => {
       for (const t of this.pingTimers) clearTimeout(t);
       this.pingTimers.clear();
+      this.clearEraseResetTimer();
     });
 
     this.wsService.messages$
@@ -81,6 +85,9 @@ export class VttTacticalService {
     this.draftWall = null;
     this.isDraggingAoe = false;
     this.isDrawingAnnotation = false;
+    this.isErasingAnnotations = false;
+    this.clearEraseResetTimer();
+    this.erasedInGestureIds.clear();
     this.isDrawingWall = false;
   }
 
@@ -124,6 +131,7 @@ export class VttTacticalService {
     event: PointerEvent,
     opts: {
       role: 'dm' | 'player';
+      currentUserId?: string | null;
       rulerMode: boolean;
       fogActive: boolean;
       stageEl: HTMLElement | undefined;
@@ -134,7 +142,12 @@ export class VttTacticalService {
   ): void {
     if (event.button !== 0 || opts.rulerMode || opts.fogActive) return;
     const target = event.target as HTMLElement | null;
-    if (target?.closest('button, [role="button"], .token-actions')) return;
+    if (
+      target?.closest('button, .token-actions') ||
+      (target?.closest('[role="button"]') && !target.closest('[data-annotation-erase]'))
+    ) {
+      return;
+    }
     const pt = this.stageCoordsFromPointer(event, opts.stageEl, opts.zoomLevel, opts.canvasW, opts.canvasH);
     if (!pt) return;
 
@@ -181,6 +194,16 @@ export class VttTacticalService {
       this.tryCapturePointer(event);
       this.isDrawingAnnotation = true;
       this.draftStroke = [pt];
+      return;
+    }
+
+    if (this.tacticalTool === 'erase') {
+      event.preventDefault();
+      this.tryCapturePointer(event);
+      this.isErasingAnnotations = true;
+      this.clearEraseResetTimer();
+      this.erasedInGestureIds.clear();
+      this.eraseAtPoint(pt, opts.role, opts.currentUserId ?? null);
     }
   }
 
@@ -189,11 +212,25 @@ export class VttTacticalService {
     stageEl: HTMLElement | undefined,
     zoomLevel: number,
     canvasW: number,
-    canvasH: number
+    canvasH: number,
+    role: 'dm' | 'player' = 'dm',
+    currentUserId: string | null = null
   ): void {
-    if (!this.isDraggingAoe && !this.isDrawingAnnotation && !this.isDrawingWall) return;
+    if (
+      !this.isDraggingAoe &&
+      !this.isDrawingAnnotation &&
+      !this.isDrawingWall &&
+      !this.isErasingAnnotations
+    ) {
+      return;
+    }
     const pt = this.stageCoordsFromPointer(event, stageEl, zoomLevel, canvasW, canvasH);
     if (!pt) return;
+
+    if (this.isErasingAnnotations) {
+      this.eraseAtPoint(pt, role, currentUserId);
+      return;
+    }
 
     if (this.isDrawingWall && this.draftWall) {
       this.draftWall = { ...this.draftWall, x2: pt.x, y2: pt.y };
@@ -219,6 +256,17 @@ export class VttTacticalService {
   }
 
   onStagePointerUp(role: 'dm' | 'player'): void {
+    if (this.isErasingAnnotations) {
+      this.isErasingAnnotations = false;
+      // Clear dedup set on next macrotask so a trailing synthetic click after pointerup cannot double-send.
+      this.clearEraseResetTimer();
+      this.eraseResetTimer = setTimeout(() => {
+        this.eraseResetTimer = null;
+        this.erasedInGestureIds.clear();
+      }, 0);
+      return;
+    }
+
     if (this.isDraggingAoe && this.draftAoe) {
       const toSend = {
         shape: this.draftAoe.shape,
@@ -330,6 +378,44 @@ export class VttTacticalService {
       return;
     }
     this.wsService.sendVttAoeClear();
+  }
+
+  removeAnnotation(id: string): void {
+    if (!id || this.erasedInGestureIds.has(id)) return;
+    if (this.isErasingAnnotations) {
+      this.erasedInGestureIds.add(id);
+    }
+    if (this.scenePrep.prepScene()) {
+      this.scenePrep.prepScene.update((ps) =>
+        ps ? { ...ps, annotations: (ps.annotations || []).filter((a) => a.id !== id) } : ps
+      );
+      return;
+    }
+    this.wsService.sendVttAnnotationRemove(id);
+  }
+
+  private clearEraseResetTimer(): void {
+    if (this.eraseResetTimer !== null) {
+      clearTimeout(this.eraseResetTimer);
+      this.eraseResetTimer = null;
+    }
+  }
+
+  private eraseAtPoint(
+    pt: { x: number; y: number },
+    role: 'dm' | 'player',
+    currentUserId: string | null
+  ): void {
+    const annotations = this.scenePrep.displayState()?.annotations || [];
+    if (!annotations.length) return;
+    const hitId = findHitAnnotationId(pt, annotations, {
+      role,
+      currentUserId,
+      excludeIds: this.erasedInGestureIds,
+    });
+    if (hitId) {
+      this.removeAnnotation(hitId);
+    }
   }
 
   undoAnnotation(): void {

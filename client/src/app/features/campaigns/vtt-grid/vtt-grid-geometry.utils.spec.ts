@@ -2,6 +2,8 @@ import {
   buildCombatantToken,
   calculateGridDistanceFeet,
   clampZoomLevel,
+  distancePointToSegment,
+  findHitAnnotationId,
   getClampedCellCoordsFromClient,
   getHpPercent,
   getStagePointFromClient,
@@ -17,7 +19,7 @@ import {
   resolveAssetRequestUrl,
   snapTokenPosition,
 } from './vtt-grid-geometry.utils';
-import { VTTToken } from '../../../core/models/vtt.model';
+import { VTTAnnotation, VTTToken } from '../../../core/models/vtt.model';
 import { InitiativeCombatant } from '../../../core/models/initiative.model';
 
 describe('vtt-grid-geometry.utils', () => {
@@ -128,5 +130,76 @@ describe('vtt-grid-geometry.utils', () => {
     expect({ x: t2.x, y: t2.y }).not.toEqual({ x: 500, y: 500 });
     expect(Math.abs(t2.x - 500)).toBeLessThanOrEqual(50);
     expect(Math.abs(t2.y - 500)).toBeLessThanOrEqual(50);
+  });
+
+  it('hit-tests freehand annotations with distancePointToSegment, overlap priority, excludeIds, and RBAC', () => {
+    expect(distancePointToSegment(50, 10, 0, 0, 100, 0)).toBeCloseTo(10, 5);
+    expect(distancePointToSegment(103, 4, 0, 0, 100, 0)).toBeCloseTo(5, 5);
+    expect(distancePointToSegment(10, 10, 10, 10, 10, 10)).toBe(0);
+
+    const annotations: VTTAnnotation[] = [
+      {
+        id: 'ann-dm',
+        author_id: 'dm-1',
+        color: '#ef4444',
+        stroke_width: 3,
+        points: [
+          { x: 10, y: 10 },
+          { x: 110, y: 10 },
+        ],
+      },
+      {
+        id: 'ann-player-1',
+        author_id: 'player-1',
+        color: '#38bdf8',
+        stroke_width: 3,
+        points: [
+          { x: 10, y: 12 },
+          { x: 110, y: 12 },
+        ],
+      },
+      {
+        id: 'ann-player-2',
+        author_id: 'player-2',
+        color: '#22c55e',
+        stroke_width: 3,
+        points: [
+          { x: 200, y: 200 },
+          { x: 260, y: 200 },
+        ],
+      },
+    ];
+
+    // DM hits top-most stroke first, then underlying stroke once excluded
+    expect(
+      findHitAnnotationId({ x: 50, y: 11 }, annotations, { role: 'dm', currentUserId: 'dm-1' })
+    ).toBe('ann-player-1');
+    expect(
+      findHitAnnotationId({ x: 50, y: 11 }, annotations, {
+        role: 'dm',
+        currentUserId: 'dm-1',
+        excludeIds: new Set(['ann-player-1']),
+      })
+    ).toBe('ann-dm');
+
+    // Point far away misses all strokes
+    expect(
+      findHitAnnotationId({ x: 400, y: 400 }, annotations, { role: 'dm', currentUserId: 'dm-1' })
+    ).toBeNull();
+
+    // Player can hit their own stroke, but not DM or other players' strokes
+    expect(
+      findHitAnnotationId({ x: 50, y: 11 }, annotations, { role: 'player', currentUserId: 'player-1' })
+    ).toBe('ann-player-1');
+    expect(
+      findHitAnnotationId({ x: 50, y: 11 }, annotations, {
+        role: 'player',
+        currentUserId: 'player-1',
+        excludeIds: new Set(['ann-player-1']),
+      })
+    ).toBeNull();
+    expect(
+      findHitAnnotationId({ x: 230, y: 200 }, annotations, { role: 'player', currentUserId: 'player-1' })
+    ).toBeNull();
   });
 });
