@@ -39,7 +39,18 @@ def test_auth_registration_and_login(mocker):
     assert reg_response.status_code == 201
     user_data = reg_response.json()
     assert user_data["username"] == "test_adventurer"
+    assert user_data.get("role") == "player"
     assert "id" in user_data
+
+    # A client can never choose its own role at registration.
+    sneaky = client.post(
+        "/api/v1/auth/register",
+        json={"username": "sneaky_dm", "password": "securepassword123", "role": "dm"},
+    )
+    assert sneaky.status_code == 201
+    assert sneaky.json()["role"] == "player"
+    inserted = mock_users_col.insert_one.call_args_list[-1].args[0]
+    assert inserted["role"] == "player"
 
     # Test Demo Login
     mocker.patch("server.config.settings.DEBUG_MODE", True)
@@ -49,6 +60,7 @@ def test_auth_registration_and_login(mocker):
     )
     assert demo_response.status_code == 200
     assert "access_token" in demo_response.json()
+    assert demo_response.json()["user"]["role"] == "dm"
 
 
 def test_character_routes(mocker):

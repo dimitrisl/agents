@@ -12,16 +12,21 @@ permissions:
   issues: read
   pull-requests: read
 
+concurrency:
+  group: move-issue-done-${{ github.event.pull_request.number }}
+  cancel-in-progress: false
+
 jobs:
   move-to-done:
-    if: github.event.pull_request.merged == true
+    if: github.event.pull_request.merged == true && github.event.pull_request.head.repo.full_name == github.repository
     runs-on: ubuntu-latest
+    timeout-minutes: 10
 
     steps:
       - name: Move linked issues to Done
-        uses: actions/github-script@v8
+        uses: actions/github-script@ed597411d8f924073f98dfc5c65a23a2325f34cd # v8
         with:
-          github-token: ${{ secrets.PROJECTS_TOKEN }}
+          github-token: ${{ secrets.PROJECTS_TOKEN || github.token }}
           script: |
             const owner = context.repo.owner;
             const repo = context.repo.repo;

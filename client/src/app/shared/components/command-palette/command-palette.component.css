@@ -17,7 +17,7 @@
 .palette-card {
   width: min(100%, 600px);
   border-color: var(--theme-accent);
-  box-shadow: 0 15px 50px rgba(0, 0, 0, 0.8), 0 0 25px rgba(255, 75, 75, 0.3);
+  box-shadow: 0 15px 50px rgba(0, 0, 0, 0.8), 0 0 25px color-mix(in srgb, var(--theme-accent) 30%, transparent);
 }
 
 .command-row {
@@ -37,7 +37,7 @@
 .command-row:hover,
 .command-row.selected {
   border-left-color: var(--theme-accent);
-  background: rgba(255, 75, 75, 0.2);
+  background: color-mix(in srgb, var(--theme-accent) 20%, transparent);
 }
 
 .command-row:focus-visible {

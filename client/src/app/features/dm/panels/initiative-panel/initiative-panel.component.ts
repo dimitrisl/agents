@@ -1,17 +1,37 @@
-import { ChangeDetectionStrategy, Component, EventEmitter, Input, Output } from '@angular/core';
+import {
+  ChangeDetectionStrategy,
+  Component,
+  ElementRef,
+  EventEmitter,
+  HostListener,
+  Input,
+  OnChanges,
+  OnDestroy,
+  Output,
+  SimpleChanges,
+} from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
+import { Subject, Subscription } from 'rxjs';
+import { debounceTime, distinctUntilChanged } from 'rxjs/operators';
 import {
   ForgeBadgeComponent,
   ForgeButtonDirective,
   ForgeEmptyStateComponent,
+  ForgeIconComponent,
   ForgeInputDirective,
   ForgeModalComponent,
+  ForgeSpinnerComponent,
 } from '../../../../shared/ui';
 import type {
   CombatantCondition,
   InitiativeCombatant,
 } from '../../../../core/models/initiative.model';
+import type { BestiaryMonster } from '../../../../core/models/bestiary.model';
+import type { LootContainer } from '../../../../core/models/campaign-loot.model';
+import type { PartyMember } from '../../../../core/models/party.model';
+import { BrokenPortraitTracker } from '../../../../core/utils/portrait';
+import { parseHpExpression } from '../../services/dm-workspace.utils';
 
 /** The three dots the tracker draws for each half of a death-save tally. */
 const DEATH_SAVE_SLOTS = [1, 2, 3];
@@ -25,21 +45,59 @@ const DEATH_SAVE_SLOTS = [1, 2, 3];
     ForgeBadgeComponent,
     ForgeButtonDirective,
     ForgeEmptyStateComponent,
+    ForgeIconComponent,
     ForgeInputDirective,
     ForgeModalComponent,
+    ForgeSpinnerComponent,
   ],
   templateUrl: './initiative-panel.component.html',
   changeDetection: ChangeDetectionStrategy.OnPush,
 })
-export class InitiativePanelComponent {
+export class InitiativePanelComponent implements OnChanges, OnDestroy {
+  readonly portraits = new BrokenPortraitTracker();
+  readonly conditionDurationPresets = [0, 1, 2, 10] as const;
   @Input() combatants: InitiativeCombatant[] = [];
   @Input() activeCombatantId: string | null = null;
   @Input() round = 0;
+  @Input() dangerIndicator = '';
   @Input() availableConditions: string[] = [];
+  @Input() partyMembers: PartyMember[] = [];
+
+  memberForCombatant(combatant: InitiativeCombatant): PartyMember | null {
+    if (!combatant.is_player) return null;
+    if (combatant.char_id) {
+      const byId = this.partyMembers.find((m) => m.char_id === combatant.char_id);
+      if (byId) return byId;
+    }
+    return this.partyMembers.find((m) => !m.char_id && m.name === combatant.name) || null;
+  }
+
+  dangerTone(): 'danger' | 'accent' | 'muted' {
+    const val = (this.dangerIndicator || '').toLowerCase();
+    if (val.includes('deadly') || val.includes('high')) return 'danger';
+    if (val.includes('hard') || val.includes('medium') || val.includes('moderate')) return 'accent';
+    return 'muted';
+  }
   @Input() newCombatantName = '';
   @Input() newCombatantInit = 10;
   @Input() newCombatantHp = 20;
   @Input() newCombatantAc = 12;
+
+  // Quick-Add Inputs & Outputs
+  @Input() quickAddResults: BestiaryMonster[] = [];
+  @Input() isSearching = false;
+  @Input() presetCount = 0;
+  @Input() lootContainers: LootContainer[] = [];
+
+  @Output() openPresets = new EventEmitter<void>();
+  @Output() openCombatantLoot = new EventEmitter<InitiativeCombatant>();
+  @Output() searchBestiary = new EventEmitter<{
+    query: string;
+    includeOfficial: boolean;
+    includeMine: boolean;
+    includeCommunity: boolean;
+  }>();
+  @Output() addMonster = new EventEmitter<BestiaryMonster>();
 
   @Output() newCombatantNameChange = new EventEmitter<string>();
   @Output() newCombatantInitChange = new EventEmitter<number>();
@@ -47,6 +105,10 @@ export class InitiativePanelComponent {
   @Output() newCombatantAcChange = new EventEmitter<number>();
   @Output() importParty = new EventEmitter<void>();
   @Output() rollAll = new EventEmitter<void>();
+  @Output() rollMonstersOnly = new EventEmitter<void>();
+  @Output() requestInitiative = new EventEmitter<void>();
+  @Output() initiativeChange = new EventEmitter<{ combatant: InitiativeCombatant; initiative: number }>();
+  @Output() acChange = new EventEmitter<{ combatant: InitiativeCombatant; ac: number }>();
   @Output() advanceTurn = new EventEmitter<void>();
   @Output() rewindTurn = new EventEmitter<void>();
   @Output() endCombat = new EventEmitter<void>();
@@ -71,15 +133,134 @@ export class InitiativePanelComponent {
 
   readonly deathSaveSlots = DEATH_SAVE_SLOTS;
 
+  // Quick-Add Local State & Source Filters (Official & Mine default ON, 3rd-Party defaults OFF)
+  quickAddQuery = '';
+  includeOfficial = true;
+  includeMine = true;
+  includeCommunity = false;
+  isDropdownOpen = false;
+
+  private searchSubject = new Subject<string>();
+  private searchSub?: Subscription;
+
   /** Local to the panel: a destructive action asks before it fires. */
   showEndCombatConfirm = false;
+
+  /** Auto-collapses once combat enters Round 1+ so the turn list rises higher. */
+  isAddCombatantOpen = true;
+  quickSpawnCounts: Record<string, number> = {};
 
   /** Which combatant has its condition palette open, and the duration to apply. */
   private openConditionsFor: string | null = null;
   private conditionRounds: Record<string, number> = {};
 
+  constructor(private elementRef?: ElementRef) {
+    this.searchSub = this.searchSubject
+      .pipe(debounceTime(300), distinctUntilChanged())
+      .subscribe((query) => {
+        this.emitSearch(query);
+      });
+  }
+
+  ngOnChanges(changes: SimpleChanges): void {
+    if (changes['round']) {
+      const prev = changes['round'].previousValue;
+      const curr = this.round;
+      if ((prev === undefined || prev === 0) && curr > 0) {
+        this.isAddCombatantOpen = false;
+      } else if (prev > 0 && curr === 0) {
+        this.isAddCombatantOpen = true;
+      }
+    }
+  }
+
+  ngOnDestroy(): void {
+    this.searchSub?.unsubscribe();
+  }
+
+  @HostListener('document:click', ['$event'])
+  onDocumentClick(event: MouseEvent): void {
+    if (this.elementRef?.nativeElement && !this.elementRef.nativeElement.contains(event.target)) {
+      this.closeDropdown();
+    }
+  }
+
+  @HostListener('keydown.escape')
+  onEscape(): void {
+    this.closeDropdown();
+  }
+
+  onSearchInput(value: string): void {
+    this.quickAddQuery = value;
+    if (!value.trim()) {
+      this.quickSpawnCounts = {};
+    }
+    this.isDropdownOpen = true;
+    this.searchSubject.next(value);
+  }
+
+  toggleAddCombatant(): void {
+    this.isAddCombatantOpen = !this.isAddCombatantOpen;
+  }
+
+  onManualCombatantSubmit(): void {
+    if (!this.newCombatantName.trim()) return;
+    this.addCombatant.emit();
+  }
+
+  quickSpawnMonster(monster: BestiaryMonster, event: Event): void {
+    event.stopPropagation();
+    this.addMonster.emit(monster);
+    const key = monster.id || monster.name;
+    this.quickSpawnCounts = {
+      ...this.quickSpawnCounts,
+      [key]: (this.quickSpawnCounts[key] ?? 0) + 1,
+    };
+  }
+
+  toggleSource(source: 'official' | 'mine' | 'community'): void {
+    if (source === 'official') {
+      this.includeOfficial = !this.includeOfficial;
+    } else if (source === 'mine') {
+      this.includeMine = !this.includeMine;
+    } else if (source === 'community') {
+      this.includeCommunity = !this.includeCommunity;
+    }
+    this.emitSearch(this.quickAddQuery);
+  }
+
+  private emitSearch(query: string): void {
+    const trimmed = query.trim();
+    if (!trimmed) {
+      this.quickAddResults = [];
+      return;
+    }
+    this.searchBestiary.emit({
+      query: trimmed,
+      includeOfficial: this.includeOfficial,
+      includeMine: this.includeMine,
+      includeCommunity: this.includeCommunity,
+    });
+  }
+
+  closeDropdown(): void {
+    this.isDropdownOpen = false;
+  }
+
+  /**
+   * Selects a monster from quick-add results and emits it to container.
+   * Container populates monster.hp, monster.ac, dex, actions, and count/suffix autoNumber.
+   */
+  selectMonster(monster: BestiaryMonster): void {
+    this.addMonster.emit(monster);
+    this.closeDropdown();
+    this.quickAddQuery = '';
+    this.quickAddResults = [];
+    this.quickSpawnCounts = {};
+  }
+
   getConditionRounds(combatant: InitiativeCombatant): number {
-    return this.conditionRounds[combatant.id] ?? 1;
+    return this.conditionRounds[combatant.id] ?? 0;
   }
 
   setConditionRounds(combatant: InitiativeCombatant, rounds: number): void {
@@ -98,6 +279,11 @@ export class InitiativePanelComponent {
     return this.combatants.find((c) => c.id === this.activeCombatantId)?.name || '—';
   }
 
+  hasLinkedLoot(combatant: InitiativeCombatant): boolean {
+    if (combatant.is_player) return false;
+    return (this.lootContainers || []).some((c) => c.combatant_id === combatant.id);
+  }
+
   trackCombatant(_index: number, combatant: InitiativeCombatant): string {
     return combatant.id || combatant.name;
   }
@@ -106,10 +292,6 @@ export class InitiativePanelComponent {
     return condition.name;
   }
 
-  /**
-   * A lapsed condition is filtered out of the view, not deleted, so stepping
-   * the round back with Previous Turn brings it honestly back.
-   */
   activeConditions(combatant: InitiativeCombatant): CombatantCondition[] {
     return combatant.conditions.filter(
       (condition) => condition.expiresAtRound === null || condition.expiresAtRound > this.round
@@ -120,7 +302,6 @@ export class InitiativePanelComponent {
     return this.activeConditions(combatant).some((active) => active.name === condition);
   }
 
-  /** Rounds left, counted from the round the condition is anchored to expire on. */
   conditionRemaining(condition: CombatantCondition): number | null {
     if (condition.expiresAtRound === null) return null;
     return Math.max(0, condition.expiresAtRound - Math.max(1, this.round));
@@ -147,32 +328,34 @@ export class InitiativePanelComponent {
     this.openConditionsFor = this.isConditionsOpen(combatant) ? null : combatant.id;
   }
 
-  /**
-   * Committed on blur rather than on every keystroke: clearing the field to
-   * type a new total would otherwise read as 0 for a moment and flash the death
-   * saves open. The clamped figure is written straight back to the element, so
-   * the DM never reads a number the tracker did not accept.
-   */
   onHpInput(combatant: InitiativeCombatant, input: HTMLInputElement): void {
-    const raw = (input.value || '').trim();
-    let hp = combatant.hp;
-    if (raw.startsWith('+') || raw.startsWith('-')) {
-      const delta = parseInt(raw, 10);
-      if (!isNaN(delta)) {
-        hp = Math.max(0, Math.min(combatant.max_hp, combatant.hp + delta));
-      }
-    } else {
-      const typed = parseInt(raw, 10);
-      if (!isNaN(typed)) {
-        hp = Math.max(0, Math.min(combatant.max_hp, typed));
-      }
-    }
-
+    const hp = parseHpExpression(input.value || '', combatant.hp, combatant.max_hp);
     input.value = `${hp}`;
     this.hpChange.emit({ combatant, hp });
   }
 
-  /** Players only, and only once they are down — monsters simply die. */
+  onInitInput(combatant: InitiativeCombatant, input: HTMLInputElement): void {
+    const raw = (input.value || '').trim();
+    const val = parseInt(raw, 10);
+    if (!isNaN(val)) {
+      combatant.initiative = val;
+      this.initiativeChange.emit({ combatant, initiative: val });
+    } else {
+      input.value = `${combatant.initiative}`;
+    }
+  }
+
+  onAcInput(combatant: InitiativeCombatant, input: HTMLInputElement): void {
+    const raw = (input.value || '').trim();
+    const val = parseInt(raw, 10);
+    if (!isNaN(val)) {
+      combatant.ac = val;
+      this.acChange.emit({ combatant, ac: val });
+    } else {
+      input.value = `${combatant.ac}`;
+    }
+  }
+
   showsDeathSaves(combatant: InitiativeCombatant): boolean {
     return combatant.is_player && combatant.hp <= 0;
   }

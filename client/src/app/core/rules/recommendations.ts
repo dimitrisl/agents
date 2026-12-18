@@ -267,28 +267,75 @@ export function getSubclassUnlockLevel(className: string, is2024: boolean = fals
 // --- Maximum Capacity Limits ---
 
 export function getMaxOriginFeats(race: string, edition: string = '2014'): number {
+  const r = (race || '').trim().toLowerCase();
   const is2024 = (edition || '').includes('2024');
   if (is2024) {
-    return (race || '').toLowerCase() === 'human' ? 2 : 1;
+    return r.includes('human') && !r.includes('half') ? 2 : 1;
   }
-  return (race || '').toLowerCase() === 'variant human' ? 1 : 0;
+  return r === 'variant human' || r.includes('variant human') ? 1 : 0;
 }
 
-export function getMaxGeneralFeats(className: string, level: number = 1): number {
-  const c = (className || '').toLowerCase();
-  let milestones = [4, 8, 12, 16, 19];
-  if (c === 'fighter') milestones = [4, 6, 8, 12, 14, 16, 19];
-  else if (c === 'rogue') milestones = [4, 8, 10, 12, 16, 19];
-  return milestones.filter((m) => m <= level).length;
+/**
+ * Returns the number of bonus chosen skill proficiencies granted by a race/species
+ * in addition to any fixed racial skills (e.g., Half-Elf Skill Versatility +2,
+ * Variant Human / 2024 Human Skillful / Warforged Specialized Design +1).
+ */
+export function getRacialBonusSkillCount(race: string, is2024: boolean = true): number {
+  const r = (race || '').trim().toLowerCase();
+  if (!r) return 0;
+  if (!is2024) {
+    if (r.includes('half-elf') || r.includes('half elf')) return 2;
+    if (r.includes('variant human')) return 1;
+    return 0;
+  }
+  if (r === 'human' || (r.includes('human') && !r.includes('half'))) return 1;
+  if (r.includes('warforged')) return 1;
+  return 0;
 }
 
-export function getMaxCantrips(className: string, level: number = 1, subclass: string = ''): number {
+export function getMaxGeneralFeats(
+  className: string,
+  level: number = 1,
+  classes?: Array<{ class_name?: string; level?: number }>
+): number {
+  const milestonesFor = (name: string): number[] => {
+    const c = (name || '').toLowerCase();
+    if (c === 'fighter') return [4, 6, 8, 12, 14, 16, 19];
+    if (c === 'rogue') return [4, 8, 10, 12, 16, 19];
+    return [4, 8, 12, 16, 19];
+  };
+  if (classes && classes.length > 0) {
+    return classes.reduce((total, cls) => {
+      const clsLvl = Number(cls.level ?? 1);
+      return total + milestonesFor(cls.class_name || '').filter((m) => m <= clsLvl).length;
+    }, 0);
+  }
+  return milestonesFor(className).filter((m) => m <= level).length;
+}
+
+export function getMaxCantrips(
+  className: string,
+  level: number = 1,
+  subclass: string = '',
+  classChoices: string[] = [],
+  is2024: boolean = true
+): number {
   const c = (className || '').toLowerCase();
   const sub = (subclass || '').toLowerCase();
   const lvl = Math.max(1, level);
-  if (['wizard', 'cleric'].includes(c)) return lvl < 4 ? 3 : lvl < 10 ? 4 : 5;
+  const choicesLow = (classChoices || []).map((ch) => String(ch || '').trim().toLowerCase());
+  let extraCantrips = 0;
+  if (is2024) {
+    if (c === 'cleric' && choicesLow.some((ch) => ch.includes('thaumaturge') && !ch.includes('protector'))) {
+      extraCantrips += 1;
+    }
+    if (c === 'druid' && choicesLow.some((ch) => ch.includes('magician') && !ch.includes('warden'))) {
+      extraCantrips += 1;
+    }
+  }
+  if (['wizard', 'cleric'].includes(c)) return (lvl < 4 ? 3 : lvl < 10 ? 4 : 5) + extraCantrips;
   if (['sorcerer'].includes(c)) return lvl < 4 ? 4 : lvl < 10 ? 5 : 6;
-  if (['druid', 'bard', 'warlock'].includes(c)) return lvl < 4 ? 2 : lvl < 10 ? 3 : 4;
+  if (['druid', 'bard', 'warlock'].includes(c)) return (lvl < 4 ? 2 : lvl < 10 ? 3 : 4) + extraCantrips;
   if (['artificer'].includes(c)) return lvl < 10 ? 2 : lvl < 14 ? 3 : 4;
   if (c === 'fighter' && sub.includes('eldritch knight')) {
     return lvl >= 10 ? 3 : lvl >= 3 ? 2 : 0;
@@ -319,13 +366,17 @@ export function getMaxPreparedSpells(
   }
 
   if (is2024) {
+    const wizard2024 = [4, 5, 6, 7, 9, 10, 11, 12, 14, 15, 16, 16, 17, 18, 19, 21, 22, 23, 24, 25];
     const fullCaster = [4, 5, 6, 7, 9, 10, 11, 12, 14, 15, 16, 16, 17, 17, 18, 18, 19, 20, 21, 22];
+    const sorcerer2024 = [2, 4, 6, 7, 9, 10, 11, 12, 14, 15, 16, 16, 17, 17, 18, 18, 19, 20, 21, 22];
     const warlock = [2, 3, 4, 5, 6, 7, 8, 9, 10, 10, 11, 11, 12, 12, 13, 13, 14, 14, 15, 15];
     const halfCaster = [2, 3, 4, 5, 6, 6, 7, 7, 9, 9, 10, 10, 11, 11, 12, 12, 14, 14, 15, 15];
 
-    if (['wizard', 'cleric', 'druid', 'bard', 'sorcerer'].includes(c)) return fullCaster[idx];
+    if (c === 'wizard') return wizard2024[idx];
+    if (c === 'sorcerer') return sorcerer2024[idx];
+    if (['cleric', 'druid', 'bard'].includes(c)) return fullCaster[idx];
     if (c === 'warlock') return warlock[idx];
-    if (['paladin', 'ranger'].includes(c)) return halfCaster[idx];
+    if (['paladin', 'ranger', 'artificer'].includes(c)) return halfCaster[idx];
     return 0;
   } else {
     // 2014 rules
@@ -348,16 +399,32 @@ export function getMaxPreparedSpells(
 
 export const BACKGROUND_SKILLS_MAP: Record<string, string[]> = {
   Acolyte: ['Insight', 'Religion'],
+  Anthropologist: ['Insight', 'Religion'],
+  Archaeologist: ['History', 'Survival'],
   Artisan: ['Investigation', 'Persuasion'],
-  'Guild Artisan': ['Insight', 'Persuasion'],
+  Athlete: ['Acrobatics', 'Athletics'],
   Charlatan: ['Deception', 'Sleight of Hand'],
+  'City Watch': ['Athletics', 'Insight'],
+  'Clan Crafter': ['History', 'Insight'],
+  'Cloistered Scholar': ['History', 'Arcana'],
+  Courtier: ['Insight', 'Persuasion'],
   Criminal: ['Deception', 'Stealth'],
   Entertainer: ['Acrobatics', 'Performance'],
+  'Faction Agent': ['Insight', 'Persuasion'],
+  'Far Traveler': ['Insight', 'Perception'],
   Farmer: ['Animal Handling', 'Nature'],
+  Fisher: ['History', 'Survival'],
   'Folk Hero': ['Animal Handling', 'Survival'],
+  Gladiator: ['Acrobatics', 'Performance'],
   Guard: ['Athletics', 'Perception'],
   Guide: ['Stealth', 'Survival'],
+  'Guild Artisan': ['Insight', 'Persuasion'],
   Hermit: ['Medicine', 'Religion'],
+  Inheritor: ['Survival', 'History'],
+  Knight: ['History', 'Persuasion'],
+  'Knight of the Order': ['Persuasion', 'Religion'],
+  Marine: ['Athletics', 'Survival'],
+  'Mercenary Veteran': ['Athletics', 'Persuasion'],
   Merchant: ['Animal Handling', 'Persuasion'],
   Noble: ['History', 'Persuasion'],
   Outlander: ['Athletics', 'Survival'],
@@ -365,15 +432,63 @@ export const BACKGROUND_SKILLS_MAP: Record<string, string[]> = {
   Sailor: ['Athletics', 'Perception'],
   Scribe: ['Investigation', 'Perception'],
   Soldier: ['Athletics', 'Intimidation'],
+  'Urban Bounty Hunter': ['Deception', 'Stealth'],
   Urchin: ['Sleight of Hand', 'Stealth'],
+  'Uthgardt Tribe Member': ['Athletics', 'Survival'],
+  'Waterdhavian Noble': ['History', 'Persuasion'],
   Wayfarer: ['Insight', 'Stealth'],
 };
 
-export function getBackgroundSkills(background: string): string[] {
+export function getBackgroundSkills(background: string, is2024: boolean = false): string[] {
   const norm = Object.keys(BACKGROUND_SKILLS_MAP).find(
     (b) => b.toLowerCase() === (background || '').toLowerCase()
   );
-  return norm ? BACKGROUND_SKILLS_MAP[norm] : [];
+  if (!norm) return [];
+  if (is2024 && norm === 'Criminal') {
+    return ['Sleight of Hand', 'Stealth'];
+  }
+  if (is2024 && norm === 'Sailor') {
+    return ['Acrobatics', 'Perception'];
+  }
+  return BACKGROUND_SKILLS_MAP[norm];
+}
+
+export const BACKGROUND_ORIGIN_FEAT_MAP: Record<string, string> = {
+  Acolyte: 'Magic Initiate',
+  Artisan: 'Crafter',
+  Charlatan: 'Skilled',
+  Criminal: 'Alert',
+  Entertainer: 'Musician',
+  Farmer: 'Tough',
+  Guard: 'Alert',
+  Guide: 'Magic Initiate',
+  Hermit: 'Healer',
+  Merchant: 'Lucky',
+  Noble: 'Skilled',
+  Sage: 'Magic Initiate',
+  Sailor: 'Tavern Brawler',
+  Scribe: 'Skilled',
+  Soldier: 'Savage Attacker',
+  Wayfarer: 'Lucky',
+};
+
+export function getBackgroundOriginFeat(background: string, is2024: boolean = true): string | null {
+  if (!is2024) return null;
+  const norm = Object.keys(BACKGROUND_ORIGIN_FEAT_MAP).find(
+    (b) => b.toLowerCase() === (background || '').toLowerCase()
+  );
+  return norm ? BACKGROUND_ORIGIN_FEAT_MAP[norm] : null;
+}
+
+export function getRacialSkills(race: string, is2024: boolean = true): string[] {
+  const r = (race || '').trim().toLowerCase();
+  if ((r.includes('elf') || r.includes('drow')) && !r.includes('half')) {
+    return ['Perception'];
+  }
+  if (!is2024 && r.includes('half-orc')) {
+    return ['Intimidation'];
+  }
+  return [];
 }
 
 export function getMaxCastableSpellLevel(

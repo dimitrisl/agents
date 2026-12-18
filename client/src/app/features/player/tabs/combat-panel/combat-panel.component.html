@@ -1,32 +1,1745 @@
+@if (compactMobile) {
+  <!-- D&D BEYOND MOBILE COMPANION: SUB-PILLS (ATTACKS | ACTIONS | INVENTORY | FEATURES) -->
+  <div class="flex flex-col gap-3" data-testid="mobile-combat-view">
+    <!-- Horizontal Sub-Pill Switcher -->
+    <div
+      class="grid grid-cols-4 rounded-full border border-hairline bg-panel p-1"
+      role="tablist"
+      aria-label="Combat sections"
+      data-testid="mobile-combat-subtabs"
+    >
+      <button
+        type="button"
+        role="tab"
+        [attr.aria-selected]="mobileCombatSubTab() === 'attacks'"
+        data-testid="mobile-combat-subtab-attacks"
+        (click)="mobileCombatSubTab.set('attacks')"
+        class="flex min-h-9 items-center justify-center rounded-full px-1.5 text-label transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+        [ngClass]="
+          mobileCombatSubTab() === 'attacks'
+            ? 'bg-tile font-semibold text-ink ring-1 ring-inset ring-hairline-hover'
+            : 'text-muted hover:text-ink'
+        "
+      >
+        Attacks
+      </button>
+      <button
+        type="button"
+        role="tab"
+        [attr.aria-selected]="mobileCombatSubTab() === 'actions'"
+        data-testid="mobile-combat-subtab-actions"
+        (click)="mobileCombatSubTab.set('actions')"
+        class="flex min-h-9 items-center justify-center rounded-full px-1.5 text-label transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+        [ngClass]="
+          mobileCombatSubTab() === 'actions'
+            ? 'bg-tile font-semibold text-ink ring-1 ring-inset ring-hairline-hover'
+            : 'text-muted hover:text-ink'
+        "
+      >
+        Actions
+      </button>
+      <button
+        type="button"
+        role="tab"
+        [attr.aria-selected]="mobileCombatSubTab() === 'inventory'"
+        data-testid="mobile-combat-subtab-inventory"
+        (click)="mobileCombatSubTab.set('inventory')"
+        class="flex min-h-9 items-center justify-center rounded-full px-1.5 text-label transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+        [ngClass]="
+          mobileCombatSubTab() === 'inventory'
+            ? 'bg-tile font-semibold text-ink ring-1 ring-inset ring-hairline-hover'
+            : 'text-muted hover:text-ink'
+        "
+      >
+        Inventory
+      </button>
+      <button
+        type="button"
+        role="tab"
+        [attr.aria-selected]="mobileCombatSubTab() === 'features'"
+        data-testid="mobile-combat-subtab-features"
+        (click)="mobileCombatSubTab.set('features')"
+        class="flex min-h-9 items-center justify-center rounded-full px-1.5 text-label transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+        [ngClass]="
+          mobileCombatSubTab() === 'features'
+            ? 'bg-tile font-semibold text-ink ring-1 ring-inset ring-hairline-hover'
+            : 'text-muted hover:text-ink'
+        "
+      >
+        Features
+      </button>
+    </div>
+
+    <!-- SUB-PILL 1: ATTACKS -->
+    @if (mobileCombatSubTab() === 'attacks') {
+      <div class="flex flex-col gap-3" data-testid="mobile-combat-attacks">
+        <!-- Active Initiative Tracker Strip -->
+        @if (encounterState && encounterState.combatants?.length > 0) {
+          <section class="rounded-xl border border-hairline bg-panel p-3" aria-label="Initiative Tracker">
+            <div class="mb-2 flex items-center justify-between">
+              <span class="text-micro font-semibold uppercase text-accent">⚔️ Initiative Order</span>
+              <span class="text-micro font-semibold uppercase text-muted">Round {{ encounterState.round || 1 }}</span>
+            </div>
+            <div class="flex gap-2 overflow-x-auto pb-1 [-webkit-overflow-scrolling:touch] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+              @for (combatant of encounterState.combatants; track combatant.id || combatant.name) {
+                <div
+                  class="flex min-w-24 shrink-0 flex-col items-center rounded-lg border px-2.5 py-2 text-center"
+                  [ngClass]="{
+                    'border-accent bg-accent/15 text-accent': encounterState.activeCombatantId === combatant.id,
+                    'border-hairline bg-tile text-muted': encounterState.activeCombatantId !== combatant.id,
+                    'opacity-50 grayscale': isCombatantDown(combatant)
+                  }"
+                >
+                  <span class="text-body font-bold tabular-nums">{{ combatant.initiative }}</span>
+                  <span
+                    class="w-full truncate text-micro font-semibold"
+                    [class.text-ink]="encounterState.activeCombatantId !== combatant.id"
+                  >
+                    {{ combatant.name }}
+                  </span>
+                  @if (isCombatantBloodied(combatant)) {
+                    <span class="text-micro font-bold uppercase text-red">🩸 Bloodied</span>
+                  } @else if (isCombatantDown(combatant)) {
+                    <span class="text-micro font-bold uppercase text-red">Down</span>
+                  }
+                </div>
+              }
+            </div>
+          </section>
+        }
+
+        <!-- Active 2024 Weapon Masteries Compact Strip -->
+        @if (char.weapon_masteries && char.weapon_masteries.length > 0) {
+          <div class="flex flex-wrap items-center gap-1.5 rounded-xl border border-accent/25 bg-tile px-3 py-2">
+            <span class="text-micro font-semibold uppercase text-accent">Masteries</span>
+            @for (mastery of char.weapon_masteries; track mastery) {
+              <forge-badge tone="accent" size="sm" [title]="masteryTooltip(mastery)">
+                {{ mastery }}
+                @if (isTopple(mastery)) {
+                  <span>(DC {{ getToppleDc() }})</span>
+                }
+              </forge-badge>
+            }
+          </div>
+        }
+
+        <!-- Quick Damage Riders Strip (Sneak Attack, Smite, Rage, Hunter's Mark...) -->
+        @if (riders.length > 0) {
+          <div class="flex flex-wrap items-center gap-1.5 rounded-xl border border-hairline bg-tile px-3 py-2">
+            <span class="text-micro font-semibold uppercase text-muted">Riders</span>
+            @for (rider of riders; track rider.id) {
+              <button
+                type="button"
+                class="rounded-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+                [attr.aria-pressed]="isRiderActive(rider)"
+                [title]="rider.hint"
+                (click)="toggleRider(rider)"
+              >
+                <forge-badge
+                  size="sm"
+                  [interactive]="true"
+                  [tone]="isRiderActive(rider) ? 'success' : 'muted'"
+                >
+                  <span aria-hidden="true">{{ rider.icon }}</span>
+                  {{ rider.name }} {{ riderNotation(rider) }}
+                  @if (isRiderActive(rider)) {
+                    <span aria-hidden="true">✓</span>
+                  }
+                </forge-badge>
+              </button>
+            }
+          </div>
+        }
+
+        <!-- Weapons Header -->
+        <div class="flex items-center justify-between px-1">
+          <div class="flex items-center gap-2">
+            <h3 class="text-micro font-semibold uppercase text-muted">Attacks &amp; Weapons · Tap Row for Details</h3>
+            @if (profile.critThreshold < 20) {
+              <forge-badge tone="accent" size="sm">Crit {{ profile.critThreshold }}+</forge-badge>
+            }
+          </div>
+          @if (editMode) {
+            <button forgeButton variant="secondary" size="sm" type="button" (click)="addWeapon.emit()">
+              + Weapon
+            </button>
+          }
+        </div>
+
+        <!-- Compact 1-2 Line Weapon Rows -->
+        @if (char.weapons && char.weapons.length > 0) {
+          <ul class="divide-y divide-hairline overflow-hidden rounded-xl border border-hairline bg-panel" data-testid="mobile-weapons-list">
+            @for (weapon of char.weapons; track weapon.name + '-' + $index; let index = $index) {
+              <li class="flex min-h-14 items-center gap-2 pr-2 transition-colors hover:bg-tile">
+                <button
+                  type="button"
+                  (click)="openWeaponInspector(index)"
+                  [attr.aria-label]="'Inspect ' + weapon.name + ' breakdown and riders'"
+                  [attr.data-testid]="'mobile-weapon-row-' + index"
+                  class="flex min-h-14 min-w-0 flex-1 flex-col justify-center px-3 py-2 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-accent"
+                >
+                  <span class="flex min-w-0 items-center gap-1.5">
+                    <span class="truncate text-body font-semibold text-ink">{{ weapon.name }}</span>
+                    @if (ammoInfo(weapon).isRepeatingShot) {
+                      <forge-badge tone="accent" size="sm" class="shrink-0">∞</forge-badge>
+                    } @else if (hasAmmoTracking(weapon)) {
+                      <forge-badge
+                        [tone]="(weapon.ammo_count ?? 0) === 0 ? 'danger' : 'muted'"
+                        size="sm"
+                        class="shrink-0 tabular-nums"
+                        [attr.data-testid]="'mobile-weapon-ammo-' + index"
+                      >
+                        🏹 {{ weapon.ammo_count }}/{{ weapon.ammo_max ?? weapon.ammo_count }}
+                      </forge-badge>
+                    }
+                    @if (weaponMasteryName(weapon); as mastery) {
+                      <forge-badge tone="accent" size="sm" class="shrink-0">{{ mastery }}</forge-badge>
+                    }
+                    @if (activeEffects(weapon).length > 0) {
+                      <forge-badge tone="success" size="sm" class="shrink-0">+{{ activeEffects(weapon).length }}</forge-badge>
+                    }
+                  </span>
+                  @if (weaponMetaSummary(weapon); as meta) {
+                    <span class="truncate text-micro leading-normal text-muted">{{ meta }}</span>
+                  }
+                </button>
+
+                <!-- Direct Attack & Damage Roll Buttons -->
+                <div class="flex shrink-0 items-center gap-1.5">
+                  <button
+                    forgeButton
+                    variant="secondary"
+                    tone="accent"
+                    size="sm"
+                    type="button"
+                    class="min-h-10 min-w-14 tabular-nums"
+                    [attr.aria-label]="'Roll attack with ' + weapon.name + ' (' + displayedAttackBonus(weapon) + ')'"
+                    [attr.data-testid]="'mobile-weapon-atk-' + index"
+                    (click)="rollAttack(weapon)"
+                  >
+                    🎲 {{ displayedAttackBonus(weapon) }}
+                  </button>
+                  <button
+                    forgeButton
+                    variant="secondary"
+                    size="sm"
+                    type="button"
+                    class="min-h-10 max-w-28 truncate tabular-nums"
+                    [attr.aria-label]="'Roll damage for ' + weapon.name + ' (' + damagePreview(weapon) + ')'"
+                    [attr.data-testid]="'mobile-weapon-dmg-' + index"
+                    (click)="rollWeaponDamage(weapon)"
+                  >
+                    💥 {{ damagePreview(weapon) }}
+                  </button>
+                </div>
+              </li>
+            }
+          </ul>
+        } @else {
+          <p class="rounded-xl border border-hairline bg-panel px-4 py-6 text-center text-label text-muted">
+            No weapons equipped yet.
+          </p>
+        }
+
+        <app-companion-panel
+          [char]="char"
+          [compactMobile]="true"
+          [beastsLoading]="beastsLoading"
+          [bestiaryLoading]="bestiaryLoading"
+          [companionCatalogLoading]="companionCatalogLoading"
+          [exportingPdfKey]="exportingPdfKey"
+          [wildShapeBeasts]="wildShapeBeasts"
+          [bestiaryCreatures]="bestiaryCreatures"
+          [sidekickCatalog]="sidekickCatalog"
+          [dbCompanionTemplates]="dbCompanionTemplates"
+          (requestBeasts)="requestWildShapeBeasts.emit()"
+          (requestBestiary)="requestBestiaryCreatures.emit()"
+          (requestSidekickCatalog)="requestSidekickCatalog.emit()"
+          (charPatch)="charPatch.emit($event)"
+          (charPatchDebounced)="charPatchDebounced.emit($event)"
+          (deleteCompanion)="deleteCompanion.emit($event)"
+          (rollCompanionAttack)="onRollCompanionAttack($event)"
+          (applyHeroDamage)="applyHeroDamage.emit($event)"
+          (exportCompanionPdf)="exportCompanionPdf.emit($event)"
+          (exportWildShapePdf)="exportWildShapePdf.emit()"
+        ></app-companion-panel>
+      </div>
+    }
+
+    <!-- SUB-PILL 2: ACTIONS (Turn Economy + Standard 5e Actions + Class Resources + Class Dice) -->
+    @if (mobileCombatSubTab() === 'actions') {
+      <div class="flex flex-col gap-3" data-testid="mobile-combat-actions">
+        <!-- Turn Economy -->
+        <section class="rounded-xl border border-hairline bg-panel p-3" aria-label="Turn Economy">
+          <div class="mb-2 flex items-center justify-between">
+            <h3 class="text-micro font-semibold uppercase text-muted">Turn Economy</h3>
+            <button forgeButton variant="ghost" size="sm" type="button" (click)="resetTurnEconomy()">
+              Reset
+            </button>
+          </div>
+          <div class="grid grid-cols-3 gap-2">
+            <button
+              type="button"
+              class="flex min-h-11 items-center justify-center rounded-xl border px-2 py-2 text-label font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+              [ngClass]="actionUsed ? 'border-hairline bg-tile text-muted line-through' : 'border-accent/40 bg-accent/15 text-accent'"
+              [attr.aria-pressed]="actionUsed"
+              (click)="toggleActionEconomy('action')"
+            >
+              {{ actionUsed ? '✓ Action' : '⚔️ Action' }}
+            </button>
+            <button
+              type="button"
+              class="flex min-h-11 items-center justify-center rounded-xl border px-2 py-2 text-label font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+              [ngClass]="bonusActionUsed ? 'border-hairline bg-tile text-muted line-through' : 'border-accent/40 bg-accent/15 text-accent'"
+              [attr.aria-pressed]="bonusActionUsed"
+              (click)="toggleActionEconomy('bonus')"
+            >
+              {{ bonusActionUsed ? '✓ Bonus' : '⚡ Bonus' }}
+            </button>
+            <button
+              type="button"
+              class="flex min-h-11 items-center justify-center rounded-xl border px-2 py-2 text-label font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+              [ngClass]="reactionUsed ? 'border-hairline bg-tile text-muted line-through' : 'border-accent/40 bg-accent/15 text-accent'"
+              [attr.aria-pressed]="reactionUsed"
+              (click)="toggleActionEconomy('reaction')"
+            >
+              {{ reactionUsed ? '✓ Reaction' : '🛡️ React' }}
+            </button>
+          </div>
+        </section>
+
+        <!-- Standard Combat Actions (2x2 Grid) -->
+        <section class="rounded-xl border border-hairline bg-panel p-3" aria-label="Standard Combat Actions">
+          <h3 class="mb-2 text-micro font-semibold uppercase text-muted">Standard Combat Actions</h3>
+          <div class="grid grid-cols-2 gap-2">
+            <button
+              forgeButton
+              variant="secondary"
+              size="sm"
+              type="button"
+              class="min-h-11 justify-start"
+              (click)="combatAction.emit('Dodge')"
+            >
+              🛡️ Dodge
+            </button>
+            <button
+              forgeButton
+              variant="secondary"
+              size="sm"
+              type="button"
+              class="min-h-11 justify-start"
+              (click)="combatAction.emit('Dash')"
+            >
+              🏃 Dash
+            </button>
+            <button
+              forgeButton
+              variant="secondary"
+              size="sm"
+              type="button"
+              class="min-h-11 justify-start"
+              (click)="combatAction.emit('Disengage')"
+            >
+              💨 Disengage
+            </button>
+            <button
+              forgeButton
+              variant="secondary"
+              size="sm"
+              type="button"
+              class="min-h-11 justify-start"
+              (click)="combatAction.emit('Help')"
+            >
+              🤝 Help
+            </button>
+          </div>
+        </section>
+
+        <!-- Interactive Class Resource Pools with Clickable Pips + Add/Edit Parity -->
+        <section class="flex flex-col gap-2" aria-label="Class Resource Pools">
+          <div class="flex items-center justify-between gap-2 px-1">
+            <h3 class="text-micro font-semibold uppercase text-muted">Class Resources &amp; Pools</h3>
+            <button
+              forgeButton
+              variant="secondary"
+              size="sm"
+              type="button"
+              data-testid="mobile-add-resource-btn"
+              (click)="openAddResourceModal()"
+            >
+              + Add Pool
+            </button>
+          </div>
+          @if (classResources.length > 0) {
+            <ul class="divide-y divide-hairline overflow-hidden rounded-xl border border-hairline bg-panel" data-testid="mobile-class-resources">
+              @for (res of classResources; track res.name + '-' + $index; let rIndex = $index) {
+                <li class="flex flex-col gap-2 px-3 py-3">
+                  <div class="flex items-center justify-between gap-2">
+                    <div class="min-w-0 flex-1">
+                      <p class="truncate text-body font-semibold text-ink">{{ res.name }}</p>
+                      <p class="text-micro uppercase text-muted">
+                        {{ res.recharge }} rest
+                        @if (res.auto) {
+                          · ⚙ Class
+                        }
+                      </p>
+                    </div>
+                    <div class="flex shrink-0 items-center gap-1">
+                      <span class="mr-1 text-label font-bold tabular-nums text-accent">
+                        {{ res.current }} / {{ res.max }}
+                      </span>
+                      <button
+                        forgeButton
+                        variant="ghost"
+                        size="sm"
+                        iconOnly
+                        type="button"
+                        [attr.aria-label]="'Edit ' + res.name"
+                        [attr.data-testid]="'mobile-edit-resource-' + rIndex"
+                        (click)="openEditResourceModal(rIndex, $event)"
+                      >
+                        <forge-icon name="pencil" size="xs" />
+                      </button>
+                      @if (editMode && !res.auto) {
+                        <button
+                          forgeButton
+                          variant="danger"
+                          size="sm"
+                          iconOnly
+                          type="button"
+                          [attr.aria-label]="'Delete ' + res.name"
+                          [attr.data-testid]="'mobile-delete-resource-' + rIndex"
+                          (click)="deleteMobileResource(rIndex, $event)"
+                        >
+                          <forge-icon name="close" size="xs" />
+                        </button>
+                      }
+                    </div>
+                  </div>
+
+                  @if (res.max <= 10) {
+                    <div
+                      class="flex flex-wrap items-center gap-1"
+                      role="group"
+                      [attr.aria-label]="res.name + ' charges'"
+                    >
+                      @for (pip of resourcePipIndices(res.max); track pip) {
+                        <button
+                          type="button"
+                          (click)="onResourcePipClick(res, pip, $event)"
+                          [attr.aria-pressed]="pip <= res.current"
+                          [attr.aria-label]="'Set ' + res.name + ' to ' + (pip === res.current ? pip - 1 : pip)"
+                          class="flex h-8 w-8 items-center justify-center rounded-full transition-colors hover:bg-tile focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+                        >
+                          <span
+                            class="h-4 w-4 rounded-full transition-colors"
+                            [ngClass]="
+                              pip <= res.current
+                                ? 'bg-accent'
+                                : 'border-2 border-muted/50 bg-tile'
+                            "
+                          ></span>
+                        </button>
+                      }
+                    </div>
+                  } @else {
+                    <div class="flex items-center justify-between gap-2">
+                      <button
+                        forgeButton
+                        variant="secondary"
+                        size="sm"
+                        type="button"
+                        [disabled]="res.current <= 0"
+                        [attr.aria-label]="'Decrease ' + res.name"
+                        (click)="adjustClassResource(res, -1, $event)"
+                      >
+                        <forge-icon name="minus" size="xs" /> Spend
+                      </button>
+                      <span class="text-metric font-bold tabular-nums text-ink">{{ res.current }} / {{ res.max }}</span>
+                      <button
+                        forgeButton
+                        variant="secondary"
+                        size="sm"
+                        type="button"
+                        [disabled]="res.current >= res.max"
+                        [attr.aria-label]="'Increase ' + res.name"
+                        (click)="adjustClassResource(res, 1, $event)"
+                      >
+                        <forge-icon name="plus" size="xs" /> Restore
+                      </button>
+                    </div>
+                  }
+                </li>
+              }
+            </ul>
+          } @else {
+            <p class="rounded-xl border border-hairline bg-panel px-4 py-4 text-center text-label text-muted">
+              No class resource pools tracked on this sheet.
+            </p>
+          }
+        </section>
+
+        <!-- Class Combat Dice (Second Wind, Lay on Hands, Sneak Attack, etc.) -->
+        @if (profile.actions.length > 0) {
+          <app-combat-dice-panel
+            [actions]="profile.actions"
+            [charClass]="char.char_class"
+            [charLevel]="char.char_level"
+            [subclass]="char.subclass"
+            [rollMode]="rollMode"
+            (rollAction)="rollClassAction($event)"
+          ></app-combat-dice-panel>
+        }
+      </div>
+    }
+
+    <!-- SUB-PILL 3: INVENTORY (Currency Bar + Attunement + Compact 1-Line Gear Rows) -->
+    @if (mobileCombatSubTab() === 'inventory') {
+      <div class="flex flex-col gap-3" data-testid="mobile-combat-inventory">
+        @if (char.active_campaign) {
+          <app-party-loot-panel
+            [char]="char"
+            [treasury]="partyTreasury"
+            [containers]="lootContainers"
+            [loading]="partyLootLoading"
+            [busyKey]="partyLootBusyKey"
+            [saveSuccessSeq]="partyLootSaveSuccessSeq"
+            (depositToTreasury)="depositToTreasury.emit($event)"
+            (withdrawFromTreasury)="withdrawFromTreasury.emit($event)"
+            (claimTreasuryItem)="claimTreasuryItem.emit($event)"
+            (claimContainerItem)="claimContainerItem.emit($event)"
+            (claimContainerCoins)="claimContainerCoins.emit($event)"
+          ></app-party-loot-panel>
+        }
+
+        <!-- Compact Currency Bar -->
+        <section aria-label="Currency">
+          <div class="grid grid-cols-5 gap-1.5 rounded-xl border border-hairline bg-tile p-2">
+            @for (c of coinTypes; track c) {
+              <button
+                type="button"
+                (click)="openCoinModal(c)"
+                [attr.aria-label]="'Manage ' + c.toUpperCase() + ' (' + (currency[c] || 0) + ')'"
+                class="flex min-h-11 flex-col items-center justify-center rounded-lg border bg-surface px-1 py-1.5 transition-colors hover:bg-panel focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+                [ngClass]="c === 'gp' ? 'border-gold/40' : 'border-hairline'"
+              >
+                <span class="text-micro font-bold uppercase" [ngClass]="c === 'gp' ? 'text-gold' : 'text-muted'">
+                  {{ c }}
+                </span>
+                <span class="font-mono text-label font-bold tabular-nums" [ngClass]="c === 'gp' ? 'text-gold' : 'text-ink'">
+                  {{ currency[c] || 0 }}
+                </span>
+              </button>
+            }
+          </div>
+        </section>
+
+        <!-- Compact Carrying Capacity & Encumbrance Meter (#262) -->
+        <section
+          class="flex flex-col gap-2 rounded-xl bg-tile p-3"
+          aria-label="Carrying capacity and encumbrance"
+          data-testid="mobile-encumbrance-meter"
+        >
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <span class="text-label font-semibold tabular-nums text-ink">
+              ⚖️ Load {{ encumbrance.totalWeightLb }} / {{ encumbrance.capacityLb }} lb
+            </span>
+            <forge-badge [tone]="encumbranceTone()" size="sm">
+              {{ encumbranceStatusLabel() }}
+            </forge-badge>
+          </div>
+          <div
+            class="h-2 w-full overflow-hidden rounded-full bg-panel"
+            role="meter"
+            aria-label="Carrying capacity load"
+            [attr.aria-valuenow]="encumbrance.totalWeightLb"
+            aria-valuemin="0"
+            [attr.aria-valuemax]="encumbrance.capacityLb"
+          >
+            <div
+              class="h-full transition-all duration-150"
+              [ngClass]="encumbranceBarClass()"
+              [style.width.%]="encumbrance.percentUsed"
+            ></div>
+          </div>
+          <p class="text-micro tabular-nums text-muted">
+            Gear {{ encumbrance.breakdown.equipment_lb }} · Wpn {{ encumbrance.breakdown.weapons_lb }} · Coins {{ encumbrance.breakdown.coins_lb }} lb · {{ encumbrance.breakdown.capacity_sources.join(' · ') }}
+          </p>
+        </section>
+
+        <!-- Attunement & Filter Bar -->
+        <div class="flex flex-wrap items-center justify-between gap-2 px-1">
+          <forge-badge
+            [tone]="attunedCount >= maxActiveAttunements ? 'gold' : 'muted'"
+            size="sm"
+          >
+            🔮 {{ attunedCount }}/{{ maxActiveAttunements }} Attuned
+          </forge-badge>
+          @if (editMode) {
+            <button forgeButton variant="secondary" size="sm" type="button" (click)="addEquipment.emit()">
+              + Item
+            </button>
+          }
+        </div>
+
+        @if (char.equipment && char.equipment.length > 0) {
+          <div
+            class="grid grid-cols-4 rounded-full border border-hairline bg-panel p-1"
+            role="radiogroup"
+            aria-label="Filter equipment"
+          >
+            @for (filter of equipmentFilters; track filter.id) {
+              <button
+                type="button"
+                role="radio"
+                class="flex min-h-8 items-center justify-center gap-1 rounded-full px-1.5 text-label transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+                [ngClass]="equipmentFilter === filter.id ? 'bg-tile font-semibold text-ink' : 'text-muted hover:text-ink'"
+                [attr.aria-checked]="equipmentFilter === filter.id"
+                (click)="equipmentFilter = filter.id"
+              >
+                <span>{{ filter.label === 'Inventory' ? 'Pack' : filter.label }}</span>
+                <span class="text-micro tabular-nums text-muted">{{ equipmentCount(filter.id) }}</span>
+              </button>
+            }
+          </div>
+
+          @for (group of equipmentGroups; track group.title) {
+            <div class="flex flex-col gap-1.5">
+              @if (group.title) {
+                <h4 class="px-1 text-micro font-semibold uppercase text-muted">
+                  {{ group.title }} · {{ group.rows.length }}
+                </h4>
+              }
+
+              <ul class="divide-y divide-hairline overflow-hidden rounded-xl border border-hairline bg-panel" data-testid="mobile-inventory-list">
+                @for (row of group.rows; track row.index) {
+                  <li class="flex min-h-12 items-center gap-2 pr-2 transition-colors hover:bg-tile">
+                    <button
+                      type="button"
+                      (click)="openItemInspector(row.index)"
+                      [attr.aria-label]="'Inspect ' + row.item.name"
+                      [attr.data-testid]="'mobile-item-row-' + row.index"
+                      class="flex min-h-12 min-w-0 flex-1 flex-col justify-center px-3 py-2 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-accent"
+                    >
+                      <span class="flex min-w-0 flex-wrap items-center gap-1.5">
+                        <span class="truncate text-body font-medium text-ink">{{ row.item.name }}</span>
+                        @if ((row.item.quantity ?? 1) > 1) {
+                          <span class="shrink-0 text-micro font-semibold tabular-nums text-muted">×{{ row.item.quantity }}</span>
+                        }
+                        @if (itemRemainingUses(row.item); as uses) {
+                          <forge-badge tone="muted" size="sm" class="shrink-0 tabular-nums">
+                            🩹 {{ uses.current }}/{{ uses.max }}
+                          </forge-badge>
+                        }
+                        @if (row.item.weight_ignored) {
+                          <forge-badge tone="muted" size="sm" class="shrink-0">📦 Stashed</forge-badge>
+                        } @else if (itemTotalWeightLb(row.item) > 0) {
+                          <span class="shrink-0 text-micro tabular-nums text-muted">{{ itemTotalWeightLb(row.item) }} lb</span>
+                        }
+                        @if (row.item.ac_bonus) {
+                          <forge-badge [tone]="row.item.equipped ? 'accent' : 'muted'" size="sm" class="shrink-0">
+                            🛡️ {{ row.item.ac_bonus >= 10 ? row.item.ac_bonus : '+' + row.item.ac_bonus }}
+                          </forge-badge>
+                        }
+                        @if (displayedItemSaveBonus(row.item); as saveBonus) {
+                          <forge-badge [tone]="row.item.equipped ? 'accent' : 'muted'" size="sm" class="shrink-0">
+                            🎲 +{{ saveBonus }} Saves
+                          </forge-badge>
+                        }
+                      </span>
+                      @if (row.item.description) {
+                        <span class="truncate text-micro leading-normal text-muted">{{ row.item.description }}</span>
+                      }
+                    </button>
+
+                    <!-- Quick Right Actions -->
+                    <div class="flex shrink-0 items-center gap-1">
+                      @if (isHealingPotion(row.item) && (row.item.quantity ?? 1) > 0) {
+                        <button
+                          forgeButton
+                          variant="secondary"
+                          tone="success"
+                          size="sm"
+                          type="button"
+                          (click)="drinkPotion(row.item, $event)"
+                        >
+                          🧪 Drink
+                        </button>
+                      }
+                      @if (!isHealingPotion(row.item) && (row.item.quantity ?? 1) > 0 && utilityConsumable(row.item); as uc) {
+                        <button
+                          forgeButton
+                          variant="secondary"
+                          tone="accent"
+                          size="sm"
+                          type="button"
+                          [attr.aria-label]="uc.label + ' ' + row.item.name"
+                          (click)="useItemConsumable(row.item, $event)"
+                        >
+                          {{ uc.icon }} {{ uc.label }}
+                        </button>
+                      }
+                      <button
+                        type="button"
+                        class="flex h-8 w-8 items-center justify-center rounded-lg border transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+                        [ngClass]="
+                          row.item.attuned
+                            ? 'border-accent/40 bg-accent/15 text-accent'
+                            : 'border-hairline bg-tile text-muted opacity-70 hover:opacity-100'
+                        "
+                        [attr.aria-pressed]="!!row.item.attuned"
+                        [attr.aria-label]="(row.item.attuned ? 'Unattune ' : 'Attune ') + row.item.name"
+                        (click)="toggleAttuned(row.item)"
+                      >
+                        🔮
+                      </button>
+                      <button
+                        type="button"
+                        class="min-h-8 rounded-lg border px-2 text-micro font-semibold uppercase transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+                        [ngClass]="
+                          row.item.equipped
+                            ? 'border-emerald/40 bg-emerald/15 text-emerald'
+                            : 'border-hairline bg-tile text-muted hover:text-ink'
+                        "
+                        [attr.aria-pressed]="!!row.item.equipped"
+                        [attr.aria-label]="(row.item.equipped ? 'Unequip ' : 'Equip ') + row.item.name"
+                        (click)="onToggleEquipped(row.item)"
+                      >
+                        {{ row.item.equipped ? 'Eqp' : 'Pack' }}
+                      </button>
+                    </div>
+                  </li>
+                } @empty {
+                  <li class="px-4 py-5 text-center text-label text-muted">Nothing here.</li>
+                }
+              </ul>
+            </div>
+          }
+        } @else {
+          <p class="rounded-xl border border-hairline bg-panel px-4 py-6 text-center text-label text-muted">
+            No equipment carried yet.
+          </p>
+        }
+      </div>
+    }
+
+    <!-- SUB-PILL 4: FEATURES & TRAITS -->
+    @if (mobileCombatSubTab() === 'features') {
+      <div class="flex flex-col gap-3" data-testid="mobile-combat-features">
+        <!-- Source Filter Pills -->
+        <div
+          class="flex items-center gap-1.5 overflow-x-auto pb-1 [-webkit-overflow-scrolling:touch] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+          role="tablist"
+          aria-label="Filter features by source"
+        >
+          @for (f of mobileFeatureFilters; track f.id) {
+            <button
+              type="button"
+              role="tab"
+              [attr.aria-selected]="mobileFeatureFilter() === f.id"
+              [attr.data-testid]="'mobile-feature-filter-' + f.id"
+              (click)="mobileFeatureFilter.set(f.id)"
+              class="flex min-h-8 shrink-0 items-center gap-1 rounded-full border px-3 py-1 text-label transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+              [ngClass]="
+                mobileFeatureFilter() === f.id
+                  ? 'border-accent/40 bg-accent/15 font-semibold text-accent'
+                  : 'border-hairline bg-panel text-muted hover:text-ink'
+              "
+            >
+              <span>{{ f.label }}</span>
+              <span class="text-micro tabular-nums opacity-80">({{ featureFilterCount(f.id) }})</span>
+            </button>
+          }
+        </div>
+
+        <!-- Compact 1-Line Feature Rows -->
+        @if (filteredMobileFeatures.length > 0) {
+          <ul class="divide-y divide-hairline overflow-hidden rounded-xl border border-hairline bg-panel" data-testid="mobile-features-list">
+            @for (feature of filteredMobileFeatures; track feature.name + '-' + $index; let idx = $index) {
+              <li>
+                <button
+                  type="button"
+                  (click)="openFeatureInspector(feature)"
+                  [attr.aria-label]="'Inspect feature ' + feature.name"
+                  [attr.data-testid]="'mobile-feature-row-' + idx"
+                  class="flex min-h-12 w-full items-center justify-between gap-2 px-3 py-2.5 text-left transition-colors hover:bg-tile focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-accent"
+                >
+                  <span class="min-w-0 flex-1">
+                    <span class="block truncate text-body font-semibold text-ink">{{ feature.name }}</span>
+                    @if (feature.description) {
+                      <span class="block truncate text-micro text-muted">{{ feature.description }}</span>
+                    }
+                  </span>
+                  <span class="flex shrink-0 items-center gap-1.5">
+                    @if (feature.source) {
+                      <forge-badge tone="muted" size="sm">{{ feature.source }}</forge-badge>
+                    }
+                    <forge-icon name="chevron-down" size="sm" class="-rotate-90 text-muted" />
+                  </span>
+                </button>
+              </li>
+            }
+          </ul>
+        } @else {
+          <p class="rounded-xl border border-hairline bg-panel px-4 py-6 text-center text-label text-muted">
+            No features match this filter.
+          </p>
+        }
+      </div>
+    }
+  </div>
+
+  <!-- SLIDE-UP WEAPON INSPECTOR SHEET -->
+  <forge-modal
+    [open]="!!inspectedWeapon"
+    [sheetOnMobile]="true"
+    (closed)="closeWeaponInspector()"
+    [title]="'⚔️ ' + (inspectedWeapon?.name || 'Weapon Details')"
+    maxWidth="520px"
+  >
+    @if (inspectedWeapon; as weapon) {
+      <div class="flex flex-col gap-4" data-testid="mobile-weapon-inspector">
+          <!-- Big Action Buttons -->
+          <div class="grid grid-cols-3 gap-2">
+            <button
+              forgeButton
+              variant="secondary"
+              tone="accent"
+              size="sm"
+              type="button"
+              class="min-h-11"
+              (click)="rollAttack(weapon)"
+            >
+              🎲 {{ displayedAttackBonus(weapon) }}
+            </button>
+            <button
+              forgeButton
+              variant="secondary"
+              size="sm"
+              type="button"
+              class="min-h-11"
+              (click)="rollWeaponDamage(weapon)"
+            >
+              🩸 {{ damagePreview(weapon) }}
+            </button>
+            <button
+              forgeButton
+              variant="secondary"
+              size="sm"
+              type="button"
+              class="min-h-11"
+              (click)="rollWeaponDamage(weapon, true)"
+            >
+              💥 Crit
+            </button>
+          </div>
+
+          <!-- Math Breakdown -->
+          <div class="flex flex-col gap-1.5 rounded-xl border border-hairline bg-tile p-3 text-label">
+            <div class="flex items-start gap-2">
+              <span class="shrink-0 text-micro font-semibold uppercase text-accent">Attack</span>
+              <span class="font-mono text-ink">{{ getWeaponBreakdown(weapon).attack.formulaText }}</span>
+            </div>
+            <div class="flex items-start gap-2">
+              <span class="shrink-0 text-micro font-semibold uppercase text-emerald">Damage</span>
+              <span class="font-mono text-ink">{{ getWeaponBreakdown(weapon).damage.formulaText }}</span>
+            </div>
+          </div>
+
+          <!-- Ammunition & Weight Controls (#262) -->
+          @if (ammoInfo(weapon).canTrackAmmo || weaponUnitWeightLb(weapon) > 0 || weapon.weight_ignored) {
+            <div class="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-tile px-3 py-2.5 text-label">
+              @if (ammoInfo(weapon).isRepeatingShot) {
+                <forge-badge tone="accent" size="sm">∞ Repeating Shot (Unlimited Ammo)</forge-badge>
+              } @else if (hasAmmoTracking(weapon)) {
+                <div class="flex flex-wrap items-center gap-2">
+                  <div class="flex items-center gap-1 rounded-lg border border-hairline bg-panel px-1 py-0.5" role="group" [attr.aria-label]="'Ammunition for ' + weapon.name">
+                    <button
+                      forgeButton
+                      variant="ghost"
+                      size="sm"
+                      iconOnly
+                      type="button"
+                      [disabled]="(weapon.ammo_count ?? 0) <= 0"
+                      [attr.aria-label]="'Decrease ammo for ' + weapon.name"
+                      (click)="adjustAmmo(weapon, -1, $event)"
+                    >
+                      <forge-icon name="minus" size="xs" />
+                    </button>
+                    <span class="min-w-12 text-center font-mono text-label font-bold tabular-nums" [ngClass]="(weapon.ammo_count ?? 0) === 0 ? 'text-red' : 'text-ink'">
+                      🏹 {{ weapon.ammo_count }}/{{ weapon.ammo_max ?? weapon.ammo_count }}
+                    </span>
+                    <button
+                      forgeButton
+                      variant="ghost"
+                      size="sm"
+                      iconOnly
+                      type="button"
+                      [attr.aria-label]="'Increase ammo for ' + weapon.name"
+                      (click)="adjustAmmo(weapon, 1, $event)"
+                    >
+                      <forge-icon name="plus" size="xs" />
+                    </button>
+                  </div>
+                  <button
+                    forgeButton
+                    variant="secondary"
+                    size="sm"
+                    type="button"
+                    (click)="recoverAmmoHalf(weapon, $event)"
+                  >
+                    ↺ Recover ½
+                  </button>
+                  <button
+                    forgeButton
+                    variant="secondary"
+                    size="sm"
+                    type="button"
+                    (click)="reloadAmmoFull(weapon, $event)"
+                  >
+                    Full
+                  </button>
+                </div>
+              } @else if (ammoInfo(weapon).canTrackAmmo) {
+                <button
+                  forgeButton
+                  variant="secondary"
+                  size="sm"
+                  type="button"
+                  (click)="enableAmmoTracking(weapon, $event)"
+                >
+                  🏹 Track Ammo ({{ ammoInfo(weapon).suggestedMax }})
+                </button>
+              }
+              <button
+                forgeButton
+                variant="ghost"
+                size="sm"
+                type="button"
+                [attr.aria-pressed]="!!weapon.weight_ignored"
+                (click)="toggleWeaponWeightIgnored(weapon, $event)"
+              >
+                {{ weapon.weight_ignored ? '📦 Stashed (0 lb)' : '⚖️ ' + weaponUnitWeightLb(weapon) + ' lb' }}
+              </button>
+            </div>
+          }
+
+          <!-- Properties & 2024 Weapon Mastery Rule -->
+          @if (weaponProperties(weapon).length > 0 || weaponMasteryName(weapon)) {
+            <div class="flex flex-col gap-2">
+              @if (weaponProperties(weapon).length > 0) {
+                <div class="flex flex-wrap gap-1.5">
+                  @for (prop of weaponProperties(weapon); track prop) {
+                    <forge-badge tone="muted" size="sm">{{ prop }}</forge-badge>
+                  }
+                </div>
+              }
+              @if (weaponMasteryName(weapon); as mastery) {
+                <div class="rounded-xl border border-accent/30 bg-accent/10 p-3 text-label text-ink">
+                  <p class="text-micro font-semibold uppercase text-accent">
+                    2024 Mastery: {{ mastery }}
+                    @if (isTopple(mastery)) {
+                      · DC {{ getToppleDc(weapon) }} CON Save
+                    }
+                  </p>
+                  <p class="mt-1 text-label text-muted">{{ masteryTooltip(mastery, weapon) }}</p>
+                </div>
+              }
+            </div>
+          }
+
+          <!-- Conditional Weapon Effects -->
+          @if (weapon.conditional_effects?.length) {
+            <div class="flex flex-col gap-2">
+              <p class="text-micro font-semibold uppercase text-muted">Situational Weapon Effects</p>
+              <div class="flex flex-wrap gap-1.5">
+                @for (effect of weapon.conditional_effects; track $index) {
+                  @if (isEffectRollable(effect)) {
+                    <button
+                      type="button"
+                      class="rounded-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+                      [attr.aria-pressed]="isEffectActive(weapon, effect)"
+                      (click)="toggleEffect(weapon, effect)"
+                    >
+                      <forge-badge
+                        [interactive]="true"
+                        [tone]="isEffectActive(weapon, effect) ? 'success' : 'muted'"
+                      >
+                        {{ effect.label }} {{ effectSummary(effect) }}
+                        @if (isEffectActive(weapon, effect)) {
+                          <span aria-hidden="true">✓</span>
+                        }
+                      </forge-badge>
+                    </button>
+                  }
+                  @if (effect.note) {
+                    <forge-badge tone="gold">💀 {{ effect.label }}: {{ effect.note }}</forge-badge>
+                  }
+                }
+              </div>
+            </div>
+          }
+
+          <!-- Class Damage Riders (Sneak Attack, Smite slot options, Rage...) -->
+          @if (riders.length > 0) {
+            <div class="flex flex-col gap-2 rounded-xl border border-hairline bg-panel p-3">
+              <p class="text-micro font-semibold uppercase text-muted">Class Damage Riders</p>
+              @for (rider of riders; track rider.id) {
+                <div class="flex flex-wrap items-center gap-1.5">
+                  <button
+                    type="button"
+                    class="rounded-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+                    [attr.aria-pressed]="isRiderActive(rider)"
+                    (click)="toggleRider(rider)"
+                  >
+                    <forge-badge
+                      size="md"
+                      [interactive]="true"
+                      [tone]="isRiderActive(rider) ? 'success' : 'muted'"
+                    >
+                      {{ rider.icon }} {{ rider.name }} {{ riderNotation(rider) }}
+                      @if (isRiderActive(rider)) {
+                        <span>✓</span>
+                      }
+                    </forge-badge>
+                  </button>
+                  @if (rider.options && rider.options.length > 1) {
+                    <div class="flex flex-wrap gap-1">
+                      @for (option of rider.options; track option.label) {
+                        <button
+                          type="button"
+                          class="rounded-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+                          [attr.aria-pressed]="isOptionSelected(rider, option.notation)"
+                          (click)="selectOption(rider, option.notation)"
+                        >
+                          <forge-badge
+                            [interactive]="true"
+                            [tone]="isOptionSelected(rider, option.notation) ? 'accent' : 'muted'"
+                          >
+                            {{ option.label }}
+                          </forge-badge>
+                        </button>
+                      }
+                    </div>
+                  }
+                </div>
+              }
+            </div>
+          }
+
+          <!-- Collapsible Overrides & Bonus Configuration -->
+          <div class="border-t border-hairline pt-3">
+            <div class="flex items-center justify-between gap-2">
+              <button
+                forgeButton
+                variant="ghost"
+                size="sm"
+                type="button"
+                (click)="showWeaponConfigInSheet.set(!showWeaponConfigInSheet())"
+              >
+                <forge-icon name="sliders" size="sm" />
+                {{ showWeaponConfigInSheet() ? 'Hide Bonus Overrides' : 'Configure Bonuses & Overrides' }}
+              </button>
+              @if (editMode && inspectedWeaponIndex() !== null) {
+                <button
+                  forgeButton
+                  variant="danger"
+                  size="sm"
+                  type="button"
+                  (click)="deleteWeapon.emit(inspectedWeaponIndex()!); closeWeaponInspector()"
+                >
+                  Delete
+                </button>
+              }
+            </div>
+
+            @if (showWeaponConfigInSheet()) {
+              <div class="mt-3 grid grid-cols-2 gap-3 rounded-xl border border-hairline bg-tile p-3">
+                <div>
+                  <label class="mb-1 block text-micro font-semibold uppercase text-muted">Scaling Ability</label>
+                  <select
+                    forgeSelect
+                    dense
+                    class="w-full"
+                    [ngModel]="weapon.ability_modifier || ''"
+                    (ngModelChange)="onWeaponAbilityChange(weapon, $event)"
+                  >
+                    <option value="">Auto ({{ getWeaponBreakdown(weapon).attack.statName }})</option>
+                    <option value="STR">STR ({{ formatMod(char.stats.STR) }})</option>
+                    <option value="DEX">DEX ({{ formatMod(char.stats.DEX) }})</option>
+                    <option value="CON">CON ({{ formatMod(char.stats.CON) }})</option>
+                    <option value="INT">INT ({{ formatMod(char.stats.INT) }})</option>
+                    <option value="WIS">WIS ({{ formatMod(char.stats.WIS) }})</option>
+                    <option value="CHA">CHA ({{ formatMod(char.stats.CHA) }})</option>
+                    <option value="NONE">None (+0)</option>
+                  </select>
+                </div>
+                <div>
+                  <label class="mb-1 block text-micro font-semibold uppercase text-muted">Magic Bonus</label>
+                  <select
+                    forgeSelect
+                    dense
+                    class="w-full"
+                    [ngModel]="getWeaponMagicBonus(weapon)"
+                    (ngModelChange)="onWeaponMagicChange(weapon, $event)"
+                  >
+                    <option [value]="0">+0</option>
+                    <option [value]="1">+1</option>
+                    <option [value]="2">+2</option>
+                    <option [value]="3">+3</option>
+                    <option [value]="4">+4</option>
+                    <option [value]="5">+5</option>
+                  </select>
+                </div>
+                <div>
+                  <label class="mb-1 block text-micro font-semibold uppercase text-muted">Misc Attack</label>
+                  <input
+                    forgeInput
+                    dense
+                    type="number"
+                    class="w-full"
+                    [ngModel]="weapon.misc_attack_bonus || 0"
+                    (ngModelChange)="onWeaponMiscAttackChange(weapon, $event)"
+                  />
+                </div>
+                <div>
+                  <label class="mb-1 block text-micro font-semibold uppercase text-muted">Misc Damage</label>
+                  <input
+                    forgeInput
+                    dense
+                    type="number"
+                    class="w-full"
+                    [ngModel]="weapon.misc_damage_bonus || 0"
+                    (ngModelChange)="onWeaponMiscDamageChange(weapon, $event)"
+                  />
+                </div>
+                <div>
+                  <label class="mb-1 block text-micro font-semibold uppercase text-muted">Base Dice</label>
+                  <input
+                    forgeInput
+                    dense
+                    type="text"
+                    class="w-full"
+                    [ngModel]="getWeaponBaseDice(weapon)"
+                    (ngModelChange)="onWeaponBaseDiceChange(weapon, $event)"
+                  />
+                </div>
+                <div>
+                  <label class="mb-1 block text-micro font-semibold uppercase text-muted">Damage Type</label>
+                  <input
+                    forgeInput
+                    dense
+                    type="text"
+                    class="w-full"
+                    [ngModel]="getWeaponBreakdown(weapon).damage.damageType"
+                    (ngModelChange)="onWeaponDamageTypeChange(weapon, $event)"
+                  />
+                </div>
+                <div>
+                  <label [attr.for]="'mob-weapon-ammo-cur-' + inspectedWeaponIndex()" class="mb-1 block text-micro font-semibold uppercase text-muted">Ammo Count</label>
+                  <input
+                    [attr.id]="'mob-weapon-ammo-cur-' + inspectedWeaponIndex()"
+                    forgeInput
+                    dense
+                    type="number"
+                    min="0"
+                    class="w-full"
+                    placeholder="Off"
+                    [ngModel]="weapon.ammo_count ?? null"
+                    (ngModelChange)="onWeaponAmmoChange(weapon, 'ammo_count', $event)"
+                  />
+                </div>
+                <div>
+                  <label [attr.for]="'mob-weapon-ammo-max-' + inspectedWeaponIndex()" class="mb-1 block text-micro font-semibold uppercase text-muted">Ammo Max</label>
+                  <input
+                    [attr.id]="'mob-weapon-ammo-max-' + inspectedWeaponIndex()"
+                    forgeInput
+                    dense
+                    type="number"
+                    min="0"
+                    class="w-full"
+                    placeholder="20"
+                    [ngModel]="weapon.ammo_max ?? null"
+                    (ngModelChange)="onWeaponAmmoChange(weapon, 'ammo_max', $event)"
+                  />
+                </div>
+                <div>
+                  <label [attr.for]="'mob-weapon-weight-' + inspectedWeaponIndex()" class="mb-1 block text-micro font-semibold uppercase text-muted">Weight (lb)</label>
+                  <input
+                    [attr.id]="'mob-weapon-weight-' + inspectedWeaponIndex()"
+                    forgeInput
+                    dense
+                    type="number"
+                    min="0"
+                    step="0.5"
+                    class="w-full"
+                    placeholder="Auto"
+                    [ngModel]="weapon.weight ?? null"
+                    (ngModelChange)="onWeaponWeightChange(weapon, $event)"
+                  />
+                </div>
+                <label
+                  [attr.for]="'mobile-weapon-prof-' + inspectedWeaponIndex()"
+                  class="col-span-2 flex min-h-8 cursor-pointer items-center gap-2 text-label text-ink"
+                >
+                  <input
+                    [attr.id]="'mobile-weapon-prof-' + inspectedWeaponIndex()"
+                    type="checkbox"
+                    class="h-4 w-4 accent-[var(--theme-accent)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+                    [checked]="weapon.proficient !== false"
+                    (change)="onWeaponProficiencyChange(weapon, $event)"
+                  />
+                  Proficient (+{{ char.proficiency_bonus || 2 }})
+                </label>
+                <div class="col-span-2">
+                  <button
+                    forgeButton
+                    variant="primary"
+                    size="sm"
+                    fullWidth
+                    type="button"
+                    (click)="syncWeaponCalculations(weapon)"
+                  >
+                    ⚡ Recalculate &amp; Sync to Sheet
+                  </button>
+                </div>
+              </div>
+            }
+          </div>
+        </div>
+    }
+  </forge-modal>
+
+  <!-- SLIDE-UP ITEM INSPECTOR SHEET -->
+  <forge-modal
+    [open]="!!inspectedItem"
+    [sheetOnMobile]="true"
+    (closed)="closeItemInspector()"
+    [title]="'🎒 ' + (inspectedItem?.name || 'Item Details')"
+    maxWidth="460px"
+  >
+    @if (inspectedItem; as item) {
+      <div class="flex flex-col gap-4" data-testid="mobile-item-inspector">
+          <!-- Status & Quick Actions -->
+          <div class="flex flex-wrap items-center gap-2">
+            <button
+              forgeButton
+              variant="secondary"
+              [tone]="item.equipped ? 'success' : undefined"
+              size="sm"
+              type="button"
+              (click)="onToggleEquipped(item)"
+            >
+              {{ item.equipped ? '✓ Equipped' : 'Equip Item' }}
+            </button>
+            <button
+              forgeButton
+              variant="secondary"
+              [tone]="item.attuned ? 'accent' : undefined"
+              size="sm"
+              type="button"
+              (click)="toggleAttuned(item)"
+            >
+              {{ item.attuned ? '🔮 Attuned' : '🔮 Attune' }}
+            </button>
+            @if (isHealingPotion(item) && (item.quantity ?? 1) > 0) {
+              <button
+                forgeButton
+                variant="secondary"
+                tone="success"
+                size="sm"
+                type="button"
+                (click)="drinkPotion(item, $event); closeItemInspector()"
+              >
+                🧪 Drink Potion
+              </button>
+            }
+            @if (!isHealingPotion(item) && (item.quantity ?? 1) > 0 && utilityConsumable(item); as uc) {
+              <button
+                forgeButton
+                variant="secondary"
+                tone="accent"
+                size="sm"
+                type="button"
+                (click)="useItemConsumable(item, $event); closeItemInspector()"
+              >
+                {{ uc.icon }} {{ uc.label }}
+              </button>
+            }
+          </div>
+
+          <!-- Weight & Stashed Toggle (#262) -->
+          <div class="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-tile px-3 py-2.5">
+            <div class="flex flex-col">
+              <span class="text-micro font-semibold uppercase text-muted">Weight</span>
+              <span class="text-label font-semibold tabular-nums text-ink">
+                {{ itemUnitWeightLb(item) }} lb each · {{ itemTotalWeightLb(item) }} lb total
+              </span>
+            </div>
+            <button
+              forgeButton
+              variant="secondary"
+              [tone]="item.weight_ignored ? 'accent' : undefined"
+              size="sm"
+              type="button"
+              [attr.aria-pressed]="!!item.weight_ignored"
+              (click)="toggleItemWeightIgnored(item, $event)"
+            >
+              {{ item.weight_ignored ? '📦 Stashed / In Bag' : '📦 Carry on Self' }}
+            </button>
+          </div>
+
+          <!-- Quantity Stepper -->
+          <div class="flex items-center justify-between rounded-xl bg-tile px-3 py-2.5">
+            <span class="text-micro font-semibold uppercase text-muted">Quantity</span>
+            <div class="flex items-center gap-2">
+              <button
+                forgeButton
+                variant="secondary"
+                size="sm"
+                iconOnly
+                type="button"
+                [disabled]="(item.quantity ?? 1) <= 0"
+                [attr.aria-label]="'Decrease ' + item.name"
+                (click)="adjustQuantity(item, -1, $event)"
+              >
+                <forge-icon name="minus" size="xs" />
+              </button>
+              <span class="min-w-8 text-center text-body font-bold tabular-nums text-ink">
+                {{ item.quantity ?? 1 }}
+              </span>
+              <button
+                forgeButton
+                variant="secondary"
+                size="sm"
+                iconOnly
+                type="button"
+                [attr.aria-label]="'Increase ' + item.name"
+                (click)="adjustQuantity(item, 1, $event)"
+              >
+                <forge-icon name="plus" size="xs" />
+              </button>
+            </div>
+          </div>
+
+          <!-- AC & Saving Throw Bonuses / Hints -->
+          @if (item.ac_bonus) {
+            <div class="flex items-center justify-between rounded-xl bg-tile px-3 py-2">
+              <span class="text-micro font-semibold uppercase text-muted">Armor Class Bonus</span>
+              <forge-badge [tone]="item.equipped ? 'accent' : 'muted'" size="sm">
+                🛡️ {{ item.ac_bonus >= 10 ? 'AC ' + item.ac_bonus : '+' + item.ac_bonus + ' AC' }}
+              </forge-badge>
+            </div>
+          } @else {
+            @if (acHintFromNotes(item); as hint) {
+              <button
+                forgeButton
+                variant="secondary"
+                tone="accent"
+                size="sm"
+                type="button"
+                (click)="onItemAcChange(item, hint)"
+              >
+                🛡️ Apply +{{ hint }} AC from Notes
+              </button>
+            }
+          }
+
+          @if (displayedItemSaveBonus(item); as saveBonus) {
+            <div class="flex items-center justify-between rounded-xl bg-tile px-3 py-2">
+              <span class="text-micro font-semibold uppercase text-muted">Saving Throw Bonus</span>
+              <forge-badge [tone]="item.equipped ? 'accent' : 'muted'" size="sm">
+                🎲 +{{ saveBonus }} Saves
+              </forge-badge>
+            </div>
+          } @else {
+            @if (saveHintFromNotes(item); as saveHint) {
+              <button
+                forgeButton
+                variant="secondary"
+                tone="accent"
+                size="sm"
+                type="button"
+                (click)="onItemSaveChange(item, saveHint)"
+              >
+                🎲 Apply +{{ saveHint }} Saves from Notes
+              </button>
+            }
+          }
+
+          <!-- Notes / Description or Edit Fields -->
+          @if (!editMode) {
+            <div class="rounded-xl border border-hairline bg-panel p-3">
+              <p class="text-micro font-semibold uppercase text-muted">Notes &amp; Properties</p>
+              <p class="mt-1 whitespace-pre-line text-body text-ink">
+                {{ item.description || 'No notes recorded for this item.' }}
+              </p>
+            </div>
+          } @else {
+            <div class="flex flex-col gap-2">
+              <input forgeInput dense type="text" [(ngModel)]="item.name" placeholder="Item name" (change)="onItemNameChange(item)" />
+              <input forgeInput dense type="text" [(ngModel)]="item.description" placeholder="Notes" (change)="save.emit()" />
+              <div class="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                <label class="flex items-center justify-between gap-2 text-micro font-semibold uppercase text-muted">
+                  AC Bonus / Base
+                  <input
+                    forgeInput
+                    dense
+                    type="number"
+                    class="w-20 text-center"
+                    [ngModel]="item.ac_bonus || null"
+                    (ngModelChange)="onItemAcChange(item, $event)"
+                  />
+                </label>
+                <label class="flex items-center justify-between gap-2 text-micro font-semibold uppercase text-muted">
+                  Saves Bonus
+                  <input
+                    forgeInput
+                    dense
+                    type="number"
+                    class="w-20 text-center"
+                    #mobSaveInput
+                    [ngModel]="itemSaveBonus(item) || null"
+                    (ngModelChange)="onItemSaveChange(item, $event, mobSaveInput)"
+                  />
+                </label>
+                <label class="flex items-center justify-between gap-2 text-micro font-semibold uppercase text-muted">
+                  Weight (lb)
+                  <input
+                    forgeInput
+                    dense
+                    type="number"
+                    min="0"
+                    step="0.1"
+                    placeholder="Auto"
+                    class="w-20 text-center"
+                    [ngModel]="item.weight ?? null"
+                    (ngModelChange)="onItemWeightChange(item, $event)"
+                  />
+                </label>
+              </div>
+              @if (inspectedItemIndex() !== null) {
+                <button
+                  forgeButton
+                  variant="danger"
+                  size="sm"
+                  type="button"
+                  (click)="deleteEquipment.emit(inspectedItemIndex()!); closeItemInspector()"
+                >
+                  Delete Item
+                </button>
+              }
+            </div>
+          }
+        </div>
+    }
+  </forge-modal>
+
+  <!-- SLIDE-UP FEATURE INSPECTOR SHEET -->
+  <forge-modal
+    [open]="!!inspectedFeature()"
+    [sheetOnMobile]="true"
+    (closed)="closeFeatureInspector()"
+    [title]="'📜 ' + (inspectedFeature()?.name || 'Feature')"
+    maxWidth="520px"
+  >
+    @if (inspectedFeature(); as feat) {
+      <div class="flex flex-col gap-3">
+        @if (feat.source) {
+          <div>
+            <forge-badge tone="accent" size="sm">{{ feat.source }}</forge-badge>
+          </div>
+        }
+        <p class="whitespace-pre-line text-body leading-relaxed text-muted">
+          {{ feat.description || 'No description provided for this feature.' }}
+        </p>
+      </div>
+    }
+  </forge-modal>
+
+  <!-- SLIDE-UP CLASS RESOURCE ADD / EDIT SHEET -->
+  <forge-modal
+    [open]="showMobileResourceModal()"
+    [sheetOnMobile]="true"
+    (closed)="closeResourceModal()"
+    [title]="editingResource ? '⚡ Edit ' + editingResource.name : '⚡ Add Resource Pool'"
+    maxWidth="420px"
+  >
+    <div class="flex flex-col gap-3" data-testid="mobile-resource-modal">
+      @if (editingResource?.auto) {
+        <p class="rounded-lg border border-hairline bg-tile px-3 py-2 text-micro text-muted">
+          ⚙ Max and recharge follow your class level ({{ resourceRulesMax }}). Add a bonus adjustment for feats, items, or house rules.
+        </p>
+      } @else {
+        <div>
+          <label class="mb-1 block text-micro font-semibold uppercase text-muted" for="mobile-res-name">Resource Name</label>
+          <input
+            id="mobile-res-name"
+            forgeInput
+            dense
+            type="text"
+            class="w-full"
+            [(ngModel)]="newResourceName"
+            placeholder="e.g. Luck Points, Superiority Dice"
+          />
+        </div>
+      }
+
+      <div class="grid grid-cols-2 gap-3">
+        @if (editingResource?.auto) {
+          <div>
+            <label class="mb-1 block text-micro font-semibold uppercase text-muted" for="mobile-res-bonus">Adjustment (+/−)</label>
+            <input
+              id="mobile-res-bonus"
+              forgeInput
+              dense
+              type="number"
+              class="w-full"
+              [min]="1 - resourceRulesMax"
+              max="100"
+              [(ngModel)]="newResourceBonus"
+            />
+            <p class="mt-1 text-micro text-muted">Max {{ resourceEditedMax }}</p>
+          </div>
+        } @else {
+          <div>
+            <label class="mb-1 block text-micro font-semibold uppercase text-muted" for="mobile-res-max">Max Charges</label>
+            <input
+              id="mobile-res-max"
+              forgeInput
+              dense
+              type="number"
+              class="w-full"
+              min="1"
+              max="100"
+              [(ngModel)]="newResourceMax"
+            />
+          </div>
+        }
+        <div>
+          <label class="mb-1 block text-micro font-semibold uppercase text-muted" for="mobile-res-recharge">Recharge On</label>
+          <select
+            id="mobile-res-recharge"
+            forgeSelect
+            dense
+            [(ngModel)]="newResourceRecharge"
+            [disabled]="!!editingResource?.auto"
+            class="w-full"
+          >
+            <option value="short">Short Rest</option>
+            <option value="long">Long Rest</option>
+          </select>
+        </div>
+      </div>
+
+      @if (editingResource) {
+        <div>
+          <label class="mb-1 block text-micro font-semibold uppercase text-muted" for="mobile-res-current">Current Charges</label>
+          <input
+            id="mobile-res-current"
+            forgeInput
+            dense
+            type="number"
+            class="w-full"
+            min="0"
+            [max]="resourceEditedMax"
+            [(ngModel)]="newResourceCurrent"
+          />
+        </div>
+      }
+
+      <div class="flex justify-end gap-2 border-t border-hairline pt-3">
+        <button forgeButton variant="ghost" size="sm" type="button" (click)="closeResourceModal()">Cancel</button>
+        <button
+          forgeButton
+          variant="primary"
+          size="sm"
+          type="button"
+          data-testid="mobile-save-resource-btn"
+          (click)="confirmMobileResource()"
+          [disabled]="!editingResource?.auto && !newResourceName.trim()"
+        >
+          Save Pool
+        </button>
+      </div>
+    </div>
+  </forge-modal>
+} @else {
 <div class="flex flex-col gap-6">
+  <!-- HERO STATUS & TURN ECONOMY (#202) -->
+  <div class="rounded-xl border border-hairline bg-panel p-4 flex flex-wrap items-center justify-between gap-4">
+    <div class="flex flex-wrap items-center gap-2" role="group" aria-label="Turn action economy">
+      <span class="text-micro font-semibold uppercase text-muted mr-1">Turn Economy</span>
+      <button
+        type="button"
+        class="min-h-8 rounded-full px-3 py-1 text-label font-semibold border transition-colors cursor-pointer"
+        [ngClass]="actionUsed ? 'border-hairline bg-tile text-muted line-through' : 'border-accent bg-accent/15 text-accent'"
+        [attr.aria-pressed]="actionUsed"
+        (click)="toggleActionEconomy('action')"
+      >
+        {{ actionUsed ? '✓ Action Used' : '⚔️ Action' }}
+      </button>
+      <button
+        type="button"
+        class="min-h-8 rounded-full px-3 py-1 text-label font-semibold border transition-colors cursor-pointer"
+        [ngClass]="bonusActionUsed ? 'border-hairline bg-tile text-muted line-through' : 'border-accent bg-accent/15 text-accent'"
+        [attr.aria-pressed]="bonusActionUsed"
+        (click)="toggleActionEconomy('bonus')"
+      >
+        {{ bonusActionUsed ? '✓ Bonus Used' : '⚡ Bonus' }}
+      </button>
+      <button
+        type="button"
+        class="min-h-8 rounded-full px-3 py-1 text-label font-semibold border transition-colors cursor-pointer"
+        [ngClass]="reactionUsed ? 'border-hairline bg-tile text-muted line-through' : 'border-accent bg-accent/15 text-accent'"
+        [attr.aria-pressed]="reactionUsed"
+        (click)="toggleActionEconomy('reaction')"
+      >
+        {{ reactionUsed ? '✓ Reaction Used' : '🛡️ Reaction' }}
+      </button>
+      <button
+        forgeButton
+        variant="ghost"
+        size="sm"
+        type="button"
+        (click)="resetTurnEconomy()"
+      >
+        Reset
+      </button>
+    </div>
+
+    <div class="flex flex-wrap items-center gap-3">
+      <button
+        type="button"
+        class="min-h-8 rounded-full px-3 py-1 text-label font-semibold border transition-colors cursor-pointer"
+        [ngClass]="char.inspiration ? 'border-gold bg-gold/15 text-gold' : 'border-hairline bg-tile text-muted'"
+        [attr.aria-pressed]="!!char.inspiration"
+        (click)="toggleInspiration()"
+      >
+        {{ char.inspiration ? '✨ Inspired' : '☆ Inspiration' }}
+      </button>
+
+      <div
+        class="flex items-center gap-1.5 rounded-full border border-hairline bg-tile px-2.5 py-1"
+        [title]="isExhaustionManagedByDm ? 'Exhaustion is managed by the DM inside campaigns' : 'Exhaustion level'"
+      >
+        <span class="text-micro font-semibold uppercase text-muted">Exhaustion</span>
+        @if (!isExhaustionManagedByDm) {
+          <button
+            forgeButton
+            variant="ghost"
+            size="sm"
+            type="button"
+            [disabled]="(char.exhaustion_level ?? 0) <= 0"
+            aria-label="Decrease exhaustion level"
+            (click)="adjustExhaustion(-1)"
+          >
+            −
+          </button>
+        }
+        <span
+          class="min-w-4 text-center text-label font-bold"
+          [class.text-crimson]="(char.exhaustion_level ?? 0) > 0 && !char.exhaustion_bypass"
+          [class.text-muted]="(char.exhaustion_level ?? 0) > 0 && !!char.exhaustion_bypass"
+          [class.text-ink]="(char.exhaustion_level ?? 0) === 0"
+        >
+          {{ char.exhaustion_level ?? 0 }}/6
+        </span>
+        @if (isExhaustionManagedByDm) {
+          <span class="text-micro font-semibold uppercase text-muted">DM</span>
+        }
+        @if (char.exhaustion_bypass && (char.exhaustion_level ?? 0) > 0) {
+          <forge-badge tone="muted" size="sm">Waived</forge-badge>
+        }
+        @if (!isExhaustionManagedByDm) {
+          <button
+            forgeButton
+            variant="ghost"
+            size="sm"
+            type="button"
+            [disabled]="(char.exhaustion_level ?? 0) >= 6"
+            aria-label="Increase exhaustion level"
+            (click)="adjustExhaustion(1)"
+          >
+            +
+          </button>
+        }
+      </div>
+
+      @if (char.magic_items_suppressed) {
+        <forge-badge tone="accent" size="sm" title="Magic item bonuses suppressed by DM">
+          🏜️ Magic Suppressed
+        </forge-badge>
+      }
+
+      @if (dmModifiersParts.length > 0) {
+        <forge-badge tone="accent" size="sm" [title]="char.dm_modifiers?.note || 'DM custom modifiers'">
+          ⚙️ DM: {{ dmModifiersParts.join(' · ') }}
+        </forge-badge>
+      }
+    </div>
+  </div>
 
   <!-- INITIATIVE TRACKER -->
   <div
     *ngIf="encounterState && encounterState.combatants?.length > 0"
-    class="rounded-xl border border-hairline bg-black/40 p-4 shadow-sm"
+    class="rounded-xl border border-hairline bg-panel p-4 shadow-sm"
   >
-    <div class="flex items-center justify-between mb-3 border-b border-hairline pb-2">
+    <div
+      class="flex items-center justify-between mb-3 border-b border-hairline pb-2"
+    >
       <h3 class="font-display text-title text-ink uppercase tracking-wider">
-        ⚔️ Initiative Tracker <span class="text-label text-muted ml-2">Round {{ encounterState.round || 1 }}</span>
+        ⚔️ Initiative Tracker
+        <span class="text-label text-muted ml-2"
+          >Round {{ encounterState.round || 1 }}</span
+        >
       </h3>
     </div>
 
     <div class="flex gap-2 overflow-x-auto pb-2 scrollbar-hide">
       <div
         *ngFor="let combatant of encounterState.combatants"
-        class="flex-shrink-0 flex flex-col items-center justify-center p-3 rounded-lg border min-w-[110px]"
+        class="shrink-0 flex flex-col items-center justify-center p-3 rounded-lg border min-w-27.5"
         [ngClass]="{
-          'border-accent bg-tile text-accent shadow-card': encounterState.activeCombatantId === combatant.id,
-          'border-hairline bg-black/20 text-muted': encounterState.activeCombatantId !== combatant.id,
-          'opacity-50 grayscale': combatant.hp <= 0
+          'border-accent bg-tile text-accent shadow-card':
+            encounterState.activeCombatantId === combatant.id,
+          'border-hairline bg-surface text-muted':
+            encounterState.activeCombatantId !== combatant.id,
+          'opacity-50 grayscale': isCombatantDown(combatant),
         }"
       >
-        <div class="text-metric mb-1 font-black font-display">{{ combatant.initiative }}</div>
-        <div class="text-label font-bold text-center truncate w-full px-1" [class.text-ink]="encounterState.activeCombatantId !== combatant.id" [title]="combatant.name">
+        <div class="text-metric mb-1 font-black font-display">
+          {{ combatant.initiative }}
+        </div>
+        <div
+          class="text-label font-bold text-center truncate w-full px-1"
+          [class.text-ink]="encounterState.activeCombatantId !== combatant.id"
+          [title]="combatant.name"
+        >
           {{ combatant.name }}
         </div>
-        <div *ngIf="combatant.is_player" class="text-micro uppercase mt-1 tracking-widest" [class.text-accent]="encounterState.activeCombatantId === combatant.id" [class.text-ink]="encounterState.activeCombatantId !== combatant.id">Hero</div>
-        <div *ngIf="combatant.hp <= 0" class="text-micro text-red font-bold uppercase mt-1 tracking-widest">Down</div>
+        <div
+          *ngIf="combatant.is_player"
+          class="text-micro uppercase mt-1 tracking-widest"
+          [class.text-accent]="
+            encounterState.activeCombatantId === combatant.id
+          "
+          [class.text-ink]="encounterState.activeCombatantId !== combatant.id"
+        >
+          Hero
+        </div>
+        <div
+          *ngIf="isCombatantBloodied(combatant)"
+          class="text-micro text-crimson font-bold uppercase mt-1 tracking-widest"
+        >
+          🩸 Bloodied
+        </div>
+        <div
+          *ngIf="isCombatantDown(combatant)"
+          class="text-micro text-crimson font-bold uppercase mt-1 tracking-widest"
+        >
+          Down
+        </div>
       </div>
     </div>
   </div>
@@ -50,10 +1763,14 @@
       >
         <span class="font-bold">{{ mastery }}</span>
         @if (isTopple(mastery)) {
-          <span class="ml-1 text-xs opacity-90">(DC {{ getToppleDc() }} CON)</span>
+          <span class="ml-1 text-xs opacity-90"
+            >(DC {{ getToppleDc() }} CON)</span
+          >
         }
         @if (getMasteryTrigger(mastery); as trig) {
-          <span class="ml-1 text-[10px] text-accent/80 font-mono">[{{ trig }}]</span>
+          <span class="ml-1 text-micro text-accent/80 font-mono"
+            >[{{ trig }}]</span
+          >
         }
       </forge-badge>
     </div>
@@ -62,7 +1779,10 @@
   <section class="flex flex-col gap-3" aria-labelledby="combat-weapons-heading">
     <div class="flex flex-wrap items-center justify-between gap-3">
       <div class="flex min-w-0 items-center gap-3">
-        <h3 id="combat-weapons-heading" class="font-display text-title text-ink">
+        <h3
+          id="combat-weapons-heading"
+          class="font-display text-title text-ink"
+        >
           Equipped Weapons &amp; Attacks
         </h3>
         <forge-badge *ngIf="profile.critThreshold < 20" tone="accent">
@@ -83,7 +1803,7 @@
 
     <div
       *ngIf="char.weapons && char.weapons.length > 0; else noWeapons"
-      class="grid gap-3 sm:grid-cols-2"
+      class="grid items-start gap-3 sm:grid-cols-2"
     >
       <article
         *ngFor="let weapon of char.weapons; let index = index"
@@ -91,26 +1811,100 @@
       >
         <header class="flex items-start justify-between gap-3">
           <div class="min-w-0 flex-1">
-            <span *ngIf="!editMode" class="block truncate font-display text-body font-semibold text-ink">
-              {{ weapon.name }}
-            </span>
+            <div class="flex items-center gap-2">
+              <span
+                *ngIf="!editMode"
+                class="block truncate font-display text-title font-semibold text-ink"
+              >
+                {{ weapon.name }}
+              </span>
+              <button
+                forgeButton
+                variant="ghost"
+                size="sm"
+                iconOnly
+                type="button"
+                class="shrink-0"
+                [class.text-accent]="expandedWeaponIndex === index"
+                [attr.aria-label]="'Configure bonuses for ' + weapon.name"
+                [attr.aria-expanded]="expandedWeaponIndex === index"
+                title="Bonus sources & formula"
+                (click)="toggleWeaponEditor(index)"
+              >
+                <forge-icon name="sliders" size="sm" />
+              </button>
+            </div>
             <input
               *ngIf="editMode"
               forgeInput
               type="text"
-              class="w-full"
+              class="w-full mt-1"
               [(ngModel)]="weapon.name"
               aria-label="Weapon name"
-              (change)="save.emit()"
+              (change)="onWeaponNameChange(weapon)"
             />
 
             <div
-              *ngIf="!editMode && weaponProperties(weapon).length > 0"
-              class="mt-1.5 flex flex-wrap gap-1"
+              *ngIf="!editMode && (weaponProperties(weapon).length > 0 || ammoInfo(weapon).canTrackAmmo || ammoInfo(weapon).isRepeatingShot)"
+              class="mt-1.5 flex flex-wrap items-center gap-1.5"
             >
-              <forge-badge *ngFor="let property of weaponProperties(weapon)" tone="muted">
+              <forge-badge
+                *ngFor="let property of weaponProperties(weapon)"
+                tone="muted"
+              >
                 {{ property }}
               </forge-badge>
+              @if (ammoInfo(weapon).isRepeatingShot) {
+                <forge-badge tone="accent" size="sm">∞ Repeating</forge-badge>
+              } @else if (hasAmmoTracking(weapon)) {
+                <div
+                  class="inline-flex items-center gap-1 rounded-md border border-hairline bg-tile px-1 py-0.5"
+                  role="group"
+                  [attr.aria-label]="'Ammunition for ' + weapon.name"
+                  [attr.data-testid]="'desktop-weapon-ammo-' + index"
+                >
+                  <button
+                    forgeButton
+                    variant="ghost"
+                    size="sm"
+                    iconOnly
+                    type="button"
+                    [disabled]="(weapon.ammo_count ?? 0) <= 0"
+                    [attr.aria-label]="'Decrease ammo for ' + weapon.name"
+                    (click)="adjustAmmo(weapon, -1, $event)"
+                  >
+                    <forge-icon name="minus" size="xs" />
+                  </button>
+                  <span
+                    class="min-w-12 text-center font-mono text-label font-semibold tabular-nums"
+                    [ngClass]="(weapon.ammo_count ?? 0) === 0 ? 'text-red' : 'text-ink'"
+                  >
+                    🏹 {{ weapon.ammo_count }}/{{ weapon.ammo_max ?? weapon.ammo_count }}
+                  </span>
+                  <button
+                    forgeButton
+                    variant="ghost"
+                    size="sm"
+                    iconOnly
+                    type="button"
+                    [attr.aria-label]="'Increase ammo for ' + weapon.name"
+                    (click)="adjustAmmo(weapon, 1, $event)"
+                  >
+                    <forge-icon name="plus" size="xs" />
+                  </button>
+                </div>
+              } @else if (ammoInfo(weapon).usesAmmunition) {
+                <button
+                  forgeButton
+                  variant="ghost"
+                  size="sm"
+                  type="button"
+                  [attr.data-testid]="'desktop-track-ammo-' + index"
+                  (click)="enableAmmoTracking(weapon, $event)"
+                >
+                  🏹 Track Ammo
+                </button>
+              }
             </div>
           </div>
 
@@ -124,50 +1918,594 @@
             [attr.aria-label]="'Delete ' + weapon.name"
             (click)="deleteWeapon.emit(index)"
           >
-            ✕
+            <forge-icon name="close" size="sm" />
           </button>
         </header>
 
-        <div class="grid grid-cols-[auto_minmax(0,1fr)] items-center gap-4">
-          <div class="text-center">
-            <span class="block text-micro font-semibold uppercase text-muted">To Hit</span>
-            <span *ngIf="!editMode" class="block font-display text-metric font-bold text-accent">
-              {{ weapon.attack_bonus }}
-            </span>
-            <input
-              *ngIf="editMode"
-              forgeInput
-              type="text"
-              class="mt-1 max-w-20"
-              [(ngModel)]="weapon.attack_bonus"
-              aria-label="Attack bonus"
-              (change)="save.emit()"
-            />
+        <div class="grid grid-cols-2 divide-x divide-hairline overflow-hidden rounded-lg bg-tile">
+          <div class="min-w-0 px-3 py-2.5">
+            <span class="block text-micro font-semibold uppercase text-muted">To hit</span>
+            @if (!editMode) {
+              <span class="mt-0.5 block text-metric font-bold leading-tight tabular-nums text-accent">
+                {{ displayedAttackBonus(weapon) }}
+              </span>
+            } @else {
+              <input
+                forgeInput
+                dense
+                type="text"
+                class="mt-1"
+                [(ngModel)]="weapon.attack_bonus"
+                aria-label="Attack bonus"
+                (change)="onManualAttackBonusChange(weapon)"
+              />
+            }
+            <button
+              type="button"
+              class="mt-1 block max-w-full truncate text-left text-micro text-muted transition-colors hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+              [title]="getWeaponBreakdown(weapon).attack.formulaText"
+              (click)="toggleWeaponEditor(index)"
+            >
+              {{ formulaSources(getWeaponBreakdown(weapon).attack.formulaText) }}
+            </button>
           </div>
 
-          <div class="min-w-0">
+          <div class="min-w-0 px-3 py-2.5">
             <span class="block text-micro font-semibold uppercase text-muted">Damage</span>
-            <ng-container *ngIf="!editMode">
-              <span class="block truncate text-body font-semibold text-ink">
-                {{ damagePreview(weapon) }}
+            @if (!editMode) {
+              <span class="mt-0.5 flex flex-wrap items-baseline gap-x-1.5">
+                <span class="text-metric font-bold leading-tight tabular-nums text-ink">{{ damagePreview(weapon) }}</span>
+                @if (weaponDamageType(weapon)) {
+                  <span class="text-label text-muted">{{ weaponDamageType(weapon) }}</span>
+                }
               </span>
-              <span *ngIf="weaponDamageType(weapon)" class="block text-micro text-muted">
-                {{ weaponDamageType(weapon) }}
-              </span>
-            </ng-container>
-            <input
-              *ngIf="editMode"
-              forgeInput
-              type="text"
-              class="mt-1 w-full"
-              [(ngModel)]="weapon.damage_dice"
-              aria-label="Damage dice"
-              (change)="save.emit()"
-            />
+            } @else {
+              <input
+                forgeInput
+                dense
+                type="text"
+                class="mt-1"
+                [(ngModel)]="weapon.damage_dice"
+                aria-label="Damage dice"
+                (change)="onManualDamageDiceChange(weapon)"
+              />
+            }
+            <button
+              type="button"
+              class="mt-1 block max-w-full truncate text-left text-micro text-muted transition-colors hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+              [title]="getWeaponBreakdown(weapon).damage.formulaText"
+              (click)="toggleWeaponEditor(index)"
+            >
+              {{ formulaSources(getWeaponBreakdown(weapon).damage.formulaText) }}
+            </button>
           </div>
         </div>
 
-        <div class="flex flex-wrap gap-2">
+        <!-- Situational effects: switch on before rolling, e.g. when fighting undead -->
+        @if (weapon.conditional_effects?.length) {
+          <div
+            class="flex flex-wrap gap-1.5"
+            [attr.aria-label]="'Situational effects for ' + weapon.name"
+          >
+            @for (effect of weapon.conditional_effects; track $index) {
+              @if (isEffectRollable(effect)) {
+                <button
+                  type="button"
+                  class="rounded-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 focus-visible:ring-offset-deep"
+                  [attr.aria-pressed]="isEffectActive(weapon, effect)"
+                  [attr.aria-label]="
+                    (isEffectActive(weapon, effect)
+                      ? 'Turn off '
+                      : 'Turn on ') +
+                    effect.label +
+                    ' for ' +
+                    weapon.name
+                  "
+                  [title]="
+                    effect.note ||
+                    'Switch on when the condition applies; adds to Attack, Damage and Crit'
+                  "
+                  (click)="toggleEffect(weapon, effect)"
+                >
+                  <forge-badge
+                    [interactive]="true"
+                    [tone]="
+                      isEffectActive(weapon, effect) ? 'success' : 'muted'
+                    "
+                  >
+                    {{ effect.label }} {{ effectSummary(effect) }}
+                    @if (isEffectActive(weapon, effect)) {
+                      <span aria-hidden="true">✓</span>
+                    }
+                  </forge-badge>
+                </button>
+              }
+              @if (effect.note) {
+                <forge-badge tone="gold">
+                  <span aria-hidden="true">💀</span> {{ effect.label }}:
+                  {{ effect.note }}
+                </forge-badge>
+              }
+            }
+          </div>
+        }
+
+        <!-- ⚙️ Expanded Weapon Breakdown & Configuration Panel -->
+        <div
+          *ngIf="expandedWeaponIndex === index"
+          class="flex flex-col gap-3 rounded-lg border border-hairline bg-tile p-3 text-label"
+        >
+          <div
+            class="flex items-center justify-between border-b border-hairline pb-2"
+          >
+            <span class="text-micro font-semibold uppercase text-muted">Bonus sources &amp; formula</span>
+            <button
+              forgeButton
+              variant="ghost"
+              size="sm"
+              iconOnly
+              type="button"
+              [attr.aria-label]="'Close bonus sources for ' + weapon.name"
+              (click)="toggleWeaponEditor(index)"
+            >
+              <forge-icon name="close" size="sm" />
+            </button>
+          </div>
+
+          <!-- Formula Summaries Box -->
+          <div
+            class="flex flex-col gap-1.5 rounded-md bg-panel p-2.5 text-micro"
+          >
+            <div class="flex items-start gap-1.5">
+              <span class="font-semibold text-accent shrink-0"
+                >Attack</span
+              >
+              <span class="font-mono text-ink">{{
+                getWeaponBreakdown(weapon).attack.formulaText
+              }}</span>
+            </div>
+            <div class="flex items-start gap-1.5">
+              <span class="font-semibold text-emerald shrink-0"
+                >Damage</span
+              >
+              <span class="font-mono text-ink">{{
+                getWeaponBreakdown(weapon).damage.formulaText
+              }}</span>
+            </div>
+          </div>
+
+          <!-- Config Form Controls -->
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
+            <!-- Stat Selector -->
+            <div>
+              <label
+                for="weapon-ability-{{ index }}"
+                class="block mb-1 text-micro font-semibold uppercase text-muted"
+                >Scaling Ability:</label
+              >
+              <select
+                id="weapon-ability-{{ index }}"
+                forgeSelect
+                dense
+                class="w-full"
+                [ngModel]="weapon.ability_modifier || ''"
+                (ngModelChange)="onWeaponAbilityChange(weapon, $event)"
+              >
+                <option value="">
+                  Auto (Default:
+                  {{ getWeaponBreakdown(weapon).attack.statName }})
+                </option>
+                <option value="STR">
+                  Strength (STR: {{ formatMod(char.stats.STR) }})
+                </option>
+                <option value="DEX">
+                  Dexterity (DEX: {{ formatMod(char.stats.DEX) }})
+                </option>
+                <option value="CON">
+                  Constitution (CON: {{ formatMod(char.stats.CON) }})
+                </option>
+                <option value="INT">
+                  Intelligence (INT: {{ formatMod(char.stats.INT) }})
+                </option>
+                <option value="WIS">
+                  Wisdom (WIS: {{ formatMod(char.stats.WIS) }})
+                </option>
+                <option value="CHA">
+                  Charisma (CHA: {{ formatMod(char.stats.CHA) }})
+                </option>
+                <option value="NONE">None (+0)</option>
+              </select>
+            </div>
+
+            <!-- Magic Bonus -->
+            <div>
+              <label
+                for="weapon-magic-{{ index }}"
+                class="block mb-1 text-micro font-semibold uppercase text-muted"
+                >Magic Weapon Bonus:</label
+              >
+              <select
+                id="weapon-magic-{{ index }}"
+                forgeSelect
+                dense
+                class="w-full"
+                [ngModel]="getWeaponMagicBonus(weapon)"
+                (ngModelChange)="onWeaponMagicChange(weapon, $event)"
+              >
+                <option [value]="0">+0 (Non-magical)</option>
+                <option [value]="1">+1 Weapon</option>
+                <option [value]="2">+2 Weapon</option>
+                <option [value]="3">+3 Weapon</option>
+                <option [value]="4">+4</option>
+                <option [value]="5">+5</option>
+              </select>
+            </div>
+
+            <!-- Proficiency Checkbox -->
+            <div class="flex items-center gap-2 pt-2">
+              <input
+                type="checkbox"
+                id="prof-check-{{ index }}"
+                class="rounded border-hairline bg-tile text-gold focus:ring-gold"
+                [checked]="weapon.proficient !== false"
+                (change)="onWeaponProficiencyChange(weapon, $event)"
+              />
+              <label
+                for="prof-check-{{ index }}"
+                class="text-xs text-ink cursor-pointer font-medium"
+              >
+                Proficient with weapon (+{{ char.proficiency_bonus || 2 }})
+              </label>
+            </div>
+
+            <!-- Fighting Style Detection (Read-only status) -->
+            <div class="text-xs text-muted flex items-center pt-2">
+              <span
+                *ngIf="
+                  getWeaponBreakdown(weapon).attack.fightingStyleName as style
+                "
+                class="text-emerald font-medium"
+              >
+                ✓ {{ style }} Style Applied (+{{
+                  getWeaponBreakdown(weapon).attack.fightingStyleBonus
+                }})
+              </span>
+              <span
+                *ngIf="
+                  getWeaponBreakdown(weapon).damage.fightingStyleName as style
+                "
+                class="text-emerald font-medium"
+              >
+                ✓ {{ style }} Style Applied (+{{
+                  getWeaponBreakdown(weapon).damage.fightingStyleBonus
+                }})
+              </span>
+              <span
+                *ngIf="
+                  !getWeaponBreakdown(weapon).attack.fightingStyleName &&
+                  !getWeaponBreakdown(weapon).damage.fightingStyleName
+                "
+              >
+                No fighting style bonus applicable
+              </span>
+            </div>
+
+            <!-- Misc Attack Bonus -->
+            <div>
+              <label
+                for="weapon-misc-attack-{{ index }}"
+                class="block mb-1 text-micro font-semibold uppercase text-muted"
+                >Misc Attack Bonus:</label
+              >
+              <input
+                id="weapon-misc-attack-{{ index }}"
+                forgeInput
+                dense
+                type="number"
+                class="w-full"
+                [ngModel]="weapon.misc_attack_bonus || 0"
+                (ngModelChange)="onWeaponMiscAttackChange(weapon, $event)"
+                placeholder="+0"
+              />
+            </div>
+
+            <!-- Misc Damage Bonus -->
+            <div>
+              <label
+                for="weapon-misc-damage-{{ index }}"
+                class="block mb-1 text-micro font-semibold uppercase text-muted"
+                >Misc Damage Bonus:</label
+              >
+              <input
+                id="weapon-misc-damage-{{ index }}"
+                forgeInput
+                dense
+                type="number"
+                class="w-full"
+                [ngModel]="weapon.misc_damage_bonus || 0"
+                (ngModelChange)="onWeaponMiscDamageChange(weapon, $event)"
+                placeholder="+0"
+              />
+            </div>
+
+            <!-- Damage Dice -->
+            <div>
+              <label
+                for="weapon-base-dice-{{ index }}"
+                class="block mb-1 text-micro font-semibold uppercase text-muted"
+                >Base Damage Dice:</label
+              >
+              <input
+                id="weapon-base-dice-{{ index }}"
+                forgeInput
+                dense
+                type="text"
+                class="w-full"
+                #baseDiceInput
+                [ngModel]="getWeaponBaseDice(weapon)"
+                (ngModelChange)="onWeaponBaseDiceChange(weapon, $event)"
+                (blur)="baseDiceInput.value = getWeaponBaseDice(weapon)"
+                placeholder="e.g. 1d8, 1d6, 2d6"
+              />
+            </div>
+
+            <!-- Damage Type -->
+            <div>
+              <label
+                for="weapon-damage-type-{{ index }}"
+                class="block mb-1 text-micro font-semibold uppercase text-muted"
+                >Damage Type:</label
+              >
+              <input
+                id="weapon-damage-type-{{ index }}"
+                forgeInput
+                dense
+                type="text"
+                class="w-full"
+                [ngModel]="getWeaponBreakdown(weapon).damage.damageType"
+                (ngModelChange)="onWeaponDamageTypeChange(weapon, $event)"
+                placeholder="e.g. piercing, slashing, bludgeoning"
+              />
+            </div>
+
+            <!-- Ammunition Count -->
+            <div>
+              <label
+                for="weapon-ammo-count-{{ index }}"
+                class="block mb-1 text-micro font-semibold uppercase text-muted"
+                >Ammo Count:</label
+              >
+              <input
+                id="weapon-ammo-count-{{ index }}"
+                forgeInput
+                dense
+                type="number"
+                min="0"
+                class="w-full"
+                placeholder="Off"
+                [ngModel]="weapon.ammo_count ?? null"
+                (ngModelChange)="onWeaponAmmoChange(weapon, 'ammo_count', $event)"
+              />
+            </div>
+
+            <!-- Ammunition Max -->
+            <div>
+              <label
+                for="weapon-ammo-max-{{ index }}"
+                class="block mb-1 text-micro font-semibold uppercase text-muted"
+                >Ammo Max:</label
+              >
+              <input
+                id="weapon-ammo-max-{{ index }}"
+                forgeInput
+                dense
+                type="number"
+                min="0"
+                class="w-full"
+                placeholder="20"
+                [ngModel]="weapon.ammo_max ?? null"
+                (ngModelChange)="onWeaponAmmoChange(weapon, 'ammo_max', $event)"
+              />
+            </div>
+
+            <!-- Weapon Weight & Stash -->
+            <div>
+              <label
+                for="weapon-weight-{{ index }}"
+                class="block mb-1 text-micro font-semibold uppercase text-muted"
+                >Weight (lb):</label
+              >
+              <input
+                id="weapon-weight-{{ index }}"
+                forgeInput
+                dense
+                type="number"
+                min="0"
+                step="0.5"
+                class="w-full"
+                placeholder="Auto"
+                [ngModel]="weapon.weight ?? null"
+                (ngModelChange)="onWeaponWeightChange(weapon, $event)"
+              />
+            </div>
+
+            <div class="flex flex-wrap items-end gap-2 pt-2">
+              @if (hasAmmoTracking(weapon)) {
+                <button
+                  forgeButton
+                  variant="secondary"
+                  size="sm"
+                  type="button"
+                  (click)="recoverAmmoHalf(weapon, $event)"
+                >
+                  ↺ Recover ½
+                </button>
+                <button
+                  forgeButton
+                  variant="secondary"
+                  size="sm"
+                  type="button"
+                  (click)="reloadAmmoFull(weapon, $event)"
+                >
+                  Reload Full
+                </button>
+              } @else if (ammoInfo(weapon).canTrackAmmo) {
+                <button
+                  forgeButton
+                  variant="secondary"
+                  size="sm"
+                  type="button"
+                  (click)="enableAmmoTracking(weapon, $event)"
+                >
+                  🏹 Track Ammo ({{ ammoInfo(weapon).suggestedMax }})
+                </button>
+              }
+              <button
+                forgeButton
+                variant="ghost"
+                size="sm"
+                type="button"
+                [attr.aria-pressed]="!!weapon.weight_ignored"
+                (click)="toggleWeaponWeightIgnored(weapon, $event)"
+              >
+                {{ weapon.weight_ignored ? '📦 Stashed (0 lb)' : '⚖️ Count Weight (' + weaponUnitWeightLb(weapon) + ' lb)' }}
+              </button>
+            </div>
+          </div>
+
+          <!-- Situational effects editor -->
+          <div class="flex flex-col gap-2 pt-2 border-t border-hairline">
+            <div class="flex items-center justify-between gap-2">
+              <span class="text-micro font-semibold uppercase text-muted"
+                >Situational Effects</span
+              >
+              <button
+                forgeButton
+                variant="ghost"
+                size="sm"
+                type="button"
+                (click)="addEffect(weapon)"
+              >
+                + Add effect
+              </button>
+            </div>
+            <p class="text-micro text-muted">
+              e.g. vs Undead +1d6 radiant, vs Humanoids +2 damage. Use Note for
+              anything that isn't a number.
+            </p>
+
+            @for (
+              effect of weapon.conditional_effects;
+              track $index;
+              let effectIndex = $index
+            ) {
+              <div
+                class="grid grid-cols-2 gap-2 rounded bg-tile/60 p-2 sm:grid-cols-[minmax(0,1.4fr)_repeat(3,minmax(0,1fr))_auto]"
+              >
+                <input
+                  forgeInput
+                  dense
+                  type="text"
+                  class="col-span-2 sm:col-span-1"
+                  placeholder="Condition, e.g. vs Undead"
+                  aria-label="Condition"
+                  [ngModel]="effect.label"
+                  (ngModelChange)="
+                    onEffectChange(weapon, effect, 'label', $event)
+                  "
+                />
+                <input
+                  forgeInput
+                  dense
+                  type="text"
+                  placeholder="Dice, e.g. 1d6"
+                  aria-label="Extra damage dice"
+                  [ngModel]="effect.dice"
+                  (ngModelChange)="
+                    onEffectChange(weapon, effect, 'dice', $event)
+                  "
+                />
+                <input
+                  forgeInput
+                  dense
+                  type="number"
+                  placeholder="+Dmg"
+                  aria-label="Flat damage bonus"
+                  [ngModel]="effect.damage_bonus || null"
+                  (ngModelChange)="
+                    onEffectChange(weapon, effect, 'damage_bonus', $event)
+                  "
+                />
+                <input
+                  forgeInput
+                  dense
+                  type="number"
+                  placeholder="+Hit"
+                  aria-label="Attack bonus"
+                  [ngModel]="effect.attack_bonus || null"
+                  (ngModelChange)="
+                    onEffectChange(weapon, effect, 'attack_bonus', $event)
+                  "
+                />
+                <button
+                  forgeButton
+                  variant="danger"
+                  size="sm"
+                  iconOnly
+                  type="button"
+                  class="justify-self-end"
+                  [attr.aria-label]="'Remove ' + effect.label"
+                  (click)="removeEffect(weapon, effectIndex)"
+                >
+                  <forge-icon name="close" size="sm" />
+                </button>
+                <input
+                  forgeInput
+                  dense
+                  type="text"
+                  placeholder="Type, e.g. radiant"
+                  aria-label="Extra damage type"
+                  [ngModel]="effect.damage_type"
+                  (ngModelChange)="
+                    onEffectChange(weapon, effect, 'damage_type', $event)
+                  "
+                />
+                <input
+                  forgeInput
+                  dense
+                  type="text"
+                  class="col-span-2 sm:col-span-4"
+                  placeholder="Note, e.g. DC 16 CON half damage"
+                  aria-label="Note"
+                  [ngModel]="effect.note"
+                  (ngModelChange)="
+                    onEffectChange(weapon, effect, 'note', $event)
+                  "
+                />
+              </div>
+            }
+          </div>
+
+          <!-- Sync Action Button -->
+          <div
+            class="flex items-center justify-between pt-2 border-t border-hairline"
+          >
+            <span class="text-micro text-muted"
+              >Sync updates to-hit & damage on your sheet.</span
+            >
+            <button
+              forgeButton
+              variant="primary"
+              size="sm"
+              type="button"
+              (click)="syncWeaponCalculations(weapon)"
+            >
+              ⚡ Recalculate & Sync to Sheet
+            </button>
+          </div>
+        </div>
+
+        <div class="grid grid-cols-3 gap-2">
           <button
             forgeButton
             variant="secondary"
@@ -215,19 +2553,31 @@
       aria-labelledby="damage-riders-heading"
     >
       <div class="flex flex-wrap items-baseline justify-between gap-2">
-        <h4 id="damage-riders-heading" class="text-micro font-semibold uppercase text-muted">
+        <h4
+          id="damage-riders-heading"
+          class="text-micro font-semibold uppercase text-muted"
+        >
           Damage Riders
         </h4>
-        <span class="text-micro text-muted">Switch on to stack onto Damage and Crit</span>
+        <span class="text-micro text-muted"
+          >Switch on to stack onto Damage and Crit</span
+        >
       </div>
 
       <div class="mt-2 flex flex-col gap-2">
-        <div *ngFor="let rider of riders" class="flex flex-wrap items-center gap-2">
+        <div
+          *ngFor="let rider of riders"
+          class="flex flex-wrap items-center gap-2"
+        >
           <button
             type="button"
             class="rounded-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 focus-visible:ring-offset-deep"
             [attr.aria-pressed]="isRiderActive(rider)"
-            [attr.aria-label]="(isRiderActive(rider) ? 'Remove ' : 'Add ') + rider.name + ' to damage rolls'"
+            [attr.aria-label]="
+              (isRiderActive(rider) ? 'Remove ' : 'Add ') +
+              rider.name +
+              ' to damage rolls'
+            "
             [title]="rider.hint"
             (click)="toggleRider(rider)"
           >
@@ -242,7 +2592,10 @@
             </forge-badge>
           </button>
 
-          <div *ngIf="rider.options && rider.options.length > 1" class="flex flex-wrap gap-1">
+          <div
+            *ngIf="rider.options && rider.options.length > 1"
+            class="flex flex-wrap gap-1"
+          >
             <button
               *ngFor="let option of rider.options"
               type="button"
@@ -253,7 +2606,9 @@
             >
               <forge-badge
                 [interactive]="true"
-                [tone]="isOptionSelected(rider, option.notation) ? 'accent' : 'muted'"
+                [tone]="
+                  isOptionSelected(rider, option.notation) ? 'accent' : 'muted'
+                "
               >
                 {{ option.label }}
               </forge-badge>
@@ -264,11 +2619,199 @@
     </div>
   </section>
 
-  <section class="flex flex-col gap-3" aria-labelledby="combat-equipment-heading">
-    <div class="flex items-center justify-between gap-3">
-      <h3 id="combat-equipment-heading" class="font-display text-title text-ink">
-        Equipment &amp; Gear
+  <!-- PARTY TREASURY & REVEALED CORPSE LOOT (#276, visible in active campaigns) -->
+  @if (char.active_campaign) {
+    <app-party-loot-panel
+      [char]="char"
+      [treasury]="partyTreasury"
+      [containers]="lootContainers"
+      [loading]="partyLootLoading"
+      [busyKey]="partyLootBusyKey"
+      [saveSuccessSeq]="partyLootSaveSuccessSeq"
+      (depositToTreasury)="depositToTreasury.emit($event)"
+      (withdrawFromTreasury)="withdrawFromTreasury.emit($event)"
+      (claimTreasuryItem)="claimTreasuryItem.emit($event)"
+      (claimContainerItem)="claimContainerItem.emit($event)"
+      (claimContainerCoins)="claimContainerCoins.emit($event)"
+    ></app-party-loot-panel>
+  }
+
+  <!-- WILD SHAPE & COMPANIONS / SUMMONS (#263) -->
+  <app-companion-panel
+    [char]="char"
+    [compactMobile]="false"
+    [beastsLoading]="beastsLoading"
+    [bestiaryLoading]="bestiaryLoading"
+    [companionCatalogLoading]="companionCatalogLoading"
+    [exportingPdfKey]="exportingPdfKey"
+    [wildShapeBeasts]="wildShapeBeasts"
+    [bestiaryCreatures]="bestiaryCreatures"
+    [sidekickCatalog]="sidekickCatalog"
+    [dbCompanionTemplates]="dbCompanionTemplates"
+    (requestBeasts)="requestWildShapeBeasts.emit()"
+    (requestBestiary)="requestBestiaryCreatures.emit()"
+    (requestSidekickCatalog)="requestSidekickCatalog.emit()"
+    (charPatch)="charPatch.emit($event)"
+    (charPatchDebounced)="charPatchDebounced.emit($event)"
+    (deleteCompanion)="deleteCompanion.emit($event)"
+    (rollCompanionAttack)="onRollCompanionAttack($event)"
+    (applyHeroDamage)="applyHeroDamage.emit($event)"
+    (exportCompanionPdf)="exportCompanionPdf.emit($event)"
+    (exportWildShapePdf)="exportWildShapePdf.emit()"
+  ></app-companion-panel>
+
+  <!-- CURRENCY & COIN WALLET (#174) -->
+  <section
+    class="flex flex-col gap-2"
+    aria-labelledby="combat-currency-heading"
+  >
+    <div class="flex items-center justify-between">
+      <h3
+        id="combat-currency-heading"
+        class="font-display text-title text-ink flex items-center gap-2"
+      >
+        <span>💰 Currency &amp; Purse</span>
       </h3>
+      <span class="text-micro text-muted">Tap coin to add or spend</span>
+    </div>
+
+    <div
+      class="grid grid-cols-5 gap-2 bg-tile/70 p-2.5 rounded-xl border border-hairline"
+    >
+      <!-- PP -->
+      <button
+        type="button"
+        (click)="openCoinModal('pp')"
+        class="flex flex-col items-center justify-center py-2 px-1 rounded-lg bg-surface hover:bg-tile border border-hairline transition-colors cursor-pointer group"
+        title="Platinum Pieces"
+      >
+        <span
+          class="text-micro font-black uppercase text-muted group-hover:text-ink"
+          >PP</span
+        >
+        <span class="font-mono font-black text-sm text-ink">{{
+          currency.pp || 0
+        }}</span>
+      </button>
+
+      <!-- GP -->
+      <button
+        type="button"
+        (click)="openCoinModal('gp')"
+        class="flex flex-col items-center justify-center py-2 px-1 rounded-lg bg-surface hover:bg-tile border border-gold/40 transition-colors cursor-pointer group shadow-sm"
+        title="Gold Pieces"
+      >
+        <span class="text-micro font-black uppercase text-gold">GP</span>
+        <span class="font-mono font-black text-base text-gold">{{
+          currency.gp || 0
+        }}</span>
+      </button>
+
+      <!-- EP -->
+      <button
+        type="button"
+        (click)="openCoinModal('ep')"
+        class="flex flex-col items-center justify-center py-2 px-1 rounded-lg bg-surface hover:bg-tile border border-hairline transition-colors cursor-pointer group"
+        title="Electrum Pieces"
+      >
+        <span
+          class="text-micro font-black uppercase text-muted group-hover:text-ink"
+          >EP</span
+        >
+        <span class="font-mono font-black text-sm text-ink">{{
+          currency.ep || 0
+        }}</span>
+      </button>
+
+      <!-- SP -->
+      <button
+        type="button"
+        (click)="openCoinModal('sp')"
+        class="flex flex-col items-center justify-center py-2 px-1 rounded-lg bg-surface hover:bg-tile border border-hairline transition-colors cursor-pointer group"
+        title="Silver Pieces"
+      >
+        <span
+          class="text-micro font-black uppercase text-muted group-hover:text-ink"
+          >SP</span
+        >
+        <span class="font-mono font-black text-sm text-ink">{{
+          currency.sp || 0
+        }}</span>
+      </button>
+
+      <!-- CP -->
+      <button
+        type="button"
+        (click)="openCoinModal('cp')"
+        class="flex flex-col items-center justify-center py-2 px-1 rounded-lg bg-surface hover:bg-tile border border-hairline transition-colors cursor-pointer group"
+        title="Copper Pieces"
+      >
+        <span class="text-micro font-black uppercase text-gold">CP</span>
+        <span class="font-mono font-black text-sm text-ink">{{
+          currency.cp || 0
+        }}</span>
+      </button>
+    </div>
+  </section>
+
+  <!-- CARRYING CAPACITY & ENCUMBRANCE METER (#262) -->
+  <section
+    class="flex flex-col gap-2 rounded-xl bg-tile p-3"
+    aria-label="Carrying capacity and encumbrance"
+    data-testid="desktop-encumbrance-meter"
+  >
+    <div class="flex flex-wrap items-center justify-between gap-2">
+      <div class="flex flex-wrap items-center gap-2">
+        <span class="text-body font-semibold tabular-nums text-ink">
+          ⚖️ Load {{ encumbrance.totalWeightLb }} / {{ encumbrance.capacityLb }} lb
+        </span>
+        <forge-badge [tone]="encumbranceTone()" size="sm">
+          {{ encumbranceStatusLabel() }}
+        </forge-badge>
+      </div>
+      <span class="text-micro tabular-nums text-muted">
+        Push/Drag/Lift max {{ encumbrance.breakdown.push_drag_lift_lb }} lb · {{ encumbrance.breakdown.capacity_sources.join(' · ') }}
+      </span>
+    </div>
+    <div
+      class="h-2 w-full overflow-hidden rounded-full bg-panel"
+      role="meter"
+      aria-label="Carrying capacity load"
+      [attr.aria-valuenow]="encumbrance.totalWeightLb"
+      aria-valuemin="0"
+      [attr.aria-valuemax]="encumbrance.capacityLb"
+    >
+      <div
+        class="h-full transition-all duration-150"
+        [ngClass]="encumbranceBarClass()"
+        [style.width.%]="encumbrance.percentUsed"
+      ></div>
+    </div>
+    <p class="text-micro tabular-nums text-muted">
+      Gear {{ encumbrance.breakdown.equipment_lb }} lb · Weapons {{ encumbrance.breakdown.weapons_lb }} lb · Coins {{ encumbrance.breakdown.coins_lb }} lb (50 coins/lb)
+    </p>
+  </section>
+
+  <section
+    class="flex flex-col gap-3"
+    aria-labelledby="combat-equipment-heading"
+  >
+    <div class="flex flex-wrap items-center justify-between gap-3">
+      <div class="flex min-w-0 flex-wrap items-center gap-3">
+        <h3
+          id="combat-equipment-heading"
+          class="font-display text-title text-ink"
+        >
+          Equipment &amp; Gear
+        </h3>
+        <!-- Attunement Tracker Counter (#174) -->
+        <forge-badge
+          [tone]="attunedCount >= maxActiveAttunements ? 'gold' : 'muted'"
+          [attr.title]="'Attuned items that are also equipped count toward the limit of ' + maxActiveAttunements"
+        >
+          <span aria-hidden="true">🔮</span> Attuned &amp; equipped {{ attunedCount }}/{{ maxActiveAttunements }}
+        </forge-badge>
+      </div>
       <button
         *ngIf="editMode"
         forgeButton
@@ -281,58 +2824,323 @@
       </button>
     </div>
 
-    <div
-      *ngIf="char.equipment && char.equipment.length > 0; else noEquipment"
-      class="divide-y divide-hairline overflow-hidden rounded-xl bg-panel"
-    >
+    @if (char.equipment && char.equipment.length > 0) {
+      <!-- Segmented filter (design-contract §3) -->
       <div
-        *ngFor="let item of char.equipment; let index = index"
-        class="grid min-h-11 grid-cols-[minmax(0,1fr)_auto] items-center gap-3 px-4 py-2 transition-colors hover:bg-tile"
+        class="grid grid-cols-4 rounded-full border border-hairline bg-panel p-1"
+        role="radiogroup"
+        aria-label="Filter equipment"
       >
-        <span *ngIf="!editMode" class="min-w-0 truncate text-body text-ink">{{ item.name }}</span>
-        <input
-          *ngIf="editMode"
-          forgeInput
-          type="text"
-          class="min-w-0"
-          [(ngModel)]="item.name"
-          [attr.aria-label]="'Equipment name'"
-          (change)="save.emit()"
-        />
-
-        <div class="flex shrink-0 items-center gap-2">
+        @for (filter of equipmentFilters; track filter.id) {
           <button
             type="button"
-            class="rounded-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 focus-visible:ring-offset-deep"
-            [attr.aria-pressed]="!!item.equipped"
-            [attr.aria-label]="(item.equipped ? 'Unequip ' : 'Equip ') + item.name"
-            (click)="toggleEquipped.emit(item)"
+            role="radio"
+            class="flex min-h-8 items-center justify-center gap-1.5 rounded-full px-2 text-label transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+            [ngClass]="equipmentFilter === filter.id ? 'bg-tile font-semibold text-ink' : 'text-muted hover:text-ink'"
+            [attr.aria-checked]="equipmentFilter === filter.id"
+            (click)="equipmentFilter = filter.id"
           >
-            <forge-badge [interactive]="true" [tone]="item.equipped ? 'success' : 'muted'">
-              {{ item.equipped ? 'Equipped' : 'Inventory' }}
-            </forge-badge>
+            {{ filter.label }}
+            <span class="tabular-nums text-micro text-muted">{{ equipmentCount(filter.id) }}</span>
           </button>
-          <button
-            *ngIf="editMode"
-            forgeButton
-            variant="danger"
-            size="sm"
-            iconOnly
-            type="button"
-            [attr.aria-label]="'Delete ' + item.name"
-            (click)="deleteEquipment.emit(index)"
-          >
-            ✕
-          </button>
-        </div>
+        }
       </div>
-    </div>
 
-    <ng-template #noEquipment>
+      @for (group of equipmentGroups; track group.title) {
+        <div class="flex flex-col gap-1.5">
+          @if (group.title) {
+            <h4 class="px-1 text-micro font-semibold uppercase text-muted">
+              {{ group.title }} <span class="tabular-nums">· {{ group.rows.length }}</span>
+            </h4>
+          }
+
+          <ul class="divide-y divide-hairline overflow-hidden rounded-xl border border-hairline bg-panel">
+            @for (row of group.rows; track row.index) {
+              <li
+                class="flex flex-wrap gap-x-3 gap-y-2 px-3 py-2.5 transition-colors hover:bg-tile sm:flex-nowrap"
+                [ngClass]="editMode ? 'items-start' : 'items-center'"
+              >
+                <!-- Name + the item's own notes (e.g. "+1 AC/saves") -->
+                <div class="min-w-0 flex-1 basis-full sm:basis-auto">
+                  @if (!editMode) {
+                    <div class="flex min-w-0 flex-wrap items-center gap-2">
+                      <p class="min-w-0 truncate text-body font-medium text-ink" [title]="row.item.name">{{ row.item.name }}</p>
+                      @if (row.item.ac_bonus) {
+                        <forge-badge
+                          [tone]="row.item.equipped ? 'accent' : 'muted'"
+                          class="shrink-0"
+                          [title]="row.item.equipped ? 'Counts toward your Armor Class' : 'Only counts while equipped'"
+                        >
+                          🛡️ {{ row.item.ac_bonus >= 10 ? 'AC ' + row.item.ac_bonus : '+' + row.item.ac_bonus + ' AC' }}
+                        </forge-badge>
+                      }
+                      @if (displayedItemSaveBonus(row.item); as saveBonus) {
+                        <forge-badge
+                          [tone]="row.item.equipped ? 'accent' : 'muted'"
+                          class="shrink-0"
+                          [title]="row.item.equipped ? 'Counts toward all Saving Throws' : 'Only counts while equipped'"
+                        >
+                          🎲 +{{ saveBonus }} Saves
+                        </forge-badge>
+                      }
+                      @if (itemRemainingUses(row.item); as uses) {
+                        <forge-badge tone="muted" size="sm" class="shrink-0 tabular-nums">
+                          🩹 {{ uses.current }}/{{ uses.max }} uses
+                        </forge-badge>
+                      }
+                      @if (row.item.weight_ignored) {
+                        <forge-badge tone="muted" size="sm" class="shrink-0">
+                          📦 Stashed (0 lb)
+                        </forge-badge>
+                      } @else if (itemTotalWeightLb(row.item) > 0) {
+                        <span class="shrink-0 text-micro tabular-nums text-muted">
+                          {{ itemTotalWeightLb(row.item) }} lb
+                        </span>
+                      }
+                      @if (acHintFromNotes(row.item); as hint) {
+                        <!-- The note says "+2 AC" but the AC calculation can't read notes: one click applies it -->
+                        <button
+                          forgeButton
+                          variant="secondary"
+                          tone="accent"
+                          size="sm"
+                          type="button"
+                          class="shrink-0"
+                          [title]="'Your notes mention +' + hint + ' AC. Apply it to Armor Class (you can change it in Quick Edit).'"
+                          [attr.aria-label]="'Apply +' + hint + ' AC from the notes of ' + row.item.name"
+                          (click)="onItemAcChange(row.item, hint)"
+                        >
+                          🛡️ Use +{{ hint }} AC
+                        </button>
+                      }
+                      @if (saveHintFromNotes(row.item); as saveHint) {
+                        <button
+                          forgeButton
+                          variant="secondary"
+                          tone="accent"
+                          size="sm"
+                          type="button"
+                          class="shrink-0"
+                          [title]="'Your notes mention +' + saveHint + ' to saving throws. Apply it (you can change it in Quick Edit).'"
+                          [attr.aria-label]="'Apply +' + saveHint + ' to saving throws from the notes of ' + row.item.name"
+                          (click)="onItemSaveChange(row.item, saveHint)"
+                        >
+                          🎲 Use +{{ saveHint }} Saves
+                        </button>
+                      }
+                      <!-- 1-Tap Healing Potion Drink Button (#174) & Utility Consumables (#262) -->
+                      @if (isHealingPotion(row.item) && (row.item.quantity ?? 1) > 0) {
+                        <button
+                          forgeButton
+                          variant="secondary"
+                          tone="success"
+                          size="sm"
+                          type="button"
+                          class="shrink-0"
+                          title="Drink potion to restore HP"
+                          [attr.aria-label]="'Drink ' + row.item.name"
+                          (click)="drinkPotion(row.item, $event)"
+                        >
+                          🧪 Drink
+                        </button>
+                      }
+                      @if (!isHealingPotion(row.item) && (row.item.quantity ?? 1) > 0 && utilityConsumable(row.item); as uc) {
+                        <button
+                          forgeButton
+                          variant="secondary"
+                          tone="accent"
+                          size="sm"
+                          type="button"
+                          class="shrink-0"
+                          [title]="uc.effectNote"
+                          [attr.aria-label]="uc.label + ' ' + row.item.name"
+                          (click)="useItemConsumable(row.item, $event)"
+                        >
+                          {{ uc.icon }} {{ uc.label }}
+                        </button>
+                      }
+                    </div>
+                    @if (row.item.description) {
+                      <p class="truncate text-label text-muted" [title]="row.item.description">{{ row.item.description }}</p>
+                    }
+                  } @else {
+                    <div class="flex flex-col gap-1.5">
+                      <input
+                        forgeInput
+                        dense
+                        type="text"
+                        placeholder="Item name"
+                        [(ngModel)]="row.item.name"
+                        [attr.aria-label]="'Name of ' + row.item.name"
+                        (change)="onItemNameChange(row.item)"
+                      />
+                      <div class="flex flex-wrap items-center gap-2">
+                        <input
+                          forgeInput
+                          dense
+                          type="text"
+                          class="min-w-0 flex-1 basis-40"
+                          placeholder="Notes, e.g. +1 AC and saving throws"
+                          [(ngModel)]="row.item.description"
+                          [attr.aria-label]="'Notes for ' + row.item.name"
+                          (change)="save.emit()"
+                        />
+                        <!-- What the AC calculation reads for items it doesn't know (homebrew, magic) -->
+                        <label class="flex shrink-0 items-center gap-1.5 text-micro font-semibold uppercase text-muted">
+                          AC
+                          <input
+                            forgeInput
+                            dense
+                            type="number"
+                            class="w-16 text-center"
+                            placeholder="0"
+                            title="AC bonus while equipped (e.g. 2), or the armor's base AC for homebrew armor (e.g. 15)"
+                            [attr.aria-label]="'AC bonus of ' + row.item.name"
+                            [ngModel]="row.item.ac_bonus || null"
+                            (ngModelChange)="onItemAcChange(row.item, $event)"
+                          />
+                        </label>
+                        <label class="flex shrink-0 items-center gap-1.5 text-micro font-semibold uppercase text-muted">
+                          Saves
+                          <input
+                            forgeInput
+                            dense
+                            type="number"
+                            class="w-16 text-center"
+                            placeholder="0"
+                            title="Saving throw bonus while equipped (e.g. 1 for Cloak of Protection)"
+                            [attr.aria-label]="'Saving throw bonus of ' + row.item.name"
+                            #deskSaveInput
+                            [ngModel]="itemSaveBonus(row.item) || null"
+                            (ngModelChange)="onItemSaveChange(row.item, $event, deskSaveInput)"
+                          />
+                        </label>
+                        <label class="flex shrink-0 items-center gap-1.5 text-micro font-semibold uppercase text-muted">
+                          Weight (lb)
+                          <input
+                            forgeInput
+                            dense
+                            type="number"
+                            min="0"
+                            step="0.1"
+                            class="w-16 text-center"
+                            placeholder="Auto"
+                            title="Weight per single unit in pounds (leave empty to use catalog weight)"
+                            [attr.aria-label]="'Weight in lb of ' + row.item.name"
+                            [ngModel]="row.item.weight ?? null"
+                            (ngModelChange)="onItemWeightChange(row.item, $event)"
+                          />
+                        </label>
+                        <button
+                          forgeButton
+                          variant="secondary"
+                          [tone]="row.item.weight_ignored ? 'accent' : undefined"
+                          size="sm"
+                          type="button"
+                          [attr.aria-pressed]="!!row.item.weight_ignored"
+                          [title]="row.item.weight_ignored ? 'Stashed (e.g. inside Bag of Holding); click to count weight' : 'Click to ignore weight (e.g. stored in Bag of Holding or camp)'"
+                          (click)="toggleItemWeightIgnored(row.item, $event)"
+                        >
+                          {{ row.item.weight_ignored ? '📦 Stashed (0 lb)' : '📦 Stash' }}
+                        </button>
+                      </div>
+                    </div>
+                  }
+                </div>
+
+                <div class="ml-auto flex shrink-0 items-center gap-2">
+
+                  <!-- Quantity -->
+                  <div class="flex items-center rounded-lg border border-hairline" role="group" [attr.aria-label]="'Quantity of ' + row.item.name">
+                    <button
+                      forgeButton
+                      variant="ghost"
+                      size="sm"
+                      iconOnly
+                      type="button"
+                      [attr.aria-label]="'Decrease ' + row.item.name"
+                      [disabled]="(row.item.quantity ?? 1) <= 0"
+                      (click)="adjustQuantity(row.item, -1, $event)"
+                    >
+                      <forge-icon name="minus" size="xs" />
+                    </button>
+                    <span class="min-w-6 text-center text-label font-semibold tabular-nums text-ink" aria-live="polite">
+                      {{ row.item.quantity ?? 1 }}
+                    </span>
+                    <button
+                      forgeButton
+                      variant="ghost"
+                      size="sm"
+                      iconOnly
+                      type="button"
+                      [attr.aria-label]="'Increase ' + row.item.name"
+                      (click)="adjustQuantity(row.item, 1, $event)"
+                    >
+                      <forge-icon name="plus" size="xs" />
+                    </button>
+                  </div>
+
+                  <!-- Attunement Toggle (#174): a quiet icon until the item is attuned; fixed slot keeps columns aligned -->
+                  <span class="flex w-24 justify-end">
+                  <button
+                    type="button"
+                    class="rounded-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+                    [attr.aria-pressed]="!!row.item.attuned"
+                    [attr.aria-label]="(row.item.attuned ? 'Unattune ' : 'Attune ') + row.item.name"
+                    [title]="row.item.attuned ? 'Attuned — click to end attunement' : 'Attune to this item'"
+                    (click)="toggleAttuned(row.item)"
+                  >
+                    @if (row.item.attuned) {
+                      <forge-badge [interactive]="true" tone="accent">🔮 Attuned</forge-badge>
+                    } @else {
+                      <forge-badge [interactive]="true" tone="muted" class="opacity-60 hover:opacity-100">🔮</forge-badge>
+                    }
+                  </button>
+                  </span>
+
+                  <!-- Equipped Toggle -->
+                  <button
+                    type="button"
+                    class="rounded-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 focus-visible:ring-offset-deep"
+                    [attr.aria-pressed]="!!row.item.equipped"
+                    [attr.aria-label]="(row.item.equipped ? 'Unequip ' : 'Equip ') + row.item.name"
+                    (click)="onToggleEquipped(row.item)"
+                  >
+                    <forge-badge
+                      [interactive]="true"
+                      class="w-24"
+                      [tone]="row.item.equipped ? 'success' : 'muted'"
+                    >
+                      {{ row.item.equipped ? 'Equipped' : 'Inventory' }}
+                    </forge-badge>
+                  </button>
+
+                  @if (editMode) {
+                    <button
+                      forgeButton
+                      variant="danger"
+                      size="sm"
+                      iconOnly
+                      type="button"
+                      [attr.aria-label]="'Delete ' + row.item.name"
+                      (click)="deleteEquipment.emit(row.index)"
+                    >
+                      <forge-icon name="close" size="sm" />
+                    </button>
+                  }
+                </div>
+              </li>
+            } @empty {
+              <li class="px-4 py-5 text-center text-label text-muted">Nothing here.</li>
+            }
+          </ul>
+        </div>
+      }
+    } @else {
       <p class="rounded-xl bg-panel px-4 py-6 text-center text-body text-muted">
         No equipment carried yet.
       </p>
-    </ng-template>
+    }
   </section>
 
   <app-combat-dice-panel
@@ -344,3 +3152,115 @@
     (rollAction)="rollClassAction($event)"
   ></app-combat-dice-panel>
 </div>
+}
+
+<!-- SHARED COIN CALCULATOR MODAL -->
+<forge-modal
+  [open]="showCoinModal"
+  [sheetOnMobile]="true"
+  (closed)="closeCoinModal()"
+  [title]="'💰 Manage ' + selectedCoin.toUpperCase()"
+  maxWidth="360px"
+>
+  <div class="flex flex-col gap-4 p-2">
+    <div class="flex items-center justify-between rounded-lg bg-tile px-3 py-2">
+      <span class="text-micro uppercase text-muted">Current Balance</span>
+      <span class="font-mono text-body font-bold text-ink">
+        {{ currency[selectedCoin] || 0 }} {{ selectedCoin.toUpperCase() }}
+      </span>
+    </div>
+
+    <div class="flex items-center justify-between gap-1">
+      @for (c of coinTypes; track c) {
+        <button
+          type="button"
+          (click)="selectCoin(c)"
+          class="min-h-8 flex-1 rounded py-1.5 text-label font-bold uppercase transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+          [ngClass]="
+            selectedCoin === c
+              ? 'border border-gold/40 bg-gold/15 text-gold'
+              : 'border border-hairline bg-surface text-muted hover:text-ink'
+          "
+        >
+          {{ c }}
+        </button>
+      }
+    </div>
+
+    <div class="flex flex-col items-center justify-center rounded-xl border border-hairline bg-surface p-3">
+      <span class="mb-1 text-micro font-semibold uppercase text-muted">Transaction Amount</span>
+      <span class="font-mono text-display font-bold text-accent">
+        {{ coinNumpadValue }} {{ selectedCoin.toUpperCase() }}
+      </span>
+    </div>
+
+    <div class="flex items-center justify-between gap-1">
+      @for (p of [1, 5, 10, 50, 100]; track p) {
+        <button
+          type="button"
+          (click)="addCoinPill(p)"
+          class="min-h-8 flex-1 rounded border border-hairline bg-tile py-1.5 text-label font-bold text-ink transition-colors hover:bg-surface-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+        >
+          +{{ p }}
+        </button>
+      }
+    </div>
+
+    <div class="grid grid-cols-3 gap-2">
+      @for (digit of ['1', '2', '3', '4', '5', '6', '7', '8', '9']; track digit) {
+        <button
+          type="button"
+          (click)="appendCoinDigit(digit)"
+          class="h-11 rounded-xl border border-hairline bg-panel text-body font-bold text-ink transition-colors hover:bg-tile focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+        >
+          {{ digit }}
+        </button>
+      }
+      <button
+        type="button"
+        (click)="clearCoinNumpad()"
+        class="h-11 rounded-xl border border-hairline bg-tile text-label font-bold uppercase text-muted transition-colors hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+      >
+        Clear
+      </button>
+      <button
+        type="button"
+        (click)="appendCoinDigit('0')"
+        class="h-11 rounded-xl border border-hairline bg-panel text-body font-bold text-ink transition-colors hover:bg-tile focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+      >
+        0
+      </button>
+      <button
+        type="button"
+        (click)="backspaceCoin()"
+        aria-label="Backspace"
+        class="h-11 rounded-xl border border-hairline bg-tile text-body font-bold text-muted transition-colors hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+      >
+        ⌫
+      </button>
+    </div>
+
+    <div class="grid grid-cols-2 gap-2 border-t border-hairline pt-2">
+      <button
+        forgeButton
+        variant="secondary"
+        tone="success"
+        size="md"
+        type="button"
+        (click)="executeAddCoins()"
+      >
+        ➕ Add Loot
+      </button>
+      <button
+        forgeButton
+        variant="secondary"
+        tone="danger"
+        size="md"
+        type="button"
+        (click)="executeSpendCoins()"
+      >
+        ➖ Spend
+      </button>
+    </div>
+  </div>
+</forge-modal>

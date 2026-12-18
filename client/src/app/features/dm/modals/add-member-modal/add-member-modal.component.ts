@@ -3,11 +3,13 @@ import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import {
   ForgeButtonDirective,
+  ForgeInputDirective,
   ForgeModalComponent,
   ForgeSelectDirective,
   ForgeTab,
   ForgeTabsComponent,
 } from '../../../../shared/ui';
+import { BrokenPortraitTracker, buildDefaultPortraitSvg } from '../../../../core/utils/portrait';
 
 type AddMemberTab = 'existing' | 'custom' | 'invite';
 
@@ -18,6 +20,7 @@ type AddMemberTab = 'existing' | 'custom' | 'invite';
     CommonModule,
     FormsModule,
     ForgeButtonDirective,
+    ForgeInputDirective,
     ForgeModalComponent,
     ForgeSelectDirective,
     ForgeTabsComponent,
@@ -26,8 +29,15 @@ type AddMemberTab = 'existing' | 'custom' | 'invite';
   changeDetection: ChangeDetectionStrategy.OnPush,
 })
 export class AddMemberModalComponent {
+  readonly portraits = new BrokenPortraitTracker();
+  portraitUrl(hero: { char_portrait?: string | null; char_name?: string | null; char_class?: string | null }): string {
+    return this.portraits.has(hero?.char_portrait)
+      ? hero.char_portrait!
+      : buildDefaultPortraitSvg(hero?.char_name, hero?.char_class);
+  }
   readonly addMemberTabs: ForgeTab[] = [
     { id: 'existing', label: '📜 Vault Heroes' },
+    { id: 'custom', label: '📝 Paper / Custom Hero' },
     { id: 'invite', label: '🔑 Invite Code' },
   ];
 
@@ -54,6 +64,7 @@ export class AddMemberModalComponent {
   @Output() newMemberHpChange = new EventEmitter<number>();
   @Output() newMemberAcChange = new EventEmitter<number>();
   @Output() addExistingPartyMember = new EventEmitter<void>();
+  @Output() addCustomMember = new EventEmitter<void>();
   @Output() copyInviteCode = new EventEmitter<void>();
 
   selectAddMemberTab(tabId: string): void {

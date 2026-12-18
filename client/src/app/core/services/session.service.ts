@@ -1,7 +1,13 @@
 import { Injectable } from '@angular/core';
 import { HttpClient } from '@angular/common/http';
 import { Observable } from 'rxjs';
-import { SessionLog, SessionPrep, JourneyGraph } from '../models/session.model';
+import {
+  SessionLog,
+  SessionPrep,
+  JourneyGraph,
+  SessionCreateRequest,
+  SessionUpdateRequest,
+} from '../models/session.model';
 import { environment } from '../../../environments/environment';
 
 @Injectable({
@@ -12,6 +18,30 @@ export class SessionService {
 
   getSessions(campaignName: string): Observable<SessionLog[]> {
     return this.http.get<SessionLog[]>(`${environment.apiBaseUrl}/campaigns/${encodeURIComponent(campaignName)}/sessions`);
+  }
+
+  createSession(campaignName: string, payload: SessionCreateRequest): Observable<SessionLog> {
+    return this.http.post<SessionLog>(
+      `${environment.apiBaseUrl}/campaigns/${encodeURIComponent(campaignName)}/sessions`,
+      payload
+    );
+  }
+
+  updateSession(
+    campaignName: string,
+    sessionId: string,
+    payload: SessionUpdateRequest
+  ): Observable<SessionLog> {
+    return this.http.patch<SessionLog>(
+      `${environment.apiBaseUrl}/campaigns/${encodeURIComponent(campaignName)}/sessions/${encodeURIComponent(sessionId)}`,
+      payload
+    );
+  }
+
+  deleteSession(campaignName: string, sessionId: string): Observable<{ success: boolean; message: string }> {
+    return this.http.delete<{ success: boolean; message: string }>(
+      `${environment.apiBaseUrl}/campaigns/${encodeURIComponent(campaignName)}/sessions/${encodeURIComponent(sessionId)}`
+    );
   }
 
   uploadAudioSession(campaignName: string, sessionNumber: number, audioFile: File): Observable<SessionLog> {

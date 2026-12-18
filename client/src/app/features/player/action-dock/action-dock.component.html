@@ -10,22 +10,38 @@
         <button
           forgeButton
           variant="secondary"
+          [tone]="isInCampaign && shortRestUnlocked && !isDeceasedByExhaustion ? 'accent' : undefined"
           size="sm"
           type="button"
+          [disabled]="!canShortRest"
           (click)="shortRest.emit()"
-          title="Short Rest"
+          [title]="isDeceasedByExhaustion ? 'Deceased at Exhaustion 6' : (isInCampaign ? (shortRestUnlocked ? 'Short Rest unlocked by DM (1 use)' : 'Short Rest locked by DM') : 'Short Rest')"
         >
-          ⛺ Short Rest
+          @if (isInCampaign && !shortRestUnlocked) {
+            🔒 Short Rest
+          } @else if (isInCampaign && shortRestUnlocked) {
+            🔓 Short Rest
+          } @else {
+            ⛺ Short Rest
+          }
         </button>
         <button
           forgeButton
           variant="secondary"
+          [tone]="isInCampaign && longRestUnlocked && !isDeceasedByExhaustion ? 'accent' : undefined"
           size="sm"
           type="button"
+          [disabled]="!canLongRest"
           (click)="longRest.emit()"
-          title="Long Rest"
+          [title]="isDeceasedByExhaustion ? 'Deceased at Exhaustion 6' : (isInCampaign ? (longRestUnlocked ? 'Long Rest unlocked by DM (1 use)' : 'Long Rest locked by DM') : 'Long Rest')"
         >
-          ◐ Long Rest
+          @if (isInCampaign && !longRestUnlocked) {
+            🔒 Long Rest
+          } @else if (isInCampaign && longRestUnlocked) {
+            🔓 Long Rest
+          } @else {
+            ◐ Long Rest
+          }
         </button>
       </div>
     </section>
@@ -43,11 +59,70 @@
         size="sm"
         type="button"
         (click)="levelUp.emit()"
-        [disabled]="!canLevelUp"
-        title="Level Up Analysis"
+        [disabled]="!canTriggerLevelUp"
+        [loading]="isLevelUpLoading"
+        [title]="!canLevelUp ? 'Maximum Level (20) reached' : (isDeceasedByExhaustion ? 'Deceased at Exhaustion 6' : (isInCampaign ? (levelUpUnlocked ? 'Level Up unlocked by DM (1 use)' : 'Level Up locked by DM') : 'Level Up Analysis'))"
       >
-        ✦ Level Up
+        @if (!canLevelUp) {
+          ★ Max Level (20)
+        } @else if (isInCampaign && !levelUpUnlocked) {
+          🔒 Level Up
+        } @else if (isInCampaign && levelUpUnlocked) {
+          🔓 Level Up
+        } @else {
+          ✦ Level Up
+        }
       </button>
+    </section>
+
+    <section
+      class="min-w-0 border-t border-hairline pt-3 sm:border-l sm:border-t-0 sm:pl-6 sm:pt-0 lg:pl-8"
+    >
+      <h3 class="mb-2 font-sans text-micro font-semibold uppercase text-muted">
+        Actions
+      </h3>
+      <div class="flex flex-wrap gap-2">
+        <button
+          forgeButton
+          variant="secondary"
+          size="sm"
+          type="button"
+          (click)="dodge.emit()"
+          title="Dodge: Until the start of your next turn, attacks against you have disadvantage if you can see the attacker, and you make DEX saves with advantage."
+        >
+          🛡️ Dodge
+        </button>
+        <button
+          forgeButton
+          variant="secondary"
+          size="sm"
+          type="button"
+          (click)="dash.emit()"
+          title="Dash: Gain extra movement equal to your speed for the current turn."
+        >
+          🏃 Dash
+        </button>
+        <button
+          forgeButton
+          variant="secondary"
+          size="sm"
+          type="button"
+          (click)="disengage.emit()"
+          title="Disengage: Your movement doesn't provoke opportunity attacks for the rest of the turn."
+        >
+          💨 Disengage
+        </button>
+        <button
+          forgeButton
+          variant="secondary"
+          size="sm"
+          type="button"
+          (click)="help.emit()"
+          title="Help: Give an ally advantage on their next ability check or attack roll against a target within 5 feet."
+        >
+          🤝 Help
+        </button>
+      </div>
     </section>
 
     <section
@@ -73,10 +148,10 @@
           size="sm"
           type="button"
           (click)="strategy.emit()"
-          [disabled]="isGeneratingStrategy"
+          [loading]="isGeneratingStrategy"
           title="AI Playstyle Guide"
         >
-          {{ isGeneratingStrategy ? '⏳ Generating...' : '📖 AI Guide' }}
+          {{ isGeneratingStrategy ? 'Generating…' : '📖 AI Guide' }}
         </button>
         <button
           forgeButton
@@ -87,6 +162,16 @@
           title="Export PDF"
         >
           📥 Export PDF
+        </button>
+        <button
+          forgeButton
+          variant="ghost"
+          size="sm"
+          type="button"
+          (click)="importCharacter.emit()"
+          title="Import Character (PDF, D&D Beyond, Foundry)"
+        >
+          📤 Import
         </button>
       </div>
     </section>

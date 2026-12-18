@@ -22,6 +22,9 @@ import {
   isSpellcasterClass,
   ORIGIN_SUGGESTED_FEATS,
   getBackgroundSkills,
+  getBackgroundOriginFeat,
+  getRacialBonusSkillCount,
+  getRacialSkills,
 } from '../../../core/rules/recommendations';
 
 @Component({
@@ -74,8 +77,10 @@ export class ManualFormComponent {
   @Input() manualSkills: string[] = [];
   @Input() manualFeats: string[] = [];
   @Input() manualSpells: string[] = [];
+  @Input() manualClassChoice = '';
   @Input() availableFeats: any[] = [];
   @Input() availableSpells: any[] = [];
+  @Input() availableClassChoices: Record<string, any> = {};
 
   @Output() manualNameChange = new EventEmitter<string>();
   @Output() manualLevelChange = new EventEmitter<number>();
@@ -95,6 +100,7 @@ export class ManualFormComponent {
   @Output() manualSkillsChange = new EventEmitter<string[]>();
   @Output() manualFeatsChange = new EventEmitter<string[]>();
   @Output() manualSpellsChange = new EventEmitter<string[]>();
+  @Output() manualClassChoiceChange = new EventEmitter<string>();
 
   @Output() updateManualSubclasses = new EventEmitter<void>();
   @Output() rollStats = new EventEmitter<void>();
@@ -132,22 +138,38 @@ export class ManualFormComponent {
   }
 
   get backgroundSkills(): string[] {
-    return getBackgroundSkills(this.manualBackground);
+    return getBackgroundSkills(this.manualBackground, this.is2024);
   }
 
   isBackgroundSkill(name: string): boolean {
     return this.backgroundSkills.some((s) => s.toLowerCase() === (name || '').toLowerCase());
   }
 
+  get racialSkills(): string[] {
+    return getRacialSkills(this.manualRace, this.is2024);
+  }
+
+  get racialBonusSkillCount(): number {
+    return getRacialBonusSkillCount(this.manualRace, this.is2024);
+  }
+
+  isRacialSkill(name: string): boolean {
+    return this.racialSkills.some((s) => s.toLowerCase() === (name || '').toLowerCase());
+  }
+
   loadSkillSuggestions(): void {
-    const bgSkills = this.backgroundSkills.map((s) => s.toLowerCase());
-    // Filter out skills already granted by background so choices aren't duplicated
-    const nonBgRecs = this.skillRules.recommended.filter((s) => !bgSkills.includes(s.toLowerCase()));
-    const needed = this.skillRules.count;
+    const grantedSkills = [...this.backgroundSkills, ...this.racialSkills].map((s) =>
+      s.toLowerCase()
+    );
+    // Filter out skills already granted by background or species so choices aren't duplicated
+    const nonBgRecs = this.skillRules.recommended.filter(
+      (s) => !grantedSkills.includes(s.toLowerCase())
+    );
+    const needed = this.skillRules.count + this.racialBonusSkillCount;
     const finalSkills = [...nonBgRecs];
     if (finalSkills.length < needed) {
       const remainingAllowed = this.skillRules.allowed.filter(
-        (s) => !bgSkills.includes(s.toLowerCase()) && !finalSkills.includes(s)
+        (s) => !grantedSkills.includes(s.toLowerCase()) && !finalSkills.includes(s)
       );
       finalSkills.push(...remainingAllowed.slice(0, needed - finalSkills.length));
     }
@@ -169,6 +191,9 @@ export class ManualFormComponent {
   }
 
   canAddFeat(feat: any): boolean {
+    if (!this.is2024) {
+      return (this.manualFeats || []).length < this.maxOriginFeats + this.maxGeneralFeats;
+    }
     const isOrigin = this.isOriginFeat(feat);
     if (isOrigin) {
       return this.originFeatsCount < this.maxOriginFeats || this.generalFeatsCount < this.maxGeneralFeats;
@@ -209,12 +234,23 @@ export class ManualFormComponent {
       const desc = (f.description || '').toLowerCase();
       const isOrigin = this.isOriginFeat(f);
 
-      if (this.featTab === 'origin' && !isOrigin) return false;
-      if (this.featTab === 'general' && isOrigin) return false;
+      if (this.is2024) {
+        if (this.featTab === 'origin' && !isOrigin) return false;
+        if (this.featTab === 'general' && isOrigin) return false;
+      }
 
       if (search && !name.includes(search) && !desc.includes(search)) return false;
       return true;
     });
+  }
+
+  get backgroundOriginFeat(): string | null {
+    return getBackgroundOriginFeat(this.manualBackground, this.is2024);
+  }
+
+  isBackgroundOriginFeat(name: string): boolean {
+    const bgFeat = this.backgroundOriginFeat;
+    return !!bgFeat && (name || '').toLowerCase().includes(bgFeat.toLowerCase());
   }
 
   isFeatSelected(name: string): boolean {
@@ -234,30 +270,43 @@ export class ManualFormComponent {
       list.splice(idx, 1);
     } else {
       const f = (this.availableFeats || []).find((feat) => feat.name === name) || { name };
-      const isOrigin = this.isOriginFeat(f);
-
-      if (isOrigin) {
-        if (this.originFeatsCount >= this.maxOriginFeats && this.generalFeatsCount >= this.maxGeneralFeats) {
-          if (this.maxOriginFeats === 0 && !this.is2024) {
+      if (!this.is2024) {
+        const totalCap = this.maxOriginFeats + this.maxGeneralFeats;
+        if (list.length >= totalCap) {
+          if (totalCap === 0) {
             this.featLimitWarning = `In 2014 rules, only Variant Human receives a bonus feat at Level 1. Switch species to Variant Human or level up to 4.`;
-          } else if (this.maxGeneralFeats === 0) {
-            this.featLimitWarning = `Origin Feat limit reached (${this.maxOriginFeats}). General feats unlock at Level 4. Deselect an Origin Feat first.`;
           } else {
-            this.featLimitWarning = `Feat capacity reached (${this.maxOriginFeats} Origin + ${this.maxGeneralFeats} General allowed for Level ${this.manualLevel} ${this.manualClass}). Deselect one first.`;
+            this.featLimitWarning = `Feat capacity reached (${totalCap} allowed for Level ${this.manualLevel} ${this.manualRace} ${this.manualClass}). Deselect one first.`;
           }
           return;
         }
+        list.push(name);
       } else {
-        if (this.generalFeatsCount >= this.maxGeneralFeats) {
-          if (this.maxGeneralFeats === 0) {
-            this.featLimitWarning = `General Feats unlock at Level 4 (ASI milestones). You cannot select General Feats at Level ${this.manualLevel}.`;
-          } else {
-            this.featLimitWarning = `General Feat limit reached (${this.maxGeneralFeats} allowed for Level ${this.manualLevel} ${this.manualClass}). Deselect one first.`;
+        const isOrigin = this.isOriginFeat(f);
+
+        if (isOrigin) {
+          if (this.originFeatsCount >= this.maxOriginFeats && this.generalFeatsCount >= this.maxGeneralFeats) {
+            if (this.maxOriginFeats === 0) {
+              this.featLimitWarning = `Origin Feat limit reached (${this.maxOriginFeats}). General feats unlock at Level 4. Deselect an Origin Feat first.`;
+            } else if (this.maxGeneralFeats === 0) {
+              this.featLimitWarning = `Origin Feat limit reached (${this.maxOriginFeats}). General feats unlock at Level 4. Deselect an Origin Feat first.`;
+            } else {
+              this.featLimitWarning = `Feat capacity reached (${this.maxOriginFeats} Origin + ${this.maxGeneralFeats} General allowed for Level ${this.manualLevel} ${this.manualClass}). Deselect one first.`;
+            }
+            return;
           }
-          return;
+        } else {
+          if (this.generalFeatsCount >= this.maxGeneralFeats) {
+            if (this.maxGeneralFeats === 0) {
+              this.featLimitWarning = `General Feats unlock at Level 4 (ASI milestones). You cannot select General Feats at Level ${this.manualLevel}.`;
+            } else {
+              this.featLimitWarning = `General Feat limit reached (${this.maxGeneralFeats} allowed for Level ${this.manualLevel} ${this.manualClass}). Deselect one first.`;
+            }
+            return;
+          }
         }
+        list.push(name);
       }
-      list.push(name);
     }
     this.manualFeats = list;
     this.manualFeatsChange.emit(this.manualFeats);
@@ -268,16 +317,20 @@ export class ManualFormComponent {
     const recs = getRecommendedFeats(this.manualClass, this.manualLevel, this.is2024);
     const chosen: string[] = [];
 
-    // Fill origin feats up to maxOriginFeats
-    const originRecs = recs.filter((name) => {
-      const f = (this.availableFeats || []).find((feat) => feat.name === name) || { name };
-      return f && this.isOriginFeat(f);
-    });
-    chosen.push(...originRecs.slice(0, this.maxOriginFeats));
+    if (!this.is2024) {
+      chosen.push(...recs.slice(0, this.maxOriginFeats + this.maxGeneralFeats));
+    } else {
+      // Fill origin feats up to maxOriginFeats
+      const originRecs = recs.filter((name) => {
+        const f = (this.availableFeats || []).find((feat) => feat.name === name) || { name };
+        return f && this.isOriginFeat(f);
+      });
+      chosen.push(...originRecs.slice(0, this.maxOriginFeats));
 
-    // Fill general feats up to maxGeneralFeats
-    const generalRecs = recs.filter((name) => !chosen.includes(name));
-    chosen.push(...generalRecs.slice(0, this.maxGeneralFeats));
+      // Fill general feats up to maxGeneralFeats
+      const generalRecs = recs.filter((name) => !chosen.includes(name));
+      chosen.push(...generalRecs.slice(0, this.maxGeneralFeats));
+    }
 
     this.manualFeats = Array.from(new Set(chosen));
     this.manualFeatsChange.emit(this.manualFeats);
@@ -317,8 +370,115 @@ export class ManualFormComponent {
     return Math.floor((score - 10) / 2);
   }
 
+  get manualClassChoiceConfig(): {
+    label: string;
+    options: Array<{ name: string; description?: string }>;
+  } | null {
+    const c = (this.manualClass || '').trim().toLowerCase();
+    const cat = this.availableClassChoices || {};
+
+    if (this.is2024 && c === 'cleric') {
+      const opts =
+        Array.isArray(cat['divine_orders']) && cat['divine_orders'].length
+          ? cat['divine_orders']
+          : [
+              {
+                name: 'Divine Order: Protector',
+                description: 'Gain proficiency with Martial weapons and training with Heavy armor.',
+              },
+              {
+                name: 'Divine Order: Thaumaturge',
+                description: 'Know 1 extra Cleric cantrip and add WIS modifier (min +1) to Arcana & Religion checks.',
+              },
+            ];
+      return { label: 'Divine Order (Level 1)', options: opts };
+    }
+
+    if (this.is2024 && c === 'druid') {
+      const opts =
+        Array.isArray(cat['primal_orders']) && cat['primal_orders'].length
+          ? cat['primal_orders']
+          : [
+              {
+                name: 'Primal Order: Magician',
+                description: 'Know 1 extra Druid cantrip and add WIS modifier (min +1) to Arcana & Nature checks.',
+              },
+              {
+                name: 'Primal Order: Warden',
+                description: 'Gain proficiency with Martial weapons and training with Medium armor.',
+              },
+            ];
+      return { label: 'Primal Order (Level 1)', options: opts };
+    }
+
+    if (this.is2024 && c === 'warlock') {
+      const allInv = Array.isArray(cat['eldritch_invocations']) ? cat['eldritch_invocations'] : [];
+      const lvl1Inv = allInv.filter((item: any) => Number(item?.min_level ?? 1) <= 1);
+      const opts = lvl1Inv.length
+        ? lvl1Inv
+        : [
+            {
+              name: 'Pact of the Blade',
+              description: 'Conjure or bond a Simple or Martial Melee Pact Weapon using CHA for attacks and damage.',
+            },
+            {
+              name: 'Pact of the Chain',
+              description: 'Learn Find Familiar and cast it without a slot with expanded familiar forms.',
+            },
+            {
+              name: 'Pact of the Tome',
+              description: 'Conjure a Book of Shadows with three cantrips and two Level 1 Ritual spells.',
+            },
+            {
+              name: 'Armor of Shadows',
+              description: 'Cast Mage Armor on yourself without expending a spell slot.',
+            },
+            {
+              name: 'Eldritch Mind',
+              description: 'Gain Advantage on Constitution saving throws to maintain Concentration.',
+            },
+            {
+              name: 'Lessons of the First Ones',
+              description: 'Gain an Origin feat of your choice (repeatable for distinct Origin feats).',
+            },
+          ];
+      return { label: 'Eldritch Invocation (Level 1)', options: opts };
+    }
+
+    if (c === 'fighter') {
+      const styles = cat['fighting_styles']?.['fighter'];
+      const opts =
+        Array.isArray(styles) && styles.length
+          ? styles
+          : [
+              { name: 'Fighting Style: Archery', description: 'Gain a +2 bonus to attack rolls with Ranged weapons.' },
+              { name: 'Fighting Style: Defense', description: 'While wearing armor, gain a +1 bonus to Armor Class.' },
+              { name: 'Fighting Style: Dueling', description: 'Gain +2 damage with a one-handed melee weapon and no other weapons.' },
+              { name: 'Fighting Style: Great Weapon Fighting', description: 'Boost low damage rolls on two-handed melee weapons.' },
+              { name: 'Fighting Style: Protection', description: 'Use your Reaction with a Shield to impose Disadvantage on attacks against an adjacent ally.' },
+              { name: 'Fighting Style: Two-Weapon Fighting', description: 'Add your ability modifier to the damage of your off-hand Light weapon attack.' },
+            ];
+      return { label: 'Fighting Style (Level 1)', options: opts };
+    }
+
+    return null;
+  }
+
+  get selectedClassChoiceDescription(): string | null {
+    const cfg = this.manualClassChoiceConfig;
+    if (!cfg || !this.manualClassChoice) return null;
+    const found = cfg.options.find((o) => o.name === this.manualClassChoice);
+    return found?.description || null;
+  }
+
   get maxCantrips(): number {
-    return getMaxCantrips(this.manualClass, this.manualLevel, this.manualSubclass);
+    return getMaxCantrips(
+      this.manualClass,
+      this.manualLevel,
+      this.manualSubclass,
+      this.manualClassChoice ? [this.manualClassChoice] : [],
+      this.is2024
+    );
   }
 
   get maxPreparedSpells(): number {
@@ -426,11 +586,14 @@ export class ManualFormComponent {
       .map((s) => s.name);
     chosen.push(...cantripRecs.slice(0, this.maxCantrips));
 
-    // Pick leveled spells up to maxPreparedSpells
+    // Pick leveled spells prioritizing unlocked higher-tier levels down to 1
+    const maxLvl = this.maxCastableLevel;
     const leveledRecs = (this.availableSpells || [])
-      .filter((s) => s.level > 0 && recs.includes(s.name))
-      .map((s) => s.name);
-    chosen.push(...leveledRecs.slice(0, this.maxPreparedSpells));
+      .filter((s) => typeof s.level === 'number' && s.level > 0 && s.level <= maxLvl && recs.includes(s.name));
+
+    // Sort descending by level so that the current/highest spell tiers are included first
+    const sortedLeveled = [...leveledRecs].sort((a, b) => (b.level || 0) - (a.level || 0));
+    chosen.push(...sortedLeveled.slice(0, this.maxPreparedSpells).map((s) => s.name));
 
     this.manualSpells = Array.from(new Set(chosen));
     this.manualSpellsChange.emit(this.manualSpells);
@@ -451,6 +614,105 @@ export class ManualFormComponent {
     return false;
   }
 
+  onStandardStatChange(stat: string, nextVal: number | string): void {
+    this.assignFromPool(stat, nextVal, this.standardArrayValues);
+  }
+
+  onRolledStatChange(stat: string, nextVal: number | string): void {
+    this.assignFromPool(stat, nextVal, this.rolledScores);
+  }
+
+  /** Distinct rolled scores paired with swap/multiplicity hints for dropdown labels. */
+  distinctRolledOptionsFor(currentStat: string): Array<{ value: number; label: string }> {
+    const counts = new Map<number, number>();
+    for (const raw of this.rolledScores) {
+      const n = Number(raw);
+      if (Number.isFinite(n)) counts.set(n, (counts.get(n) ?? 0) + 1);
+    }
+    const result: Array<{ value: number; label: string }> = [];
+    for (const [value, count] of counts.entries()) {
+      const holders = this.statKeys.filter(
+        (key) => key !== currentStat && Number(this.manualStats[key]) === value
+      );
+      if (count > 1) {
+        result.push({
+          value,
+          label: holders.length >= count ? `${value} (×${count} · swap ${holders[0]})` : `${value} (×${count})`,
+        });
+      } else {
+        result.push({
+          value,
+          label: holders.length ? `${value} (swap ${holders[0]})` : `${value}`,
+        });
+      }
+    }
+    return result;
+  }
+
+  private assignFromPool(stat: string, nextVal: number | string, rawPool: Array<number | string>): void {
+    const target = Number(nextVal);
+    const prev = Number(this.manualStats[stat]);
+    const updated: Record<string, number> = { ...this.manualStats, [stat]: target };
+    const pool = rawPool.map(Number).filter(Number.isFinite);
+    const allowedTargetCount = pool.filter((v) => v === target).length;
+
+    if (allowedTargetCount > 0) {
+      const otherKeysHoldingTarget = this.statKeys.filter(
+        (key) => key !== stat && Number(this.manualStats[key]) === target
+      );
+      if (otherKeysHoldingTarget.length >= allowedTargetCount) {
+        const swapKey = otherKeysHoldingTarget[0];
+        const allowedPrevCount = pool.filter((v) => v === prev).length;
+        const otherPrevHolders = this.statKeys.filter(
+          (key) => key !== swapKey && Number(updated[key]) === prev
+        ).length;
+        if (
+          Number.isFinite(prev) &&
+          prev !== target &&
+          allowedPrevCount > 0 &&
+          otherPrevHolders < allowedPrevCount
+        ) {
+          updated[swapKey] = prev;
+        } else {
+          // Switching from another mode may leave an out-of-pool value in `prev`; assign an
+          // unused score from the active pool so selecting a value never creates duplicates.
+          const remainingCounts = new Map<number, number>();
+          for (const score of pool) {
+            remainingCounts.set(score, (remainingCounts.get(score) ?? 0) + 1);
+          }
+          for (const key of this.statKeys) {
+            if (key === swapKey) continue;
+            const val = Number(updated[key]);
+            const left = remainingCounts.get(val) ?? 0;
+            if (left > 0) remainingCounts.set(val, left - 1);
+          }
+          const unusedScore = pool.find((score) => (remainingCounts.get(score) ?? 0) > 0);
+          if (unusedScore !== undefined) {
+            updated[swapKey] = unusedScore;
+          }
+        }
+      }
+    }
+
+    this.manualStats = updated;
+    this.manualStatsChange.emit(this.manualStats);
+  }
+
+  isRolledInstanceUsed(index: number): boolean {
+    const score = Number(this.rolledScores[index]);
+    if (!Number.isFinite(score)) return false;
+    let occurrence = 0;
+    for (let i = 0; i <= index; i++) {
+      if (Number(this.rolledScores[i]) === score) {
+        occurrence += 1;
+      }
+    }
+    const assignedCount = this.statKeys.filter(
+      (key) => Number(this.manualStats[key]) === score
+    ).length;
+    return assignedCount >= occurrence;
+  }
+
   optimizeStats() {
     if (this.manualStatMethod !== 'standard') return;
     const array = [...this.standardArrayValues].sort((a, b) => b - a);
@@ -458,6 +720,7 @@ export class ManualFormComponent {
 
     let primary: string[] = [];
     switch (this.manualClass.toLowerCase()) {
+      case 'artificer': primary = ['INT', 'CON', 'DEX', 'WIS', 'CHA', 'STR']; break;
       case 'barbarian': primary = ['STR', 'CON', 'DEX', 'WIS', 'CHA', 'INT']; break;
       case 'bard': primary = ['CHA', 'DEX', 'CON', 'WIS', 'INT', 'STR']; break;
       case 'cleric': primary = ['WIS', 'CON', 'STR', 'DEX', 'INT', 'CHA']; break;

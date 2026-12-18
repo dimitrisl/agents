@@ -1,45 +1,47 @@
-import { Component, OnDestroy, OnInit, HostListener } from '@angular/core';
+import { Component, DestroyRef, HostListener, OnDestroy, OnInit, Signal, ViewChild, inject, signal } from '@angular/core';
+import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { HttpClient, HttpErrorResponse } from '@angular/common/http';
-import { Router } from '@angular/router';
+import { ActivatedRoute, Router } from '@angular/router';
+import { Subscription } from 'rxjs';
 import { AuthService } from '../../core/services/auth.service';
 import { RollToastService } from '../../core/services/roll-toast.service';
 import { CharacterStateService } from '../../core/services/character-state.service';
-import { DiceService } from '../../core/services/dice.service';
-import { Subscription } from 'rxjs';
-import { Subject, EMPTY } from 'rxjs';
-import { debounceTime, catchError, switchMap } from 'rxjs/operators';
 import { WebSocketService, WsMessage } from '../../core/services/websocket.service';
-import { HomebrewService } from '../../core/services/homebrew.service';
+import { HomebrewItem, HomebrewService } from '../../core/services/homebrew.service';
+import { ChronicleService } from '../../core/services/chronicle.service';
+import {
+  CampaignLootService,
+} from '../../core/services/campaign-loot.service';
+import type { BestiaryMonster } from '../../core/models/bestiary.model';
+import type { StoryScene } from '../../core/models/story-scene.model';
 import {
   Campaign,
-  CampaignMessages,
-  RollRequest,
-  Whisper,
+  CampaignRollLog,
   campaignUrl,
 } from '../../core/models/campaign.model';
-import {
-  EncounterDifficulty,
-  EncounterResponse,
-  NpcResponse,
-  SessionPrepResponse,
-} from '../../core/models/dm-tools.model';
-import {
-  CombatantCondition,
-  InitiativeCombatant,
-} from '../../core/models/initiative.model';
-import { PartyMember } from '../../core/models/party.model';
-import { EncounterStorageService } from '../../core/services/encounter-storage.service';
+import type { EncounterDifficulty, EncounterResponse } from '../../core/models/dm-tools.model';
+import type { InitiativeCombatant } from '../../core/models/initiative.model';
+import type { PartyMember } from '../../core/models/party.model';
+import type { OfficialLootItem } from '../../core/models/loot.model';
+import type { VTTState } from '../../core/models/vtt.model';
+import type {
+  LootContainer,
+  PartyTreasury,
+} from '../../core/models/campaign-loot.model';
 import { environment } from '../../../environments/environment';
 import {
+  ForgeBadgeComponent,
   ForgeButtonDirective,
   ForgeCardComponent,
+  ForgeConfirmService,
   ForgeEmptyStateComponent,
   ForgePageComponent,
   ForgeTab,
   ForgeTabsComponent,
 } from '../../shared/ui';
+import { BrokenPortraitTracker } from '../../core/utils/portrait';
 import { CampaignHeaderComponent } from './campaign-header/campaign-header.component';
 import { NotesPanelComponent } from './panels/notes-panel/notes-panel.component';
 import { PartyPanelComponent } from './panels/party-panel/party-panel.component';
@@ -53,34 +55,63 @@ import { RollRequestModalComponent } from './modals/roll-request-modal/roll-requ
 import { StatblockModalComponent } from './modals/statblock-modal/statblock-modal.component';
 import { NewCampaignModalComponent } from './modals/new-campaign-modal/new-campaign-modal.component';
 import { AddMemberModalComponent } from './modals/add-member-modal/add-member-modal.component';
+import { LootDistributeModalComponent } from './modals/loot-distribute-modal/loot-distribute-modal.component';
+import {
+  DmModifiersModalComponent,
+  DmModifiersSaveEvent,
+} from './modals/dm-modifiers-modal/dm-modifiers-modal.component';
 import { DmInboxComponent } from './dm-inbox/dm-inbox.component';
-
+import {
+  StoryCardCastEvent,
+  StoryCardImageUploadEvent,
+  StoryDismissEvent,
+  StorySceneReorderEvent,
+  StoryScenesPanelComponent,
+  StoryUploadResult,
+} from './panels/story-scenes-panel/story-scenes-panel.component';
+import { SceneCasterModalComponent } from './modals/scene-caster-modal/scene-caster-modal.component';
+import {
+  EncounterPresetsModalComponent,
+} from './panels/encounter-presets-modal/encounter-presets-modal.component';
+import { DmLootVaultPanelComponent } from './panels/dm-loot-vault-panel/dm-loot-vault-panel.component';
+import { DmChroniclePanelComponent } from './panels/dm-chronicle-panel/dm-chronicle-panel.component';
 import { VttGridComponent } from '../campaigns/vtt-grid/vtt-grid.component';
+import {
+  DmLiveTab,
+  DmMasterMode,
+  DmPrepTab,
+  DmTab,
+  LoadStatus,
+  copyTextWithFallback,
+  formatRollSummary,
+  hpPercent as calcHpPercent,
+  parseHpExpression,
+  sortCombatants as sortCombatantsPure,
+} from './services/dm-workspace.utils';
+import { DmStoryScenesService } from './services/dm-story-scenes.service';
+import { DmChronicleService } from './services/dm-chronicle.service';
+import { DmGeneratorsService } from './services/dm-generators.service';
+import { DmLootToolkitService } from './services/dm-loot-toolkit.service';
+import { DmCombatEngineService } from './services/dm-combat-engine.service';
+import { DmPartyCommsService } from './services/dm-party-comms.service';
 
-type LoadStatus = 'loading' | 'ready' | 'error';
-
-/** What the DM may write back to a hero's sheet from the workspace. */
-interface PartyStateChanges {
-  hp_current?: number;
-  conditions?: string[];
-}
-
-interface PartyStatePayload extends PartyStateChanges {
-  char_id?: string;
-}
-
-/**
- * Long enough that holding a hit-point button is one write, short enough that
- * the player sees the hit while it still means something.
- */
-const PARTY_STATE_DEBOUNCE_MS = 400;
+export type { DmMasterMode, DmLiveTab, DmPrepTab, DmTab };
 
 @Component({
   selector: 'app-dm',
   standalone: true,
+  providers: [
+    DmCombatEngineService,
+    DmPartyCommsService,
+    DmStoryScenesService,
+    DmLootToolkitService,
+    DmChronicleService,
+    DmGeneratorsService,
+  ],
   imports: [
     CommonModule,
     FormsModule,
+    ForgeBadgeComponent,
     ForgeButtonDirective,
     ForgeCardComponent,
     ForgeEmptyStateComponent,
@@ -99,514 +130,547 @@ const PARTY_STATE_DEBOUNCE_MS = 400;
     StatblockModalComponent,
     NewCampaignModalComponent,
     AddMemberModalComponent,
+    LootDistributeModalComponent,
+    DmModifiersModalComponent,
     DmInboxComponent,
+    StoryScenesPanelComponent,
+    SceneCasterModalComponent,
+    EncounterPresetsModalComponent,
+    DmLootVaultPanelComponent,
+    DmChroniclePanelComponent,
     VttGridComponent,
   ],
   templateUrl: './dm.component.html',
   styleUrl: './dm.component.css',
 })
 export class DmComponent implements OnInit, OnDestroy {
-  activeTab: 'notes' | 'party' | 'initiative' | 'entities' | 'generators' | 'prep' | 'homebrew' = 'party';
-  readonly dmTabs: ForgeTab[] = [
-    { id: 'notes', label: '📝 Campaign Notes' },
-    { id: 'party', label: '👥 Live Party Tracker' },
-    { id: 'initiative', label: '⚔️ Initiative Tracker' },
-    { id: 'entities', label: '📚 World Lore' },
-    { id: 'generators', label: '🎲 AI Generators' },
-    { id: 'prep', label: '📜 Session Prep' },
-    { id: 'homebrew', label: '🔥 Homebrew Forge' },
+  readonly portraits = new BrokenPortraitTracker();
+  dmMode: DmMasterMode = 'live';
+  activeTab: DmTab = 'initiative';
+  lastLiveTab: DmLiveTab = 'initiative';
+  lastPrepTab: DmPrepTab = 'homebrew';
+
+  readonly liveTabs: ForgeTab[] = [
+    { id: 'initiative', label: '⚔️ Combat' },
+    { id: 'vtt', label: '🗺️ VTT' },
+    { id: 'scenes', label: '🎬 Scenes' },
+    { id: 'party', label: '🛡️ Party' },
+    { id: 'loot', label: '💰 Loot' },
+    { id: 'chronicle', label: '📜 Chronicle' },
+    { id: 'notes', label: '📓 Notes' },
   ];
+
+  readonly prepTabs: ForgeTab[] = [
+    { id: 'homebrew', label: '🐉 Bestiary & Homebrew' },
+    { id: 'generators', label: '🎲 AI Generators' },
+    { id: 'prep', label: '📅 Plot Architect & Session Logs' },
+    { id: 'entities', label: '🏰 World Entities Vault' },
+    { id: 'scenes', label: '🎭 Story Scenes' },
+  ];
+
+  readonly availableConditions = [
+    'Poisoned', 'Concentrating', 'Stunned', 'Unconscious', 'Blinded', 'Charmed',
+    'Frightened', 'Grappled', 'Incapacitated', 'Invisible', 'Paralyzed', 'Petrified',
+    'Prone', 'Restrained',
+  ];
+
+  @ViewChild(VttGridComponent) vttGrid?: VttGridComponent;
+  @ViewChild(NotesPanelComponent) notesPanel?: NotesPanelComponent;
+  @ViewChild(DmInboxComponent) dmInbox?: DmInboxComponent;
 
   userCampaigns: Campaign[] = [];
   campaignName = '';
   campaignNotes = '';
   inviteCode = '';
-  /** The ruleset this campaign was forged under. Empty until one is selected. */
   campaignEdition = '';
-
-  /**
-   * Load outcomes are rendered, never papered over: a DM who cannot tell a failed
-   * request from an empty table will hand out an invite code nobody can use.
-   */
   campaignsStatus: LoadStatus = 'loading';
-  partyStatus: LoadStatus = 'ready';
   isCreatingCampaign = false;
+  isDeletingCampaign = false;
+  isMobileViewport = signal<boolean>(false);
+  isSidebarCollapsed = false;
 
-  showWhisperModal = false;
-  showRollModal = false;
+  toggleSidebar(): void {
+    this.isSidebarCollapsed = !this.isSidebarCollapsed;
+  }
+
   showNewCampaignModal = false;
   showAddMemberModal = false;
-
   newCampaignTitle = '';
   newCampaignNotes = '';
-  newCampaignEdition = '2014 Edition'; // Initialized in constructor
+  newCampaignEdition = '2014 Edition';
 
+  addMemberTab: 'existing' | 'custom' | 'invite' = 'existing';
+  selectedExistingCharId = '';
   newMemberName = '';
   newMemberClass = 'Fighter';
   newMemberLevel = 5;
   newMemberHp = 40;
   newMemberAc = 16;
 
-  selectedStatblockCombatant: InitiativeCombatant | null = null;
-
-  whisperRecipient = 'All';
-  whisperMessage = '';
-
-  // --- Live table inbox ---
-  showDmInbox = false;
-  inboxWhispers: Whisper[] = [];
-  inboxRollRequests: RollRequest[] = [];
-  unreadInboxMessages = 0;
-  inboxReplyRecipient = 'All';
-  inboxReplyMessage = '';
-  isSendingInboxReply = false;
-
-  rollTargetMember = '';
-  rollType = 'saving_throw';
-  rollStat = 'DEX';
-  rollReason = 'Dragon Breath Fire Save';
-  isSecretRoll = false;
-
-  onRollTypeChange(newType: string) {
-    this.rollType = newType;
-    if (newType === 'skill_check') {
-      this.rollStat = 'Perception'; // Default skill
-    } else {
-      this.rollStat = 'DEX'; // Default stat
-    }
-  }
-
-  /**
-   * Only set when the DM types a level by hand. Left null, the generator follows
-   * the roster — see the `avgLevel` accessor below.
-   */
-  private avgLevelOverride: number | null = null;
-  location = 'Crypt';
-  encounterDifficulty: EncounterDifficulty = 'Medium';
-  encounterResult: EncounterResponse | null = null;
-
-  /**
-   * The level the encounter is balanced for: the party's real average unless the
-   * DM overrode it. Held as a getter rather than a field that gets "synced" on
-   * party load — the field version started at 5 and quietly stayed there.
-   */
-  get avgLevel(): number {
-    return this.avgLevelOverride ?? (this.partyAverageLevel || 1);
-  }
-
-  set avgLevel(value: number) {
-    this.avgLevelOverride = Number.isFinite(value) ? value : null;
-  }
-
-  npcConcept = 'Shady underworld broker';
-  npcResult = '';
-  isGeneratingNpc = false;
-
-  prepNotes = '';
-  prepResult = '';
-  isGeneratingPrep = false;
-
-  riddleTheme = '';
-  riddleResult = '';
-  isGeneratingRiddle = false;
-
-  isGeneratingEncounter = false;
-
-  availableConditions = ['Poisoned', 'Concentrating', 'Stunned', 'Unconscious', 'Blinded', 'Charmed', 'Frightened', 'Grappled', 'Incapacitated', 'Invisible', 'Paralyzed', 'Petrified', 'Prone', 'Restrained'];
-
-  /**
-   * Rosters the DM edited locally this session, keyed by campaign. Only ever
-   * written from a successful fetch or a deliberate add — a failed fetch leaves
-   * the party empty rather than resurrecting a stale roster as if it were live.
-   */
-  campaignParties: { [campaignName: string]: PartyMember[] } = {};
-
-  partyMembers: PartyMember[] = [];
-  combatants: InitiativeCombatant[] = [];
-  /**
-   * The combatant whose turn it is, held by id — never by index. The list is
-   * re-sorted on every initiative roll and spliced on every removal, so an index
-   * silently starts pointing at a different creature.
-   */
-  activeCombatantId: string | null = null;
-  /**
-   * 0 means the encounter has not started — the first Next Turn opens round 1.
-   * It climbs only when the order wraps back to the top, which is the one
-   * moment D&D calls a new round.
-   */
-  round = 0;
-
-  newCombatantName = '';
-  newCombatantInit = 10;
-  newCombatantHp = 20;
-  newCombatantAc = 12;
-
-  addMemberTab: 'existing' | 'custom' | 'invite' = 'existing';
-  selectedExistingCharId = '';
-
-  constructor(
-    private rollToast: RollToastService,
-    private dice: DiceService,
-    private http: HttpClient,
-    public charState: CharacterStateService,
-    private wsService: WebSocketService,
-    private auth: AuthService, private router: Router,
-    private encounterStorage: EncounterStorageService,
-    private homebrewService: HomebrewService
-  ) {}
-
-  openVTT() {
-    this.wsService.sendVttToggle(true);
-  }
-
-  // The campaign whose party/socket is currently live, so re-picking the same
-  // one from the dropdown does not refetch it.
   private activeWorkspace: string | null = null;
   private wsSub: Subscription | null = null;
   private openedSub: Subscription | null = null;
-
-  /**
-   * Whether the tracker currently holds a real fight for this campaign. The
-   * party fetch used to seed it unconditionally; doing that over a restored
-   * encounter would wipe it moments after it reappeared.
-   */
-  private hasLiveEncounter = false;
-
-  private pendingPartyState = new Map<string, PartyStateChanges>();
-  private partyStateSubjects = new Map<string, Subject<void>>();
-  private encounterSyncSubject = new Subject<void>();
-  private encounterSub?: Subscription;
-
-  onlineCharacters = new Set<string>();
-
   private campaignInitialLoad = new Set<string>();
+  private mq?: MediaQueryList;
+  private readonly mqListener = (e: MediaQueryListEvent) => this.isMobileViewport.set(e.matches);
 
-  ngOnInit() {
-    this.loadCampaigns();
+  private readonly route = inject(ActivatedRoute, { optional: true });
+  private readonly destroyRef = inject(DestroyRef);
+  readonly campaignLootService = inject(CampaignLootService);
+  readonly chronicleService = inject(ChronicleService);
+  readonly combatEngine = inject(DmCombatEngineService);
+  readonly partyComms = inject(DmPartyCommsService);
+  readonly storyScenesSvc = inject(DmStoryScenesService);
+  readonly lootToolkit = inject(DmLootToolkitService);
+  readonly dmChronicle = inject(DmChronicleService);
+  readonly generators = inject(DmGeneratorsService);
 
-    this.encounterSub = this.encounterSyncSubject.pipe(
-      debounceTime(500),
-      switchMap(() => {
-        if (!this.campaignName) return EMPTY;
-        const state = {
-          round: this.round,
-          activeCombatantId: this.activeCombatantId,
-          combatants: this.combatants,
-        };
-        return this.http.post(campaignUrl(this.campaignName, 'encounter'), state).pipe(
-          catchError((e) => {
-            console.error('Failed to sync encounter state', e);
-            return EMPTY;
-          })
-        );
-      })
-    ).subscribe();
-
-    // Every (re)connect re-reads the thread, so a dropped socket costs nothing
-    // and nobody ever has to reload the page to catch up.
-    this.openedSub = this.wsService.opened$.subscribe((campaignName) => {
-      if (campaignName === this.campaignName) {
-        const isCatchUp = this.campaignInitialLoad.has(campaignName);
-        this.campaignInitialLoad.add(campaignName);
-        this.loadCampaignMessages(campaignName, isCatchUp);
-      }
+  constructor(
+    private confirmDialog: ForgeConfirmService,
+    private rollToast: RollToastService,
+    private http: HttpClient,
+    public charState: CharacterStateService,
+    private wsService: WebSocketService,
+    private auth: AuthService,
+    private router: Router,
+    private homebrewService: HomebrewService
+  ) {
+    this.storyScenesSvc.bindHost({
+      getCampaignName: () => this.campaignName,
+      getDmMode: () => this.dmMode,
+      handleAuthFailure: (err) => this.handleAuthFailure(err),
     });
-
-    this.wsSub = this.wsService.messages$.subscribe((msg: WsMessage) => {
-      const payload = msg['payload'];
-      if (!payload) return;
-
-      if (msg.type === 'presence_sync') {
-        this.onlineCharacters = new Set(payload as string[]);
-        this.partyMembers = this.partyMembers.map(m => {
-          const isOnline = this.onlineCharacters.has(m.name);
-          m.isOnline = isOnline;
-          return { ...m, isOnline };
-        });
-      } else if (msg.type === 'presence_update') {
-        if (payload.status === 'online') {
-          this.onlineCharacters.add(payload.character);
-        } else {
-          this.onlineCharacters.delete(payload.character);
-        }
-        const isOnline = payload.status === 'online';
-        this.partyMembers = this.partyMembers.map(m => {
-          if (m.name === payload.character) {
-            m.isOnline = isOnline;
-            return { ...m, isOnline };
-          }
-          return m;
-        });
-      } else if (msg.type === 'roll_request') {
-        // Echo of what this DM (or a co-DM) just asked for — it belongs on the
-        // board immediately so the answer has somewhere to land.
-        this.cancelSupersededRollRequests(payload);
-        this.upsertRollRequest(payload, false);
-      } else if (msg.type === 'homebrew_created') {
-        if (this.campaignName) {
-          this.homebrewService.loadHomebrew(this.campaignName).subscribe();
-        }
-      } else if (msg.type === 'roll_result') {
-        // A missed request comes down this same channel with no result on it — the
-        // player never rolled. It still has to reach the board, or the request sits
-        // there as "waiting" for the rest of the session.
-        if (payload.status === 'missed') {
-          this.upsertRollRequest(payload, true);
-          this.rollToast.showMessage(
-            `⌛ NO ANSWER: ${payload.char_name}`,
-            `${payload.roll_type} (${payload.stat}) went unanswered.`
-          );
-          return;
-        }
-
-        const result = payload.result;
-        if (!result) return;
-
-        this.upsertRollRequest(payload, true);
-        // The mode belongs in the headline: a 24 rolled with advantage and a 24
-        // rolled straight are different facts at the table.
-        const mode = result.mode && result.mode !== 'normal' ? ` (${result.mode})` : '';
-        const secret = payload.rolled_by === 'dm';
-        this.rollToast.showMessage(
-          `${secret ? '🔒 SECRET ROLL' : '🎲 ROLL RESULT'}: ${payload.char_name}`,
-          `${payload.roll_type} (${payload.stat}) = ${result.total}${mode}` +
-            (secret ? ' — the player was not asked.' : '')
-        );
-      } else if (msg.type === 'party_update') {
-        this.applyPartyUpdate(payload);
-      } else if (msg.type === 'whisper') {
-        const isOwnWhisper = payload.sender === 'DM';
-        this.addInboxWhisper(payload, !isOwnWhisper);
-        if (!isOwnWhisper) {
-          this.rollToast.showMessage(`💬 ${payload.sender} REPLIED`, payload.message);
-        }
-      }
+    this.dmChronicle.bindHost({
+      getCampaignName: () => this.campaignName,
+    });
+    this.lootToolkit.bindHost({
+      getCampaignName: () => this.campaignName,
+      getEditionShort: () => this.editionShort,
+      loadParty: () => this.loadParty(),
+      onPresetEncounterBeforeLoad: () => this.combatEngine.bumpGenerationAndCancelSync(),
+      onPresetEncounterLoaded: (camp, res) => this.combatEngine.applyLoadedPresetEncounter(camp, res),
+    });
+    this.combatEngine.bindHost({
+      getCampaignName: () => this.campaignName,
+      getActiveEdition: () => this.activeEdition,
+      getEditionShort: () => this.editionShort,
+      getPartyMembers: () => this.partyComms.partyMembers,
+      setPartyMembers: (members) => {
+        this.partyComms.partyMembers = members;
+      },
+      setPartyHp: (member, hp) => this.partyComms.setPartyHp(member, hp),
+      pushPartyState: (member, changes) => this.partyComms.pushPartyState(member, changes),
+    });
+    this.partyComms.bindHost({
+      getCampaignName: () => this.campaignName,
+      getActiveEdition: () => this.activeEdition,
+      handleAuthFailure: (err) => this.handleAuthFailure(err),
+      onPartyLoaded: () => {
+        this.combatEngine.seedInitiativeFromParty();
+        this.combatEngine.syncPartyMembersOntoCombatants();
+      },
+      onPartyLoadError: () => {
+        this.combatEngine.seedInitiativeFromParty();
+      },
+      onCustomMemberAdded: () => {
+        this.combatEngine.seedInitiativeFromParty();
+      },
+      projectMemberOntoCombatants: (member) => this.combatEngine.projectMemberOntoCombatants(member),
+      addConditionToCombatants: (member, cond, exp) =>
+        this.combatEngine.addConditionToCombatants(member, cond, exp),
+      dropConditionFromCombatants: (member, cond) =>
+        this.combatEngine.dropConditionFromCombatants(member, cond),
+      ensurePartyMembersInCombat: (targets) => this.combatEngine.ensurePartyMembersInCombat(targets),
     });
   }
 
-  @HostListener('window:beforeunload', ['$event'])
-  unloadNotification($event: any) {
-    if (this.pendingPartyState.size > 0) {
-      $event.returnValue = true;
-    }
+  // --- Computed / Delegated View Accessors ---
+
+  get activeTabs(): ForgeTab[] {
+    return this.dmMode === 'live' ? this.liveTabs : this.prepTabs;
   }
 
-  ngOnDestroy() {
-    this.wsSub?.unsubscribe();
-    this.openedSub?.unsubscribe();
-    this.encounterSub?.unsubscribe();
-    this.encounterSyncSubject.complete();
-
-    // Flush any pending state changes
-    const pendingCharIds = Array.from(this.pendingPartyState.keys());
-    for (const charId of pendingCharIds) {
-      this.flushPartyState(charId);
-    }
-
-    // Unsubscribing only stops this page from listening; the socket itself stays
-    // up, and the service holds exactly one. Left open, the server goes on
-    // routing every whisper and secret roll to a `role=dm` channel nobody is
-    // reading — including the ones it would otherwise have kept private.
-    this.wsService.disconnect();
-
-    for (const sub of this.partyStateSubjects.values()) {
-      sub.complete();
-    }
-    this.partyStateSubjects.clear();
+  /** Backward-compatibility alias for dmTabs */
+  get dmTabs(): ForgeTab[] {
+    return this.activeTabs;
   }
 
-  // --- Live table inbox ---
-
-  onDmInboxOpenChange(open: boolean) {
-    this.showDmInbox = open;
-    if (open) {
-      this.unreadInboxMessages = 0;
-    }
+  get vttState(): Signal<VTTState | null> {
+    return this.wsService.vttState;
   }
 
-  /** Whispers back to a player from inside the inbox, without leaving the thread. */
-  sendInboxReply() {
-    const message = this.inboxReplyMessage.trim();
-    if (!message || this.isSendingInboxReply) return;
-
-    this.isSendingInboxReply = true;
-    this.http
-      .post<{ whisper: Whisper }>(campaignUrl(this.campaignName, 'whisper'), {
-        sender: 'DM',
-        recipient: this.inboxReplyRecipient,
-        message,
-      })
-      .subscribe({
-        next: (res) => {
-          this.isSendingInboxReply = false;
-          this.inboxReplyMessage = '';
-          // Thread it locally too: the socket echo is a nicety, not a guarantee.
-          if (res?.whisper) {
-            this.addInboxWhisper(res.whisper, false);
-          }
-        },
-        error: () => {
-          this.isSendingInboxReply = false;
-          this.rollToast.showMessage('⚠️ WHISPER NOT SENT', 'The whisper did not reach the table.');
-        },
-      });
-  }
-
-  /**
-   * `isCatchUp` is the reconnect case: the thread is merged rather than replaced,
-   * so anything that happened while the socket was down still lands as unread
-   * instead of silently filling in.
-   */
-  private loadCampaignMessages(campaignName: string, isCatchUp = false) {
-    this.http
-      .get<CampaignMessages>(campaignUrl(campaignName, 'messages'))
-      .subscribe({
-        next: (messages) => {
-          if (campaignName !== this.campaignName) return;
-
-          if (!isCatchUp) {
-            this.inboxWhispers = [...(messages.whispers || [])].sort(
-              (a, b) => this.timestampSortValue(a.timestamp) - this.timestampSortValue(b.timestamp)
-            );
-            this.inboxRollRequests = [...(messages.roll_requests || [])].sort(
-              (a, b) => this.timestampSortValue(a.created_at) - this.timestampSortValue(b.created_at)
-            );
-            this.unreadInboxMessages = 0;
-            return;
-          }
-
-          for (const whisper of messages.whispers || []) {
-            this.addInboxWhisper(whisper, whisper.sender !== 'DM');
-          }
-          for (const request of messages.roll_requests || []) {
-            this.mergeRollRequestFromHistory(request);
-          }
-        },
-        error: () => {
-          if (isCatchUp || campaignName !== this.campaignName) return;
-          this.inboxWhispers = [];
-          this.inboxRollRequests = [];
-          this.unreadInboxMessages = 0;
-        },
-      });
-  }
-
-  /** Only a request we have never seen, or one that changed state, is news. */
-  private mergeRollRequestFromHistory(request: RollRequest) {
-    const existing = request.id
-      ? this.inboxRollRequests.find((item) => item.id === request.id)
-      : undefined;
-    if (existing && existing.status === request.status) return;
-
-    this.upsertRollRequest(request, request.status === 'resolved');
-  }
-
-  private addInboxWhisper(whisper: Whisper, markUnread: boolean) {
-    if (whisper.id && this.inboxWhispers.some((item) => item.id === whisper.id)) return;
-
-    this.inboxWhispers = [...this.inboxWhispers, whisper].sort(
-      (a, b) => this.timestampSortValue(a.timestamp) - this.timestampSortValue(b.timestamp)
-    );
-
-    if (markUnread && !this.showDmInbox) {
-      this.unreadInboxMessages += 1;
-    }
-  }
-
-  /**
-   * A new ask retires the hero's previous unanswered one — the same rule the
-   * server applies when it stores the request, mirrored so the board does not
-   * keep showing a request nobody will ever roll.
-   */
-  private cancelSupersededRollRequests(request: RollRequest) {
-    this.inboxRollRequests = this.inboxRollRequests.map((item) =>
-      item.id !== request.id &&
-      item.char_filename === request.char_filename &&
-      item.status === 'pending'
-        ? { ...item, status: 'cancelled' }
-        : item
-    );
-  }
-
-  /** Roll requests arrive twice — once when issued, once answered. */
-  private upsertRollRequest(request: RollRequest, markUnread: boolean) {
-    const index = request.id
-      ? this.inboxRollRequests.findIndex((item) => item.id === request.id)
-      : -1;
-
-    if (index >= 0) {
-      const next = [...this.inboxRollRequests];
-      next[index] = request;
-      this.inboxRollRequests = next;
-    } else {
-      this.inboxRollRequests = [...this.inboxRollRequests, request].sort(
-        (a, b) => this.timestampSortValue(a.created_at) - this.timestampSortValue(b.created_at)
-      );
-    }
-
-    if (markUnread && !this.showDmInbox) {
-      this.unreadInboxMessages += 1;
-    }
-  }
-
-  private timestampSortValue(timestamp?: string): number {
-    if (!timestamp) return 0;
-    const normalized = timestamp.includes('T') ? timestamp : `${timestamp.replace(' ', 'T')}Z`;
-    const value = new Date(normalized).getTime();
-    return Number.isNaN(value) ? 0 : value;
-  }
-
-  /** The vault is only needed for the "existing hero" picker, so it loads with it. */
-  openAddMemberModal() {
-    this.showAddMemberModal = true;
-    this.charState.ensureLoaded().subscribe();
-  }
-
-  // --- Session board (presentation only, derived from the live workspace state) ---
-
-  /**
-   * The ruleset every DM tool resolves against: the campaign's own, falling back
-   * to the edition toggle for a campaign saved before the field existed. Nothing
-   * here may be a string literal — a 2024 table used to get 2014 content with no
-   * sign that it had happened.
-   */
   get activeEdition(): string {
     return this.campaignEdition || this.charState.dndEdition();
   }
 
-  /** `2014` / `2024`, for the badge that tells the DM which one is live. */
   get editionShort(): string {
     return this.activeEdition.includes('2024') ? '2024' : '2014';
   }
 
   get partyAverageLevel(): number {
-    if (this.partyMembers.length === 0) return 0;
-    const total = this.partyMembers.reduce((sum, member) => sum + (member.level || 0), 0);
-    return Math.round(total / this.partyMembers.length);
+    return this.partyComms.partyAverageLevel;
+  }
+
+  get avgLevel(): number {
+    return this.generators.avgLevelOverride ?? (this.partyAverageLevel || 1);
+  }
+
+  set avgLevel(value: number) {
+    this.generators.avgLevelOverride = Number.isFinite(value) ? value : null;
   }
 
   get currentTurnName(): string {
-    return this.combatants.find((c) => c.id === this.activeCombatantId)?.name || '—';
+    return this.combatEngine.currentTurnName;
   }
 
   get roundLabel(): string {
-    return this.round > 0 ? `Round ${this.round}` : 'Not started';
+    return this.combatEngine.roundLabel;
+  }
+
+  // Combat & Initiative state accessors
+  get combatants(): InitiativeCombatant[] { return this.combatEngine.combatants; }
+  set combatants(v: InitiativeCombatant[]) { this.combatEngine.combatants = v; }
+  get activeCombatantId(): string | null { return this.combatEngine.activeCombatantId; }
+  set activeCombatantId(v: string | null) { this.combatEngine.activeCombatantId = v; }
+  get round(): number { return this.combatEngine.round; }
+  set round(v: number) { this.combatEngine.round = v; }
+  get selectedStatblockCombatant(): InitiativeCombatant | null { return this.combatEngine.selectedStatblockCombatant; }
+  set selectedStatblockCombatant(v: InitiativeCombatant | null) { this.combatEngine.selectedStatblockCombatant = v; }
+  get encounterDangerIndicator(): string { return this.combatEngine.encounterDangerIndicator; }
+  set encounterDangerIndicator(v: string) { this.combatEngine.encounterDangerIndicator = v; }
+  get newCombatantName(): string { return this.combatEngine.newCombatantName; }
+  set newCombatantName(v: string) { this.combatEngine.newCombatantName = v; }
+  get newCombatantInit(): number { return this.combatEngine.newCombatantInit; }
+  set newCombatantInit(v: number) { this.combatEngine.newCombatantInit = v; }
+  get newCombatantHp(): number { return this.combatEngine.newCombatantHp; }
+  set newCombatantHp(v: number) { this.combatEngine.newCombatantHp = v; }
+  get newCombatantAc(): number { return this.combatEngine.newCombatantAc; }
+  set newCombatantAc(v: number) { this.combatEngine.newCombatantAc = v; }
+  get quickAddResults(): BestiaryMonster[] { return this.combatEngine.quickAddResults; }
+  set quickAddResults(v: BestiaryMonster[]) { this.combatEngine.quickAddResults = v; }
+  get isSearchingBestiary(): boolean { return this.combatEngine.isSearchingBestiary; }
+  set isSearchingBestiary(v: boolean) { this.combatEngine.isSearchingBestiary = v; }
+
+  // Party & Comms state accessors
+  get partyStatus(): LoadStatus { return this.partyComms.partyStatus; }
+  set partyStatus(v: LoadStatus) { this.partyComms.partyStatus = v; }
+  get partyMembers(): PartyMember[] { return this.partyComms.partyMembers; }
+  set partyMembers(v: PartyMember[]) { this.partyComms.partyMembers = v; }
+  get showWhisperModal(): boolean { return this.partyComms.showWhisperModal; }
+  set showWhisperModal(v: boolean) { this.partyComms.showWhisperModal = v; }
+  get whisperRecipient(): string { return this.partyComms.whisperRecipient; }
+  set whisperRecipient(v: string) { this.partyComms.whisperRecipient = v; }
+  get whisperMessage(): string { return this.partyComms.whisperMessage; }
+  set whisperMessage(v: string) { this.partyComms.whisperMessage = v; }
+  get showDmInbox(): boolean { return this.partyComms.showDmInbox; }
+  set showDmInbox(v: boolean) { this.partyComms.showDmInbox = v; }
+  get inboxRollLogs(): CampaignRollLog[] { return this.partyComms.inboxRollLogs; }
+  set inboxRollLogs(v: CampaignRollLog[]) { this.partyComms.inboxRollLogs = v; }
+  get unreadInboxMessages(): number { return this.partyComms.unreadInboxMessages; }
+  set unreadInboxMessages(v: number) { this.partyComms.unreadInboxMessages = v; }
+  get showRollModal(): boolean { return this.partyComms.showRollModal; }
+  set showRollModal(v: boolean) { this.partyComms.showRollModal = v; }
+  get rollTargetMember(): string { return this.partyComms.rollTargetMember; }
+  set rollTargetMember(v: string) { this.partyComms.rollTargetMember = v; }
+  get rollType(): string { return this.partyComms.rollType; }
+  set rollType(v: string) { this.partyComms.rollType = v; }
+  get rollStat(): string { return this.partyComms.rollStat; }
+  set rollStat(v: string) { this.partyComms.rollStat = v; }
+  get rollReason(): string { return this.partyComms.rollReason; }
+  set rollReason(v: string) { this.partyComms.rollReason = v; }
+  get manualRoll(): number | null { return this.partyComms.manualRoll; }
+  set manualRoll(v: number | null) { this.partyComms.manualRoll = v; }
+
+  // Story Scenes state accessors
+  get storyScenes(): StoryScene[] { return this.storyScenesSvc.storyScenes; }
+  set storyScenes(v: StoryScene[]) { this.storyScenesSvc.storyScenes = v; }
+  get selectedStorySceneId(): string | null { return this.storyScenesSvc.selectedStorySceneId; }
+  set selectedStorySceneId(v: string | null) { this.storyScenesSvc.selectedStorySceneId = v; }
+  get showSceneCasterModal(): boolean { return this.storyScenesSvc.showSceneCasterModal; }
+  set showSceneCasterModal(v: boolean) { this.storyScenesSvc.showSceneCasterModal = v; }
+  get uploadingStoryRequestId(): string | null { return this.storyScenesSvc.uploadingStoryRequestId; }
+  set uploadingStoryRequestId(v: string | null) { this.storyScenesSvc.uploadingStoryRequestId = v; }
+  get lastCastCardId(): string | null { return this.storyScenesSvc.lastCastCardId; }
+  set lastCastCardId(v: string | null) { this.storyScenesSvc.lastCastCardId = v; }
+  get uploadedStoryAssetResult(): StoryUploadResult | null { return this.storyScenesSvc.uploadedStoryAssetResult; }
+  set uploadedStoryAssetResult(v: StoryUploadResult | null) { this.storyScenesSvc.uploadedStoryAssetResult = v; }
+  get storySaveSuccessSeq(): number { return this.storyScenesSvc.storySaveSuccessSeq; }
+  set storySaveSuccessSeq(v: number) { this.storyScenesSvc.storySaveSuccessSeq = v; }
+
+  // Loot & Generators state accessors
+  get homebrewItems(): HomebrewItem[] { return this.lootToolkit.homebrewItems; }
+  set homebrewItems(v: HomebrewItem[]) { this.lootToolkit.homebrewItems = v; }
+  get officialLootItems(): OfficialLootItem[] { return this.lootToolkit.officialLootItems; }
+  set officialLootItems(v: OfficialLootItem[]) { this.lootToolkit.officialLootItems = v; }
+  get showLootModal(): boolean { return this.lootToolkit.showLootModal; }
+  set showLootModal(v: boolean) { this.lootToolkit.showLootModal = v; }
+  get location(): string { return this.generators.location; }
+  set location(v: string) { this.generators.location = v; }
+  get encounterDifficulty(): EncounterDifficulty { return this.generators.encounterDifficulty; }
+  set encounterDifficulty(v: EncounterDifficulty) { this.generators.encounterDifficulty = v; }
+  get encounterResult(): EncounterResponse | null { return this.generators.encounterResult; }
+  set encounterResult(v: EncounterResponse | null) { this.generators.encounterResult = v; }
+  get riddleTheme(): string { return this.generators.riddleTheme; }
+  set riddleTheme(v: string) { this.generators.riddleTheme = v; }
+  get riddleResult(): string { return this.generators.riddleResult; }
+  set riddleResult(v: string) { this.generators.riddleResult = v; }
+
+  // --- Lifecycle & WebSocket Orchestration ---
+
+  ngOnInit(): void {
+    if (typeof window !== 'undefined' && typeof window.matchMedia === 'function') {
+      this.mq = window.matchMedia('(max-width: 1023px)');
+      this.isMobileViewport.set(this.mq.matches);
+      this.mq.addEventListener('change', this.mqListener);
+    }
+
+    this.route?.queryParamMap
+      ?.pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe((params) => {
+        const requestedCamp = params.get('c')?.trim() || '';
+        if (
+          requestedCamp &&
+          requestedCamp !== this.campaignName &&
+          this.userCampaigns.some((c) => c.campaign_name === requestedCamp)
+        ) {
+          this.campaignName = requestedCamp;
+          this.onCampaignSelect();
+        }
+      });
+
+    this.loadCampaigns();
+    this.combatEngine.initSyncPipeline();
+
+    this.openedSub = this.wsService.opened$.subscribe((campaignName) => {
+      if (campaignName === this.campaignName) {
+        const isCatchUp = this.campaignInitialLoad.has(campaignName);
+        this.campaignInitialLoad.add(campaignName);
+        this.partyComms.loadCampaignMessages(campaignName, isCatchUp);
+        this.lootToolkit.ensureLootVaultLoaded(isCatchUp);
+        this.lootToolkit.ensurePresetsLoaded(isCatchUp);
+        if (isCatchUp) {
+          if (this.activeTab === 'chronicle') {
+            this.dmChronicle.ensureChronicleLoaded(true);
+          } else {
+            this.dmChronicle.invalidateCampaign(campaignName);
+          }
+        }
+      }
+    });
+
+    this.wsSub = this.wsService.messages$.subscribe((msg: WsMessage) => this.handleWsMessage(msg));
+  }
+
+  private handleWsMessage(msg: WsMessage): void {
+    const payload = msg['payload'];
+    if (!payload) return;
+
+    if (msg.type === 'presence_sync') {
+      this.partyComms.applyPresenceSync(payload as string[]);
+    } else if (msg.type === 'presence_update') {
+      this.partyComms.applyPresenceUpdate(payload.character, payload.status);
+    } else if (msg.type === 'roll_request') {
+      this.partyComms.cancelSupersededRollRequests(payload);
+      this.partyComms.upsertRollRequest(payload, false);
+    } else if (msg.type === 'homebrew_created') {
+      if (this.campaignName) {
+        this.homebrewService.loadHomebrew(this.campaignName).subscribe();
+      }
+    } else if (msg.type === 'roll_result') {
+      if (payload.status === 'missed') {
+        this.partyComms.upsertRollRequest(payload, true);
+        this.rollToast.showMessage(
+          `⌛ NO ANSWER: ${payload.char_name}`,
+          `${formatRollSummary(payload.roll_type, payload.stat)} went unanswered.`
+        );
+        return;
+      }
+
+      const result = payload.result;
+      if (!result) return;
+
+      this.partyComms.upsertRollRequest(payload, true);
+      if (payload.roll_type === 'initiative' || payload.stat?.toLowerCase() === 'initiative') {
+        this.combatEngine.applyInitiativeRollResult(payload, result.total);
+      }
+
+      const mode = result.mode && result.mode !== 'normal' ? ` (${result.mode})` : '';
+      const secret = payload.rolled_by === 'dm';
+      this.rollToast.showMessage(
+        `${secret ? '🔒 SECRET ROLL' : '🎲 ROLL RESULT'}: ${payload.char_name}`,
+        `${formatRollSummary(payload.roll_type, payload.stat)} = ${result.total}${mode}` +
+          (secret ? ' — the player was not asked.' : '')
+      );
+    } else if (msg.type === 'party_member_joined') {
+      this.loadParty();
+    } else if (msg.type === 'party_update') {
+      this.partyComms.applyPartyUpdate(payload);
+    } else if (msg.type === 'encounter_update') {
+      this.combatEngine.handleWsEncounterUpdate(payload);
+    } else if (msg.type === 'whisper') {
+      const isOwnWhisper = payload.sender === 'DM';
+      this.partyComms.addInboxWhisper(payload, !isOwnWhisper);
+      if (!isOwnWhisper) {
+        this.rollToast.showMessage(`💬 ${payload.sender} REPLIED`, payload.message);
+      }
+    } else if (msg.type === 'campaign_roll') {
+      const rollLog = payload as CampaignRollLog | undefined;
+      if (!rollLog) return;
+      this.partyComms.addInboxRollLog(rollLog, true);
+      if (rollLog.roll_type === 'initiative') {
+        this.combatEngine.applyInitiativeRollResult(
+          { target_char_id: rollLog.char_id, char_name: rollLog.char_name },
+          rollLog.total
+        );
+      }
+      const prefix = rollLog.visibility === 'dm' ? '🔒 WHISPER ROLL' : '🎲 SHEET ROLL';
+      this.rollToast.showMessage(
+        `${prefix}: ${rollLog.char_name}`,
+        `${rollLog.roll_label} = ${rollLog.total} (${rollLog.formula})`
+      );
+    } else if (msg.type === 'treasury_update') {
+      this.campaignLootService.applyTreasuryUpdate(payload as PartyTreasury);
+    } else if (msg.type === 'loot_containers_update') {
+      this.campaignLootService.applyContainersUpdate(
+        payload as LootContainer[],
+        msg['campaign_name'] as string | undefined
+      );
+    } else if (msg.type === 'loot_claimed') {
+      if (payload?.claimant_name && payload?.summary) {
+        const dest = payload.target === 'treasury' ? ' → Party Treasury' : '';
+        this.rollToast.showMessage(
+          '🎁 LOOT CLAIMED',
+          `${payload.claimant_name} looted ${payload.summary} from ${payload.container_name || 'container'}${dest}.`
+        );
+      }
+      if (payload?.target === 'character') {
+        this.loadParty();
+      }
+    } else if (msg.type === 'chronicle_update') {
+      if (this.campaignName && (!payload?.campaign_name || payload.campaign_name === this.campaignName)) {
+        this.dmChronicle.refreshChronicleSection(payload?.section);
+      }
+    }
+  }
+
+  @HostListener('document:visibilitychange')
+  onVisibilityChange(): void {
+    if (typeof document !== 'undefined' && document.visibilityState === 'visible' && this.campaignName) {
+      this.partyComms.loadCampaignMessages(this.campaignName, true);
+      this.combatEngine.restoreEncounter(this.campaignName);
+      this.lootToolkit.ensureLootVaultLoaded(true);
+      if (this.activeTab === 'chronicle') {
+        this.dmChronicle.ensureChronicleLoaded(true);
+      } else {
+        this.dmChronicle.invalidateCampaign(this.campaignName);
+      }
+    }
+  }
+
+  @HostListener('window:beforeunload', ['$event'])
+  unloadNotification($event: any): void {
+    if (this.partyComms.hasPendingPartyWrites) {
+      $event.returnValue = true;
+    }
+  }
+
+  ngOnDestroy(): void {
+    this.mq?.removeEventListener('change', this.mqListener);
+    this.wsSub?.unsubscribe();
+    this.openedSub?.unsubscribe();
+    this.combatEngine.destroy();
+
+    this.partyComms.flushAllPendingPartyState(this.campaignName);
+    this.campaignLootService.reset(null);
+    this.chronicleService.reset(null);
+    this.wsService.disconnect();
+  }
+
+  // --- Navigation & Layout ---
+
+  goToPlayer(): void {
+    this.router.navigate(['/player']);
+  }
+
+  setDmMode(mode: DmMasterMode): void {
+    if (this.dmMode === mode) return;
+
+    if (this.dmMode === 'live') {
+      this.lastLiveTab = this.activeTab as DmLiveTab;
+    } else {
+      this.lastPrepTab = this.activeTab as DmPrepTab;
+    }
+
+    this.dmMode = mode;
+    this.activeTab = mode === 'live' ? this.lastLiveTab : this.lastPrepTab;
+    if (this.activeTab !== 'loot') {
+      this.lootToolkit.prefillLootCombatant = null;
+    }
+    if (this.activeTab === 'scenes') {
+      this.ensureStoryScenesLoaded();
+    } else if (this.activeTab === 'loot') {
+      this.ensureLootVaultLoaded();
+    } else if (this.activeTab === 'chronicle') {
+      this.ensureChronicleLoaded();
+    }
+  }
+
+  onTabChange(tabId: string): void {
+    this.activeTab = tabId as DmTab;
+    if (this.dmMode === 'live') {
+      this.lastLiveTab = tabId as DmLiveTab;
+    } else {
+      this.lastPrepTab = tabId as DmPrepTab;
+    }
+    if (tabId !== 'loot') {
+      this.lootToolkit.prefillLootCombatant = null;
+    }
+    if (tabId === 'scenes') {
+      this.ensureStoryScenesLoaded();
+    } else if (tabId === 'loot') {
+      this.ensureLootVaultLoaded();
+    } else if (tabId === 'chronicle') {
+      this.ensureChronicleLoaded();
+    }
+  }
+
+  openSceneCasterModal(): void {
+    this.storyScenesSvc.showSceneCasterModal = true;
+    this.ensureStoryScenesLoaded();
+  }
+
+  openStoryPrepFromCaster(): void {
+    this.storyScenesSvc.showSceneCasterModal = false;
+    this.dmMode = 'prep';
+    this.activeTab = 'scenes';
+    this.lastPrepTab = 'scenes';
+    this.ensureStoryScenesLoaded();
+  }
+
+  openVTT(): void {
+    this.dmMode = 'live';
+    this.activeTab = 'vtt';
+    this.lastLiveTab = 'vtt';
+    if (this.vttGrid) {
+      this.vttGrid.isMinimized = false;
+    }
+    this.wsService.sendVttToggle(true);
   }
 
   hpPercent(member: PartyMember): number {
-    if (!member.hp_max) return 0;
-    return Math.max(0, Math.min(100, (member.hp_current / member.hp_max) * 100));
+    return calcHpPercent(member);
   }
 
   trackPartyMember(_index: number, member: PartyMember): string {
     return member.char_id || member.name;
   }
 
-  loadCampaigns() {
+  // --- Campaign Management ---
+
+  loadCampaigns(): void {
     this.campaignsStatus = 'loading';
     this.http.get<Campaign[]>(`${environment.apiBaseUrl}/campaigns/`).subscribe({
       next: (camps) => {
-        // Only keep campaigns where the user has the DM role
         this.userCampaigns = (camps || []).filter((c) => c.role === 'dm');
         this.campaignsStatus = 'ready';
 
@@ -615,7 +679,10 @@ export class DmComponent implements OnInit, OnDestroy {
           return;
         }
 
-        if (!this.userCampaigns.some((c) => c.campaign_name === this.campaignName)) {
+        const queryCamp = this.route?.snapshot?.queryParamMap?.get('c')?.trim() || '';
+        if (queryCamp && this.userCampaigns.some((c) => c.campaign_name === queryCamp)) {
+          this.campaignName = queryCamp;
+        } else if (!this.userCampaigns.some((c) => c.campaign_name === this.campaignName)) {
           this.campaignName = this.userCampaigns[0].campaign_name;
         }
         this.onCampaignSelect();
@@ -625,14 +692,10 @@ export class DmComponent implements OnInit, OnDestroy {
         this.userCampaigns = [];
         this.campaignsStatus = 'error';
         this.clearWorkspace();
-      }
+      },
     });
   }
 
-  /**
-   * An expired session is not a workspace error — it is a login. Anything else
-   * has to surface as a visible failure the DM can retry.
-   */
   private handleAuthFailure(error: unknown): boolean {
     if (error instanceof HttpErrorResponse) {
       if (error.status === 401) {
@@ -648,45 +711,36 @@ export class DmComponent implements OnInit, OnDestroy {
     return false;
   }
 
-  /** Drops every trace of the previous campaign so nothing lingers on screen. */
-  private clearWorkspace() {
+  private clearWorkspace(): void {
+    this.combatEngine.reset();
+    this.partyComms.resetWorkspaceState();
     this.activeWorkspace = null;
     this.campaignName = '';
     this.campaignNotes = '';
     this.inviteCode = '';
     this.campaignEdition = '';
-    this.partyMembers = [];
-    this.partyStatus = 'ready';
-    this.avgLevelOverride = null;
-    this.rollTargetMember = '';
-    this.combatants = [];
-    this.activeCombatantId = null;
-    this.round = 0;
-    this.hasLiveEncounter = false;
-    this.inboxWhispers = [];
-    this.inboxRollRequests = [];
-    this.unreadInboxMessages = 0;
-    this.showDmInbox = false;
-
-    // Clear generators
-    this.prepResult = '';
-    this.prepNotes = '';
-    this.riddleResult = '';
-    this.riddleTheme = '';
-    this.encounterResult = null;
-    this.npcResult = '';
+    this.generators.reset();
+    this.lootToolkit.reset(null);
+    this.dmChronicle.reset(null);
+    this.storyScenesSvc.reset();
   }
 
-  onCampaignSelect() {
+  onCampaignSelect(): void {
     if (!this.campaignName || this.activeWorkspace === this.campaignName) return;
+    const previousCampaign = this.activeWorkspace;
+    const pendingNotes = this.notesPanel?.consumePendingNotes();
+    if (previousCampaign && pendingNotes !== null && pendingNotes !== undefined) {
+      this.saveCampaignNotes(previousCampaign, pendingNotes);
+    }
+    this.partyComms.flushAllPendingPartyState(previousCampaign);
+    this.combatEngine.bumpGenerationAndCancelSync();
+
     const isFirstLoad = this.activeWorkspace === null;
     this.activeWorkspace = this.campaignName;
 
     const selected = this.userCampaigns.find((c) => c.campaign_name === this.campaignName);
-    // No code yet — the DM forges one from the header button when they need it.
     this.inviteCode = selected?.invite_code || '';
     this.campaignNotes = selected?.notes || '';
-    // Blank for a campaign forged before the field existed; the toggle covers it.
     this.campaignEdition = selected?.dnd_edition || '';
     if (selected?.dnd_edition) {
       this.charState.dndEdition.set(selected.dnd_edition);
@@ -698,70 +752,32 @@ export class DmComponent implements OnInit, OnDestroy {
       }
     }
 
-    // Before anything async: an encounter left running in this campaign is put
-    // straight back on the table, so the fight is on screen while the roster is
-    // still in flight rather than flashing empty first.
-    this.restoreEncounter(this.campaignName);
-
-    // A level typed for the previous table says nothing about this one, so the
-    // generator goes back to following the roster.
-    this.avgLevelOverride = null;
-
-    // role=dm means the server routes every whisper and roll result here, even
-    // the private ones addressed to a single hero.
+    this.combatEngine.restoreEncounter(this.campaignName);
+    this.generators.reset();
     this.wsService.connect(this.campaignName, {});
 
-    this.showDmInbox = false;
-    this.inboxReplyMessage = '';
-    this.inboxReplyRecipient = 'All';
+    this.partyComms.resetForCampaignSwitch();
+    this.lootToolkit.reset(this.campaignName);
+    this.dmChronicle.reset(this.campaignName);
+    this.storyScenesSvc.reset();
     this.loadParty();
+
+    if (this.activeTab === 'scenes') {
+      this.ensureStoryScenesLoaded();
+    } else if (this.activeTab === 'loot') {
+      this.ensureLootVaultLoaded();
+    } else if (this.activeTab === 'chronicle') {
+      this.ensureChronicleLoaded();
+    }
 
     if (!isFirstLoad) {
       this.rollToast.showMessage('🏰 CAMPAIGN SWITCHED', `Active workspace set to "${this.campaignName}".`);
     }
   }
 
-  /** Also the retry target for the party error state, hence its own method. */
-  loadParty() {
-    if (!this.campaignName) return;
-
-    this.partyStatus = 'loading';
-    this.http
-      .get<any[]>(campaignUrl(this.campaignName, 'party'))
-      .subscribe({
-        next: (chars) => {
-          this.partyMembers = (chars || []).map((char) => ({
-            char_id: char.char_id,
-            name: char.char_name || 'Unknown',
-            char_class: char.char_class || 'Unknown',
-            level: char.char_level || 1,
-            hp_current: char.hp_current ?? char.hp_max ?? 10,
-            hp_max: char.hp_max ?? 10,
-            ac: char.armor_class ?? 10,
-            ac_breakdown: char.ac_breakdown,
-            passive_perception: char.passive_perception ?? 10,
-            // The sheet has carried conditions all along; the workspace used to
-            // throw them away and start every session from a clean hero.
-            conditions: char.conditions || [],
-            stats: char.stats || { STR: 10, DEX: 10, CON: 10, INT: 10, WIS: 10, CHA: 10 },
-            portrait: char.char_portrait,
-            owner_username: char.owner_username,
-            isOnline: this.onlineCharacters.has(char.char_name || '')
-          }));
-          this.campaignParties[this.campaignName] = [...this.partyMembers];
-          this.partyStatus = 'ready';
-          this.rollTargetMember = this.partyMembers[0]?.name || '';
-          this.seedInitiativeFromParty();
-        },
-        error: (err) => {
-          if (this.handleAuthFailure(err)) return;
-          // The roster is unknown, not empty — say so instead of inventing heroes.
-          this.partyMembers = [];
-          this.partyStatus = 'error';
-          this.rollTargetMember = '';
-          this.seedInitiativeFromParty();
-        }
-      });
+  openAddMemberModal(): void {
+    this.showAddMemberModal = true;
+    this.charState.ensureLoaded().subscribe();
   }
 
   getSelectedHero() {
@@ -769,112 +785,85 @@ export class DmComponent implements OnInit, OnDestroy {
     return this.charState.characters().find((c) => c.char_id === this.selectedExistingCharId) || null;
   }
 
-  addExistingPartyMember() {
+  addExistingPartyMember(): void {
     const char = this.getSelectedHero();
     if (!char || !char.char_id) return;
 
     const charFilename = `${char.char_name.toLowerCase().replace(/\s+/g, '_')}_${char.char_id}.json`;
-
-    this.http.post(campaignUrl(this.campaignName, 'party/members'), { char_filename: charFilename }).subscribe({
-      next: () => {
-        this.rollToast.showMessage('✅ MEMBER ADDED', `${char.char_name} has joined the campaign.`);
-        this.loadParty();
-        this.showAddMemberModal = false;
-      },
-      error: (err) => {
-        if (!this.handleAuthFailure(err)) {
-          this.rollToast.showMessage('❌ ERROR', 'Failed to add member to the campaign.');
-        }
-      }
-    });
+    this.http
+      .post(campaignUrl(this.campaignName, 'party/members'), {
+        char_filename: charFilename,
+        character_id: char.char_id,
+      })
+      .subscribe({
+        next: () => {
+          this.rollToast.showMessage('✅ MEMBER ADDED', `${char.char_name} has joined the campaign.`);
+          this.loadParty();
+          this.showAddMemberModal = false;
+        },
+        error: (err) => {
+          if (!this.handleAuthFailure(err)) {
+            this.rollToast.showMessage('❌ ERROR', 'Failed to add member to the campaign.');
+          }
+        },
+      });
   }
 
-  copyInviteCode() {
-    // A placeholder code copied to the clipboard is worse than none: the players
-    // it is handed to simply cannot join.
+  addCustomPartyMember(): void {
+    const added = this.partyComms.addCustomPartyMember({
+      name: this.newMemberName,
+      charClass: this.newMemberClass,
+      level: this.newMemberLevel,
+      hp: this.newMemberHp,
+      ac: this.newMemberAc,
+    });
+    if (added) {
+      this.newMemberName = '';
+      this.showAddMemberModal = false;
+    }
+  }
+
+  copyInviteCode(): void {
     if (!this.inviteCode) {
       this.rollToast.showMessage('⚠️ NO INVITE CODE', 'Forge an invite code for this campaign first.');
       return;
     }
-
-    // The clipboard is allowed to say no — denied permission, or an insecure
-    // context where the API is not even there. Announcing success regardless
-    // sends the DM off to paste a code that was never copied, so the toast and
-    // the modal closing both wait for the write to actually land.
     const code = this.inviteCode;
-
-    // Modern Clipboard API (Requires secure context / HTTPS / Localhost)
-    if (navigator.clipboard && window.isSecureContext) {
-      navigator.clipboard.writeText(code).then(
-        () => {
-          this.rollToast.showMessage('📋 CODE COPIED', `Invite code "${code}" copied to clipboard! Share with players.`);
-          this.showAddMemberModal = false;
-        },
-        () => this.fallbackCopyTextToClipboard(code)
-      );
-    } else {
-      this.fallbackCopyTextToClipboard(code);
-    }
-  }
-
-  private fallbackCopyTextToClipboard(code: string) {
-    const textArea = document.createElement('textarea');
-    textArea.value = code;
-
-    // Avoid scrolling to bottom
-    textArea.style.top = '0';
-    textArea.style.left = '0';
-    textArea.style.position = 'fixed';
-
-    document.body.appendChild(textArea);
-    textArea.focus();
-    textArea.select();
-
-    try {
-      const successful = document.execCommand('copy');
-      if (successful) {
+    copyTextWithFallback(
+      code,
+      () => {
         this.rollToast.showMessage('📋 CODE COPIED', `Invite code "${code}" copied to clipboard! Share with players.`);
         this.showAddMemberModal = false;
-      } else {
-        this.showClipboardFailure(code);
-      }
-    } catch (err) {
-      this.showClipboardFailure(code);
-    }
-
-    document.body.removeChild(textArea);
-  }
-
-  private showClipboardFailure(code: string) {
-    this.rollToast.showMessage(
-      '⚠️ COPY FAILED',
-      `The clipboard refused the write. Share this invite code by hand: ${code}`
+      },
+      () =>
+        this.rollToast.showMessage(
+          '⚠️ COPY FAILED',
+          `The clipboard refused the write. Share this invite code by hand: ${code}`
+        )
     );
   }
 
-
-
-  openNewCampaignModal() {
+  openNewCampaignModal(): void {
     this.newCampaignTitle = '';
     this.newCampaignNotes = '';
     this.newCampaignEdition = this.charState.dndEdition();
     this.showNewCampaignModal = true;
   }
 
-  createNewCampaign() {
+  createNewCampaign(): void {
     if (!this.newCampaignTitle.trim() || this.isCreatingCampaign) return;
     const newCamp: Campaign = {
       campaign_name: this.newCampaignTitle.trim(),
       notes: this.newCampaignNotes,
       party: [],
-      dnd_edition: this.newCampaignEdition
+      dnd_edition: this.newCampaignEdition,
     };
 
     this.isCreatingCampaign = true;
     this.http.post<Campaign>(`${environment.apiBaseUrl}/campaigns/`, newCamp).subscribe({
       next: (res) => {
         this.isCreatingCampaign = false;
-        this.userCampaigns.push(res);
+        this.userCampaigns = [...this.userCampaigns, res];
         this.campaignsStatus = 'ready';
         this.campaignName = res.campaign_name;
         this.showNewCampaignModal = false;
@@ -887,837 +876,194 @@ export class DmComponent implements OnInit, OnDestroy {
       error: (err) => {
         this.isCreatingCampaign = false;
         if (this.handleAuthFailure(err)) return;
-        // The modal stays open with the title intact: nothing was created, so the
-        // DM gets to retry instead of being told a lie and handed a dead campaign.
         this.rollToast.showMessage(
           '⚠️ CAMPAIGN NOT CREATED',
           `The server refused to forge "${newCamp.campaign_name}". Nothing was saved — try again.`
         );
-      }
+      },
     });
   }
 
-  saveCampaignNotes() {
-    this.http.post(campaignUrl(this.campaignName, 'notes'), {
-      notes: this.campaignNotes
-    }).subscribe({
-      next: () => this.rollToast.showMessage('📝 NOTES SAVED', 'Campaign notes auto-saved to database.'),
-      error: (err) => {
-        if (this.handleAuthFailure(err)) return;
-        this.rollToast.showMessage('⚠️ SAVE FAILED', 'Failed to save campaign notes.');
-      }
-    });
-  }
-
-  generateInviteCode() {
+  saveCampaignNotes(targetCampaign: string = this.campaignName, notes: string = this.campaignNotes): void {
+    if (!targetCampaign) return;
     this.http
-      .post<{ invite_code: string }>(campaignUrl(this.campaignName, 'invite-code'), {})
+      .post(campaignUrl(targetCampaign, 'notes'), { notes })
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe({
+        next: () => {
+          const entry = this.userCampaigns.find((c) => c.campaign_name === targetCampaign);
+          if (entry) entry.notes = notes;
+          this.rollToast.showMessage('📝 NOTES SAVED', 'Campaign notes auto-saved to database.');
+        },
+        error: (err) => {
+          if (this.handleAuthFailure(err)) return;
+          this.rollToast.showMessage('⚠️ SAVE FAILED', 'Failed to save campaign notes.');
+        },
+      });
+  }
+
+  generateInviteCode(): void {
+    const targetCampaign = this.campaignName;
+    if (!targetCampaign) return;
+    this.http
+      .post<{ invite_code: string }>(campaignUrl(targetCampaign, 'invite-code'), {})
+      .pipe(takeUntilDestroyed(this.destroyRef))
       .subscribe({
         next: (res) => {
-          this.inviteCode = res.invite_code;
-          const selected = this.userCampaigns.find((c) => c.campaign_name === this.campaignName);
+          const selected = this.userCampaigns.find((c) => c.campaign_name === targetCampaign);
           if (selected) selected.invite_code = res.invite_code;
+          if (this.campaignName === targetCampaign) {
+            this.inviteCode = res.invite_code;
+          }
+          this.rollToast.showMessage(
+            '🔑 INVITE CODE UPDATED',
+            `New invite code "${res.invite_code}" is ready to share.`
+          );
         },
         error: (err) => {
           if (this.handleAuthFailure(err)) return;
           this.rollToast.showMessage('⚠️ NO INVITE CODE', 'The server could not forge an invite code.');
-        }
+        },
       });
   }
 
-  // --- One hero, one state ---
-  //
-  // Hit points and conditions for a hero are owned by the `PartyMember`. The
-  // initiative row for that hero is a view of it, never a second copy: both
-  // tabs used to hold their own numbers and drift apart in the middle of a
-  // fight, with the DM left to guess which one was true.
-
-  private isSameMember(a: PartyMember, b: PartyMember): boolean {
-    return a === b || (a.char_id && b.char_id ? a.char_id === b.char_id : a.name === b.name);
-  }
-
-  adjustHp(member: PartyMember, delta: number) {
-    this.setPartyHp(member, member.hp_current + delta);
-  }
-
-  setPartyHp(member: PartyMember, hp: number) {
-    const currentMember = this.partyMembers.find((m) => this.isSameMember(m, member)) || member;
-    const clamped = Math.max(0, Math.min(currentMember.hp_max, Math.round(hp) || 0));
-    if (clamped === currentMember.hp_current) return;
-
-    member.hp_current = clamped;
-    currentMember.hp_current = clamped;
-    const updatedMember = { ...currentMember, hp_current: clamped };
-    this.partyMembers = this.partyMembers.map((m) =>
-      this.isSameMember(m, currentMember) ? updatedMember : m
-    );
-    this.projectMemberOntoCombatants(updatedMember);
-    this.pushPartyState(updatedMember, { hp_current: clamped });
-  }
-
-  toggleCondition(member: PartyMember, cond: string) {
-    const currentMember = this.partyMembers.find((m) => this.isSameMember(m, member)) || member;
-    const idx = currentMember.conditions.indexOf(cond);
-    let nextConditions: string[];
-    if (idx >= 0) {
-      nextConditions = currentMember.conditions.filter((c) => c !== cond);
-      member.conditions = nextConditions;
-      currentMember.conditions = nextConditions;
-      this.dropConditionFromCombatants(currentMember, cond);
-    } else {
-      nextConditions = [...currentMember.conditions, cond];
-      member.conditions = nextConditions;
-      currentMember.conditions = nextConditions;
-      // Set from the roster, so it has no combat timer — it lasts until lifted.
-      this.addConditionToCombatants(currentMember, cond, null);
-    }
-
-    const updatedMember = { ...currentMember, conditions: nextConditions };
-    this.partyMembers = this.partyMembers.map((m) =>
-      this.isSameMember(m, currentMember) ? updatedMember : m
-    );
-    this.pushPartyState(updatedMember, { conditions: nextConditions });
-  }
-
-  /** The party member behind an initiative row, when the row is a hero. */
-  public memberFor(combatant: InitiativeCombatant): PartyMember | null {
-    if (!combatant.is_player) return null;
-    return this.partyMembers.find((m) =>
-      combatant.char_id ? m.char_id === combatant.char_id : m.name === combatant.name
-    ) || null;
-  }
-
-  private combatantsFor(member: PartyMember): InitiativeCombatant[] {
-    return this.combatants.filter(
-      (c) => c.is_player && (c.char_id ? c.char_id === member.char_id : c.name === member.name)
-    );
-  }
-
-  /** Pushes the member's hit points onto its initiative row. */
-  private projectMemberOntoCombatants(member: PartyMember) {
-    const linked = new Set(this.combatantsFor(member).map((c) => c.id));
-    if (linked.size === 0) return;
-
-    this.combatants = this.combatants.map((c) =>
-      linked.has(c.id) ? { ...c, hp: member.hp_current, max_hp: member.hp_max } : c
-    );
-    this.persistEncounter();
-  }
-
-  private addConditionToCombatants(
-    member: PartyMember,
-    condition: string,
-    expiresAtRound: number | null
-  ) {
-    const linked = new Set(this.combatantsFor(member).map((c) => c.id));
-    if (linked.size === 0) return;
-
-    this.combatants = this.combatants.map((c) =>
-      linked.has(c.id)
-        ? {
-            ...c,
-            conditions: [
-              ...c.conditions.filter((existing) => existing.name !== condition),
-              { name: condition, expiresAtRound },
-            ],
-          }
-        : c
-    );
-    this.persistEncounter();
-  }
-
-  private dropConditionFromCombatants(member: PartyMember, condition: string) {
-    const linked = new Set(this.combatantsFor(member).map((c) => c.id));
-    if (linked.size === 0) return;
-
-    this.combatants = this.combatants.map((c) =>
-      linked.has(c.id)
-        ? { ...c, conditions: c.conditions.filter((existing) => existing.name !== condition) }
-        : c
-    );
-    this.persistEncounter();
-  }
-
-  /**
-   * A condition whose timer ran out is a real event, not just something the
-   * tracker stops drawing: the roster has to lose it too, and so does the
-   * database. Walking the round back re-adds it, which is why the expiry is
-   * kept rather than deleted.
-   */
-  private reconcileLapsedConditions() {
-    let changed = false;
-    const nextMembers = this.partyMembers.map((member) => {
-      const combatant = this.combatantsFor(member)[0];
-      if (!combatant) return member;
-
-      const active = combatant.conditions
-        .filter((c) => c.expiresAtRound === null || c.expiresAtRound > this.round)
-        .map((c) => c.name);
-
-      const unchanged =
-        active.length === member.conditions.length &&
-        active.every((name) => member.conditions.includes(name));
-      if (unchanged) return member;
-
-      changed = true;
-      member.conditions = active;
-      const updated = { ...member, conditions: active };
-      this.pushPartyState(updated, { conditions: active });
-      return updated;
+  async deleteCampaign(): Promise<void> {
+    const targetCampaign = this.campaignName;
+    if (!targetCampaign || this.isDeletingCampaign) return;
+    const confirmed = await this.confirmDialog.ask({
+      title: 'Delete campaign?',
+      message: `"${targetCampaign}" will be permanently deleted. This cannot be undone.`,
+      confirmLabel: 'Delete campaign',
+      tone: 'danger',
     });
-    if (changed) {
-      this.partyMembers = nextMembers;
-    }
-  }
+    if (!confirmed) return;
 
-  quickDmStatRoll(member: PartyMember, stat: string) {
-    const val = member.stats?.[stat] || 10;
-    const mod = Math.floor((val - 10) / 2);
-    const roll = this.dice.rollD20(mod);
-
-    this.rollToast.showRoll({
-      title: `🎲 DM CHECK: ${member.name.toUpperCase()} (${stat})`,
-      expression: roll.expression,
-      raw: roll.raw,
-      rolls: roll.rolls,
-      sides: roll.sides,
-      modifier: roll.modifier,
-      total: roll.total,
-      mode: roll.mode
-    });
-  }
-
-  openSingleRollModal(m: PartyMember) {
-    this.rollTargetMember = m.name;
-    this.showRollModal = true;
-  }
-
-  sendRollRequest() {
-    this.showRollModal = false;
-    // Vault heroes are addressed by their real sheet filename, so the player's
-    // dashboard matches the request to the exact character, not just a name.
-    const target = this.partyMembers.find((m) => m.name === this.rollTargetMember);
-    const charFilename = target?.char_id
-      ? `${this.rollTargetMember.toLowerCase()}_${target.char_id}.json`
-      : `${this.rollTargetMember.toLowerCase()}.json`;
-
-    this.http.post(campaignUrl(this.campaignName, 'roll-request'), {
-      char_filename: charFilename,
-      char_name: this.rollTargetMember,
-      roll_type: this.rollType,
-      stat: this.rollStat,
-      reason: this.rollReason,
-      is_secret: this.isSecretRoll
-    }).subscribe({
-      next: () => {
-        // A secret roll is already thrown by the time this returns, and its result
-        // arrives on the socket a moment later — announcing it as "sent" here would
-        // both be wrong and step on that toast.
-        if (this.isSecretRoll) return;
-        this.rollToast.showMessage('🎲 ROLL REQUEST SENT', `Issued ${this.rollType} (${this.rollStat}) to ${this.rollTargetMember}.`);
-      },
-      error: () =>
-        this.rollToast.showMessage('⚠️ REQUEST NOT SENT', `Could not reach ${this.rollTargetMember}.`)
-    });
-  }
-
-  /**
-   * The party fetch's own call into the tracker. It seeds a fresh table, but
-   * never touches a fight that came back from storage — the restored encounter
-   * already holds those heroes, with the HP and conditions they earned.
-   */
-  private seedInitiativeFromParty() {
-    if (this.hasLiveEncounter) return;
-    this.importPartyToInitiative(true);
-  }
-
-  importPartyToInitiative(silent = false) {
-    const additions = this.partyMembers
-      .filter((p) => !this.combatants.some((c) => c.name === p.name))
-      .map((p) => {
-        const dexVal = p.stats?.['DEX'] || 10;
-        const dexMod = Math.floor((dexVal - 10) / 2);
-        return this.buildCombatant({
-          char_id: p.char_id,
-          name: p.name,
-          initiative: 10 + dexMod,
-          hp: p.hp_current,
-          max_hp: p.hp_max,
-          ac: p.ac,
-          dex: dexVal,
-          is_player: true,
-          portrait: p.portrait,
-          conditions: p.conditions.map((name) => ({ name, expiresAtRound: null })),
-        });
-      });
-
-    this.combatants = this.sortCombatants([...this.combatants, ...additions]);
-    this.persistEncounter();
-
-    if (!silent) {
-      this.rollToast.showMessage('👥 PARTY IMPORTED', 'Imported active party members into Initiative Tracker.');
-    }
-  }
-
-  addCombatant() {
-    if (!this.newCombatantName?.trim()) return;
-
-    let finalName = this.newCombatantName.trim();
-    const sameNameCombatants = this.combatants.filter(c =>
-      c.name.toLowerCase() === finalName.toLowerCase() ||
-      new RegExp(`^${finalName.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\s+\\d+$`, 'i').test(c.name)
-    );
-    if (sameNameCombatants.length > 0) {
-      if (!/\s+\d+$/.test(finalName)) {
-        finalName = `${finalName} ${sameNameCombatants.length + 1}`;
-      } else if (this.combatants.some(c => c.name.toLowerCase() === finalName.toLowerCase())) {
-        finalName = `${finalName} (${sameNameCombatants.length + 1})`;
-      }
-    }
-
-    const added = this.buildCombatant({
-      name: finalName,
-      initiative: this.newCombatantInit,
-      hp: this.newCombatantHp,
-      max_hp: this.newCombatantHp,
-      ac: this.newCombatantAc,
-      dex: 10,
-      is_player: false,
-    });
-
-    this.combatants = this.sortCombatants([...this.combatants, added]);
-    this.newCombatantName = '';
-    this.newCombatantInit = 10;
-    this.newCombatantHp = 20;
-    this.newCombatantAc = 12;
-    this.persistEncounter();
-  }
-
-  removeCombatant(idx: number) {
-    const removed = this.combatants[idx];
-    if (!removed) return;
-
-    this.combatants = this.combatants.filter((_, index) => index !== idx);
-
-    if (removed.id === this.activeCombatantId) {
-      // The active combatant left the fight, so the turn passes to whoever slid
-      // into its slot — or wraps to the top of the order if it was the last one.
-      this.activeCombatantId = this.combatants[idx]?.id ?? this.combatants[0]?.id ?? null;
-    }
-
-    // An emptied table is no longer a fight in progress.
-    if (this.combatants.length === 0) this.round = 0;
-    this.persistEncounter();
-  }
-
-  rollAllInitiative() {
-    const rolled = this.combatants.map((c) => {
-      const dexMod = Math.floor((c.dex - 10) / 2);
-      return { ...c, initiative: this.dice.rollD20(dexMod).total };
-    });
-
-    this.combatants = this.sortCombatants(rolled);
-    this.persistEncounter();
-    this.rollToast.showMessage('🎲 INITIATIVE ROLLED', 'Rolled initiative for all active combatants!');
-  }
-
-  /** Highest initiative first. Returns a new array — OnPush children need one. */
-  private sortCombatants(combatants: InitiativeCombatant[]): InitiativeCombatant[] {
-    return [...combatants].sort((a, b) => b.initiative - a.initiative);
-  }
-
-  private buildCombatant(
-    seed: Omit<InitiativeCombatant, 'id' | 'conditions'> & { conditions?: CombatantCondition[] }
-  ): InitiativeCombatant {
-    return {
-      ...seed,
-      id: Math.random().toString(36).substring(2, 9),
-      conditions: seed.conditions ?? [],
-    };
-  }
-
-  // --- The round engine ---
-
-  nextTurn() {
-    if (this.combatants.length === 0) {
-      this.activeCombatantId = null;
-      this.round = 0;
-      this.persistEncounter();
-      return;
-    }
-
-    // No active turn yet (-1) advances to the top of the order, which is also
-    // what opens round 1.
-    const current = this.combatants.findIndex((c) => c.id === this.activeCombatantId);
-    const next = (current + 1) % this.combatants.length;
-
-    // Wrapping to the top is the only thing that makes a new round.
-    if (next === 0) this.round += 1;
-
-    this.activeCombatantId = this.combatants[next].id;
-    this.persistEncounter();
-    this.reconcileLapsedConditions();
-  }
-
-  previousTurn() {
-    // Nothing has happened yet — there is no turn to take back.
-    if (this.combatants.length === 0 || this.round === 0) return;
-
-    const current = this.combatants.findIndex((c) => c.id === this.activeCombatantId);
-    if (current < 0) return;
-
-    if (current === 0) {
-      // Stepping off the top of the order walks the round counter back with it.
-      // Round 1 is the floor: before it, combat had not begun.
-      if (this.round <= 1) {
-        this.activeCombatantId = null;
-        this.round = 0;
-        this.persistEncounter();
-        this.reconcileLapsedConditions();
-        return;
-      }
-      this.round -= 1;
-    }
-
-    const previous = (current - 1 + this.combatants.length) % this.combatants.length;
-    this.activeCombatantId = this.combatants[previous].id;
-    this.persistEncounter();
-    this.reconcileLapsedConditions();
-  }
-
-  endCombat() {
-    this.combatants = [];
-    this.activeCombatantId = null;
-    this.round = 0;
-    this.hasLiveEncounter = false;
-    this.encounterStorage.clear(this.campaignName);
-    this.rollToast.showMessage('⏹️ COMBAT ENDED', 'The encounter was cleared. Initiative starts fresh.');
-  }
-
-  // --- Conditions, hit points and death saves ---
-
-  /** `rounds` of 0 means "until the DM lifts it". */
-  applyCombatantCondition(combatant: InitiativeCombatant, condition: string, rounds: number) {
-    // Durations are anchored to the round they expire on, not counted down, so
-    // Previous Turn restores a lapsed condition instead of losing it. Combat
-    // that has not started yet is treated as round 1 for the arithmetic.
-    const startRound = Math.max(1, this.round);
-    const expiresAtRound = rounds > 0 ? startRound + rounds : null;
-
-    this.updateCombatant(combatant.id, (c) => ({
-      ...c,
-      conditions: [
-        ...c.conditions.filter((existing) => existing.name !== condition),
-        { name: condition, expiresAtRound },
-      ],
-    }));
-
-    // A hero's conditions belong to the roster and the database as well.
-    const member = this.memberFor(combatant);
-    if (member && !member.conditions.includes(condition)) {
-      const nextConditions = [...member.conditions, condition];
-      member.conditions = nextConditions;
-      const updated = { ...member, conditions: nextConditions };
-      this.partyMembers = this.partyMembers.map((m) =>
-        this.isSameMember(m, member) ? updated : m
-      );
-      this.pushPartyState(updated, { conditions: nextConditions });
-    }
-  }
-
-  removeCombatantCondition(combatant: InitiativeCombatant, condition: string) {
-    this.updateCombatant(combatant.id, (c) => ({
-      ...c,
-      conditions: c.conditions.filter((existing) => existing.name !== condition),
-    }));
-
-    const member = this.memberFor(combatant);
-    if (member && member.conditions.includes(condition)) {
-      const nextConditions = member.conditions.filter((c) => c !== condition);
-      member.conditions = nextConditions;
-      const updated = { ...member, conditions: nextConditions };
-      this.partyMembers = this.partyMembers.map((m) =>
-        this.isSameMember(m, member) ? updated : m
-      );
-      this.pushPartyState(updated, { conditions: nextConditions });
-    }
-  }
-
-  setCombatantHp(combatant: InitiativeCombatant, hp: number) {
-    // A hero is edited through the roster, so the party tab, the tracker and
-    // the player's own sheet all move together.
-    const member = this.memberFor(combatant);
-    if (member) {
-      this.setPartyHp(member, hp);
-      const updated = this.memberFor(combatant) || member;
-      this.clearDeathSavesIfStanding(combatant.id, updated.hp_current);
-      return;
-    }
-
-    const clamped = Math.max(0, Math.min(combatant.max_hp, Math.round(hp) || 0));
-    this.updateCombatant(combatant.id, (c) => ({ ...c, hp: clamped }));
-    this.clearDeathSavesIfStanding(combatant.id, clamped);
-  }
-
-  private clearDeathSavesIfStanding(combatantId: string, hp: number) {
-    if (hp <= 0) return;
-    // Back on their feet: the tally that was counting them out is void.
-    this.updateCombatant(combatantId, (c) => {
-      const next = { ...c };
-      delete next.deathSaves;
-      return next;
-    });
-  }
-
-  /**
-   * The DM records what the player rolled. Clicking the dot that is already the
-   * last one lit clears it, so a mis-click costs one click, not a life.
-   */
-  setDeathSave(combatant: InitiativeCombatant, kind: 'successes' | 'failures', value: number) {
-    this.updateCombatant(combatant.id, (c) => {
-      const saves = c.deathSaves ?? { successes: 0, failures: 0 };
-      const next = saves[kind] === value ? value - 1 : value;
-      return { ...c, deathSaves: { ...saves, [kind]: Math.max(0, Math.min(3, next)) } };
-    });
-  }
-
-  private updateCombatant(
-    id: string,
-    change: (combatant: InitiativeCombatant) => InitiativeCombatant
-  ) {
-    this.combatants = this.combatants.map((c) => (c.id === id ? change(c) : c));
-    this.persistEncounter();
-  }
-
-  // --- Party state persistence ---
-
-  /**
-   * Writes a hero's tracked state back to their sheet, so the player sees it and
-   * a refresh does not throw the session's damage away.
-   *
-   * Coalesced per character: holding the − button is one intent, not eleven
-   * requests. A member the DM invented by hand has no sheet to write to, so it
-   * stays local and says nothing.
-   */
-  private pushPartyState(member: PartyMember, changes: PartyStateChanges) {
-    if (!member.char_id || !this.campaignName) return;
-
-    const charId = member.char_id;
-    const pending = { ...(this.pendingPartyState.get(charId) ?? {}), ...changes };
-    this.pendingPartyState.set(charId, pending);
-
-    let subject = this.partyStateSubjects.get(charId);
-    if (!subject) {
-      subject = new Subject<void>();
-      this.partyStateSubjects.set(charId, subject);
-
-      const campaignName = this.campaignName;
-      subject.pipe(
-        debounceTime(PARTY_STATE_DEBOUNCE_MS),
-        switchMap(() => {
-          const mergedChanges = this.pendingPartyState.get(charId);
-          this.pendingPartyState.delete(charId);
-          if (!mergedChanges || !this.campaignName) return EMPTY;
-
-          return this.http.patch(`${campaignUrl(this.campaignName, 'party')}/${encodeURIComponent(charId)}/state`, mergedChanges).pipe(
-            catchError((err) => {
-              if (this.handleAuthFailure(err)) return EMPTY;
-              const errorMember = this.partyMembers.find((m) => m.char_id === charId);
-              this.rollToast.showMessage(
-                '⚠️ NOT SAVED',
-                `${errorMember?.name || 'That hero'}'s state stayed in this browser — the server refused it.`
-              );
-              return EMPTY;
-            })
-          );
-        })
-      ).subscribe();
-    }
-
-    subject.next();
-  }
-
-  private flushPartyState(charId: string) {
-    // Left for ngOnDestroy to do immediate flush if needed
-    const changes = this.pendingPartyState.get(charId);
-    this.pendingPartyState.delete(charId);
-    if (!changes || !this.campaignName) return;
-
+    this.isDeletingCampaign = true;
     this.http
-      .patch(`${campaignUrl(this.campaignName, 'party')}/${encodeURIComponent(charId)}/state`, changes)
+      .delete(`${environment.apiBaseUrl}/campaigns/${encodeURIComponent(targetCampaign)}`)
+      .pipe(takeUntilDestroyed(this.destroyRef))
       .subscribe({
-        error: (err) => {
-          if (this.handleAuthFailure(err)) return;
-          const member = this.partyMembers.find((m) => m.char_id === charId);
-          this.rollToast.showMessage(
-            '⚠️ NOT SAVED',
-            `${member?.name || 'That hero'}'s state stayed in this browser — the server refused it.`
-          );
-        }
-      });
-  }
-
-  /**
-   * The server's echo of a party change — including this DM's own writes. A
-   * character with a write still in flight is skipped: the echo is older than
-   * what the DM is doing right now.
-   */
-  private applyPartyUpdate(payload: PartyStatePayload) {
-    if (!payload?.char_id || this.pendingPartyState.has(payload.char_id)) return;
-
-    const member = this.partyMembers.find((m) => m.char_id === payload.char_id);
-    if (!member) return;
-
-    const nextHp = typeof payload.hp_current === 'number' ? payload.hp_current : member.hp_current;
-    const nextConditions = Array.isArray(payload.conditions) ? [...payload.conditions] : member.conditions;
-    member.hp_current = nextHp;
-    member.conditions = nextConditions;
-    const updated = { ...member, hp_current: nextHp, conditions: nextConditions };
-    this.partyMembers = this.partyMembers.map((m) =>
-      m.char_id === payload.char_id ? updated : m
-    );
-
-    this.projectMemberOntoCombatants(updated);
-  }
-
-  // --- Encounter persistence ---
-
-  /**
-   * Browser-local, per campaign. The API has no encounter document, so this is
-   * what a refresh can hold on to — it does not follow the DM to another
-   * machine, and the players never see it.
-   */
-  private persistEncounter() {
-    if (!this.campaignName) return;
-
-    this.hasLiveEncounter = this.combatants.length > 0;
-    if (!this.hasLiveEncounter) {
-      this.encounterStorage.clear(this.campaignName);
-      this.http.delete(campaignUrl(this.campaignName, 'encounter')).subscribe({
-        error: (e) => console.error('Failed to clear encounter state', e)
-      });
-      return;
-    }
-
-    this.encounterStorage.save(this.campaignName, {
-      round: this.round,
-      activeCombatantId: this.activeCombatantId,
-      combatants: this.combatants,
-    });
-    this.encounterSyncSubject.next();
-  }
-
-  private restoreEncounter(campaignName: string) {
-    const saved = this.encounterStorage.load(campaignName);
-
-    if (saved && saved.combatants.length > 0) {
-      this.combatants = this.sortCombatants(saved.combatants);
-      this.activeCombatantId = saved.activeCombatantId;
-      this.round = saved.round;
-      this.hasLiveEncounter = true;
-    } else {
-      this.combatants = [];
-      this.activeCombatantId = null;
-      this.round = 0;
-      this.hasLiveEncounter = false;
-    }
-
-    // Try pulling from the server to support multi-device persistence
-    this.http.get<any>(`${campaignUrl(campaignName, 'encounter')}`).subscribe({
-      next: (serverState) => {
-        if (!serverState) return;
-
-        // If server state is ahead or we had no local state, use it
-        if (!saved || saved.combatants.length === 0 || serverState.round >= this.round) {
-          this.combatants = this.sortCombatants(serverState.combatants || []);
-          this.activeCombatantId = serverState.activeCombatantId;
-          this.round = serverState.round || 0;
-          this.hasLiveEncounter = this.combatants.length > 0;
-
-          if (this.hasLiveEncounter) {
-             this.encounterStorage.save(campaignName, {
-               combatants: this.combatants,
-               activeCombatantId: this.activeCombatantId,
-               round: this.round
-             });
+        next: () => {
+          this.isDeletingCampaign = false;
+          this.rollToast.showMessage('🗑️ CAMPAIGN DELETED', `Campaign "${targetCampaign}" has been deleted.`);
+          if (this.campaignName === targetCampaign) {
+            this.clearWorkspace();
           }
-        }
-      },
-      error: () => { /* Silently fall back to local storage */ }
-    });
+          this.loadCampaigns();
+        },
+        error: (err) => {
+          this.isDeletingCampaign = false;
+          this.handleAuthFailure(err);
+          this.rollToast.showMessage('❌ ERROR', 'Failed to delete campaign.');
+        },
+      });
   }
 
-  openStatblock(c: InitiativeCombatant) {
-    this.selectedStatblockCombatant = c;
-  }
-
-  openBeyondUrl(name: string) {
+  openBeyondUrl(name: string): void {
     const slug = name.toLowerCase().replace(/[^a-z0-9 ]/g, '').replace(/ /g, '-');
     window.open(`https://www.dndbeyond.com/monsters/${slug}`, '_blank');
   }
 
-  /**
-   * Balanced against the table that is actually sitting there. Sending the old
-   * fixed `party_size: 4` / level 5 handed a party of six level-12 heroes a fight
-   * meant for four level-5 ones.
-   */
-  generateEncounter() {
-    if (this.partyMembers.length === 0) {
-      this.rollToast.showMessage(
-        '⚠️ NO PARTY',
-        'Add at least one hero to the roster — an encounter cannot be balanced for an empty table.'
-      );
-      return;
+  // --- Delegated Domain Handlers ---
+
+  loadParty(): void { this.partyComms.loadParty(); }
+  removePartyMember(member: PartyMember): Promise<void> { return this.partyComms.removePartyMember(member); }
+  adjustExhaustion(member: PartyMember, delta: number): void { this.partyComms.adjustExhaustion(member, delta); }
+  toggleMemberAction(
+    member: PartyMember,
+    field: 'dm_short_rest_unlocked' | 'dm_long_rest_unlocked' | 'dm_level_up_unlocked' | 'magic_items_suppressed' | 'exhaustion_bypass' | 'inspiration',
+    value: boolean
+  ): void { this.partyComms.toggleMemberAction(member, field, value); }
+  saveDmModifiers(event: DmModifiersSaveEvent): void { this.partyComms.saveDmModifiers(event); }
+  unlockPartyAction(actionType: 'short_rest' | 'long_rest' | 'level_up' | 'suppress_magic_items', unlocked: boolean): void {
+    this.partyComms.unlockPartyAction(actionType, unlocked);
+  }
+  adjustHp(member: PartyMember, delta: number): void { this.partyComms.adjustHp(member, delta); }
+  setPartyHp(member: PartyMember, hp: number): void { this.partyComms.setPartyHp(member, hp); }
+  toggleCondition(member: PartyMember, cond: string): void { this.partyComms.toggleCondition(member, cond); }
+  quickDmStatRoll(member: PartyMember, stat: string): void { this.partyComms.quickDmStatRoll(member, stat); }
+  onRollTypeChange(newType: string): void { this.partyComms.onRollTypeChange(newType); }
+  openSingleRollModal(m: PartyMember): void { this.partyComms.openSingleRollModal(m); }
+  openInitiativeRollModal(): void { this.partyComms.openInitiativeRollModal(); }
+  openGlobalRollModal(): void { this.partyComms.openGlobalRollModal(); }
+  sendRollRequest(manualVal?: number | null): void { this.partyComms.sendRollRequest(manualVal); }
+  sendWhisper(): void { this.partyComms.sendWhisper(); }
+  openWhisperInbox(recipient = 'All'): void {
+    this.partyComms.inboxReplyRecipient = recipient;
+    this.partyComms.onDmInboxOpenChange(true);
+    setTimeout(() => this.dmInbox?.focusReplyComposer());
+  }
+  adjustPinnedCombatantHp(combatant: InitiativeCombatant, delta: number): void {
+    this.setCombatantHp(combatant, combatant.hp + delta);
+  }
+  onPinnedCombatantHpInput(combatant: InitiativeCombatant, input: HTMLInputElement): void {
+    const raw = (input.value || '').trim();
+    if (raw) {
+      const hp = parseHpExpression(raw, combatant.hp, combatant.max_hp);
+      this.setCombatantHp(combatant, hp);
     }
-    this.isGeneratingEncounter = true;
-    this.http.post<EncounterResponse>(`${environment.apiBaseUrl}/dm/encounter`, {
-      party_size: this.partyMembers.length,
-      avg_level: this.avgLevel,
-      location: this.location,
-      edition: this.activeEdition,
-      difficulty: this.encounterDifficulty
-    }).subscribe({
-      next: (res) => {
-        this.encounterResult = res;
-        this.isGeneratingEncounter = false;
-      },
-      error: () => this.isGeneratingEncounter = false
-    });
+    input.value = '';
+  }
+  private findPartyTarget(value: string): PartyMember | undefined { return this.partyComms.findTarget(value); }
+
+  memberFor(combatant: InitiativeCombatant): PartyMember | null { return this.combatEngine.memberFor(combatant); }
+  addCombatant(): void { this.combatEngine.addCombatant(); }
+  removeCombatant(idx: number): void { this.combatEngine.removeCombatant(idx); }
+  rollMonstersInitiative(): void { this.combatEngine.rollMonstersInitiative(); }
+  private sortCombatants(combatants: InitiativeCombatant[]): InitiativeCombatant[] { return sortCombatantsPure(combatants); }
+  private syncPartyMembersOntoCombatants(): void { this.combatEngine.syncPartyMembersOntoCombatants(); }
+  nextTurn(): void { this.combatEngine.nextTurn(); }
+  previousTurn(): void { this.combatEngine.previousTurn(); }
+  endCombat(): void { this.combatEngine.endCombat(); }
+  applyCombatantCondition(combatant: InitiativeCombatant, condition: string, rounds: number): void {
+    this.combatEngine.applyCombatantCondition(combatant, condition, rounds);
+  }
+  removeCombatantCondition(combatant: InitiativeCombatant, condition: string): void {
+    this.combatEngine.removeCombatantCondition(combatant, condition);
+  }
+  setCombatantHp(combatant: InitiativeCombatant, hp: number): void { this.combatEngine.setCombatantHp(combatant, hp); }
+  onInitiativeChange(event: { combatant: InitiativeCombatant; initiative: number }): void {
+    this.combatEngine.onInitiativeChange(event);
+  }
+  onAcChange(event: { combatant: InitiativeCombatant; ac: number }): void { this.combatEngine.onAcChange(event); }
+  setDeathSave(combatant: InitiativeCombatant, kind: 'successes' | 'failures', value: number): void {
+    this.combatEngine.setDeathSave(combatant, kind, value);
+  }
+  openStatblock(c: InitiativeCombatant): void { this.combatEngine.openStatblock(c); }
+  openBestiaryStatblock(monster: BestiaryMonster): void { this.combatEngine.openBestiaryStatblock(monster); }
+  addEncounterMonstersToInitiative(): void { this.combatEngine.addEncounterMonstersToInitiative(this.encounterResult); }
+  addHomebrewMonsterToInitiative(monster: HomebrewItem): void { this.combatEngine.addHomebrewMonsterToInitiative(monster); }
+  addMonsterToInitiative(monster: BestiaryMonster): void { this.combatEngine.addMonsterToInitiative(monster); }
+
+  generateEncounter(): void { this.generators.generateEncounter(this.partyMembers, this.avgLevel, this.activeEdition); }
+  generateNpc(): void { this.generators.generateNpc(this.activeEdition); }
+  pinRiddleToNotes(): void {
+    const entry = this.generators.buildPinnedRiddleMarkdown();
+    if (!entry) return;
+    this.campaignNotes = (this.campaignNotes || '') + entry;
+    this.saveCampaignNotes();
+    this.rollToast.showMessage('📌 PINNED TO NOTES', 'Riddle appended to Live Notes.');
   }
 
-  addEncounterMonstersToInitiative() {
-    if (!this.encounterResult || !this.encounterResult.monsters) return;
+  ensureStoryScenesLoaded(forceRefresh = false): void { this.storyScenesSvc.ensureStoryScenesLoaded(forceRefresh); }
+  saveStoryScene(scene: StoryScene): void { this.storyScenesSvc.saveStoryScene(scene); }
+  reorderStoryScene(event: StorySceneReorderEvent): void { this.storyScenesSvc.reorderStoryScene(event); }
+  uploadStoryCardImage(event: StoryCardImageUploadEvent): void { this.storyScenesSvc.uploadStoryCardImage(event); }
+  castStoryCard(event: StoryCardCastEvent): void { this.storyScenesSvc.castStoryCard(event); }
+  dismissStoryPopup(event: StoryDismissEvent): void { this.storyScenesSvc.dismissStoryPopup(event); }
 
-    const added: InitiativeCombatant[] = [];
-    this.encounterResult.monsters.forEach((m) => {
-      const qty = m.quantity || 1;
-      for (let i = 0; i < qty; i++) {
-        const baseName = m.name;
-        const existingCount = [...this.combatants, ...added].filter(c =>
-          c.name.toLowerCase() === baseName.toLowerCase() ||
-          new RegExp(`^${baseName.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\s+\\d+$`, 'i').test(c.name)
-        ).length;
-        const monsterName = (qty > 1 || existingCount > 0)
-          ? `${baseName} ${existingCount + 1}`
-          : baseName;
-        // A generated statblock can come back without a usable DEX; average it
-        // rather than sorting the creature into the order at NaN.
-        const dex = Number.isFinite(m.dex) ? m.dex : 10;
-        const dexMod = Math.floor((dex - 10) / 2);
-        added.push(this.buildCombatant({
-          name: monsterName,
-          initiative: 10 + dexMod,
-          hp: m.hp,
-          max_hp: m.hp,
-          ac: m.ac,
-          dex,
-          is_player: false,
-          statblock: m.statblock_summary
-        }));
-      }
-    });
-
-    this.combatants = this.sortCombatants([...this.combatants, ...added]);
-    this.persistEncounter();
-    this.rollToast.showMessage('⚔️ MONSTERS ADDED', `Added ${this.encounterResult.monsters.length} monster groups to the Initiative Tracker.`);
+  openLootModal(): void { this.lootToolkit.openLootModal(); }
+  loadOfficialLootItems(): void { this.lootToolkit.loadOfficialLootItems(); }
+  ensureLootVaultLoaded(forceRefresh = false, onContainersReady?: () => void): void {
+    this.lootToolkit.ensureLootVaultLoaded(forceRefresh, onContainersReady);
+  }
+  openCombatantLootPanel(combatant: InitiativeCombatant): void {
+    const camp = this.campaignName;
+    this.dmMode = 'live';
+    this.activeTab = 'loot';
+    this.lastLiveTab = 'loot';
+    this.lootToolkit.prefillCombatantLoot(combatant, () => this.campaignName === camp && this.activeTab === 'loot');
   }
 
-  generateNpc() {
-    this.isGeneratingNpc = true;
-    this.http.post<NpcResponse>(`${environment.apiBaseUrl}/dm/npc`, {
-      npc_concept: this.npcConcept,
-      edition: this.activeEdition
-    }).subscribe({
-      next: (res) => {
-        this.npcResult = res.npc_markdown;
-        this.isGeneratingNpc = false;
-      },
-      error: () => this.isGeneratingNpc = false
-    });
-  }
-
-  generatePrep() {
-    this.isGeneratingPrep = true;
-    this.http.post<SessionPrepResponse>(`${environment.apiBaseUrl}/dm/session-prep`, {
-      campaign_notes: this.prepNotes,
-      party_info: this.partyMembers.map(m => m.name).join(', ')
-    }).subscribe({
-      next: (res) => {
-        this.prepResult = res.session_markdown;
-        this.isGeneratingPrep = false;
-      },
-      error: () => this.isGeneratingPrep = false
-    });
-  }
-
-  generateRiddle() {
-    this.isGeneratingRiddle = true;
-    this.http.post<any>(`${environment.apiBaseUrl}/dm/riddle`, {
-      location: this.riddleTheme,
-      edition: this.activeEdition
-    }).subscribe({
-      next: (res) => {
-        this.riddleResult = res.riddle_markdown;
-        this.isGeneratingRiddle = false;
-      },
-      error: () => this.isGeneratingRiddle = false
-    });
-  }
-
-  sendWhisper() {
-    // The same guard the inbox reply has always had: an empty whisper is a
-    // notification with nothing in it, delivered to a player who then has to ask
-    // what the DM meant.
-    const message = this.whisperMessage.trim();
-    if (!message) return;
-
-    this.http.post<{ whisper: Whisper }>(campaignUrl(this.campaignName, 'whisper'), {
-      sender: 'DM',
-      recipient: this.whisperRecipient,
-      message
-    }).subscribe({
-      next: (res) => {
-        this.showWhisperModal = false;
-        this.rollToast.showMessage('💬 WHISPER SENT', `Whisper delivered to ${this.whisperRecipient}.`);
-        this.whisperMessage = '';
-        if (res?.whisper) {
-          this.addInboxWhisper(res.whisper, false);
-        }
-      },
-      error: () =>
-        this.rollToast.showMessage('⚠️ WHISPER NOT SENT', 'The whisper did not reach the table.')
-    });
-  }
-
-  removePartyMember(member: PartyMember) {
-    if (!this.campaignName || !member.char_id) return;
-    if (!confirm(`Are you sure you want to remove ${member.name} from the campaign?`)) return;
-
-    this.http.delete(campaignUrl(this.campaignName, `party/${member.char_id}`)).subscribe({
-      next: () => {
-        this.rollToast.showMessage('👋 MEMBER REMOVED', `${member.name} has been removed from the campaign.`);
-        this.loadParty();
-      },
-      error: (err) => {
-        this.handleAuthFailure(err);
-        this.rollToast.showMessage('❌ ERROR', 'Failed to remove member.');
-      }
-    });
-  }
-
-  deleteCampaign() {
-    if (!this.campaignName) return;
-    if (!confirm(`Are you sure you want to permanently delete the campaign "${this.campaignName}"? This action cannot be undone.`)) return;
-
-    this.http.delete(`${environment.apiBaseUrl}/campaigns/${encodeURIComponent(this.campaignName)}`).subscribe({
-      next: () => {
-        this.rollToast.showMessage('🗑️ CAMPAIGN DELETED', `Campaign "${this.campaignName}" has been deleted.`);
-        this.loadCampaigns(); // Will reload campaigns and switch to the first available or clear workspace
-      },
-      error: (err) => {
-        this.handleAuthFailure(err);
-        this.rollToast.showMessage('❌ ERROR', 'Failed to delete campaign.');
-      }
-    });
-  }
+  ensureChronicleLoaded(force = false): void { this.dmChronicle.ensureChronicleLoaded(force); }
 }

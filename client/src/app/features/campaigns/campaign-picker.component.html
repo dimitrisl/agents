@@ -35,7 +35,7 @@
           forgeButton
           variant="secondary"
           size="sm"
-          (click)="showJoinModal.set(true)"
+          (click)="openJoinCampaignModal()"
         >
           <svg class="mr-2 h-4 w-4" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true">
             <path d="M10 5a1 1 0 011 1v3h3a1 1 0 110 2h-3v3a1 1 0 11-2 0v-3H6a1 1 0 110-2h3V6a1 1 0 011-1z" />
@@ -58,7 +58,7 @@
             forgeButton
             variant="primary"
             size="md"
-            (click)="showJoinModal.set(true)"
+            (click)="openJoinCampaignModal()"
           >
             Join a Campaign
           </button>
@@ -68,11 +68,11 @@
           @for (camp of campaigns(); track camp.campaign_name) {
             <forge-list-row
               [title]="camp.campaign_name"
-              [description]="(camp.party.length || 0) + ' members'"
+              [description]="getCampaignDescription(camp)"
               (onClick)="onCampaignClick(camp)"
             >
               <ng-container trailing>
-                @if (camp.role === 'dm') {
+                @if (!isMobile() && camp.role === 'dm') {
                   <forge-badge tone="accent" size="sm">DM</forge-badge>
                 } @else {
                   <forge-badge tone="muted" size="sm">Player</forge-badge>
@@ -90,6 +90,11 @@
   <app-join-campaign-modal
     [open]="true"
     [joinInviteCode]="inviteCode()"
+    [heroes]="charState.characters()"
+    [requireHeroSelection]="true"
+    [selectedHeroId]="selectedHeroId()"
+    [busy]="joining()"
+    (selectedHeroIdChange)="selectedHeroId.set($event)"
     (joinInviteCodeChange)="inviteCode.set($event)"
     (openChange)="showJoinModal.set($event)"
     (joinCampaign)="onJoinCampaign()"

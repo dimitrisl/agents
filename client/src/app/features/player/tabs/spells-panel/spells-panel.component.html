@@ -1,4 +1,474 @@
+@if (compactMobile) {
+  <!-- D&D BEYOND MOBILE COMPANION: 1-LINE HEADER + LEVEL PILLS + INLINE SLOT PIPS + COMPACT SPELL ROWS -->
+  <div class="flex flex-col gap-3" data-testid="mobile-spells-view">
+    <!-- Compact 1-Line Spellcasting Stats Bar -->
+    <section aria-label="Spellcasting statistics">
+      <div class="grid grid-cols-3 divide-x divide-hairline overflow-hidden rounded-xl bg-tile" data-testid="mobile-spell-stats">
+        <div class="px-2 py-2 text-center">
+          <p class="text-micro font-semibold uppercase text-muted">Mod</p>
+          <p class="mt-0.5 text-body font-bold leading-tight text-accent">
+            {{ char.spell_ability || '—' }}
+          </p>
+        </div>
+        <div class="px-2 py-2 text-center">
+          <p class="text-micro font-semibold uppercase text-muted">Save DC</p>
+          <p class="mt-0.5 text-body font-bold leading-tight tabular-nums text-accent">
+            {{ char.spell_save_dc ?? '—' }}
+          </p>
+        </div>
+        <div class="px-2 py-2 text-center">
+          <p class="text-micro font-semibold uppercase text-muted">Spell Atk</p>
+          <p class="mt-0.5 text-body font-bold leading-tight tabular-nums text-accent">
+            {{ char.spell_attack_bonus || '—' }}
+          </p>
+        </div>
+      </div>
+
+      <!-- Compact Pact Magic / Sorcery Points / Prepared Limit Chips -->
+      @if (pactPool || sorceryPool || maxPreparedCount !== null) {
+        <div class="mt-2 flex flex-wrap items-center gap-1.5">
+          @if (maxPreparedCount !== null) {
+            <span
+              data-testid="mobile-prepared-counter"
+              class="inline-flex items-center gap-1 rounded-full border px-2.5 py-1 text-micro font-semibold tabular-nums"
+              [ngClass]="
+                overPreparedLimit
+                  ? 'border-red/50 bg-red/15 text-red'
+                  : preparedCount >= maxPreparedCount
+                    ? 'border-gold/50 bg-gold/15 text-gold'
+                    : 'border-hairline bg-tile text-ink'
+              "
+              title="Daily prepared leveled spells (Always Prepared subclass/species spells and cantrips do not count)"
+            >
+              📖 Prep {{ preparedCount }}/{{ maxPreparedCount }}
+            </span>
+          }
+          @if (pactPool; as pact) {
+            <span
+              class="inline-flex items-center gap-1 rounded-full border border-cobalt/40 bg-cobalt/10 px-2.5 py-1 text-micro font-semibold text-cobalt"
+              title="Warlock Pact Magic slots recharge on a Short Rest"
+            >
+              ⚡ {{ pact.remaining }}/{{ pact.max }} Pact (Lv {{ pact.level }} · SR)
+            </span>
+          }
+          @if (sorceryPool; as pool) {
+            <button
+              type="button"
+              (click)="showMobileSorcerySheet.set(true)"
+              data-testid="mobile-sorcery-chip"
+              class="inline-flex min-h-7 items-center gap-1 rounded-full border border-accent/40 bg-accent/15 px-2.5 py-1 text-micro font-semibold text-accent transition-colors hover:bg-accent/20 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+            >
+              <span>✨ {{ pool.current }}/{{ pool.max }} SP</span>
+              <span class="opacity-80">· Font &amp; Metamagic ▾</span>
+            </button>
+          }
+        </div>
+      }
+    </section>
+
+    @if (mobileLevelPills.length > 0 || editMode) {
+      <!-- Compact Search + Level/Prepared Filter Pills -->
+      <div class="flex flex-col gap-2">
+        <div class="relative">
+          <input
+            forgeInput
+            dense
+            type="text"
+            class="w-full pl-8"
+            placeholder="Search spells..."
+            aria-label="Search spells"
+            [ngModel]="searchQuery()"
+            (ngModelChange)="searchQuery.set($event)"
+          />
+          <span class="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 text-label text-muted" aria-hidden="true">🔍</span>
+        </div>
+
+        <div
+          class="flex items-center gap-1.5 overflow-x-auto pb-1 [-webkit-overflow-scrolling:touch] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+          role="tablist"
+          aria-label="Filter spells by level"
+          data-testid="mobile-spell-level-pills"
+        >
+          <button
+            type="button"
+            role="tab"
+            [attr.aria-selected]="mobileLevelFilter() === 'all'"
+            data-testid="mobile-spell-filter-all"
+            (click)="mobileLevelFilter.set('all')"
+            class="flex min-h-8 shrink-0 items-center rounded-full border px-3 py-1 text-label transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+            [ngClass]="
+              mobileLevelFilter() === 'all'
+                ? 'border-accent/40 bg-accent/15 font-semibold text-accent'
+                : 'border-hairline bg-panel text-muted hover:text-ink'
+            "
+          >
+            All
+          </button>
+          <button
+            type="button"
+            role="tab"
+            [attr.aria-selected]="mobileLevelFilter() === 'prepared'"
+            data-testid="mobile-spell-filter-prepared"
+            (click)="mobileLevelFilter.set('prepared')"
+            class="flex min-h-8 shrink-0 items-center gap-1 rounded-full border px-3 py-1 text-label transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+            [ngClass]="
+              mobileLevelFilter() === 'prepared'
+                ? 'border-gold/40 bg-gold/15 font-semibold text-gold'
+                : 'border-hairline bg-panel text-muted hover:text-ink'
+            "
+          >
+            ⭐ Prep
+          </button>
+          @for (lvl of mobileLevelPills; track lvl) {
+            <button
+              type="button"
+              role="tab"
+              [attr.aria-selected]="mobileLevelFilter() === lvl"
+              [attr.data-testid]="'mobile-spell-filter-' + lvl"
+              (click)="mobileLevelFilter.set(lvl)"
+              class="flex min-h-8 shrink-0 items-center rounded-full border px-3 py-1 text-label tabular-nums transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+              [ngClass]="
+                mobileLevelFilter() === lvl
+                  ? 'border-accent/40 bg-accent/15 font-semibold text-accent'
+                  : 'border-hairline bg-panel text-muted hover:text-ink'
+              "
+            >
+              {{ ordinalLevel(lvl) }}
+            </button>
+          }
+        </div>
+      </div>
+
+      <!-- Spell Level Sections with Inline Clickable Slot Pips -->
+      <div class="flex flex-col gap-4">
+        @for (group of mobileFilteredSpellGroups; track group.level) {
+          <section class="flex flex-col gap-1.5" [attr.data-testid]="'mobile-spell-group-' + group.level">
+            <!-- Level Header + Inline Slot Pips -->
+            <div class="flex flex-wrap items-center justify-between gap-2 px-1">
+              <div class="flex min-w-0 items-center gap-2">
+                <h4 class="text-micro font-semibold uppercase text-muted">
+                  {{ mobileLevelHeading(group.level) }}
+                </h4>
+                @if (group.level > 0 && pactCountAtLevel(group.level) > 0) {
+                  <span class="text-micro font-semibold text-cobalt">
+                    ⚡ {{ pactRemainingAtLevel(group.level) }}/{{ pactCountAtLevel(group.level) }} Pact
+                  </span>
+                }
+                @if (group.level > 0 && createdSlotCount(group.level) > 0) {
+                  <span class="text-micro font-semibold text-accent">
+                    +{{ createdSlotCount(group.level) }} SP
+                  </span>
+                }
+                @if (editMode) {
+                  <button
+                    forgeButton
+                    variant="ghost"
+                    size="sm"
+                    type="button"
+                    class="text-accent"
+                    (click)="addSpell(group.label)"
+                  >
+                    + Add
+                  </button>
+                }
+              </div>
+
+              <!-- Inline Clickable Spell Slot Pips -->
+              @if (group.level > 0 && getSpellSlotMax(group.level) > 0) {
+                <div
+                  class="flex shrink-0 items-center gap-1"
+                  role="group"
+                  [attr.aria-label]="'Level ' + group.level + ' spell slots: ' + slotsRemaining(group.level) + ' of ' + getSpellSlotMax(group.level) + ' remaining'"
+                  [attr.data-testid]="'mobile-slot-pips-' + group.level"
+                >
+                  @if (getSpellSlotMax(group.level) <= 8) {
+                    @for (pip of slotPipIndices(group.level); track pip) {
+                      <button
+                        type="button"
+                        (click)="onSlotPipClick(group.level, pip, $event)"
+                        [attr.aria-pressed]="pip <= slotsRemaining(group.level)"
+                        [attr.aria-label]="
+                          pip <= slotsRemaining(group.level)
+                            ? 'Spend level ' + group.level + ' spell slot'
+                            : 'Restore level ' + group.level + ' spell slot'
+                        "
+                        [attr.data-testid]="'mobile-slot-pip-' + group.level + '-' + pip"
+                        class="flex h-7 w-7 items-center justify-center rounded-full transition-colors hover:bg-tile focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+                      >
+                        <span
+                          class="h-3.5 w-3.5 rounded-full transition-colors"
+                          [ngClass]="
+                            pip <= slotsRemaining(group.level)
+                              ? 'bg-accent'
+                              : 'border-2 border-muted/50 bg-panel'
+                          "
+                        ></span>
+                      </button>
+                    }
+                  } @else {
+                    <button
+                      forgeButton
+                      variant="secondary"
+                      size="sm"
+                      iconOnly
+                      type="button"
+                      [disabled]="slotsRemaining(group.level) === 0"
+                      [attr.aria-label]="'Spend level ' + group.level + ' spell slot'"
+                      (click)="useSpellSlot.emit(group.level)"
+                    >
+                      <forge-icon name="minus" size="xs" />
+                    </button>
+                    <button
+                      forgeButton
+                      variant="secondary"
+                      size="sm"
+                      iconOnly
+                      type="button"
+                      [disabled]="getSpellSlotUsed(group.level) <= 0"
+                      [attr.aria-label]="'Restore level ' + group.level + ' spell slot'"
+                      (click)="restoreSpellSlot.emit(group.level)"
+                    >
+                      <forge-icon name="plus" size="xs" />
+                    </button>
+                  }
+                  <span class="ml-0.5 text-micro font-bold tabular-nums text-muted">
+                    {{ slotsRemaining(group.level) }}/{{ getSpellSlotMax(group.level) }}
+                  </span>
+                </div>
+              }
+            </div>
+
+            <!-- Inline Add Spell Editor (Edit Mode) -->
+            @if (editMode && addingSpellGroup() === group.label) {
+              <div class="flex items-center gap-2 px-1">
+                <input
+                  forgeInput
+                  dense
+                  type="text"
+                  class="flex-1"
+                  [(ngModel)]="newSpellName"
+                  [placeholder]="'New ' + group.label + ' spell...'"
+                  (keyup.enter)="confirmAddSpell(group.label)"
+                />
+                <button forgeButton variant="secondary" size="sm" type="button" (click)="confirmAddSpell(group.label)">Add</button>
+                <button forgeButton variant="ghost" size="sm" type="button" (click)="cancelAddSpell()">Cancel</button>
+              </div>
+            }
+
+            <!-- Compact 1-Line Spell Rows -->
+            @if (group.spells.length > 0) {
+              <ul class="divide-y divide-hairline overflow-hidden rounded-xl border border-hairline bg-panel">
+                @for (spell of group.spells; track spell + '-' + $index; let idx = $index) {
+                  <li class="flex min-h-11 items-center gap-1.5 pr-2 transition-colors hover:bg-tile">
+                    @if (group.level > 0 && canPrepareToggle) {
+                      <button
+                        type="button"
+                        (click)="togglePrepared(spell, group.level, $event)"
+                        [attr.aria-pressed]="isPrepared(spell)"
+                        [attr.aria-label]="isAlwaysPrepared(spell) ? spell + ' is always prepared' : (isPrepared(spell) ? 'Unprepare ' : 'Prepare ') + spell"
+                        class="ml-1 flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-label transition-colors hover:bg-surface focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+                        [ngClass]="isAlwaysPrepared(spell) ? 'text-accent' : isPrepared(spell) ? 'text-gold' : 'text-muted'"
+                      >
+                        {{ isAlwaysPrepared(spell) ? '🔒' : isPrepared(spell) ? '★' : '☆' }}
+                      </button>
+                    }
+                    <button
+                      type="button"
+                      (click)="openSpellDetail(spell, group.level)"
+                      [attr.aria-label]="'Inspect ' + spell + ' details'"
+                      class="flex min-h-11 min-w-0 flex-1 items-center gap-1.5 px-2.5 py-2 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-accent"
+                    >
+                      @if (group.level > 0 && !canPrepareToggle && isPrepared(spell)) {
+                        <span class="shrink-0 text-label text-gold" title="Prepared" aria-label="Prepared">★</span>
+                      }
+                      <span class="min-w-0 flex-1 truncate text-body font-medium text-ink">{{ spell }}</span>
+                      @if (isConcentration(spell)) {
+                        <span
+                          class="shrink-0 rounded border border-gold/40 bg-gold/15 px-1 text-micro font-bold text-gold"
+                          title="Requires Concentration"
+                          aria-label="Concentration spell"
+                        >
+                          C
+                        </span>
+                      }
+                      @if (group.level > 0 && isRitual(spell)) {
+                        <span class="shrink-0 text-micro font-semibold text-cobalt" title="Ritual spell">🕯️</span>
+                      }
+                    </button>
+
+                    <div class="flex shrink-0 items-center" role="group" [attr.aria-label]="'Cast ' + spell">
+                      <button
+                        forgeButton
+                        variant="secondary"
+                        tone="accent"
+                        size="sm"
+                        type="button"
+                        [attach]="group.level > 0 ? 'start' : undefined"
+                        (click)="castNow(spell, group.level, $event)"
+                      >
+                        ✨ Cast
+                        @if (castPreview(spell, lowestOpenSlot(group.level) ?? group.level); as dice) {
+                          <span class="font-normal tabular-nums opacity-80">{{ dice }}</span>
+                        }
+                      </button>
+                      @if (group.level > 0) {
+                        <button
+                          forgeButton
+                          variant="secondary"
+                          tone="accent"
+                          size="sm"
+                          attach="end"
+                          type="button"
+                          [attr.aria-label]="'Upcast or ritual options for ' + spell"
+                          (click)="openCastOptions(spell, group.level, $event)"
+                        >
+                          <forge-icon name="chevron-down" size="sm" />
+                        </button>
+                      }
+                    </div>
+
+                    @if (editMode) {
+                      <button
+                        forgeButton
+                        variant="danger"
+                        size="sm"
+                        iconOnly
+                        type="button"
+                        [attr.aria-label]="'Delete ' + spell"
+                        (click)="deleteSpell(group.label, idx, $event)"
+                      >
+                        <forge-icon name="close" size="sm" />
+                      </button>
+                    }
+                  </li>
+                }
+              </ul>
+            } @else {
+              <p class="rounded-xl border border-hairline bg-panel px-3 py-2.5 text-label text-muted">
+                No {{ mobileLevelHeading(group.level) | lowercase }} spells listed.
+              </p>
+            }
+          </section>
+        } @empty {
+          <p class="rounded-xl border border-hairline bg-panel px-4 py-6 text-center text-label text-muted">
+            No spells match this filter.
+          </p>
+        }
+      </div>
+    } @else {
+      <forge-empty-state
+        icon="✨"
+        title="No spells on this sheet"
+        description="Martial heroes can track Class Resources and Features under Combat → Actions &amp; Features."
+      ></forge-empty-state>
+    }
+  </div>
+
+  <!-- Mobile Sorcery Points / Font of Magic / Metamagic Slide-Up Sheet -->
+  @if (sorceryPool; as pool) {
+    <forge-modal
+      [open]="showMobileSorcerySheet()"
+      [sheetOnMobile]="true"
+      (openChange)="showMobileSorcerySheet.set($event)"
+      title="✨ Font of Magic &amp; Metamagic"
+      maxWidth="460px"
+    >
+      <div class="flex flex-col gap-4">
+        <div class="flex items-center justify-between rounded-xl bg-tile px-3 py-2.5">
+          <span class="text-micro font-semibold uppercase text-muted">Sorcery Points</span>
+          <span class="text-metric font-bold tabular-nums text-accent">{{ pool.current }} / {{ pool.max }}</span>
+        </div>
+
+        @if (creatableLevels.length > 0) {
+          <div class="flex flex-col gap-1.5">
+            <p class="text-micro font-semibold uppercase text-muted">Create a Slot (Bonus Action)</p>
+            <div class="flex flex-wrap gap-1.5">
+              @for (lvl of creatableLevels; track lvl) {
+                <button
+                  forgeButton
+                  variant="secondary"
+                  size="sm"
+                  type="button"
+                  [disabled]="!canCreate(lvl)"
+                  (click)="flexibleCasting.emit({ direction: 'create', level: lvl })"
+                >
+                  Lv {{ lvl }} · {{ slotCost(lvl) }} SP
+                </button>
+              }
+            </div>
+          </div>
+        }
+
+        @if (activeSpellLevels.length > 0) {
+          <div class="flex flex-col gap-1.5">
+            <p class="text-micro font-semibold uppercase text-muted">Convert Slot to Points</p>
+            <div class="flex flex-wrap gap-1.5">
+              @for (lvl of activeSpellLevels; track lvl) {
+                <button
+                  forgeButton
+                  variant="secondary"
+                  size="sm"
+                  type="button"
+                  [disabled]="!pointsFrom(lvl)"
+                  (click)="flexibleCasting.emit({ direction: 'points', level: lvl })"
+                >
+                  Lv {{ lvl }} → +{{ pointsFrom(lvl) || lvl }} SP
+                </button>
+              }
+            </div>
+          </div>
+        }
+
+        @if (metamagicLimit > 0 || knownMetamagicOptions.length > 0) {
+          <div class="flex flex-col gap-2 border-t border-hairline pt-3">
+            <p class="text-micro font-semibold uppercase text-muted">
+              Metamagic · {{ knownMetamagicOptions.length }}/{{ metamagicLimit }} Known
+            </p>
+            @for (option of knownMetamagicOptions; track option.id) {
+              <div class="flex flex-col gap-1.5 rounded-xl bg-panel p-3">
+                <div class="flex items-center justify-between gap-2">
+                  <div class="min-w-0">
+                    <p class="text-body font-semibold text-ink">{{ option.name }}</p>
+                    <p class="text-micro text-muted">{{ option.summary }}</p>
+                  </div>
+                  <button
+                    forgeButton
+                    variant="secondary"
+                    size="sm"
+                    type="button"
+                    class="shrink-0"
+                    [disabled]="pool.current < metamagicMinCost(option)"
+                    (click)="useMetamagic(option)"
+                  >
+                    {{ option.costBySpellLevel ? 'Lv SP' : option.cost + ' SP' }}
+                  </button>
+                </div>
+                @if (twinPicking() === option.id) {
+                  <div class="flex flex-wrap items-center gap-1.5 pt-1">
+                    @for (lvl of twinLevels; track lvl) {
+                      <button
+                        forgeButton
+                        variant="secondary"
+                        size="sm"
+                        type="button"
+                        [disabled]="pool.current < twinCost(option, lvl)"
+                        (click)="useMetamagic(option, lvl)"
+                      >
+                        {{ lvl === 0 ? 'Cantrip' : 'Lv ' + lvl }} · {{ twinCost(option, lvl) }}
+                      </button>
+                    }
+                  </div>
+                }
+              </div>
+            }
+          </div>
+        }
+      </div>
+    </forge-modal>
+  }
+} @else {
 <div class="flex flex-col gap-6">
+  <!-- Spellcasting Stats Overview -->
   <section aria-labelledby="spellcasting-stats-heading">
     <h3 id="spellcasting-stats-heading" class="sr-only">Spellcasting statistics</h3>
     <div class="grid grid-cols-1 overflow-hidden rounded-xl bg-tile sm:grid-cols-3">
@@ -23,8 +493,224 @@
     </div>
   </section>
 
+  <!-- CLASS RESOURCES SECTION (#173) -->
+  <section class="flex flex-col gap-3" aria-labelledby="class-resources-heading">
+    <div class="flex items-center justify-between">
+      <h3 id="class-resources-heading" class="font-display text-title text-ink flex items-center gap-2">
+        <span>⚡ Class Resources &amp; Pools</span>
+      </h3>
+      <button
+        forgeButton
+        variant="secondary"
+        size="sm"
+        type="button"
+        (click)="openAddResourceModal()"
+      >
+        + Add Pool
+      </button>
+    </div>
+
+    <div *ngIf="classResources.length > 0; else noResources" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+      <article *ngFor="let res of classResources; let rIndex = index" class="p-3 bg-tile rounded-xl border border-hairline flex flex-col justify-between gap-3">
+        <div class="flex items-start justify-between gap-2">
+          <div class="min-w-0">
+            <h4 class="font-display font-semibold text-body text-ink truncate">{{ res.name }}</h4>
+            <span class="text-micro text-muted uppercase">Recharge: {{ res.recharge }} rest</span>
+            <span
+              *ngIf="res.auto"
+              class="block text-micro text-muted"
+              [title]="'Max follows your class level' + (res.bonus ? ' · adjusted by ' + res.bonus + ', kept on level up' : '')"
+            >
+              ⚙ From class level<ng-container *ngIf="res.bonus"> · {{ res.max - res.bonus }} {{ res.bonus > 0 ? '+' : '−' }} {{ res.bonus > 0 ? res.bonus : -res.bonus }} {{ res.bonus > 0 ? 'bonus' : 'adj.' }}</ng-container>
+            </span>
+          </div>
+          <div class="flex shrink-0 items-center gap-1">
+          <button
+            forgeButton
+            variant="ghost"
+            size="sm"
+            iconOnly
+            type="button"
+            [attr.aria-label]="'Edit ' + res.name"
+            title="Edit pool"
+            (click)="openEditResource(rIndex, $event)"
+          >
+            <forge-icon name="pencil" size="sm" />
+          </button>
+          <button
+            *ngIf="editMode && !res.auto"
+            forgeButton
+            variant="danger"
+            size="sm"
+            iconOnly
+            type="button"
+            [attr.aria-label]="'Delete ' + res.name"
+            title="Delete resource"
+            (click)="deleteResource(rIndex, $event)"
+          >
+            <forge-icon name="close" size="sm" />
+          </button>
+          </div>
+        </div>
+
+        <div class="flex items-center justify-between gap-3">
+          <button
+            type="button"
+            [attr.aria-label]="'Decrease ' + res.name"
+            (click)="decrementResource(res, $event)"
+            class="w-9 h-9 rounded-lg bg-surface hover:bg-surface/80 transition-colors border border-hairline font-bold text-ink flex items-center justify-center cursor-pointer disabled:opacity-30"
+            [disabled]="res.current === 0"
+          >
+            −
+          </button>
+
+          <!-- Interactive Pips (if max <= 10) or Number Display -->
+          <div *ngIf="res.max <= 10" class="flex flex-wrap gap-1.5 justify-center flex-1">
+            <span
+              *ngFor="let i of [1,2,3,4,5,6,7,8,9,10].slice(0, res.max)"
+              class="w-3.5 h-3.5 rounded-full transition-colors"
+              [ngClass]="i <= res.current ? 'bg-accent shadow-sm' : 'bg-surface border border-hairline'"
+            ></span>
+          </div>
+          <div *ngIf="res.max > 10" class="flex items-baseline gap-1 justify-center flex-1">
+            <span class="text-metric font-extrabold text-ink">{{ res.current }}</span>
+            <span class="text-xs text-muted">/ {{ res.max }}</span>
+          </div>
+
+          <button
+            type="button"
+            [attr.aria-label]="'Increase ' + res.name"
+            (click)="incrementResource(res, $event)"
+            class="w-9 h-9 rounded-lg bg-surface hover:bg-surface/80 transition-colors border border-hairline font-bold text-ink flex items-center justify-center cursor-pointer disabled:opacity-30"
+            [disabled]="res.current >= res.max"
+          >
+            +
+          </button>
+        </div>
+      </article>
+    </div>
+
+    <ng-template #noResources>
+      <div class="p-3 bg-panel rounded-xl text-center text-xs text-muted">
+        No class pools yet. Class pools (Rage, Ki, Sorcery Points, Bardic Inspiration…) appear here on their own as your class gains them; tap "+ Add Pool" for anything else (feats, items, homebrew).
+      </div>
+    </ng-template>
+  </section>
+
+  <!-- ADD RESOURCE MODAL -->
+  <forge-modal
+    [open]="showAddResourceModal()"
+    (closed)="closeAddResourceModal()"
+    [title]="editingResource ? '⚡ Edit ' + editingResource.name : '⚡ Add Class Resource Pool'"
+    maxWidth="380px"
+  >
+    <div class="flex flex-col gap-4 p-2">
+      @if (editingResource?.auto) {
+        <p class="rounded-lg border border-hairline bg-tile px-3 py-2 text-micro text-muted">
+          ⚙ Max and recharge follow your class level ({{ resourceRulesMax }} from the rules). Use the adjustment
+          for items, feats or house rules; it is kept on every level up.
+        </p>
+      } @else {
+        <div>
+          <label class="block text-micro font-semibold uppercase text-muted mb-1" for="resource-name">Resource Name</label>
+          <input
+            id="resource-name"
+            forgeInput
+            type="text"
+            class="w-full"
+            [(ngModel)]="newResourceName"
+            placeholder="e.g. Luck Points, Superiority Dice"
+          />
+        </div>
+      }
+
+      <div class="grid grid-cols-2 gap-3">
+        @if (editingResource?.auto) {
+          <div>
+            <label class="block text-micro font-semibold uppercase text-muted mb-1" for="resource-adjust">Adjustment (+/−)</label>
+            <input
+              id="resource-adjust"
+              forgeInput
+              type="number"
+              class="w-full"
+              [min]="1 - resourceRulesMax"
+              max="100"
+              [(ngModel)]="newResourceBonus"
+            />
+            <p class="mt-1 text-micro text-muted">Max {{ resourceEditedMax }}</p>
+          </div>
+        } @else {
+          <div>
+            <label class="block text-micro font-semibold uppercase text-muted mb-1" for="resource-max">Max Charges</label>
+            <input
+              id="resource-max"
+              forgeInput
+              type="number"
+              class="w-full"
+              min="1"
+              max="100"
+              [(ngModel)]="newResourceMax"
+            />
+          </div>
+        }
+        <div>
+          <label class="block text-micro font-semibold uppercase text-muted mb-1" for="resource-recharge">Recharge On</label>
+          <select
+            id="resource-recharge"
+            forgeSelect
+            [(ngModel)]="newResourceRecharge"
+            [disabled]="!!editingResource?.auto"
+            class="w-full"
+          >
+            <option value="short">Short Rest</option>
+            <option value="long">Long Rest</option>
+          </select>
+        </div>
+      </div>
+
+      @if (editingResource) {
+        <div>
+          <label class="block text-micro font-semibold uppercase text-muted mb-1" for="resource-current">Current</label>
+          <input
+            id="resource-current"
+            forgeInput
+            type="number"
+            class="w-full"
+            min="0"
+            [max]="resourceEditedMax"
+            [(ngModel)]="newResourceCurrent"
+          />
+        </div>
+      }
+
+      <div class="flex justify-end gap-2 pt-2 border-t border-hairline">
+        <button forgeButton variant="ghost" size="sm" type="button" (click)="closeAddResourceModal()">Cancel</button>
+        <button
+          forgeButton
+          variant="primary"
+          size="sm"
+          type="button"
+          (click)="confirmAddResource()"
+          [disabled]="!editingResource?.auto && !newResourceName.trim()"
+        >
+          Save Pool
+        </button>
+      </div>
+    </div>
+  </forge-modal>
+
+  <!-- SPELL SLOTS SECTION -->
   <section class="flex flex-col gap-3" aria-labelledby="spell-slots-heading">
-    <h3 id="spell-slots-heading" class="font-display text-title text-ink">Spell Slots</h3>
+    <div class="flex flex-wrap items-center justify-between gap-2">
+      <h3 id="spell-slots-heading" class="font-display text-title text-ink">Spell Slots</h3>
+      <span
+        *ngIf="pactPool as pact"
+        class="inline-flex items-center gap-1 rounded-md border border-cobalt/40 bg-cobalt/10 px-2 py-0.5 text-micro font-semibold text-cobalt"
+        title="Warlock Pact Magic slots recharge on a Short Rest"
+      >
+        ⚡ {{ pact.remaining }}/{{ pact.max }} Pact (Lvl {{ pact.level }} · Short Rest)
+      </span>
+    </div>
 
     <div
       *ngIf="activeSpellLevels.length > 0; else noSpellSlots"
@@ -34,7 +720,21 @@
         *ngFor="let level of activeSpellLevels; trackBy: trackByLevel"
         class="rounded-xl bg-tile p-3"
       >
-        <p class="text-micro font-semibold uppercase text-muted">Level {{ level }}</p>
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <p class="text-micro font-semibold uppercase text-muted">Level {{ level }}</p>
+          <div class="flex items-center gap-1.5">
+            <span
+              *ngIf="pactCountAtLevel(level) > 0"
+              class="text-micro font-semibold text-cobalt"
+              title="Includes Warlock Pact Magic slots — recharge on a Short Rest"
+            >⚡ {{ pactRemainingAtLevel(level) }}/{{ pactCountAtLevel(level) }} Pact</span>
+            <span
+              *ngIf="createdSlotCount(level) > 0"
+              class="text-micro font-semibold text-accent"
+              title="Made with sorcery points — vanishes on a long rest"
+            >+{{ createdSlotCount(level) }} created</span>
+          </div>
+        </div>
 
         <div class="mt-2 flex items-center justify-between gap-2">
           <button
@@ -62,7 +762,7 @@
             size="sm"
             iconOnly
             type="button"
-            [disabled]="getSpellSlotUsed(level) === 0"
+            [disabled]="getSpellSlotUsed(level) <= 0"
             [attr.aria-label]="'Restore a level ' + level + ' spell slot'"
             (click)="restoreSpellSlot.emit(level)"
           >
@@ -86,6 +786,132 @@
       </article>
     </div>
 
+    <!-- FLEXIBLE CASTING (Sorcerer, Font of Magic) -->
+    <div *ngIf="sorceryPool as pool" class="rounded-xl border border-hairline bg-tile p-3 flex flex-col gap-3">
+      <div class="flex flex-wrap items-baseline justify-between gap-2">
+        <h4 class="font-display font-semibold text-body text-ink">✨ Font of Magic</h4>
+        <span class="text-micro text-muted">
+          Sorcery Points <span class="font-bold text-ink">{{ pool.current }} / {{ pool.max }}</span>
+        </span>
+      </div>
+
+      <div class="flex flex-col gap-1.5" *ngIf="creatableLevels.length > 0">
+        <p class="text-micro font-semibold uppercase text-muted">Create a slot (bonus action)</p>
+        <div class="flex flex-wrap gap-1.5">
+          <button
+            *ngFor="let lvl of creatableLevels"
+            forgeButton
+            variant="secondary"
+            size="sm"
+            type="button"
+            [disabled]="!canCreate(lvl)"
+            [title]="'Spend ' + slotCost(lvl) + ' sorcery points for a level ' + lvl + ' slot (vanishes on a long rest)'"
+            (click)="flexibleCasting.emit({ direction: 'create', level: lvl })"
+          >
+            Lv {{ lvl }} · {{ slotCost(lvl) }} SP
+          </button>
+        </div>
+      </div>
+
+      <div class="flex flex-col gap-1.5">
+        <p class="text-micro font-semibold uppercase text-muted">Turn a slot into points</p>
+        <div class="flex flex-wrap gap-1.5">
+          <button
+            *ngFor="let lvl of activeSpellLevels"
+            forgeButton
+            variant="secondary"
+            size="sm"
+            type="button"
+            [disabled]="!pointsFrom(lvl)"
+            [title]="pointsFrom(lvl) ? 'Expend a level ' + lvl + ' slot for ' + pointsFrom(lvl) + ' sorcery points' : (slotsRemaining(lvl) <= 0 ? 'No level ' + lvl + ' slot left' : 'Sorcery points are full')"
+            (click)="flexibleCasting.emit({ direction: 'points', level: lvl })"
+          >
+            Lv {{ lvl }} → +{{ pointsFrom(lvl) || lvl }} SP
+          </button>
+        </div>
+      </div>
+
+      <!-- METAMAGIC -->
+      <div class="flex flex-col gap-1.5 border-t border-hairline pt-3" *ngIf="metamagicLimit > 0 || knownMetamagicOptions.length > 0">
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <p class="text-micro font-semibold uppercase text-muted">
+            Metamagic · {{ knownMetamagicOptions.length }} / {{ metamagicLimit }} known
+          </p>
+          <button
+            *ngIf="editMode"
+            forgeButton
+            variant="ghost"
+            size="sm"
+            type="button"
+            [attr.aria-expanded]="choosingMetamagic()"
+            (click)="choosingMetamagic.set(!choosingMetamagic())"
+          >
+            {{ choosingMetamagic() ? 'Done' : 'Choose options' }}
+          </button>
+        </div>
+
+        <!-- Picking the known options (edit mode) -->
+        <div *ngIf="editMode && choosingMetamagic()" class="flex flex-wrap gap-1.5">
+          <button
+            *ngFor="let option of metamagicOptionList"
+            forgeButton
+            [variant]="isMetamagicKnown(option) ? 'primary' : 'secondary'"
+            size="sm"
+            type="button"
+            [attr.aria-pressed]="isMetamagicKnown(option)"
+            [disabled]="!isMetamagicKnown(option) && knownMetamagicOptions.length >= metamagicLimit"
+            [title]="option.summary"
+            (click)="toggleMetamagic(option)"
+          >
+            {{ option.name }}
+          </button>
+        </div>
+
+        <ul *ngIf="knownMetamagicOptions.length > 0; else noMetamagic" class="flex flex-col gap-2">
+          <li *ngFor="let option of knownMetamagicOptions" class="flex flex-col gap-1.5">
+            <div class="flex items-center justify-between gap-3">
+              <div class="min-w-0">
+                <p class="text-body font-semibold text-ink">{{ option.name }}</p>
+                <p class="text-micro text-muted">{{ option.summary }}</p>
+              </div>
+              <button
+                forgeButton
+                variant="secondary"
+                size="sm"
+                type="button"
+                class="shrink-0"
+                [disabled]="pool.current < metamagicMinCost(option)"
+                [attr.aria-expanded]="option.costBySpellLevel ? twinPicking() === option.id : null"
+                (click)="useMetamagic(option)"
+              >
+                {{ option.costBySpellLevel ? 'Lv SP' : option.cost + ' SP' }}
+              </button>
+            </div>
+            <!-- 2014 Twinned: the cost is the spell's level -->
+            <div *ngIf="twinPicking() === option.id" class="flex flex-wrap items-center gap-1.5 pl-2">
+              <span class="text-micro text-muted">Spell level:</span>
+              <button
+                *ngFor="let lvl of twinLevels"
+                forgeButton
+                variant="secondary"
+                size="sm"
+                type="button"
+                [disabled]="pool.current < twinCost(option, lvl)"
+                (click)="useMetamagic(option, lvl)"
+              >
+                {{ lvl === 0 ? 'Cantrip' : 'Lv ' + lvl }} · {{ twinCost(option, lvl) }}
+              </button>
+            </div>
+          </li>
+        </ul>
+        <ng-template #noMetamagic>
+          <p class="text-micro text-muted">
+            {{ editMode ? 'Tap "Choose options" to pick the Metamagic options this Sorcerer knows.' : 'No Metamagic options on the sheet yet. Turn on Edit to pick them.' }}
+          </p>
+        </ng-template>
+      </div>
+    </div>
+
     <ng-template #noSpellSlots>
       <p class="rounded-xl bg-panel px-4 py-6 text-center text-body text-muted">
         This hero has no spell slots.
@@ -93,17 +919,91 @@
     </ng-template>
   </section>
 
-  <section class="flex flex-col gap-3" aria-labelledby="known-spells-heading" *ngIf="spellGroups.length > 0 || editMode">
-    <h3 id="known-spells-heading" class="font-display text-title text-ink">Known Spells</h3>
+  <!-- KNOWN SPELLS WITH SEARCH, FILTER PILLS & 1-TAP CAST (#173) -->
+  <section class="flex flex-col gap-3" aria-labelledby="known-spells-heading" *ngIf="rawSpellGroups.length > 0 || editMode">
+    <div class="flex flex-wrap items-center justify-between gap-2">
+      <h3 id="known-spells-heading" class="font-display text-title text-ink">Known Spells</h3>
+      <div *ngIf="maxPreparedCount !== null" class="flex items-center gap-2">
+        <forge-badge
+          data-testid="desktop-prepared-counter"
+          [tone]="overPreparedLimit ? 'danger' : preparedCount >= maxPreparedCount ? 'gold' : 'accent'"
+          title="Daily prepared leveled spells (Always Prepared spells and cantrips do not count)"
+        >
+          📖 Prepared: {{ preparedCount }} / {{ maxPreparedCount }}
+        </forge-badge>
+      </div>
+    </div>
+    <p
+      *ngIf="overPreparedLimit"
+      class="rounded-lg border border-red/40 bg-red/10 px-3 py-2 text-label text-red"
+    >
+      ⚠️ You have {{ preparedCount }} / {{ maxPreparedCount }} daily spells prepared. Unprepare {{ preparedCount - maxPreparedCount! }} spell(s) before finishing preparation.
+    </p>
+
+    <!-- Search & Filter Bar (#173) -->
+    <div class="flex flex-col sm:flex-row gap-2 bg-tile/50 p-2 rounded-xl border border-hairline">
+      <div class="relative flex-1">
+        <input
+          forgeInput
+          type="text"
+          class="w-full pl-8"
+          placeholder="Search spells by name..."
+          [ngModel]="searchQuery()"
+          (ngModelChange)="searchQuery.set($event)"
+        />
+        <span class="absolute left-2.5 top-2.5 text-muted text-xs">🔍</span>
+      </div>
+
+      <div class="flex items-center gap-1 overflow-x-auto pb-1 sm:pb-0">
+        <button
+          type="button"
+          (click)="selectedFilter.set('all')"
+          class="min-h-7 shrink-0 rounded-lg border px-2.5 py-1 text-label font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+          [ngClass]="selectedFilter() === 'all' ? 'border-accent/40 bg-accent/15 text-accent' : 'border-hairline bg-surface text-muted hover:text-ink'"
+        >
+          All
+        </button>
+        <button
+          type="button"
+          (click)="selectedFilter.set('prepared')"
+          class="flex min-h-7 shrink-0 items-center gap-1 rounded-lg border px-2.5 py-1 text-label font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+          [ngClass]="selectedFilter() === 'prepared' ? 'border-gold/40 bg-gold/15 text-gold' : 'border-hairline bg-surface text-muted hover:text-gold'"
+        >
+          <span>⭐ Prepared</span>
+        </button>
+        <button
+          type="button"
+          (click)="selectedFilter.set('cantrips')"
+          class="min-h-7 shrink-0 rounded-lg border px-2.5 py-1 text-label font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+          [ngClass]="selectedFilter() === 'cantrips' ? 'border-accent/40 bg-accent/15 text-accent' : 'border-hairline bg-surface text-muted hover:text-ink'"
+        >
+          Cantrips
+        </button>
+        @for (lvl of mobileLevelPills; track lvl) {
+          @if (lvl > 0) {
+            <button
+              type="button"
+              (click)="selectedFilter.set(lvl)"
+              [attr.data-testid]="'desktop-spell-filter-' + lvl"
+              class="min-h-7 shrink-0 rounded-lg border px-2.5 py-1 text-label font-semibold tabular-nums transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+              [ngClass]="selectedFilter() === lvl ? 'border-accent/40 bg-accent/15 text-accent' : 'border-hairline bg-surface text-muted hover:text-ink'"
+            >
+              {{ ordinalLevel(lvl) }}
+            </button>
+          }
+        }
+      </div>
+    </div>
 
     <div class="flex flex-col gap-6">
-      <div *ngFor="let group of spellGroups" class="flex flex-col gap-2">
+      <div *ngFor="let group of filteredSpellGroups" class="flex flex-col gap-2">
         <div class="flex items-center justify-between px-2">
           <h4 class="text-micro font-semibold uppercase text-muted">{{ group.label }}</h4>
           <button *ngIf="editMode" type="button" class="text-micro font-semibold text-accent" (click)="addSpell(group.label)">
             + Add
           </button>
         </div>
+
         <div *ngIf="editMode && addingSpellGroup() === group.label" class="flex items-center gap-2 px-2">
           <input
             forgeInput
@@ -116,122 +1016,323 @@
           <button forgeButton variant="secondary" size="sm" type="button" (click)="confirmAddSpell(group.label)">Add</button>
           <button forgeButton variant="ghost" size="sm" type="button" (click)="cancelAddSpell()">Cancel</button>
         </div>
-        <div class="flex flex-col gap-1">
-          <div *ngFor="let spell of group.spells; let idx = index" class="rounded-lg overflow-hidden flex items-center">
-            <div class="flex-1 min-w-0">
-              <forge-list-row [title]="spell" (onClick)="selectedSpell.set(spell)">
-                <ng-container trailing *ngIf="isPrepared(spell)">
-                  <forge-badge tone="accent" size="sm">Prepared</forge-badge>
+
+        <div class="flex flex-col gap-1.5">
+          <div *ngFor="let spell of group.spells; let idx = index" class="rounded-xl overflow-hidden flex flex-wrap sm:flex-nowrap items-center justify-between gap-1 bg-panel border border-hairline/60 hover:border-accent/40 transition-colors p-1">
+            <button
+              *ngIf="group.level > 0 && canPrepareToggle"
+              type="button"
+              (click)="togglePrepared(spell, group.level, $event)"
+              [attr.aria-pressed]="isPrepared(spell)"
+              [attr.aria-label]="isAlwaysPrepared(spell) ? spell + ' is always prepared' : (isPrepared(spell) ? 'Unprepare ' : 'Prepare ') + spell"
+              [title]="isAlwaysPrepared(spell) ? 'Always Prepared (subclass or species grant)' : (isPrepared(spell) ? 'Prepared — click to unprepare' : 'Not prepared — click to prepare')"
+              class="ml-1 flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-body transition-colors hover:bg-tile focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+              [ngClass]="isAlwaysPrepared(spell) ? 'text-accent' : isPrepared(spell) ? 'text-gold' : 'text-muted'"
+            >
+              {{ isAlwaysPrepared(spell) ? '🔒' : isPrepared(spell) ? '★' : '☆' }}
+            </button>
+            <div class="w-full sm:w-auto sm:flex-1 min-w-0">
+              <forge-list-row [title]="spell" actionLabel="Details" (onClick)="openSpellDetail(spell, group.level)">
+                <ng-container trailing>
+                  <forge-badge *ngIf="group.level > 0 && isAlwaysPrepared(spell)" tone="accent" size="sm">🔒 Always Prepared</forge-badge>
+                  <forge-badge *ngIf="group.level > 0 && isPrepared(spell) && !isAlwaysPrepared(spell)" tone="gold" size="sm">Prepared</forge-badge>
+                  <forge-badge *ngIf="isConcentration(spell)" tone="gold" size="sm" title="Requires Concentration">🧠 C</forge-badge>
+                  <forge-badge *ngIf="group.level > 0 && isRitual(spell)" tone="muted" size="sm">🕯️ Ritual</forge-badge>
                 </ng-container>
               </forge-list-row>
             </div>
-            <button *ngIf="editMode" type="button" class="p-3 text-crimson hover:text-crimson/80" (click)="deleteSpell(group.label, idx, $event)" title="Delete spell">✕</button>
+
+            <!-- Cast: one click spends the lowest open slot and rolls; ▾ picks the slot level (#173) -->
+            <div class="ml-auto mr-1 pb-1 sm:pb-0 flex shrink-0 items-center" role="group" [attr.aria-label]="'Cast ' + spell">
+              <button
+                forgeButton
+                variant="secondary"
+                tone="accent"
+                size="sm"
+                type="button"
+                [attach]="group.level > 0 ? 'start' : undefined"
+                [title]="group.level === 0 ? 'Cast cantrip and roll' : 'Cast with your lowest open slot and roll'"
+                (click)="castNow(spell, group.level, $event)"
+              >
+                ✨ Cast
+                @if (castPreview(spell, lowestOpenSlot(group.level) ?? group.level); as dice) {
+                  <span class="font-normal tabular-nums opacity-80">{{ dice }}</span>
+                }
+              </button>
+              @if (group.level > 0) {
+                <button
+                  forgeButton
+                  variant="secondary"
+                  tone="accent"
+                  size="sm"
+                  attach="end"
+                  type="button"
+                  [attr.aria-label]="'Choose the slot level for ' + spell"
+                  title="Upcast or cast as a ritual"
+                  (click)="openCastOptions(spell, group.level, $event)"
+                >
+                  <forge-icon name="chevron-down" size="sm" />
+                </button>
+              }
+            </div>
+
+            <button *ngIf="editMode" forgeButton variant="danger" size="sm" iconOnly type="button" class="mr-1" [attr.aria-label]="'Delete ' + spell" title="Delete spell" (click)="deleteSpell(group.label, idx, $event)"><forge-icon name="close" size="sm" /></button>
           </div>
         </div>
       </div>
     </div>
   </section>
 
-  <!-- Spell Detail Modal -->
-  <app-spell-detail-modal
-    *ngIf="selectedSpell()"
-    [spellName]="selectedSpell()!"
-    [isPrepared]="isPrepared(selectedSpell()!)"
-    (close)="selectedSpell.set(null)"
-  ></app-spell-detail-modal>
-
+  <!-- FEATURES SECTION -->
   <section class="flex flex-col gap-3" aria-labelledby="features-heading">
-    <div class="flex items-center justify-between gap-3">
-      <h3 id="features-heading" class="font-display text-title text-ink">
-        Class Features &amp; Racial Traits
+    <div class="flex flex-wrap items-center justify-between gap-3">
+      <h3 id="features-heading" class="min-w-0">
+        <button
+          type="button"
+          class="flex items-center gap-2 rounded-md text-left font-display text-title text-ink transition-colors hover:text-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+          [attr.aria-expanded]="!featuresSectionCollapsed()"
+          aria-controls="features-list"
+          (click)="toggleFeaturesSection()"
+        >
+          <forge-icon
+            name="chevron-down"
+            size="sm"
+            class="text-muted transition-transform duration-150 motion-reduce:transition-none"
+            [class.-rotate-90]="featuresSectionCollapsed()"
+          />
+          Class Features &amp; Racial Traits
+          <forge-badge tone="muted">{{ features.length }}</forge-badge>
+        </button>
       </h3>
+
       <div class="flex items-center gap-2">
-        <button
-          *ngIf="editMode"
-          forgeButton
-          variant="secondary"
-          size="sm"
-          type="button"
-          (click)="addFeature()"
-        >
-          + Add
-        </button>
-        <button
-          *ngIf="features.length > 0"
-          forgeButton
-          variant="ghost"
-          size="sm"
-          type="button"
-          (click)="toggleAllFeatures()"
-        >
-          {{ allFeaturesExpanded ? 'Collapse all' : 'Expand all' }}
-        </button>
-      </div>
-    </div>
-
-    <div *ngIf="editMode && addingFeature()" class="flex items-center gap-2">
-      <input
-        forgeInput
-        type="text"
-        class="flex-1"
-        [(ngModel)]="newFeatureName"
-        placeholder="Enter feature or trait name..."
-        (keyup.enter)="confirmAddFeature()"
-      />
-      <button forgeButton variant="secondary" size="sm" type="button" (click)="confirmAddFeature()">Add</button>
-      <button forgeButton variant="ghost" size="sm" type="button" (click)="cancelAddFeature()">Cancel</button>
-    </div>
-
-    <div
-      *ngIf="features.length > 0; else noFeatures"
-      class="divide-y divide-hairline overflow-hidden rounded-xl bg-panel"
-    >
-      <div *ngFor="let feature of features; let index = index">
-        <div class="flex">
-          <button
-            type="button"
-            class="flex-1 grid min-h-12 grid-cols-[minmax(0,1fr)_auto_auto] items-center gap-3 px-4 py-2 text-left transition-colors hover:bg-tile focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-inset"
-            [attr.aria-expanded]="isFeatureExpanded(index)"
-            [attr.aria-controls]="'feature-body-' + index"
-            (click)="toggleFeature(index)"
-          >
-            <span class="min-w-0 font-display text-body text-ink">{{ feature.name }}</span>
-
-            <forge-badge *ngIf="feature.source" tone="muted">{{ feature.source }}</forge-badge>
-
-            <svg
-              class="h-4 w-4 shrink-0 text-muted transition-transform duration-150"
-              [class.rotate-180]="isFeatureExpanded(index)"
-              viewBox="0 0 20 20"
-              fill="none"
-              aria-hidden="true"
-            >
-              <path
-                d="M5 7.5L10 12.5L15 7.5"
-                stroke="currentColor"
-                stroke-width="1.8"
-                stroke-linecap="round"
-                stroke-linejoin="round"
-              />
-            </svg>
+        @if (editMode) {
+          <button forgeButton variant="secondary" size="sm" type="button" (click)="addFeature()">+ Add</button>
+        }
+        @if (features.length > 0 && !featuresSectionCollapsed()) {
+          <button forgeButton variant="ghost" size="sm" type="button" (click)="toggleAllFeatures()">
+            <forge-icon
+              name="chevron-down"
+              size="sm"
+              class="transition-transform duration-150 motion-reduce:transition-none"
+              [class.rotate-180]="allFeaturesExpanded"
+            />
+            {{ allFeaturesExpanded ? 'Collapse all' : 'Expand all' }}
           </button>
-          <button *ngIf="editMode" type="button" class="px-4 text-crimson hover:text-crimson/80" (click)="deleteFeature(index, $event)" title="Delete feature">✕</button>
-        </div>
-
-        <p
-          *ngIf="isFeatureExpanded(index)"
-          [id]="'feature-body-' + index"
-          class="bg-tile px-4 py-3 text-body leading-relaxed text-muted"
-        >
-          {{ feature.description }}
-        </p>
+        }
       </div>
     </div>
 
-    <ng-template #noFeatures>
-      <p class="rounded-xl bg-panel px-4 py-6 text-center text-body text-muted">
-        No features or traits recorded yet.
-      </p>
-    </ng-template>
+    @if (!featuresSectionCollapsed()) {
+      <div id="features-list" class="flex flex-col gap-3">
+        @if (editMode && addingFeature()) {
+          <div class="flex items-center gap-2">
+            <input
+              forgeInput
+              type="text"
+              class="flex-1"
+              [(ngModel)]="newFeatureName"
+              placeholder="Enter feature or trait name..."
+              aria-label="New feature or trait name"
+              (keyup.enter)="confirmAddFeature()"
+            />
+            <button forgeButton variant="secondary" size="sm" type="button" (click)="confirmAddFeature()">Add</button>
+            <button forgeButton variant="ghost" size="sm" type="button" (click)="cancelAddFeature()">Cancel</button>
+          </div>
+        }
+
+        @if (features.length > 0) {
+          <ul class="divide-y divide-hairline overflow-hidden rounded-xl border border-hairline bg-panel">
+            @for (feature of features; track $index; let index = $index) {
+              <li class="flex items-start">
+                <button
+                  type="button"
+                  class="group flex min-h-12 min-w-0 flex-1 items-start gap-3 px-4 py-3 text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-accent"
+                  [ngClass]="hasDetails(feature) ? 'hover:bg-tile' : 'cursor-default'"
+                  [attr.aria-expanded]="hasDetails(feature) ? isFeatureExpanded(index) : null"
+                  [attr.aria-controls]="hasDetails(feature) ? 'feature-body-' + index : null"
+                  [disabled]="!hasDetails(feature)"
+                  (click)="toggleFeature(index)"
+                >
+                  <span class="min-w-0 flex-1">
+                    <span class="flex flex-wrap items-center gap-2">
+                      <span
+                        class="font-display text-body font-semibold transition-colors"
+                        [ngClass]="isFeatureExpanded(index) ? 'text-accent' : 'text-ink group-hover:text-accent'"
+                      >
+                        {{ feature.name }}
+                      </span>
+                      @if (feature.source) {
+                        <forge-badge tone="muted">{{ feature.source }}</forge-badge>
+                      }
+                    </span>
+
+                    @if (hasDetails(feature)) {
+                      @if (isFeatureExpanded(index)) {
+                        <span [id]="'feature-body-' + index" class="mt-2 block whitespace-pre-line text-body leading-relaxed text-muted">
+                          {{ feature.description }}
+                        </span>
+                      } @else {
+                        <!-- One-line preview so the list is useful without opening every row -->
+                        <span class="mt-0.5 block truncate text-label text-muted">{{ feature.description }}</span>
+                      }
+                    }
+                  </span>
+
+                  @if (hasDetails(feature)) {
+                    <forge-icon
+                      name="chevron-down"
+                      size="sm"
+                      class="mt-1 text-muted transition-transform duration-150 motion-reduce:transition-none"
+                      [class.rotate-180]="isFeatureExpanded(index)"
+                    />
+                  }
+                </button>
+                @if (editMode) {
+                  <button
+                    forgeButton
+                    variant="danger"
+                    size="sm"
+                    iconOnly
+                    type="button"
+                    class="mx-2 mt-2.5"
+                    [attr.aria-label]="'Delete ' + (feature.name || 'feature')"
+                    title="Delete feature"
+                    (click)="deleteFeature(index, $event)"
+                  >
+                    <forge-icon name="close" size="sm" />
+                  </button>
+                }
+              </li>
+            }
+          </ul>
+        } @else {
+          <forge-empty-state
+            icon="📜"
+            title="No features or traits yet"
+            description="Class features, feats and racial traits show up here. Use Quick Edit to add your own."
+          ></forge-empty-state>
+        }
+      </div>
+    }
   </section>
 </div>
+}
+
+<!-- SHARED CAST LEVEL PICKER (#173) -->
+<forge-modal
+  [open]="!!upcastTarget()"
+  [sheetOnMobile]="true"
+  (closed)="closeUpcast()"
+  [title]="'✨ Cast ' + (upcastTarget()?.spellName || 'spell')"
+  maxWidth="420px"
+>
+  @if (upcastTarget(); as target) {
+    <div class="flex flex-col gap-3">
+      <p class="text-label text-muted">
+        Choose the slot to spend. Higher slots roll more dice. Base level {{ target.baseLevel }}.
+      </p>
+
+      @if (sorceryPool && knownMetamagicOptions.length > 0) {
+        <div class="flex flex-col gap-1.5 rounded-xl border border-hairline bg-tile p-3">
+          <div class="flex items-baseline justify-between gap-2">
+            <p class="text-micro font-semibold uppercase text-muted">Metamagic</p>
+            <span class="text-micro text-muted">
+              Sorcery Points <span class="font-bold text-ink">{{ sorceryPool.current }}</span>
+            </span>
+          </div>
+          <div class="flex flex-wrap gap-1.5">
+            @for (option of knownMetamagicOptions; track option.id) {
+              <button
+                forgeButton
+                [variant]="isCastMetamagic(option) ? 'primary' : 'secondary'"
+                size="sm"
+                type="button"
+                [attr.aria-pressed]="isCastMetamagic(option)"
+                [disabled]="!isCastMetamagic(option) && !canAddCastMetamagic(option, target.baseLevel)"
+                [title]="option.summary"
+                (click)="toggleCastMetamagic(option)"
+              >
+                {{ option.name.replace(' Spell', '') }} · {{ option.costBySpellLevel ? 'Lv' : option.cost }}
+              </button>
+            }
+          </div>
+        </div>
+      }
+
+      @if (getAvailableUpcastLevels(target.baseLevel).length === 0) {
+        <p class="rounded-lg border border-hairline bg-tile px-3 py-2 text-label text-muted">
+          No spell slots of level {{ target.baseLevel }} or higher left.
+        </p>
+      }
+
+      <ul class="flex flex-col divide-y divide-hairline overflow-hidden rounded-xl border border-hairline bg-panel">
+        @for (lvl of getAvailableUpcastLevels(target.baseLevel); track lvl) {
+          <li>
+            <button
+              type="button"
+              class="flex min-h-12 w-full items-center gap-3 px-4 py-2 text-left transition-colors hover:bg-tile focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-accent disabled:cursor-not-allowed disabled:opacity-40"
+              [disabled]="!canPayCastMetamagic(lvl)"
+              (click)="confirmUpcast(lvl)"
+            >
+              <span class="min-w-0 flex-1">
+                <span class="block font-semibold text-ink">
+                  Level {{ lvl }}
+                  @if (lvl > target.baseLevel) {
+                    <span class="ml-1 text-micro font-semibold uppercase text-accent">Upcast +{{ lvl - target.baseLevel }}</span>
+                  }
+                </span>
+                <span class="block text-micro text-muted">
+                  {{ slotsRemaining(lvl) }} of {{ getSpellSlotMax(lvl) }} slot{{ getSpellSlotMax(lvl) > 1 ? 's' : '' }} left
+                  @if (castMetamagicCost(lvl) > 0) {
+                    · <span class="font-semibold text-accent">−{{ castMetamagicCost(lvl) }} SP</span>
+                  }
+                </span>
+              </span>
+              @if (castPreview(target.spellName, lvl); as dice) {
+                <span class="rounded-md bg-tile px-2 py-1 text-label font-bold tabular-nums text-ink">{{ dice }}</span>
+              }
+            </button>
+          </li>
+        }
+      </ul>
+
+      <div class="flex items-center justify-between border-t border-hairline pt-3">
+        @if (canRitualCast(target.spellName)) {
+          <button
+            forgeButton
+            variant="ghost"
+            size="sm"
+            type="button"
+            class="text-gold"
+            data-testid="cast-as-ritual-btn"
+            title="Rituals take 10 minutes longer and spend no spell slot"
+            [disabled]="!canPayCastMetamagic(target.baseLevel)"
+            (click)="confirmUpcast(target.baseLevel, true)"
+          >
+            🕯️ Cast as ritual (+10m · no slot)
+          </button>
+        } @else {
+          <span></span>
+        }
+        <button forgeButton variant="ghost" size="sm" type="button" (click)="closeUpcast()">Cancel</button>
+      </div>
+    </div>
+  }
+</forge-modal>
+
+<!-- SHARED SPELL DETAIL MODAL -->
+@if (selectedSpell(); as spell) {
+  <app-spell-detail-modal
+    [spellName]="spell"
+    [spellLevel]="selectedSpellLevel()"
+    [isPrepared]="isPrepared(spell)"
+    [isAlwaysPrepared]="isAlwaysPrepared(spell)"
+    [canCast]="true"
+    [canCastAsRitual]="canRitualCast(spell)"
+    (cast)="castFromDetail(spell, selectedSpellLevel())"
+    (castRitual)="castRitualFromDetail(spell, selectedSpellLevel())"
+    (openUpcast)="openUpcastFromDetail(spell, selectedSpellLevel())"
+    (close)="selectedSpell.set(null)"
+  ></app-spell-detail-modal>
+}

@@ -1,298 +1,274 @@
-import { Component, Input, OnInit, effect, inject } from '@angular/core';
-import { CommonModule } from '@angular/common';
+import {
+  AfterViewInit,
+  ChangeDetectionStrategy,
+  ChangeDetectorRef,
+  Component,
+  ElementRef,
+  Input,
+  OnChanges,
+  OnDestroy,
+  SimpleChanges,
+  ViewChild,
+  effect,
+  inject,
+  signal,
+} from '@angular/core';
+import { FormsModule } from '@angular/forms';
+import { SafeStyle } from '@angular/platform-browser';
 import { CdkDragEnd, DragDropModule } from '@angular/cdk/drag-drop';
 import { WebSocketService } from '../../../core/services/websocket.service';
-import { VTTState, VTTToken } from '../../../core/models/vtt.model';
+import { AuthService } from '../../../core/services/auth.service';
+import {
+  VTTLightPreset,
+  VTTPingEvent,
+  VTTScene,
+  VTTSceneHistory,
+  VTTToken,
+  VTTVibeMeta,
+  VTTVibePreset,
+  VTTWall,
+} from '../../../core/models/vtt.model';
 import { InitiativeCombatant } from '../../../core/models/initiative.model';
-import { FormsModule } from '@angular/forms';
-import { ForgeButtonDirective, ForgeInputDirective, ForgeModalComponent, ForgeSelectDirective } from '../../../shared/ui';
+import {
+  ForgeButtonDirective,
+  ForgeIconComponent,
+  ForgeInputDirective,
+  ForgeModalComponent,
+  ForgeSelectDirective,
+} from '../../../shared/ui';
+import { VttTacticalTool, VttTacticalToolbarComponent } from './vtt-tactical-toolbar.component';
+import { VttTacticalOverlayComponent } from './vtt-tactical-overlay.component';
+import { VttLightingOverlayComponent } from './vtt-lighting-overlay.component';
+import { VttLightingTool, VttLightingToolbarComponent } from './vtt-lighting-toolbar.component';
+import { VttSceneManagerModalComponent } from './vtt-scene-manager-modal.component';
+import { VttFogBrushMode, VttFogService } from './vtt-fog.service';
+import { VttMapAssetsService } from './vtt-map-assets.service';
+import { VttScenePrepService } from './vtt-scene-prep.service';
+import { VttTacticalService } from './vtt-tactical.service';
+import {
+  buildCombatantToken,
+  calculateGridDistanceFeet,
+  clampZoomLevel,
+  getClampedCellCoordsFromClient,
+  getHpPercent,
+  getTokenDimension,
+  getTokenFontSize,
+  getTokenHp,
+  getTokenInnerDimension,
+  getTokenScale,
+  parseCreatureSize,
+  snapTokenPosition,
+} from './vtt-grid-geometry.utils';
 
 @Component({
   selector: 'app-vtt-grid',
   standalone: true,
-  imports: [CommonModule, DragDropModule, FormsModule, ForgeButtonDirective, ForgeInputDirective, ForgeModalComponent, ForgeSelectDirective],
-  template: `
-    <div class="vtt-container" *ngIf="vttState()?.is_active" [class.minimized]="isMinimized">
-      <!-- Controls -->
-      <div class="vtt-controls bg-panel border-b border-hairline p-2 flex gap-2 justify-between items-center z-10 relative">
-        <div class="flex gap-4 items-center">
-          <h3 class="text-ink font-bold tracking-wider">VTT Grid</h3>
-          <ng-container *ngIf="role === 'dm'">
-            <div class="flex items-center gap-2">
-              <select #combatantSelect forgeSelect>
-                <option value="">-- Select Combatant --</option>
-                <option *ngFor="let c of combatants" [value]="c.id">{{ c.name }}</option>
-              </select>
-              <button forgeButton variant="primary" size="sm" (click)="addCombatantToken(combatantSelect.value)">Add Token</button>
-            </div>
-            <button forgeButton variant="secondary" size="sm" (click)="changeBackground()">Set Map</button>
-          </ng-container>
-        </div>
-        <div class="flex gap-2">
-          <button forgeButton variant="secondary" size="sm" (click)="toggleMinimize()">
-            {{ isMinimized ? 'Expand' : 'Minimize' }}
-          </button>
-          <button *ngIf="role === 'dm'" forgeButton variant="danger" size="sm" (click)="closeGrid()">Close Grid</button>
-        </div>
-      </div>
-
-      <!-- The Grid Canvas -->
-      <div class="vtt-canvas" *ngIf="!isMinimized" [style.backgroundImage]="getBackgroundImageStyle()">
-        <div class="grid-overlay"
-             [style.backgroundSize]="(vttState()?.grid?.cell_size || 50) + 'px ' + (vttState()?.grid?.cell_size || 50) + 'px'">
-        </div>
-
-        <!-- Tokens -->
-        <div *ngFor="let token of vttState()?.tokens"
-             class="vtt-token"
-             [class.hidden-token]="token.is_hidden && role !== 'dm'"
-             [style.opacity]="token.is_hidden ? 0.5 : 1"
-             [style.width.px]="getTokenDimension(token)"
-             [style.height.px]="getTokenDimension(token)"
-             cdkDrag
-             [cdkDragFreeDragPosition]="{x: token.x, y: token.y}"
-             (cdkDragEnded)="onDragEnded($event, token)"
-             [cdkDragDisabled]="!canMoveToken(token)">
-
-          <img *ngIf="token.image_url" [src]="token.image_url" class="token-img"
-               [style.width.px]="getTokenInnerDimension(token)"
-               [style.height.px]="getTokenInnerDimension(token)"
-               [class.enemy-border]="token.is_enemy" [class.player-border]="!token.is_enemy">
-          <div *ngIf="!token.image_url" class="token-fallback"
-               [style.width.px]="getTokenInnerDimension(token)"
-               [style.height.px]="getTokenInnerDimension(token)"
-               [style.fontSize.px]="getTokenFontSize(token)"
-               [class.enemy-fallback]="token.is_enemy" [class.player-fallback]="!token.is_enemy">
-            {{ token.name.charAt(0) }}
-          </div>
-
-          <div class="token-label">
-            {{ token.name }}
-            <span *ngIf="getTokenScale(token) > 1" class="text-[9px] opacity-75">({{ getTokenScale(token) }}x{{ getTokenScale(token) }})</span>
-          </div>
-
-          <div *ngIf="role === 'dm'" class="token-actions">
-            <button (click)="cycleTokenSize(token, $event)" class="size-token-btn" title="Cycle Size (Medium/Large/Huge/Gargantuan)" aria-label="Cycle token size">
-              {{ getTokenScale(token) }}x
-            </button>
-            <button (click)="removeToken(token.id)" class="remove-token-btn" title="Remove Token" aria-label="Remove token">×</button>
-          </div>
-
-          <div class="token-hp-bar" *ngIf="token.max_hp && token.hp !== undefined && (role === 'dm' || !token.is_enemy)"
-               [style.width.px]="getTokenInnerDimension(token)"
-               role="meter" aria-label="Hit points" aria-valuemin="0" [attr.aria-valuemax]="token.max_hp" [attr.aria-valuenow]="token.hp">
-            <div class="hp-fill" [style.width.%]="(token.hp / token.max_hp) * 100"></div>
-          </div>
-        </div>
-      </div>
-
-      <!-- Map Background Modal -->
-      <forge-modal
-        [open]="showMapModal"
-        (openChange)="showMapModal = $event"
-        title="Configure VTT Map"
-        maxWidth="480px">
-        <div class="flex flex-col gap-4 p-4">
-          <div>
-            <label class="block text-label font-semibold text-muted mb-1">Map Image URL</label>
-            <input
-              forgeInput
-              type="text"
-              placeholder="https://..."
-              [(ngModel)]="mapUrlInput"
-              class="w-full text-body"
-            />
-          </div>
-          <div>
-            <label class="block text-label font-semibold text-muted mb-1">Grid Cell Size (px)</label>
-            <input
-              forgeInput
-              type="number"
-              min="20"
-              max="200"
-              [(ngModel)]="gridSizeInput"
-              class="w-32 text-body"
-            />
-          </div>
-          <div class="flex justify-end gap-2 mt-4">
-            <button forgeButton variant="secondary" size="sm" type="button" (click)="showMapModal = false">Cancel</button>
-            <button forgeButton variant="primary" size="sm" type="button" (click)="applyMapBackground()">Apply Map</button>
-          </div>
-        </div>
-      </forge-modal>
-    </div>
-  `,
-  styles: [`
-    .vtt-container {
-      width: 100%;
-      height: 600px;
-      background: var(--color-deep);
-      border: 1px solid var(--color-hairline);
-      border-radius: 8px;
-      display: flex;
-      flex-direction: column;
-      overflow: hidden;
-      margin-top: 24px;
-      transition: height 0.3s ease;
-    }
-    @media (prefers-reduced-motion: reduce) {
-      .vtt-container { transition: none; }
-    }
-    .vtt-container.minimized {
-      height: 48px;
-    }
-    .vtt-controls {
-      min-height: 48px;
-      box-sizing: border-box;
-      flex-wrap: wrap;
-    }
-    .vtt-canvas {
-      flex: 1;
-      position: relative;
-      overflow: auto;
-      background-color: var(--color-deep);
-      background-repeat: no-repeat;
-      background-position: top left;
-      background-attachment: local;
-    }
-    .grid-overlay {
-      position: absolute;
-      top: 0; left: 0; right: 0; bottom: 0;
-      pointer-events: none;
-      background-image: linear-gradient(to right, color-mix(in srgb, var(--color-ink) 10%, transparent) 1px, transparent 1px),
-                        linear-gradient(to bottom, color-mix(in srgb, var(--color-ink) 10%, transparent) 1px, transparent 1px);
-      min-width: 2000px;
-      min-height: 2000px;
-    }
-    .vtt-token {
-      position: absolute;
-      cursor: grab;
-      z-index: 10;
-      display: flex;
-      flex-direction: column;
-      align-items: center;
-      justify-content: center;
-    }
-    .vtt-token:active { cursor: grabbing; }
-    .hidden-token { display: none !important; }
-
-    .token-img {
-      border-radius: 50%;
-      object-fit: cover;
-      border: 2px solid;
-    }
-    .enemy-border { border-color: var(--color-red); }
-    .player-border { border-color: var(--color-cobalt); }
-
-    .token-fallback {
-      border-radius: 50%;
-      display: flex; align-items: center; justify-content: center;
-      color: var(--color-ink); font-weight: bold;
-      border: 2px solid var(--color-hairline-hover);
-    }
-    .enemy-fallback { background: color-mix(in srgb, var(--color-red) 35%, var(--color-surface)); }
-    .player-fallback { background: color-mix(in srgb, var(--color-cobalt) 35%, var(--color-surface)); }
-
-    .token-label {
-      position: absolute;
-      bottom: -15px;
-      background: color-mix(in srgb, var(--color-surface) 85%, transparent);
-      color: var(--color-ink);
-      font-size: 10px;
-      padding: 1px 4px;
-      border-radius: 4px;
-      white-space: nowrap;
-      pointer-events: none;
-    }
-
-    .token-actions {
-      position: absolute;
-      top: -12px;
-      right: -12px;
-      display: none;
-      align-items: center;
-      gap: 3px;
-      z-index: 20;
-    }
-    .vtt-token:hover .token-actions,
-    .vtt-token:focus-within .token-actions {
-      display: flex;
-    }
-
-    .size-token-btn {
-      background: var(--color-surface);
-      color: var(--color-accent);
-      border: 1px solid var(--color-accent);
-      border-radius: 4px;
-      padding: 0 4px;
-      min-width: 28px;
-      min-height: 28px;
-      height: 28px;
-      font-size: 10px;
-      font-weight: bold;
-      cursor: pointer;
-    }
-    .size-token-btn:focus-visible {
-      outline: 2px solid var(--color-accent);
-    }
-
-    .remove-token-btn {
-      background: var(--color-surface);
-      color: var(--color-red);
-      border: 1px solid var(--color-red);
-      border-radius: 50%;
-      min-width: 28px;
-      min-height: 28px;
-      width: 28px;
-      height: 28px;
-      font-size: 14px;
-      line-height: 1;
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      cursor: pointer;
-    }
-    .remove-token-btn:focus-visible {
-      outline: 2px solid var(--color-accent);
-      outline-offset: 2px;
-    }
-
-    .token-hp-bar {
-      position: absolute;
-      top: -5px;
-      width: 40px;
-      height: 4px;
-      background: var(--color-surface);
-      border-radius: 2px;
-      overflow: hidden;
-    }
-    .hp-fill {
-      height: 100%;
-      background: var(--color-emerald);
-    }
-  `]
+  changeDetection: ChangeDetectionStrategy.OnPush,
+  providers: [VttScenePrepService, VttFogService, VttTacticalService, VttMapAssetsService],
+  imports: [
+    DragDropModule,
+    FormsModule,
+    ForgeButtonDirective,
+    ForgeIconComponent,
+    ForgeInputDirective,
+    ForgeModalComponent,
+    ForgeSelectDirective,
+    VttTacticalToolbarComponent,
+    VttTacticalOverlayComponent,
+    VttLightingToolbarComponent,
+    VttLightingOverlayComponent,
+    VttSceneManagerModalComponent,
+  ],
+  templateUrl: './vtt-grid.component.html',
+  styleUrl: './vtt-grid.component.css',
 })
-export class VttGridComponent implements OnInit {
+export class VttGridComponent implements AfterViewInit, OnChanges, OnDestroy {
   @Input() role: 'dm' | 'player' = 'player';
   @Input() characterName?: string;
   @Input() combatants: InitiativeCombatant[] = [];
+  @Input() activeCombatantId: string | null = null;
+  @Input() campaignName?: string;
+  @Input() fullscreen = false;
 
-  wsService = inject(WebSocketService);
+  private _fogCanvasRef?: ElementRef<HTMLCanvasElement>;
+  @ViewChild('fogCanvas')
+  set fogCanvasRef(ref: ElementRef<HTMLCanvasElement> | undefined) {
+    this._fogCanvasRef = ref;
+    if (ref) {
+      requestAnimationFrame(() => this.renderFogCanvas());
+    }
+  }
+  get fogCanvasRef(): ElementRef<HTMLCanvasElement> | undefined {
+    return this._fogCanvasRef;
+  }
+  @ViewChild('vttStage') vttStageRef?: ElementRef<HTMLDivElement>;
+  @ViewChild('vttCanvas') vttCanvasRef?: ElementRef<HTMLDivElement>;
+
+  armedRemoveTokenId: string | null = null;
+  private armRemoveTimer: ReturnType<typeof setTimeout> | null = null;
+
+  readonly wsService = inject(WebSocketService);
+  private readonly authService = inject(AuthService);
+  private readonly cdr = inject(ChangeDetectorRef);
+
+  readonly scenePrep = inject(VttScenePrepService);
+  readonly fog = inject(VttFogService);
+  readonly tactical = inject(VttTacticalService);
+  readonly mapAssets = inject(VttMapAssetsService);
+
   readonly vttState = this.wsService.vttState;
-  isMinimized: boolean = false;
-  showMapModal: boolean = false;
-  mapUrlInput: string = '';
-  gridSizeInput: number = 50;
+  readonly prepScene = this.scenePrep.prepScene;
+  readonly displayState = this.scenePrep.displayState;
 
-  constructor() {}
+  private readonly _isMinimized = signal(false);
+  get isMinimized(): boolean { return this._isMinimized(); }
+  set isMinimized(v: boolean) {
+    if (this._isMinimized() === v) return;
+    this._isMinimized.set(v);
+    this.cdr.markForCheck();
+    if (!v) {
+      requestAnimationFrame(() => this.renderFogCanvas());
+    }
+  }
+  zoomLevel = 1;
+  rulerMode = false;
+  rulerResult: {
+    startPx: { x: number; y: number };
+    endPx: { x: number; y: number };
+    cells: number;
+    feet: number;
+  } | null = null;
+  private isMeasuringRuler = false;
+  private rulerStartCell: { cx: number; cy: number } | null = null;
+  private cachedStageRect: DOMRect | null = null;
 
-  ngOnInit(): void {}
+  get zoomPercent(): number { return Math.round(this.zoomLevel * 100); }
+  get currentUserId(): string | null { return this.authService.currentUser()?.id ?? null; }
+  get activeVibeMeta(): VTTVibeMeta | null { return this.tactical.activeVibeMeta; }
+  get activePings(): VTTPingEvent[] { return this.tactical.activePings; }
 
-  getBackgroundImageStyle(): string {
-    const url = this.vttState()?.grid?.background_image_url;
-    if (!url) return 'none';
-    const safeUrl = url.replace(/["\\\n\r]/g, '');
-    return `url("${safeUrl}")`;
+  // Compatibility accessors preserving public API & existing spec expectations
+  get showMapModal(): boolean { return this.mapAssets.showMapModal; }
+  set showMapModal(v: boolean) { this.mapAssets.showMapModal = v; }
+  get mapUrlInput(): string { return this.mapAssets.mapUrlInput; }
+  set mapUrlInput(v: string) { this.mapAssets.mapUrlInput = v; }
+  get gridSizeInput(): number { return this.mapAssets.gridSizeInput; }
+  set gridSizeInput(v: number) { this.mapAssets.gridSizeInput = v; }
+  get showSceneModal(): boolean { return this.scenePrep.showSceneModal; }
+  set showSceneModal(v: boolean) { this.scenePrep.showSceneModal = v; }
+  get sceneModalTab(): 'scenes' | 'history' { return this.scenePrep.sceneModalTab; }
+  set sceneModalTab(v: 'scenes' | 'history') { this.scenePrep.sceneModalTab = v; }
+  get sceneHistory(): VTTSceneHistory[] { return this.scenePrep.sceneHistory; }
+  set sceneHistory(v: VTTSceneHistory[]) { this.scenePrep.sceneHistory = v; }
+  get expandedSceneNotesId(): string | null { return this.scenePrep.expandedSceneNotesId; }
+  set expandedSceneNotesId(v: string | null) { this.scenePrep.expandedSceneNotesId = v; }
+  get fogBrushMode(): VttFogBrushMode { return this.fog.fogBrushMode; }
+  set fogBrushMode(v: VttFogBrushMode) { this.fog.fogBrushMode = v; }
+  get fogBrushSize(): number { return this.fog.fogBrushSize; }
+  set fogBrushSize(v: number) { this.fog.fogBrushSize = v; }
+  get rectStartCol(): number | null { return this.fog.rectStartCol; }
+  set rectStartCol(v: number | null) { this.fog.rectStartCol = v; }
+  get rectStartRow(): number | null { return this.fog.rectStartRow; }
+  set rectStartRow(v: number | null) { this.fog.rectStartRow = v; }
+  get rectCurrentCol(): number | null { return this.fog.rectCurrentCol; }
+  set rectCurrentCol(v: number | null) { this.fog.rectCurrentCol = v; }
+  get rectCurrentRow(): number | null { return this.fog.rectCurrentRow; }
+  set rectCurrentRow(v: number | null) { this.fog.rectCurrentRow = v; }
+
+  // Maintained for unit tests asserting drag internals via `(component as any)`
+  private get isPaintingFog(): boolean { return this.fog.isPaintingFog; }
+  private set isPaintingFog(v: boolean) { this.fog.isPaintingFog = v; }
+  private get paintedFogCells(): Set<string> { return this.fog.paintedFogCells; }
+  private get cachedCanvasRect(): DOMRect | null { return this.fog.cachedCanvasRect; }
+  private set cachedCanvasRect(v: DOMRect | null) { this.fog.cachedCanvasRect = v; }
+
+  constructor() {
+    this.tactical.initPingListener(() => this.cdr.markForCheck());
+
+    effect(() => {
+      const state = this.displayState();
+      const fogEnabled = state?.fog?.enabled;
+      const fogRevealed = state?.fog?.revealed;
+      const gridW = state?.grid?.width;
+      const gridH = state?.grid?.height;
+      const cellSize = state?.grid?.cell_size;
+
+      this.mapAssets.syncMapBackgroundUrl(state?.grid?.background_image_url, () => this.cdr.markForCheck());
+
+      if (
+        fogEnabled !== this.fog.lastFogEnabled ||
+        this.fog.hasFogRevealedChanged(fogRevealed) ||
+        gridW !== this.fog.lastGridWidth ||
+        gridH !== this.fog.lastGridHeight ||
+        cellSize !== this.fog.lastGridCellSize
+      ) {
+        this.fog.lastFogEnabled = fogEnabled;
+        this.fog.lastFogRevealed = fogRevealed ? [...fogRevealed] : undefined;
+        this.fog.lastFogRevealedSet = fogRevealed ? new Set(fogRevealed) : undefined;
+        this.fog.lastGridWidth = gridW;
+        this.fog.lastGridHeight = gridH;
+        this.fog.lastGridCellSize = cellSize;
+        requestAnimationFrame(() => this.renderFogCanvas());
+      }
+    });
+  }
+
+  ngAfterViewInit(): void {
+    this.renderFogCanvas();
+  }
+
+  ngOnDestroy(): void {
+    if (this.armRemoveTimer) {
+      clearTimeout(this.armRemoveTimer);
+      this.armRemoveTimer = null;
+    }
+  }
+
+  ngOnChanges(changes: SimpleChanges): void {
+    const campaignChanged = !!(changes['campaignName'] && !changes['campaignName'].firstChange);
+    const roleChanged = !!(changes['role'] && !changes['role'].firstChange);
+    if (campaignChanged || roleChanged) {
+      this.resetForContextChange(campaignChanged);
+    }
+  }
+
+  private resetForContextChange(campaignChanged: boolean): void {
+    this.armedRemoveTokenId = null;
+    if (this.armRemoveTimer) {
+      clearTimeout(this.armRemoveTimer);
+      this.armRemoveTimer = null;
+    }
+    this.scenePrep.resetContext();
+    this.fog.resetContext();
+    this.mapAssets.resetContext();
+    this.tactical.resetContext();
+    this.rulerMode = false;
+    this.rulerResult = null;
+    this.isMeasuringRuler = false;
+    this.rulerStartCell = null;
+    this.cachedStageRect = null;
+    if (!campaignChanged) {
+      this.mapAssets.syncMapBackgroundUrl(
+        this.displayState()?.grid?.background_image_url,
+        () => this.cdr.markForCheck()
+      );
+    }
+    this.cdr.markForCheck();
+    requestAnimationFrame(() => this.renderFogCanvas());
+  }
+
+  getCanvasWidth(): number {
+    const grid = this.displayState()?.grid;
+    return (grid?.width || 30) * (grid?.cell_size || 50);
+  }
+
+  getCanvasHeight(): number {
+    const grid = this.displayState()?.grid;
+    return (grid?.height || 30) * (grid?.cell_size || 50);
+  }
+
+  getBackgroundImageStyle(): SafeStyle | string {
+    return this.mapAssets.getBackgroundImageStyle();
   }
 
   toggleMinimize(): void {
@@ -301,73 +277,178 @@ export class VttGridComponent implements OnInit {
 
   canMoveToken(token: VTTToken): boolean {
     if (this.role === 'dm') return true;
-    if (this.characterName && token.name.toLowerCase() === this.characterName.toLowerCase()) return true;
-    return false;
+    return !!this.characterName && token.name.toLowerCase() === this.characterName.toLowerCase();
   }
 
   onDragEnded(event: CdkDragEnd, token: VTTToken): void {
     const position = event.source.getFreeDragPosition();
-    const state = this.vttState();
-    // Snap to grid (cell_size)
-    const cellSize = state?.grid?.cell_size || 50;
-    const snappedX = Math.round(position.x / cellSize) * cellSize;
-    const snappedY = Math.round(position.y / cellSize) * cellSize;
+    const scale = this.zoomLevel || 1;
+    const scaledX = token.x + (position.x - token.x) / scale;
+    const scaledY = token.y + (position.y - token.y) / scale;
+    const grid = this.displayState()?.grid;
+    const { x: snappedX, y: snappedY } = snapTokenPosition(
+      scaledX,
+      scaledY,
+      this.getTokenScale(token),
+      grid?.cell_size || 50,
+      grid?.width || 30,
+      grid?.height || 30
+    );
 
-    // Update local immediately for responsiveness
-    event.source.setFreeDragPosition({x: snappedX, y: snappedY});
+    event.source.setFreeDragPosition({ x: snappedX, y: snappedY });
     token.x = snappedX;
     token.y = snappedY;
-    this.wsService.vttState.update((s) => {
-      if (!s) return s;
-      return {
-        ...s,
-        tokens: s.tokens.map((t) =>
-          t.id === token.id ? { ...t, x: snappedX, y: snappedY } : t
-        ),
-      };
-    });
+    const isPrep = this.scenePrep.updateActiveTokens((tokens) =>
+      tokens.map((t) => (t.id === token.id ? { ...t, x: snappedX, y: snappedY } : t))
+    );
+    if (!isPrep) {
+      this.wsService.sendVttMove(token.id, snappedX, snappedY);
+    }
+  }
 
-    // Broadcast
-    this.wsService.sendVttMove(token.id, snappedX, snappedY);
+  openInNewTab(): void {
+    if (!this.campaignName || typeof window === 'undefined') return;
+    const base = `/vtt/${encodeURIComponent(this.campaignName)}`;
+    const query =
+      this.role === 'player' && this.characterName
+        ? `?character=${encodeURIComponent(this.characterName)}`
+        : '';
+    window.open(`${base}${query}`, '_blank', 'noopener');
   }
 
   closeGrid(): void {
+    if (this.prepScene()) {
+      this.exitPrepMode();
+      return;
+    }
     if (this.role === 'dm') {
       this.wsService.sendVttToggle(false);
     }
   }
 
-  parseCreatureSize(rawSize: any): number {
-    if (typeof rawSize === 'number' && rawSize >= 1) {
-      return Math.min(6, Math.floor(rawSize));
+  parseCreatureSize(rawSize: unknown): number { return parseCreatureSize(rawSize); }
+  getTokenScale(token: VTTToken): number { return getTokenScale(token); }
+  getTokenDimension(token: VTTToken): number { return getTokenDimension(token, this.displayState()?.grid?.cell_size || 50); }
+  getTokenInnerDimension(token: VTTToken): number { return getTokenInnerDimension(token, this.displayState()?.grid?.cell_size || 50); }
+  getTokenFontSize(token: VTTToken): number { return getTokenFontSize(token); }
+  adjustZoom(delta: number): void { this.setZoom(this.zoomLevel + delta); }
+  setZoom(level: number): void { this.zoomLevel = clampZoomLevel(level); }
+
+  onCanvasWheel(event: WheelEvent): void {
+    if (!event.ctrlKey && !event.metaKey) return;
+    event.preventDefault();
+    this.adjustZoom(event.deltaY < 0 ? 0.1 : -0.1);
+  }
+
+  toggleRuler(): void {
+    this.rulerMode = !this.rulerMode;
+    if (!this.rulerMode) {
+      this.isMeasuringRuler = false;
+      this.rulerStartCell = null;
+      this.rulerResult = null;
+      this.cachedStageRect = null;
+    } else {
+      this.fog.fogBrushMode = null;
+      this.tactical.clearActiveToolsAndDrafts();
     }
-    if (typeof rawSize === 'string') {
-      const lower = rawSize.toLowerCase().trim();
-      if (lower.includes('gargantuan')) return 4;
-      if (lower.includes('huge')) return 3;
-      if (lower.includes('large')) return 2;
+  }
+
+  calculateGridDistanceFeet(c1: number, r1: number, c2: number, r2: number): { cells: number; feet: number } {
+    return calculateGridDistanceFeet(c1, r1, c2, r2);
+  }
+
+  onRulerPointerDown(event: PointerEvent | MouseEvent): void {
+    if (!this.rulerMode) return;
+    event.preventDefault();
+    if ('pointerId' in event && (event.target as HTMLElement)?.setPointerCapture) {
+      try {
+        (event.target as HTMLElement).setPointerCapture(event.pointerId);
+      } catch {
+        // Ignore synthetic test events without active pointer
+      }
     }
-    return 1;
+    const stageEl = this.vttStageRef?.nativeElement;
+    this.cachedStageRect = stageEl ? stageEl.getBoundingClientRect() : null;
+    const pt = this.getStageCoordsAtMouse(event);
+    if (!pt) return;
+    this.isMeasuringRuler = true;
+    this.rulerStartCell = { cx: pt.cx, cy: pt.cy };
+    this.updateRulerResult(pt.cx, pt.cy, pt.cx, pt.cy, pt.cellSize);
   }
 
-  getTokenScale(token: VTTToken): number {
-    const s = Number(token?.size);
-    return Number.isFinite(s) && s >= 1 ? s : 1;
+  onRulerPointerMove(event: PointerEvent | MouseEvent): void {
+    if (!this.isMeasuringRuler || !this.rulerStartCell) return;
+    const pt = this.getStageCoordsAtMouse(event);
+    if (!pt) return;
+    this.updateRulerResult(this.rulerStartCell.cx, this.rulerStartCell.cy, pt.cx, pt.cy, pt.cellSize);
   }
 
-  getTokenDimension(token: VTTToken): number {
-    const cellSize = this.vttState()?.grid?.cell_size || 50;
-    return cellSize * this.getTokenScale(token);
+  onRulerPointerUp(event?: PointerEvent | MouseEvent): void {
+    if (event && 'pointerId' in event && (event.target as HTMLElement)?.releasePointerCapture) {
+      try {
+        (event.target as HTMLElement).releasePointerCapture(event.pointerId);
+      } catch {
+        // Ignore synthetic test events without active pointer
+      }
+    }
+    this.isMeasuringRuler = false;
+    this.cachedStageRect = null;
   }
 
-  getTokenInnerDimension(token: VTTToken): number {
-    const dim = this.getTokenDimension(token);
-    return Math.max(30, dim - 10);
+  private getStageCoordsAtMouse(event: MouseEvent): { cx: number; cy: number; cellSize: number } | null {
+    const stageEl = this.vttStageRef?.nativeElement;
+    const rect = this.cachedStageRect || stageEl?.getBoundingClientRect();
+    if (!rect) return null;
+    const grid = this.displayState()?.grid;
+    const cellSize = grid?.cell_size || 50;
+    const { cx, cy } = getClampedCellCoordsFromClient(
+      event.clientX,
+      event.clientY,
+      rect,
+      this.zoomLevel,
+      cellSize,
+      grid?.width || 30,
+      grid?.height || 30
+    );
+    return { cx, cy, cellSize };
   }
 
-  getTokenFontSize(token: VTTToken): number {
-    const scale = this.getTokenScale(token);
-    return Math.max(16, 14 * scale);
+  private updateRulerResult(c1: number, r1: number, c2: number, r2: number, cellSize: number): void {
+    const { cells, feet } = this.calculateGridDistanceFeet(c1, r1, c2, r2);
+    const half = cellSize / 2;
+    this.rulerResult = {
+      startPx: { x: c1 * cellSize + half, y: r1 * cellSize + half },
+      endPx: { x: c2 * cellSize + half, y: r2 * cellSize + half },
+      cells,
+      feet,
+    };
+  }
+
+  toggleTokenHidden(token: VTTToken, event: MouseEvent): void {
+    event.stopPropagation();
+    if (this.role !== 'dm') return;
+    const updated: VTTToken = { ...token, is_hidden: !token.is_hidden };
+    const isPrep = this.scenePrep.updateActiveTokens((tokens) =>
+      tokens.map((t) => (t.id === token.id ? updated : t))
+    );
+    if (!isPrep) {
+      this.wsService.sendVttAddToken(updated);
+    }
+  }
+
+  getTokenHp(token: VTTToken): { hp: number; max_hp: number } | null {
+    return getTokenHp(token, this.combatants);
+  }
+
+  getHpPercent(hpInfo: { hp: number; max_hp: number }): number {
+    return getHpPercent(hpInfo);
+  }
+
+  isTokenActiveTurn(token: VTTToken): boolean {
+    if (!this.activeCombatantId) return false;
+    if (token.id === this.activeCombatantId) return true;
+    const activeCombatant = this.combatants.find((c) => c.id === this.activeCombatantId);
+    return !!activeCombatant && activeCombatant.name.toLowerCase() === token.name.toLowerCase();
   }
 
   cycleTokenSize(token: VTTToken, event: MouseEvent): void {
@@ -376,90 +457,245 @@ export class VttGridComponent implements OnInit {
     const current = this.getTokenScale(token);
     const nextSize = current >= 4 ? 1 : current + 1;
     const updated = { ...token, size: nextSize };
-    this.wsService.vttState.update((s) => {
-      if (!s) return s;
-      return {
-        ...s,
-        tokens: s.tokens.map((t) => (t.id === token.id ? updated : t)),
-      };
-    });
-    this.wsService.sendVttAddToken(updated);
-  }
-
-  addCombatantToken(combatantId: string) {
-    if (!combatantId) return;
-    const combatant = this.combatants.find(c => c.id === combatantId);
-    if (!combatant) return;
-
-    const state = this.vttState();
-    const existingTokens = state?.tokens || [];
-    const alreadyExists = existingTokens.some((t: VTTToken) => t.id === combatant.id);
-    // Check if player token already exists to avoid duplicate hero tokens
-    if (alreadyExists && combatant.is_player) {
-      return;
-    }
-
-    let tokenName = combatant.name;
-    const sameNameTokens = existingTokens.filter(t =>
-      t.name.toLowerCase() === combatant.name.toLowerCase() ||
-      new RegExp(`^${combatant.name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\s*#\\d+$`, 'i').test(t.name)
+    const isPrep = this.scenePrep.updateActiveTokens((tokens) =>
+      tokens.map((t) => (t.id === token.id ? updated : t))
     );
-    if (sameNameTokens.length > 0 && !/(\s+\d+|\s*#\d+)$/.test(combatant.name)) {
-      tokenName = `${combatant.name} #${sameNameTokens.length + 1}`;
+    if (!isPrep) {
+      this.wsService.sendVttAddToken(updated);
     }
+  }
 
-    const tokenId = alreadyExists
-      ? `${combatant.id}_${sameNameTokens.length + 1}`
-      : combatant.id;
+  get unplacedCombatants(): InitiativeCombatant[] {
+    const tokens = this.displayState()?.tokens || [];
+    const placedIds = new Set(tokens.map((t) => t.id));
+    const combatantIds = new Set(this.combatants.map((c) => c.id));
+    const placedLegacyPlayerNames = new Set(
+      tokens
+        .filter((t) => !t.is_enemy && t.name && !combatantIds.has(t.id))
+        .map((t) => t.name.toLowerCase())
+    );
+    return this.combatants.filter(
+      (c) => !placedIds.has(c.id) && !(c.is_player && placedLegacyPlayerNames.has(c.name.toLowerCase()))
+    );
+  }
 
-    const token: VTTToken = {
-      id: tokenId,
-      name: tokenName,
-      x: 100 + Math.floor(Math.random() * 50),
-      y: 100 + Math.floor(Math.random() * 50),
-      size: this.parseCreatureSize(combatant.size || (combatant as any).creature_size),
-      is_enemy: !combatant.is_player,
-      is_hidden: false,
-      hp: combatant.hp,
-      max_hp: combatant.max_hp,
-      image_url: combatant.portrait || ''
+  get selectedToken(): VTTToken | null {
+    const id = this.scenePrep.selectedTokenId;
+    if (!id) return null;
+    return (this.displayState()?.tokens || []).find((t) => t.id === id) || null;
+  }
+
+  private getViewportCenterCell(): { col: number; row: number } | undefined {
+    const canvas = this.vttCanvasRef?.nativeElement;
+    if (!canvas || !canvas.clientWidth || !canvas.clientHeight) return undefined;
+    const cellSize = this.displayState()?.grid?.cell_size || 50;
+    const scale = this.zoomLevel || 1;
+    const centerX = (canvas.scrollLeft + canvas.clientWidth / 2) / scale;
+    const centerY = (canvas.scrollTop + canvas.clientHeight / 2) / scale;
+    return {
+      col: Math.floor(centerX / cellSize),
+      row: Math.floor(centerY / cellSize),
     };
-
-    // Optimistic update
-    this.wsService.vttState.update(s => {
-      if (!s) return s;
-      return { ...s, tokens: [...s.tokens, token] };
-    });
-
-    this.wsService.sendVttAddToken(token);
   }
 
-  removeToken(tokenId: string) {
-    // Optimistic update
-    this.wsService.vttState.update(s => {
-      if (!s) return s;
-      return { ...s, tokens: s.tokens.filter(t => t.id !== tokenId) };
-    });
-    this.wsService.sendVttRemoveToken(tokenId);
-  }
-
-  changeBackground() {
-    this.mapUrlInput = this.vttState()?.grid?.background_image_url || 'https://i.imgur.com/G4hXqD7.jpg';
-    this.gridSizeInput = this.vttState()?.grid?.cell_size || 50;
-    this.showMapModal = true;
-  }
-
-  applyMapBackground() {
-    const url = this.mapUrlInput.trim();
-    const cellSize = Math.max(20, Math.min(200, Number(this.gridSizeInput) || 50));
-    if (url) {
-      // Optimistic update
-      this.wsService.vttState.update(s => {
-        if (!s) return s;
-        return { ...s, grid: { ...s.grid, background_image_url: url, cell_size: cellSize } };
-      });
-      this.wsService.sendVttUpdateGrid({ background_image_url: url, cell_size: cellSize });
+  addCombatantToken(combatantId: string): void {
+    if (!combatantId) return;
+    const combatant = this.combatants.find((c) => c.id === combatantId);
+    if (!combatant) return;
+    const state = this.displayState();
+    const isPrep = !!this.prepScene();
+    const token = buildCombatantToken(
+      combatant,
+      state?.tokens || [],
+      state?.grid,
+      isPrep ? this.scenePrep.spawnEnemiesHidden : false,
+      this.getViewportCenterCell()
+    );
+    if (!token) return;
+    if (!this.scenePrep.updateActiveTokens((tokens) => [...tokens, token])) {
+      this.wsService.sendVttAddToken(token);
     }
-    this.showMapModal = false;
   }
+
+  placeAllUnplacedCombatants(): void {
+    if (this.role !== 'dm') return;
+    const state = this.displayState();
+    if (!state) return;
+    const pending = this.unplacedCombatants;
+    if (pending.length === 0) return;
+
+    const isPrep = !!this.prepScene();
+    const spawnHidden = isPrep ? this.scenePrep.spawnEnemiesHidden : false;
+    const center = this.getViewportCenterCell();
+    const added: VTTToken[] = [];
+    let runningTokens = [...(state.tokens || [])];
+
+    for (const combatant of pending) {
+      const token = buildCombatantToken(combatant, runningTokens, state.grid, spawnHidden, center);
+      if (token) {
+        added.push(token);
+        runningTokens = [...runningTokens, token];
+      }
+    }
+    if (added.length === 0) return;
+
+    const updatedPrep = this.scenePrep.updateActiveTokens((tokens) => [...tokens, ...added]);
+    if (!updatedPrep) {
+      for (const token of added) {
+        this.wsService.sendVttAddToken(token);
+      }
+    }
+  }
+
+  removeToken(tokenId: string, event?: Event): void {
+    if (event) {
+      event.stopPropagation();
+      if (this.armedRemoveTokenId !== tokenId) {
+        this.armedRemoveTokenId = tokenId;
+        if (this.armRemoveTimer) clearTimeout(this.armRemoveTimer);
+        this.armRemoveTimer = setTimeout(() => {
+          if (this.armedRemoveTokenId === tokenId) {
+            this.armedRemoveTokenId = null;
+            this.cdr.markForCheck();
+          }
+        }, 3000);
+        return;
+      }
+    }
+    this.armedRemoveTokenId = null;
+    if (this.armRemoveTimer) {
+      clearTimeout(this.armRemoveTimer);
+      this.armRemoveTimer = null;
+    }
+    if (this.scenePrep.selectedTokenId === tokenId) {
+      this.scenePrep.selectedTokenId = null;
+    }
+    if (!this.scenePrep.updateActiveTokens((tokens) => tokens.filter((t) => t.id !== tokenId))) {
+      this.wsService.sendVttRemoveToken(tokenId);
+    }
+  }
+
+  // --- Map Modal & Asset Delegation ---
+  changeBackground(): void { this.mapAssets.openMapModal(this.role); }
+  onMapFileSelected(event: Event): void { this.mapAssets.onMapFileSelected(event, this.campaignName, () => this.cdr.markForCheck()); }
+  applyMapBackground(): void { this.mapAssets.applyMapBackground(); }
+
+  // --- Fog Delegation (#157) ---
+  toggleFog(): void { this.fog.toggleFog(this.role); }
+
+  setFogBrush(mode: VttFogBrushMode): void {
+    if (this.fog.setFogBrush(mode)) {
+      this.rulerMode = false;
+      this.isMeasuringRuler = false;
+      this.rulerStartCell = null;
+      this.rulerResult = null;
+      this.tactical.clearActiveToolsAndDrafts();
+    }
+  }
+
+  toggleBrushSize(): void { this.fog.toggleBrushSize(); }
+  revealAllFog(): void { this.fog.revealAllFog(this.role); }
+  hideAllFog(): void { this.fog.hideAllFog(this.role); }
+  renderFogCanvas(): void { this.fog.renderFogCanvas(this.fogCanvasRef?.nativeElement, this.role); }
+  onFogPointerDown(event: PointerEvent | MouseEvent): void { this.fog.onFogPointerDown(event, this.role, this.fogCanvasRef, this.zoomLevel, () => this.renderFogCanvas()); }
+  onFogPointerMove(event: PointerEvent | MouseEvent): void { this.fog.onFogPointerMove(event, this.fogCanvasRef?.nativeElement, this.zoomLevel, () => this.renderFogCanvas()); }
+  onFogPointerUp(event?: PointerEvent | MouseEvent): void { this.fog.onFogPointerUp(event, () => this.renderFogCanvas()); }
+  onFogMouseDown(event: MouseEvent): void { this.onFogPointerDown(event); }
+  onFogMouseMove(event: MouseEvent): void { this.onFogPointerMove(event); }
+  onFogMouseUp(): void { this.fog.onFogMouseUp(() => this.renderFogCanvas()); }
+
+  // --- Scene Management & Prep Delegation (#156 / #279) ---
+  openSceneModal(): void { this.scenePrep.openSceneModal(this.campaignName, this.role, () => this.cdr.markForCheck()); }
+  setSceneModalTab(tab: 'scenes' | 'history'): void { this.scenePrep.setSceneModalTab(tab, this.campaignName, () => this.cdr.markForCheck()); }
+  toggleSceneNotes(scene: VTTScene): void { this.scenePrep.toggleSceneNotes(scene); }
+  loadSceneHistory(): void { this.scenePrep.loadSceneHistory(this.campaignName, () => this.cdr.markForCheck()); }
+  saveSceneNotes(scene: VTTScene): void { this.scenePrep.saveSceneNotes(scene, this.campaignName, () => this.cdr.markForCheck()); }
+  loadScenes(): void { this.scenePrep.loadScenes(this.campaignName, () => this.cdr.markForCheck()); }
+  createScene(): void { this.scenePrep.createScene(this.campaignName, () => this.cdr.markForCheck()); }
+  activateScene(scene: VTTScene, onActivated?: () => void): void { this.scenePrep.activateScene(scene, this.campaignName, () => this.cdr.markForCheck(), () => this.exitPrepMode(), onActivated); }
+  duplicateScene(scene: VTTScene): void { this.scenePrep.duplicateScene(scene, this.campaignName, () => this.cdr.markForCheck()); }
+  deleteScene(scene: VTTScene): Promise<void> { return this.scenePrep.deleteScene(scene, this.campaignName, () => this.cdr.markForCheck(), () => this.exitPrepMode()); }
+
+  openPrepMode(scene: VTTScene): void {
+    if (this.scenePrep.openPrepMode(scene, this.role)) {
+      this.isMinimized = false;
+      this.cdr.markForCheck();
+      requestAnimationFrame(() => this.renderFogCanvas());
+    }
+  }
+
+  exitPrepMode(): void {
+    this.scenePrep.exitPrepMode();
+    this.tactical.clearActiveToolsAndDrafts();
+    this.cdr.markForCheck();
+  }
+
+  savePrepScene(andActivate: boolean): void { this.scenePrep.savePrepScene(andActivate, this.campaignName, () => this.cdr.markForCheck(), () => this.exitPrepMode()); }
+  onUvttFileSelected(event: Event): void { this.scenePrep.onUvttFileSelected(event, this.campaignName, () => this.cdr.markForCheck()); }
+  addWallSegment(wall: VTTWall): void { this.scenePrep.addWallSegment(wall, this.role); }
+  removeWall(wallId: string): void { this.scenePrep.removeWall(wallId, this.role); }
+  toggleDoor(wallId: string): void { this.scenePrep.toggleDoor(wallId, this.role); }
+  clearWalls(): Promise<void> { return this.scenePrep.clearWalls(this.role); }
+  toggleDynamicLighting(): void { this.scenePrep.toggleDynamicLighting(this.role); }
+  toggleGlobalDarkness(): void { this.scenePrep.toggleGlobalDarkness(this.role); }
+  setAllEnemiesHidden(hidden: boolean): void { this.scenePrep.setAllEnemiesHidden(hidden, this.role); }
+  selectToken(tokenId: string): void { this.scenePrep.selectToken(tokenId, this.role); }
+  getControlledLightToken(): VTTToken | null { return this.scenePrep.getControlledLightToken(this.role, this.characterName); }
+  getActiveLightPresetId(): string { return this.scenePrep.getActiveLightPresetId(this.role, this.characterName); }
+  applyLightPreset(preset: VTTLightPreset): void { this.scenePrep.applyLightPreset(preset, this.role, this.characterName); }
+  getActiveDarkvisionFt(): number { return this.scenePrep.getActiveDarkvisionFt(this.role, this.characterName); }
+  applyDarkvisionPreset(darkvisionFt: number): void { this.scenePrep.applyDarkvisionPreset(darkvisionFt, this.role, this.characterName); }
+  isTokenVisibleByLighting(token: VTTToken): boolean { return this.scenePrep.isTokenVisibleByLighting(token, this.role); }
+
+  // --- Tactical & Lighting Tool Delegation (#265 / #279) ---
+  setTacticalTool(tool: VttTacticalTool): void {
+    if (this.tactical.setTacticalTool(tool)) {
+      this.fog.fogBrushMode = null;
+      this.rulerMode = false;
+      this.isMeasuringRuler = false;
+    }
+  }
+
+  setLightingTool(tool: VttLightingTool): void {
+    if (this.tactical.setLightingTool(tool)) {
+      this.fog.fogBrushMode = null;
+      this.rulerMode = false;
+      this.isMeasuringRuler = false;
+    }
+  }
+
+  onStagePointerDown(event: PointerEvent): void {
+    this.tactical.onStagePointerDown(event, {
+      role: this.role,
+      currentUserId: this.currentUserId,
+      rulerMode: this.rulerMode,
+      fogActive: !!this.fog.fogBrushMode,
+      stageEl: this.vttStageRef?.nativeElement,
+      zoomLevel: this.zoomLevel,
+      canvasW: this.getCanvasWidth(),
+      canvasH: this.getCanvasHeight(),
+    });
+  }
+
+  onStagePointerMove(event: PointerEvent): void {
+    this.tactical.onStagePointerMove(
+      event,
+      this.vttStageRef?.nativeElement,
+      this.zoomLevel,
+      this.getCanvasWidth(),
+      this.getCanvasHeight(),
+      this.role,
+      this.currentUserId
+    );
+  }
+
+  onStagePointerUp(_event: PointerEvent): void { this.tactical.onStagePointerUp(this.role); }
+  onStagePointerCancel(): void { this.tactical.onStagePointerCancel(); }
+  isTokenAffectedByAoe(token: VTTToken): boolean { return this.tactical.isTokenAffectedByAoe(token); }
+  removeAoeTemplate(id: string): void { this.tactical.removeAoeTemplate(id); }
+  clearAoeTemplates(): void { this.tactical.clearAoeTemplates(); }
+  removeAnnotation(id: string): void { this.tactical.removeAnnotation(id); }
+  undoAnnotation(): void { this.tactical.undoAnnotation(); }
+  clearAnnotations(): void { this.tactical.clearAnnotations(); }
+  onVibeShift(preset: VTTVibePreset | null): void { this.tactical.onVibeShift(preset, this.role); }
 }

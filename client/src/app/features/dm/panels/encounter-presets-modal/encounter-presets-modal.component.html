@@ -1,0 +1,421 @@
+<forge-modal
+  [open]="open"
+  maxWidth="46rem"
+  [title]="viewMode === 'editor' ? (editingPresetId ? 'Edit Encounter Preset' : 'New Encounter Preset') : 'Saved Encounter Presets'"
+  (closed)="closed.emit()"
+>
+  @if (viewMode === 'list') {
+    <div class="flex flex-col gap-4" data-testid="encounter-presets-list">
+      <div class="flex flex-wrap items-center justify-between gap-2">
+        <p class="text-label text-muted">
+          Prepare encounters with pre-seeded monster corpse loot and load them into Initiative in 1 click.
+        </p>
+        <div class="flex shrink-0 flex-wrap items-center gap-2">
+          @if (currentMonsterCount > 0) {
+            <button
+              forgeButton
+              variant="secondary"
+              size="sm"
+              type="button"
+              (click)="openSaveFromCurrent()"
+              data-testid="save-current-encounter-btn"
+            >
+              💾 Save Current ({{ currentMonsterCount }})
+            </button>
+          }
+          <button
+            forgeButton
+            variant="secondary"
+            tone="accent"
+            size="sm"
+            type="button"
+            (click)="openNewPreset()"
+            data-testid="new-preset-btn"
+          >
+            <forge-icon name="plus" size="xs" /> New Preset
+          </button>
+        </div>
+      </div>
+
+      <!-- Load options strip -->
+      <div class="flex flex-wrap items-center justify-between gap-3 rounded-xl bg-tile px-3 py-2">
+        <div class="flex items-center gap-2">
+          <span class="text-micro font-semibold uppercase text-muted">Load Mode</span>
+          <div class="inline-flex items-center">
+            <button
+              forgeButton
+              variant="secondary"
+              size="sm"
+              attach="start"
+              type="button"
+              [tone]="loadMode === 'replace' ? 'accent' : undefined"
+              (click)="loadMode = 'replace'"
+            >
+              Replace Active
+            </button>
+            <button
+              forgeButton
+              variant="secondary"
+              size="sm"
+              attach="end"
+              type="button"
+              [tone]="loadMode === 'append' ? 'accent' : undefined"
+              (click)="loadMode = 'append'"
+            >
+              Append
+            </button>
+          </div>
+        </div>
+        <div class="flex items-center gap-2">
+          <span class="text-label text-muted">Auto-import Party</span>
+          <forge-toggle
+            [checked]="includeParty"
+            (checkedChange)="includeParty = $event"
+            ariaLabel="Auto-import party heroes when loading encounter preset"
+          />
+        </div>
+      </div>
+
+      @if (loading) {
+        <div class="flex items-center justify-center py-8">
+          <forge-spinner label="Loading saved encounter presets..." />
+        </div>
+      } @else if (presets.length === 0) {
+        <forge-empty-state
+          icon="📚"
+          title="No saved encounter presets yet"
+          description="Save your current Initiative monsters or build reusable encounters like Road Ambush or Boss Room."
+        />
+      } @else {
+        <div class="flex max-h-96 flex-col gap-2 overflow-y-auto pr-1">
+          @for (preset of presets; track preset.preset_id) {
+            <article
+              class="flex items-center justify-between gap-3 rounded-xl border border-hairline bg-panel p-3"
+              [attr.data-testid]="'preset-card-' + preset.preset_id"
+            >
+              <div class="min-w-0 flex-1">
+                <div class="flex flex-wrap items-center gap-2">
+                  <span class="truncate text-body font-bold text-ink">{{ preset.name }}</span>
+                  @if (preset.difficulty_hint) {
+                    <forge-badge [tone]="difficultyTone(preset.difficulty_hint)" size="sm">
+                      {{ preset.difficulty_hint }}
+                    </forge-badge>
+                  }
+                  @if (presetLootCount(preset) > 0) {
+                    <forge-badge tone="accent" size="sm">
+                      🎁 {{ presetLootCount(preset) }} Corpse Loot
+                    </forge-badge>
+                  }
+                </div>
+                <p class="mt-1 truncate text-label text-muted">
+                  {{ presetSummary(preset) || 'No monsters yet' }}
+                </p>
+                @if (preset.description) {
+                  <p class="mt-0.5 truncate text-label text-muted">{{ preset.description }}</p>
+                }
+              </div>
+
+              <div class="flex shrink-0 items-center gap-2">
+                <button
+                  forgeButton
+                  variant="ghost"
+                  iconOnly
+                  size="sm"
+                  type="button"
+                  (click)="openEditPreset(preset)"
+                  [attr.aria-label]="'Edit ' + preset.name"
+                >
+                  ✎
+                </button>
+                <button
+                  forgeButton
+                  variant="danger"
+                  iconOnly
+                  size="sm"
+                  type="button"
+                  (click)="deletePreset.emit(preset)"
+                  [attr.aria-label]="'Delete ' + preset.name"
+                >
+                  <forge-icon name="close" size="sm" />
+                </button>
+                <button
+                  forgeButton
+                  variant="secondary"
+                  tone="accent"
+                  size="sm"
+                  type="button"
+                  [disabled]="!!loadingPresetId && loadingPresetId !== preset.preset_id"
+                  [loading]="loadingPresetId === preset.preset_id"
+                  (click)="triggerLoad(preset)"
+                  [attr.data-testid]="'load-preset-btn-' + preset.preset_id"
+                >
+                  ▶ Load
+                </button>
+              </div>
+            </article>
+          }
+        </div>
+      }
+    </div>
+  } @else {
+    <!-- PRESET EDITOR -->
+    <div class="flex flex-col gap-4" data-testid="encounter-preset-editor">
+      <div class="grid grid-cols-1 gap-3 sm:grid-cols-3">
+        <label class="flex flex-col gap-1 sm:col-span-2">
+          <span class="text-label font-semibold text-muted">Encounter Name</span>
+          <input
+            forgeInput
+            dense
+            type="text"
+            [(ngModel)]="draftName"
+            placeholder="e.g., Cragmaw Road Ambush"
+          />
+        </label>
+        <label class="flex flex-col gap-1">
+          <span class="text-label font-semibold text-muted">Difficulty Tag</span>
+          <select forgeSelect dense [(ngModel)]="draftDifficulty">
+            <option value="">Auto</option>
+            <option value="Low">Low (2024)</option>
+            <option value="Moderate">Moderate (2024)</option>
+            <option value="High">High (2024)</option>
+            <option value="Easy">Easy (2014)</option>
+            <option value="Medium">Medium (2014)</option>
+            <option value="Hard">Hard (2014)</option>
+            <option value="Deadly">Deadly (2014)</option>
+          </select>
+        </label>
+        <label class="flex flex-col gap-1 sm:col-span-3">
+          <span class="text-label font-semibold text-muted">DM Notes / Setup</span>
+          <textarea
+            forgeTextarea
+            rows="2"
+            [(ngModel)]="draftDescription"
+            placeholder="Terrain, ambush triggers, tactics..."
+          ></textarea>
+        </label>
+      </div>
+
+      <!-- Add Monster from Bestiary or Manual -->
+      <div class="flex flex-col gap-2 rounded-xl bg-tile p-3">
+        <span class="text-micro font-semibold uppercase text-muted">Add Monsters</span>
+        <div class="flex flex-col gap-2 sm:flex-row">
+          <input
+            forgeInput
+            dense
+            type="text"
+            class="flex-1"
+            [ngModel]="monsterSearch"
+            (ngModelChange)="onMonsterSearchChange($event)"
+            placeholder="Search Bestiary (e.g., Goblin, Skeleton, Dragon)..."
+          />
+        </div>
+        @if (searchingBestiary) {
+          <div class="py-2">
+            <forge-spinner size="sm" label="Searching Bestiary..." />
+          </div>
+        } @else if (monsterSearch.trim().length >= 2 && bestiaryResults.length > 0) {
+          <div class="flex max-h-36 flex-col gap-1 overflow-y-auto pr-1">
+            @for (mob of bestiaryResults.slice(0, 8); track mob.id || mob.name) {
+              <button
+                type="button"
+                class="flex items-center justify-between gap-2 rounded-lg bg-panel px-2.5 py-1.5 text-left text-label transition-colors hover:bg-surface-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 focus-visible:ring-offset-deep"
+                (click)="addBestiaryMonster(mob)"
+              >
+                <span class="truncate font-semibold text-ink">{{ mob.name }}</span>
+                <span class="shrink-0 text-muted">CR {{ mob.cr || '0' }} · AC {{ mob.ac }} · HP {{ mob.hp }}</span>
+              </button>
+            }
+          </div>
+        }
+
+        <div class="flex flex-wrap items-center gap-2 border-t border-hairline pt-2">
+          <input
+            forgeInput
+            dense
+            type="text"
+            class="min-w-0 flex-1"
+            [(ngModel)]="manualMobName"
+            placeholder="Or add custom monster..."
+          />
+          <input
+            forgeInput
+            dense
+            type="number"
+            min="1"
+            class="w-20"
+            [(ngModel)]="manualMobHp"
+            aria-label="Monster HP"
+            placeholder="HP"
+          />
+          <input
+            forgeInput
+            dense
+            type="number"
+            min="1"
+            max="35"
+            class="w-16"
+            [(ngModel)]="manualMobAc"
+            aria-label="Monster AC"
+            placeholder="AC"
+          />
+          <button forgeButton variant="secondary" size="sm" type="button" (click)="addManualMonster()">
+            + Add
+          </button>
+        </div>
+      </div>
+
+      <!-- Roster & Optional Pre-Seeded Corpse Loot -->
+      <div class="flex max-h-60 flex-col gap-2 overflow-y-auto pr-1">
+        @if (draftCombatants.length === 0) {
+          <p class="text-center text-label text-muted py-3">No monsters added to this preset yet.</p>
+        } @else {
+          @for (mob of draftCombatants; track $index; let mobIdx = $index) {
+            <div class="flex flex-col gap-2 rounded-xl border border-hairline bg-panel p-2.5">
+              <div class="flex items-center justify-between gap-2">
+                <div class="min-w-0 flex-1">
+                  <div class="flex flex-wrap items-center gap-2">
+                    <span class="truncate text-body font-semibold text-ink">{{ mob.name }}</span>
+                    <span class="text-label text-muted">AC {{ mob.ac }} · HP {{ mob.max_hp }}</span>
+                    @if (hasCombatantLoot(mob)) {
+                      <forge-badge tone="accent" size="sm">🎁 Loot Seeded</forge-badge>
+                    }
+                  </div>
+                </div>
+                <div class="flex shrink-0 items-center gap-1">
+                  <button
+                    forgeButton
+                    variant="secondary"
+                    size="sm"
+                    type="button"
+                    [tone]="hasCombatantLoot(mob) ? 'accent' : undefined"
+                    (click)="toggleLootEditor(mobIdx)"
+                  >
+                    🎁 Corpse Loot
+                  </button>
+                  <button
+                    forgeButton
+                    variant="danger"
+                    iconOnly
+                    size="sm"
+                    type="button"
+                    (click)="removeDraftCombatant(mobIdx)"
+                    [attr.aria-label]="'Remove ' + mob.name"
+                  >
+                    <forge-icon name="close" size="sm" />
+                  </button>
+                </div>
+              </div>
+
+              @if (expandedLootIndex === mobIdx && mob.loot_currency) {
+                <div class="flex flex-col gap-2 rounded-lg bg-tile p-2.5">
+                  <span class="text-micro font-semibold uppercase text-muted">
+                    Hidden Corpse Loot (auto-spawned on Load)
+                  </span>
+                  <div class="grid grid-cols-3 gap-2 sm:grid-cols-5">
+                    <label class="flex flex-col gap-1">
+                      <span class="text-micro uppercase text-muted">PP</span>
+                      <input forgeInput dense type="number" min="0" [(ngModel)]="mob.loot_currency.pp" />
+                    </label>
+                    <label class="flex flex-col gap-1">
+                      <span class="text-micro uppercase text-gold">GP</span>
+                      <input forgeInput dense type="number" min="0" [(ngModel)]="mob.loot_currency.gp" />
+                    </label>
+                    <label class="flex flex-col gap-1">
+                      <span class="text-micro uppercase text-cobalt">EP</span>
+                      <input forgeInput dense type="number" min="0" [(ngModel)]="mob.loot_currency.ep" />
+                    </label>
+                    <label class="flex flex-col gap-1">
+                      <span class="text-micro uppercase text-muted">SP</span>
+                      <input forgeInput dense type="number" min="0" [(ngModel)]="mob.loot_currency.sp" />
+                    </label>
+                    <label class="flex flex-col gap-1">
+                      <span class="text-micro uppercase text-gold/80">CP</span>
+                      <input forgeInput dense type="number" min="0" [(ngModel)]="mob.loot_currency.cp" />
+                    </label>
+                  </div>
+                  <div class="flex flex-wrap items-center gap-2">
+                    <input
+                      forgeInput
+                      dense
+                      type="text"
+                      class="min-w-0 flex-1"
+                      [(ngModel)]="draftLootItemName"
+                      placeholder="Add corpse item (e.g., Scimitar +1, Silver Key)..."
+                    />
+                    <select
+                      forgeSelect
+                      dense
+                      class="w-28"
+                      [(ngModel)]="draftLootItemType"
+                      aria-label="Corpse loot item type"
+                    >
+                      <option value="equipment">Equipment</option>
+                      <option value="weapon">Weapon</option>
+                    </select>
+                    <input
+                      forgeInput
+                      dense
+                      type="number"
+                      min="1"
+                      [max]="draftLootItemType === 'weapon' ? 20 : 999"
+                      class="w-16"
+                      [(ngModel)]="draftLootItemQty"
+                      aria-label="Loot item quantity"
+                    />
+                    <button
+                      forgeButton
+                      variant="secondary"
+                      size="sm"
+                      type="button"
+                      (click)="addLootItemToCombatant(mobIdx)"
+                    >
+                      + Item
+                    </button>
+                  </div>
+                  @if ((mob.loot_items || []).length > 0) {
+                    <div class="flex flex-wrap gap-2">
+                      @for (it of mob.loot_items; track it.item_id; let itemIdx = $index) {
+                        <span class="inline-flex items-center gap-1 rounded-md bg-panel pl-2 pr-0.5 py-0.5 text-label text-ink">
+                          {{ it.quantity > 1 ? it.quantity + '× ' : '' }}{{ it.name }}
+                          <button
+                            forgeButton
+                            variant="ghost"
+                            iconOnly
+                            size="sm"
+                            type="button"
+                            (click)="removeLootItemFromCombatant(mobIdx, itemIdx)"
+                            aria-label="Remove loot item"
+                          >
+                            <forge-icon name="close" size="xs" />
+                          </button>
+                        </span>
+                      }
+                    </div>
+                  }
+                </div>
+              }
+            </div>
+          }
+        }
+      </div>
+
+      <div class="flex justify-end gap-2 border-t border-hairline pt-3">
+        <button forgeButton variant="ghost" size="sm" type="button" (click)="viewMode = 'list'">
+          Back
+        </button>
+        <button
+          forgeButton
+          variant="primary"
+          size="sm"
+          type="button"
+          [disabled]="!draftName.trim() || saving"
+          [loading]="saving"
+          (click)="submitPreset()"
+          data-testid="submit-preset-btn"
+        >
+          {{ editingPresetId ? 'Save Changes' : 'Create Preset' }}
+        </button>
+      </div>
+    </div>
+  }
+</forge-modal>

@@ -7,6 +7,7 @@ import {
   Input,
   OnChanges,
   Output,
+  SimpleChanges,
   ViewChild,
 } from '@angular/core';
 import { CommonModule } from '@angular/common';
@@ -14,10 +15,11 @@ import { FormsModule } from '@angular/forms';
 import {
   ForgeBadgeComponent,
   ForgeButtonDirective,
+  ForgeIconComponent,
   ForgeSelectDirective,
   ForgeTextareaDirective,
 } from '../../../shared/ui';
-import type { RollRequest, Whisper } from '../../../core/models/campaign.model';
+import type { CampaignRollLog, RollRequest, Whisper } from '../../../core/models/campaign.model';
 import {
   buildInboxFeed,
   formatInboxTime,
@@ -40,6 +42,7 @@ import type { PartyMember } from '../../../core/models/party.model';
     FormsModule,
     ForgeBadgeComponent,
     ForgeButtonDirective,
+  ForgeIconComponent,
     ForgeSelectDirective,
     ForgeTextareaDirective,
   ],
@@ -53,6 +56,7 @@ export class DmInboxComponent implements OnChanges, AfterViewChecked {
   @Input() partyMembers: PartyMember[] = [];
   @Input() whispers: Whisper[] = [];
   @Input() rollRequests: RollRequest[] = [];
+  @Input() rollLogs: CampaignRollLog[] = [];
   @Input() unreadCount = 0;
   @Input() replyRecipient = 'All';
   @Input() replyMessage = '';
@@ -62,16 +66,26 @@ export class DmInboxComponent implements OnChanges, AfterViewChecked {
   @Output() replyRecipientChange = new EventEmitter<string>();
   @Output() replyMessageChange = new EventEmitter<string>();
   @Output() sendReply = new EventEmitter<void>();
+  @Output() reportWhisper = new EventEmitter<Whisper>();
 
   @ViewChild('feedList') private feedList?: ElementRef<HTMLElement>;
+  @ViewChild('replyInput') private replyInput?: ElementRef<HTMLTextAreaElement>;
 
   feed: InboxEntry[] = [];
 
   private pendingScroll = false;
 
-  ngOnChanges(): void {
-    this.feed = buildInboxFeed(this.whispers, this.rollRequests);
-    this.pendingScroll = true;
+  ngOnChanges(changes?: SimpleChanges): void {
+    const feedChanged =
+      !changes ||
+      Boolean(changes['whispers'] || changes['rollRequests'] || changes['rollLogs']);
+    if (feedChanged) {
+      this.feed = buildInboxFeed(this.whispers, this.rollRequests, this.rollLogs);
+    }
+    const justOpened = Boolean(changes?.['open']?.currentValue && !changes['open']?.previousValue);
+    if (feedChanged || justOpened || !changes) {
+      this.pendingScroll = true;
+    }
   }
 
   /** A chat thread is only useful if it lands on the newest message. */
@@ -84,6 +98,44 @@ export class DmInboxComponent implements OnChanges, AfterViewChecked {
 
   toggle(): void {
     this.openChange.emit(!this.open);
+  }
+
+  focusReplyComposer(): void {
+    setTimeout(() => {
+      this.replyInput?.nativeElement?.focus();
+    });
+  }
+
+  resolveReplyTarget(whisper: Whisper): string {
+    if (this.isFromDm(whisper)) {
+      if (whisper.recipient === 'All') return 'All';
+      const byId = whisper.recipient_character_id
+        ? this.partyMembers.find((m) => m.char_id === whisper.recipient_character_id)
+        : undefined;
+      if (byId) return byId.char_id || byId.name;
+      const byName = this.partyMembers.find((m) => m.name === whisper.recipient);
+      return byName?.char_id || byName?.name || whisper.recipient;
+    }
+
+    const byId = whisper.sender_character_id
+      ? this.partyMembers.find((m) => m.char_id === whisper.sender_character_id)
+      : undefined;
+    if (byId) return byId.char_id || byId.name;
+    const byName = this.partyMembers.find((m) => m.name === whisper.sender);
+    return byName?.char_id || byName?.name || whisper.sender;
+  }
+
+  replyToWhisper(whisper: Whisper): void {
+    this.replyRecipientChange.emit(this.resolveReplyTarget(whisper));
+    this.focusReplyComposer();
+  }
+
+  onReplyKeydown(event: KeyboardEvent): void {
+    if ((event.ctrlKey || event.metaKey) && event.key === 'Enter') {
+      if (!this.replyMessage.trim() || this.isSendingReply) return;
+      event.preventDefault();
+      this.sendReply.emit();
+    }
   }
 
   trackEntry(_index: number, entry: InboxEntry): string {
@@ -101,9 +153,23 @@ export class DmInboxComponent implements OnChanges, AfterViewChecked {
 
   whisperDirection(whisper: Whisper): string {
     if (this.isFromDm(whisper)) {
-      return whisper.recipient === 'All' ? 'Sent to everyone' : `Sent to ${whisper.recipient}`;
+      if (whisper.recipient === 'All') return 'Sent to everyone';
+      const targetName = whisper.recipient_character_name || whisper.recipient;
+      return `Sent to ${targetName}`;
     }
     return `↩ ${whisper.sender} replied`;
+  }
+
+  memberOptionLabel(member: PartyMember): string {
+    return member.owner_username ? `${member.name} (@${member.owner_username})` : member.name;
+  }
+
+  recipientDisplayLabel(recipientValue: string): string {
+    if (recipientValue === 'All') return 'Everyone sees this';
+    const match = this.partyMembers.find(
+      (m) => (m.char_id && m.char_id === recipientValue) || m.name === recipientValue
+    );
+    return `Private to ${match ? this.memberOptionLabel(match) : recipientValue}`;
   }
 
   rollRequestStatus(request: RollRequest): string {
@@ -144,6 +210,9 @@ export class DmInboxComponent implements OnChanges, AfterViewChecked {
     }
     if (type === 'attack_roll') return `${stat} attack roll`;
     if (type === 'skill' || type === 'skill_check') return `${stat} check`;
+    if (type === 'initiative' || (stat || '').toLowerCase() === 'initiative') {
+      return 'Initiative roll';
+    }
     return `${stat} ability check`;
   }
 

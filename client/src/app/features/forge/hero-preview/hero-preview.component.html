@@ -10,7 +10,8 @@
 
           <div class="flex flex-col gap-4 p-4">
             <img
-              [src]="hero.char_portrait || 'https://image.pollinations.ai/prompt/epic%20dnd%20heroic%20paladin%20knight%20in%20shining%20armor%20cinematic%20portrait?width=300&height=300&nologo=true'"
+              [src]="portraitUrl"
+              (error)="portraits.mark(hero.char_portrait)"
               alt="Portrait of {{ hero.char_name }}"
               class="aspect-square w-full rounded-xl border border-hairline object-cover"
             />
@@ -130,10 +131,10 @@
       </div>
 
       <div class="flex min-w-0 flex-wrap items-center gap-2">
-        <button forgeButton variant="secondary" type="button" (click)="discard.emit()">
-          ✕ Discard
+        <button forgeButton variant="secondary" type="button" [disabled]="saving" (click)="discard.emit()">
+          <forge-icon name="close" size="xs" /> Discard
         </button>
-        <button forgeButton variant="primary" type="button" (click)="accept.emit()">
+        <button forgeButton variant="primary" type="button" [loading]="saving" (click)="accept.emit()">
           ✅ Accept &amp; Equip Hero
         </button>
       </div>

@@ -1,6 +1,6 @@
 from typing import Any, Dict, List, Optional
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import StreamingResponse
 from motor.motor_asyncio import AsyncIOMotorDatabase
 from pydantic import TypeAdapter, ValidationError
@@ -13,9 +13,11 @@ from backend.core.homebrew_schemas import (
 )
 from backend.services.homebrew_service import HomebrewService
 from backend.utils.homebrew_pdf import generate_homebrew_pdf
+from server.config import settings
 from server.db_async import get_database
 from server.dependencies.auth import get_current_user
 from server.dependencies.campaign import require_campaign_role
+from server.rate_limiter import limiter
 from server.routers.websocket_router import manager
 
 router = APIRouter(prefix="/campaigns/{name}/homebrew", tags=["Homebrew Forge"])
@@ -35,7 +37,9 @@ async def get_homebrew(
 
 
 @router.post("/forge")
+@limiter.limit(settings.AI_RATE_LIMIT)
 async def forge_homebrew(
+    request: Request,
     name: str,
     payload: HomebrewCreateRequest,
     current_user: dict = Depends(get_current_user),
@@ -46,11 +50,21 @@ async def forge_homebrew(
         raise HTTPException(status_code=400, detail="Prompt is required for AI Forging.")
 
     try:
-        return await homebrew_service.forge_with_ai(payload.prompt, payload.type)
+        result = await homebrew_service.forge_with_ai(payload.prompt, payload.type)
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e))
-    except Exception as e:
-        raise HTTPException(status_code=500, detail=f"Failed to forge item: {str(e)}")
+    except HTTPException:
+        raise
+    except Exception:
+        raise HTTPException(
+            status_code=500, detail="Failed to forge homebrew item due to an internal error."
+        )
+
+    if result is None:
+        raise HTTPException(
+            status_code=502, detail="AI provider failed to generate structured homebrew item."
+        )
+    return result
 
 
 @router.post("")
@@ -114,10 +128,13 @@ async def export_homebrew_pdf(
 
     pdf_buffer = await run_in_threadpool(generate_homebrew_pdf, items)
 
+    import re
+
+    safe_slug = re.sub(r"[^A-Za-z0-9_.-]+", "_", name).strip("._") or "campaign"
     return StreamingResponse(
         pdf_buffer,
         media_type="application/pdf",
-        headers={"Content-Disposition": f"attachment; filename=homebrew_{name}.pdf"},
+        headers={"Content-Disposition": f"attachment; filename=homebrew_{safe_slug}.pdf"},
     )
 
 

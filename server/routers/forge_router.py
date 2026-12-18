@@ -1,29 +1,54 @@
-from typing import Any, Dict, Optional
+import copy
+import logging
+import uuid
+from typing import Any, Dict, List, Optional
 
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, HTTPException, Request, status
 from fastapi.concurrency import run_in_threadpool
 from motor.motor_asyncio import AsyncIOMotorDatabase
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 from backend.core.schemas import (
     CharacterSchema,
     LevelUpAnalysisSchema,
     LevelUpApplyRequest,
+    LevelUpRecommendationsRequest,
+    LevelUpRecommendationsResponse,
     PlaystyleGuideResponse,
     PortraitResponse,
 )
 from backend.repositories.rules_repository import RulesRepository
 from backend.services.forge_service import (
     analyze_level_up,
+    apply_level_up_spell_swap,
     forge_character,
     forge_character_manual,
+    generate_level_up_build_recommendations,
     generate_playstyle_guide,
+    validate_level_up_structured_choices,
 )
-from backend.utils.image_utils import generate_portrait_url
+from backend.services.rest_service import is_deceased_by_exhaustion
+from backend.services.stats_service import restore_base_hp_max
+from backend.services.validation_service import (
+    build_feat_lookup,
+    canonicalize_class_name,
+    get_multiclass_instrument_options,
+    get_multiclass_skill_options,
+    get_multiclass_tool_proficiencies,
+    get_owned_non_repeatable_feats,
+    is_feat_repeatable,
+    resolve_known_feat,
+    stat_choice_keys_for,
+    validate_multiclass_target,
+)
+from backend.utils.image_utils import generate_portrait_url, prune_unreferenced_preview_portraits
+from server.config import settings
 from server.db_async import get_database
 from server.dependencies.auth import get_current_user
+from server.rate_limiter import limiter
 
 router = APIRouter(prefix="/forge", tags=["Forge (AI)"])
+logger = logging.getLogger(__name__)
 
 
 class ForgeCharacterRequest(BaseModel):
@@ -64,6 +89,7 @@ class ManualEnrichRequest(BaseModel):
     chosen_spells: Optional[list] = None
     chosen_feats: Optional[list] = None
     chosen_equipment: Optional[list] = None
+    chosen_class_choices: Optional[List[str]] = Field(default=None, max_length=12)
 
 
 class LevelUpRequest(BaseModel):
@@ -79,8 +105,11 @@ class PortraitRequest(BaseModel):
 
 
 @router.post("/generate", response_model=CharacterSchema)
+@limiter.limit(settings.AI_RATE_LIMIT)
 async def generate_forge_character(
-    payload: ForgeCharacterRequest, current_user: dict = Depends(get_current_user)
+    request: Request,
+    payload: ForgeCharacterRequest,
+    current_user: dict = Depends(get_current_user),
 ):
     char_dict = await run_in_threadpool(
         forge_character,
@@ -109,32 +138,39 @@ async def generate_forge_character(
 
 
 @router.post("/enrich-manual", response_model=CharacterSchema)
+@limiter.limit(settings.AI_RATE_LIMIT)
 async def enrich_manual_character(
-    payload: ManualEnrichRequest, current_user: dict = Depends(get_current_user)
+    request: Request,
+    payload: ManualEnrichRequest,
+    current_user: dict = Depends(get_current_user),
 ):
-    char_dict = await run_in_threadpool(
-        forge_character_manual,
-        target_level=payload.target_level,
-        race=payload.race,
-        char_class=payload.char_class,
-        background=payload.background,
-        subclass=payload.subclass,
-        alignment=payload.alignment,
-        gender=payload.gender,
-        name=payload.name,
-        base_stats=payload.base_stats,
-        skill_proficiencies=payload.skill_proficiencies,
-        saving_throws=payload.saving_throws,
-        spell_ability=payload.spell_ability,
-        concept=payload.concept,
-        edition=payload.edition,
-        custom_preferences=payload.custom_preferences,
-        auto_spells=payload.auto_spells,
-        auto_feats=payload.auto_feats,
-        chosen_spells=payload.chosen_spells,
-        chosen_feats=payload.chosen_feats,
-        chosen_equipment=payload.chosen_equipment,
-    )
+    try:
+        char_dict = await run_in_threadpool(
+            forge_character_manual,
+            target_level=payload.target_level,
+            race=payload.race,
+            char_class=payload.char_class,
+            background=payload.background,
+            subclass=payload.subclass,
+            alignment=payload.alignment,
+            gender=payload.gender,
+            name=payload.name,
+            base_stats=payload.base_stats,
+            skill_proficiencies=payload.skill_proficiencies,
+            saving_throws=payload.saving_throws,
+            spell_ability=payload.spell_ability,
+            concept=payload.concept,
+            edition=payload.edition,
+            custom_preferences=payload.custom_preferences,
+            auto_spells=payload.auto_spells,
+            auto_feats=payload.auto_feats,
+            chosen_spells=payload.chosen_spells,
+            chosen_feats=payload.chosen_feats,
+            chosen_equipment=payload.chosen_equipment,
+            chosen_class_choices=payload.chosen_class_choices,
+        )
+    except ValueError as e:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(e))
     if not char_dict:
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
@@ -145,8 +181,11 @@ async def enrich_manual_character(
 
 
 @router.post("/level-up-analysis", response_model=LevelUpAnalysisSchema)
+@limiter.limit(settings.AI_RATE_LIMIT)
 async def get_level_up_analysis(
-    payload: LevelUpRequest, current_user: dict = Depends(get_current_user)
+    request: Request,
+    payload: LevelUpRequest,
+    current_user: dict = Depends(get_current_user),
 ):
     char_data = payload.character.model_dump()
     try:
@@ -162,9 +201,108 @@ async def get_level_up_analysis(
     return LevelUpAnalysisSchema.model_validate(analysis, strict=False)
 
 
+async def _load_verified_campaign_context(
+    db: AsyncIOMotorDatabase | None,
+    campaign_name: str | None,
+    user_id: str | None,
+    current_char_id: str | None,
+) -> Optional[Dict[str, Any]]:
+    """Fetch spoiler-free campaign vibe, party composition, and revealed quest titles for verified members."""
+    clean_name = (campaign_name or "").strip()
+    if db is None or not clean_name or not user_id:
+        return None
+    try:
+        camp_doc = await db["campaigns"].find_one({"campaign_name": clean_name})
+        member_doc = await db["campaign_members"].find_one(
+            {"campaign_id": clean_name, "user_id": user_id}
+        )
+        is_dm = bool(camp_doc and camp_doc.get("owner_id") == user_id)
+        if not (member_doc or is_dm):
+            return None
+
+        party_docs = await db["characters"].find({"active_campaign": clean_name}).to_list(length=25)
+        allies: List[str] = []
+        for c in party_docs:
+            if c.get("is_npc"):
+                continue
+            if current_char_id and c.get("char_id") == current_char_id:
+                continue
+            cls_list = c.get("classes") or []
+            if cls_list:
+                cls_summary = "/".join(
+                    f"{cl.get('class_name', '')} {cl.get('level', 1)}".strip() for cl in cls_list
+                )
+            else:
+                cls_summary = f"{c.get('char_class', 'Adventurer')} {c.get('char_level', 1)}"
+            sub = c.get("subclass")
+            if sub:
+                cls_summary += f" ({sub})"
+            allies.append(f"{c.get('char_name', 'Ally')}: {cls_summary}")
+
+        quest_docs = (
+            await db["campaign_quests"]
+            .find({"campaign_name": clean_name, "is_revealed": True})
+            .to_list(length=10)
+        )
+        revealed_quests = [
+            f"{q.get('title', '')} ({q.get('status', 'active')})"
+            for q in quest_docs
+            if q.get("title")
+        ]
+        ctx: Dict[str, Any] = {}
+        vibe_preset = (
+            (camp_doc.get("vtt_state") or {}).get("vibe_preset") if camp_doc else None
+        ) or (camp_doc.get("vibe_preset") if camp_doc else None)
+        if vibe_preset:
+            ctx["vibe_preset"] = vibe_preset
+        if allies:
+            ctx["party_composition"] = allies
+        if revealed_quests:
+            ctx["revealed_quests"] = revealed_quests
+        return ctx or None
+    except Exception:
+        return None
+
+
+@router.post("/level-up-recommendations", response_model=LevelUpRecommendationsResponse)
+@limiter.limit(settings.AI_RATE_LIMIT)
+async def get_level_up_recommendations(
+    request: Request,
+    payload: LevelUpRecommendationsRequest,
+    current_user: dict = Depends(get_current_user),
+    db: AsyncIOMotorDatabase = Depends(get_database),
+):
+    char_data = payload.character.model_dump()
+    campaign_context = await _load_verified_campaign_context(
+        db=db,
+        campaign_name=payload.character.active_campaign,
+        user_id=current_user.get("id"),
+        current_char_id=payload.character.char_id,
+    )
+    try:
+        recommendations = await run_in_threadpool(
+            generate_level_up_build_recommendations,
+            char_data=char_data,
+            target_class=payload.target_class,
+            target_level=payload.target_level,
+            player_goal=payload.player_goal,
+            force_refresh=payload.force_refresh,
+            campaign_context=campaign_context,
+            cache_owner_id=current_user.get("id"),
+        )
+    except Exception as e:
+        logger.error("Failed to generate level up recommendations: %s", e, exc_info=True)
+        raise HTTPException(status_code=500, detail="Failed to generate level up recommendations.")
+
+    return LevelUpRecommendationsResponse.model_validate(recommendations, strict=False)
+
+
 @router.post("/playstyle-guide", response_model=PlaystyleGuideResponse)
+@limiter.limit(settings.AI_RATE_LIMIT)
 async def get_playstyle_guide(
-    character: CharacterSchema, current_user: dict = Depends(get_current_user)
+    request: Request,
+    character: CharacterSchema,
+    current_user: dict = Depends(get_current_user),
 ):
     char_data = character.model_dump()
     guide_text = await run_in_threadpool(generate_playstyle_guide, char_data)
@@ -172,7 +310,9 @@ async def get_playstyle_guide(
 
 
 @router.post("/portrait", response_model=PortraitResponse)
+@limiter.limit(settings.AI_RATE_LIMIT)
 async def generate_ai_portrait(
+    request: Request,
     payload: PortraitRequest,
     current_user: dict = Depends(get_current_user),
     db: AsyncIOMotorDatabase = Depends(get_database),
@@ -180,15 +320,38 @@ async def generate_ai_portrait(
     doc = await db["characters"].find_one(
         {"char_id": payload.char_id, "owner_id": current_user["id"]}
     )
-    if not doc:
+    if doc:
+        char_dict = CharacterSchema.model_validate(doc, strict=False).model_dump()
+    elif isinstance(payload.character_data, dict):
+        existing_any = await db["characters"].find_one(
+            {"char_id": payload.char_id}, {"owner_id": 1}
+        )
+        if existing_any and existing_any.get("owner_id") != current_user["id"]:
+            raise HTTPException(status_code=404, detail="Character not found")
+        raw = payload.character_data
+        # Only prompt-descriptive fields are accepted for an unsaved Forge preview;
+        # char_id is pinned to an isolated ephemeral id and char_portrait is ignored.
+        char_dict = {
+            key: str(raw[key])[:500]
+            for key in (
+                "race",
+                "char_class",
+                "background",
+                "backstory",
+                "alignment",
+                "gender",
+            )
+            if raw.get(key) is not None
+        }
+        char_dict["char_id"] = f"preview_{uuid.uuid4().hex[:12]}"
+    else:
         raise HTTPException(status_code=404, detail="Character not found")
 
-    char_dict = CharacterSchema.model_validate(doc, strict=False).model_dump()
     portrait_url = await generate_portrait_url(
         char_dict, force=payload.force, custom_prompt=payload.prompt
     )
 
-    new_version = int(doc.get("version", 0) or 0)
+    new_version = int(doc.get("version", 0) or 0) if doc else 0
     if doc and portrait_url:
         new_version += 1
         char_dict["char_portrait"] = portrait_url
@@ -196,6 +359,13 @@ async def generate_ai_portrait(
             {"char_id": payload.char_id, "owner_id": current_user["id"]},
             {"$set": {"char_portrait": portrait_url, "version": new_version}},
         )
+    elif not doc and portrait_url:
+        # Clean up stale unreferenced Forge preview files off the event loop, preserving DB-referenced portraits
+        referenced_portraits = []
+        distinct_fn = getattr(db["characters"], "distinct", None)
+        if callable(distinct_fn):
+            referenced_portraits = await distinct_fn("char_portrait")
+        await run_in_threadpool(prune_unreferenced_preview_portraits, referenced_portraits)
 
     return {
         "success": bool(portrait_url),
@@ -216,10 +386,33 @@ async def apply_level_up(
     if not char_doc:
         raise HTTPException(status_code=404, detail="Character not found or access denied")
 
+    if str(char_doc.get("active_campaign") or "").strip() and not bool(
+        char_doc.get("dm_level_up_unlocked", False)
+    ):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Level Up is currently locked by the DM.",
+        )
+
+    if is_deceased_by_exhaustion(char_doc):
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Dead characters (Exhaustion Level 6) cannot level up unless waived by the DM.",
+        )
+
+    pre_level_char_doc = copy.deepcopy(char_doc)
+
+    # Consume 1-shot DM Level Up unlock atomically on successful completion.
+    char_doc["dm_level_up_unlocked"] = False
+
     # Increment level based on multiclass choice
     user_choices = payload.user_choices or {}
-    target_class = user_choices.get("level_up_class", char_doc.get("char_class", "Fighter"))
+    target_class = canonicalize_class_name(
+        user_choices.get("level_up_class") or char_doc.get("char_class") or "Fighter"
+    )
     old_level = max(1, int(char_doc.get("char_level", 1) or 1))
+    edition = char_doc.get("dnd_edition") or char_doc.get("ruleset_version") or "2014 Edition"
+    is_2024_edition = "2024" in str(edition)
 
     classes = char_doc.get("classes", [])
     if not classes:
@@ -238,8 +431,22 @@ async def apply_level_up(
             class_found = True
             break
 
-    if not class_found:
+    is_new_multiclass = not class_found
+    if is_new_multiclass:
+        try:
+            validate_multiclass_target(char_doc, target_class, edition=edition)
+        except ValueError as e:
+            raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(e))
         classes.append({"class_name": target_class, "level": 1, "subclass": None})
+        tool_list = char_doc.get("tool_proficiencies")
+        if not isinstance(tool_list, list):
+            tool_list = []
+            char_doc["tool_proficiencies"] = tool_list
+        existing_tools_low = {str(t or "").strip().lower() for t in tool_list}
+        for tool_name in get_multiclass_tool_proficiencies(target_class):
+            if tool_name.lower() not in existing_tools_low:
+                tool_list.append(tool_name)
+                existing_tools_low.add(tool_name.lower())
 
     char_doc["classes"] = classes
     char_doc["char_level"] = sum(c.get("level", 1) for c in classes)
@@ -249,119 +456,438 @@ async def apply_level_up(
 
     # Note: if they change primary class logic, they will update it elsewhere, but we preserve primary char_class.
 
-    # Update HP (new_total_hp already includes any existing feat_hp_bonus for the new level)
-    char_doc["hp_max"] = payload.analysis.new_total_hp
-    char_doc["hp_current"] = payload.analysis.new_total_hp  # heal on level up
-    if char_doc.get("feat_hp_bonus", 0) > 0:
-        char_doc["feat_hp_bonus"] = (char_doc["feat_hp_bonus"] // old_level) * char_doc[
-            "char_level"
-        ]
+    # Compute legal level-up HP gain deterministically server-side
+    from backend.services.forge_service import resolve_level_up_automatic_features
+    from backend.services.progression_service import get_level_up_vitals
+    from backend.services.stats_service import calculate_hp
 
-    def _bump_stat(stat_key: str, amount: int) -> None:
-        if stat_key and stat_key in char_doc.get("stats", {}):
-            char_doc["stats"][stat_key] += amount
-            if isinstance(char_doc.get("base_stats"), dict) and stat_key in char_doc["base_stats"]:
-                char_doc["base_stats"][stat_key] += amount
+    target_class_entry = next(
+        (c for c in classes if (c.get("class_name") or "").lower() == target_class.lower()),
+        None,
+    )
+    new_class_level = int((target_class_entry or {}).get("level") or char_doc["char_level"])
+    old_class_level = max(0, new_class_level - 1)
+    is_primary_target = (
+        target_class.strip().lower() == str(char_doc.get("char_class") or "").strip().lower()
+    )
+    pre_subclass = (target_class_entry.get("subclass") if target_class_entry else None) or (
+        char_doc.get("subclass") if is_primary_target else None
+    )
+    # Compute authoritative level-up entitlements from pre-level snapshot (never trust client `analysis.choices_required`)
+    from backend.services.forge.level_up_analysis import analyze_level_up as _auth_analyze_level_up
 
-    # Append automatic features
+    authoritative_analysis = await run_in_threadpool(
+        _auth_analyze_level_up, pre_level_char_doc, payload.user_choices or {}
+    )
+    auth_choices = authoritative_analysis.get("choices_required") or []
+    auth_subclass_choices = [c for c in auth_choices if c.get("type") == "subclass"]
+    auth_feat_slots = sum(1 for c in auth_choices if c.get("type") == "feat")
+    auth_spell_types = ("spell", "spell_secret_1", "spell_secret_2")
+    auth_spell_slots_count = sum(1 for c in auth_choices if c.get("type") in auth_spell_types)
+
+    def _norm_auth_spell(val: Any) -> str:
+        return str(val or "").strip().lower().replace("\u2019", "'").replace("\u2018", "'")
+
+    allowed_spell_names_low = {
+        _norm_auth_spell(opt)
+        for c in auth_choices
+        if c.get("type") in auth_spell_types
+        for opt in (c.get("options") or [])
+    }
+    pre_spells_raw = pre_level_char_doc.get("spells")
+    pre_known_spells_low: set[str] = set()
+    if isinstance(pre_spells_raw, dict):
+        for lst in pre_spells_raw.values():
+            if isinstance(lst, list):
+                for sp in lst:
+                    pre_known_spells_low.add(
+                        _norm_auth_spell(sp.get("name") if isinstance(sp, dict) else sp)
+                    )
+    auth_expertise_slots = sum(1 for c in auth_choices if c.get("type") == "expertise")
+    allowed_expertise_low = {
+        str(opt).strip().lower()
+        for c in auth_choices
+        if c.get("type") == "expertise"
+        for opt in (c.get("options") or [])
+    }
+
+    # Resolve any newly selected subclass before computing HP vitals so unlocks (e.g. 2024 L3 Draconic) match analyze_level_up
+    chosen_subclass = pre_subclass
+    if payload.user_choices:
+        for choice_key, choice_val in payload.user_choices.items():
+            if not choice_val:
+                continue
+            key_parts = choice_key.rsplit("_", 1)
+            base_type = (
+                key_parts[0] if (len(key_parts) == 2 and key_parts[1].isdigit()) else choice_key
+            )
+            if base_type == "subclass":
+                clean_sub = str(choice_val).strip()
+                if pre_subclass and clean_sub.lower() != str(pre_subclass).strip().lower():
+                    raise HTTPException(
+                        status_code=status.HTTP_400_BAD_REQUEST,
+                        detail="Cannot replace an existing subclass during level-up.",
+                    )
+                if not pre_subclass and not auth_subclass_choices:
+                    raise HTTPException(
+                        status_code=status.HTTP_400_BAD_REQUEST,
+                        detail=f"Subclass selection is not unlocked at {target_class} level {new_class_level}.",
+                    )
+                chosen_subclass = clean_sub
+                for cls in char_doc["classes"]:
+                    if cls.get("class_name", "").lower() == target_class.lower():
+                        cls["subclass"] = clean_sub
+                        break
+                if target_class.lower() == char_doc.get("char_class", "").lower():
+                    char_doc["subclass"] = clean_sub
+
+    old_con = int((char_doc.get("stats") or {}).get("CON", 10) or 10)
+    vitals = get_level_up_vitals(
+        char_class=target_class,
+        current_level=old_class_level,
+        con_score=old_con,
+        edition=edition,
+        features=char_doc.get("features_traits", []),
+        subclass=chosen_subclass,
+    )
+    hp_increase = vitals["average_hp_gain"]
+    hp_method = str(user_choices.get("hp_method") or "").strip().lower()
+    custom_hp = user_choices.get("custom_hp_increase")
+    if custom_hp is not None and hp_method != "average":
+        try:
+            adjusted_hp = int(custom_hp)
+            if hp_method == "roll" and "hp_bonus_included" in user_choices:
+                try:
+                    included = int(user_choices["hp_bonus_included"])
+                    current_bonus = int(vitals.get("hp_bonus_per_level") or 0)
+                    adjusted_hp += current_bonus - included
+                except (ValueError, TypeError):
+                    pass
+            hp_increase = max(1, min(vitals["max_hp_gain"], adjusted_hp))
+        except (ValueError, TypeError):
+            pass
+
+    old_hp_max = int(char_doc.get("hp_max") or 0)
+    restored_hp, restored_from_pre_dm = restore_base_hp_max(
+        old_hp_max, char_doc.get("base_hp_max"), char_doc.get("pre_dm_hp_max")
+    )
+    if restored_from_pre_dm and restored_hp is not None:
+        old_hp_max = restored_hp
+        char_doc["pre_dm_hp_max"] = None
+        char_doc["base_hp_max"] = None
+        char_doc["dm_hp_bonus_applied"] = 0
+    elif restored_hp is not None and restored_hp != old_hp_max:
+        old_hp_max = restored_hp
+        char_doc["base_hp_max"] = None
+        char_doc["pre_dm_hp_max"] = None
+    if old_hp_max <= 0:
+        old_hp_max = calculate_hp(
+            vitals["hit_die"],
+            old_level,
+            old_con,
+        )
+
+    char_doc["hp_max"] = old_hp_max + hp_increase
+    char_doc["hp_current"] = char_doc["hp_max"]  # heal on level up
+    # Compute the pre-existing feat/subclass HP already baked into old_hp_max (for legacy docs
+    # that omit `feat_hp_bonus`) plus the +1 level increment included in `vitals["hp_bonus_per_level"]`
+    # so sync_character_stats() adds retroactive levels (e.g. L1-L2 Draconic on 2024 L3 unlock) once.
+    pre_bonus_per_lvl = int(vitals.get("hp_bonus_per_level") or 0)
+    is_target_draconic_sorc = target_class.lower() == "sorcerer" and (
+        "draconic" in str(chosen_subclass or "").lower()
+        or any(
+            isinstance(f, dict) and "draconic resilience" in (f.get("name") or "").lower()
+            for f in char_doc.get("features_traits", [])
+        )
+    )
+
+    if char_doc.get("feat_hp_bonus"):
+        prev_baked_feat_hp = int(char_doc["feat_hp_bonus"])
+    else:
+        non_drac_per_lvl = pre_bonus_per_lvl - (1 if is_target_draconic_sorc else 0)
+        non_drac_per_lvl = max(0, non_drac_per_lvl)
+        pre_drac_levels = 0
+        has_drac_trait = any(
+            isinstance(f, dict) and "draconic resilience" in (f.get("name") or "").lower()
+            for f in char_doc.get("features_traits", [])
+        )
+        for cls in classes:
+            if (cls.get("class_name") or "").lower() == "sorcerer":
+                c_sub = (cls.get("subclass") or char_doc.get("subclass") or "").lower()
+                if "draconic" in c_sub or has_drac_trait:
+                    pre_lvl = int(cls.get("level", 1) or 1)
+                    if (cls.get("class_name") or "").lower() == target_class.lower():
+                        pre_lvl = old_class_level
+                    if not is_2024_edition or pre_lvl >= 3 or has_drac_trait:
+                        pre_drac_levels += pre_lvl
+        prev_baked_feat_hp = non_drac_per_lvl * old_level + pre_drac_levels
+
+    char_doc["feat_hp_bonus"] = prev_baked_feat_hp + pre_bonus_per_lvl
+
+    char_doc["con_mod_applied"] = (old_con - 10) // 2
+
+    stat_cap = 30 if (char_doc["char_level"] >= 19 and is_2024_edition) else 20
+
+    valid_stat_keys = {"STR", "DEX", "CON", "INT", "WIS", "CHA"}
+
+    def _norm_stat(val: Any) -> str:
+        clean = str(val or "").strip().upper()
+        if len(clean) > 3:
+            stat_aliases = {
+                "STRENGTH": "STR",
+                "DEXTERITY": "DEX",
+                "CONSTITUTION": "CON",
+                "INTELLIGENCE": "INT",
+                "WISDOM": "WIS",
+                "CHARISMA": "CHA",
+            }
+            clean = stat_aliases.get(clean, clean[:3])
+        return clean
+
+    def _bump_stat(stat_key: str, amount: int, cap_override: Optional[int] = None) -> None:
+        norm_key = _norm_stat(stat_key)
+        cap = cap_override if cap_override is not None else stat_cap
+        if norm_key in valid_stat_keys and norm_key in char_doc.get("stats", {}):
+            char_doc["stats"][norm_key] = min(cap, int(char_doc["stats"][norm_key]) + amount)
+            if isinstance(char_doc.get("base_stats"), dict) and norm_key in char_doc["base_stats"]:
+                char_doc["base_stats"][norm_key] = min(
+                    cap, int(char_doc["base_stats"][norm_key]) + amount
+                )
+
+    # Apply Level 20 Class Stat Capstones deterministically once upon reaching class level 20
+    if new_class_level == 20:
+        t_low = target_class.strip().lower()
+        if t_low == "barbarian":
+            champ_cap = 25 if is_2024_edition else 24
+            _bump_stat("STR", 4, cap_override=champ_cap)
+            _bump_stat("CON", 4, cap_override=champ_cap)
+        elif t_low == "monk" and is_2024_edition:
+            _bump_stat("DEX", 4, cap_override=25)
+            _bump_stat("WIS", 4, cap_override=25)
+
+    # Snapshot pre-level-up features before automatic features are injected so structured choice
+    # validation matches analyze_level_up's authoritative allow-list and prerequisites.
+    pre_features_traits = copy.deepcopy(char_doc.get("features_traits") or [])
+
+    # Inject authoritative automatic features from static RulesRepository only (never trust client list)
+    static_auto_features = resolve_level_up_automatic_features(
+        target_class, new_class_level, chosen_subclass, edition
+    )
     existing_features = {
         f.get("name") for f in char_doc.get("features_traits", []) if isinstance(f, dict)
     }
-    for feature in payload.analysis.automatic_changes:
-        if feature.name not in existing_features:
-            char_doc.setdefault("features_traits", []).append(feature.model_dump())
-            existing_features.add(feature.name)
+    for feature in static_auto_features:
+        f_name = feature.get("name")
+        if f_name and f_name not in existing_features:
+            char_doc.setdefault("features_traits", []).append(feature)
+            existing_features.add(f_name)
 
-    # Process user choices (Subclass, etc)
+    # Load campaign homebrew once so feat validation & stats sync share the same feat catalog
+    from backend.services.homebrew_service import HomebrewService
+    from backend.services.mechanics_service import sync_character_stats
+
+    homebrew_service = HomebrewService()
+    homebrew_items = await homebrew_service.get_campaign_homebrew(
+        db, char_doc.get("active_campaign")
+    )
+    feat_lookup = build_feat_lookup(edition, homebrew_content=homebrew_items)
+    owned_non_repeatable = get_owned_non_repeatable_feats(
+        char_doc, edition=edition, feat_lookup=feat_lookup
+    )
+
+    # Process user choices (feats, spells, skills — subclass already applied above)
+    pre_level_spells = copy.deepcopy(char_doc.get("spells") or {})
+    pre_level_skills = list(char_doc.get("skill_proficiencies") or [])
+    pre_level_tools = list(char_doc.get("tool_proficiencies") or [])
+    multiclass_skill_selected = False
+    multiclass_tool_selected = False
+    feat_selections_count = 0
+    spell_selections_count = 0
+    expertise_selections_count = 0
+    structured_entries: list[tuple[str, str, str]] = []
+    selected_spells_in_payload: set[str] = set()
     if payload.user_choices:
         for choice_key, choice_val in payload.user_choices.items():
             if (
                 not choice_val
-                or choice_key == "custom_hp_increase"
+                or choice_key
+                in ("custom_hp_increase", "hp_bonus_included", "spell_swap_out", "spell_swap_in")
                 or "_stat1_" in choice_key
                 or "_stat2_" in choice_key
             ):
                 continue
 
-            # choice_key is now something like "subclass_0", "spell_1", "other_2"
-            base_type = choice_key.rsplit("_", 1)[0] if "_" in choice_key else choice_key
+            # choice_key is now something like "subclass_0", "spell_1", "divine_order_0"
+            key_parts = choice_key.rsplit("_", 1)
+            base_type = (
+                key_parts[0] if (len(key_parts) == 2 and key_parts[1].isdigit()) else choice_key
+            )
 
             if base_type == "subclass":
-                for cls in char_doc["classes"]:
-                    if cls.get("class_name", "").lower() == target_class.lower():
-                        cls["subclass"] = choice_val
-                        break
-
-                if target_class.lower() == char_doc.get("char_class", "").lower():
-                    char_doc["subclass"] = choice_val
                 continue
+
+            # Structured class choice types are routed authoritatively and cannot be hijacked via client analysis labels
+            structured_choice_types = {
+                "divine_order",
+                "primal_order",
+                "fighting_style",
+                "pact_boon",
+                "eldritch_invocation",
+                "metamagic",
+                "maneuver",
+                "infusion",
+                "hunter_choice",
+            }
 
             # Check the type of choice from the analysis to know how to apply it
             choice_type = base_type
             choice_label = choice_key
 
-            # Extract index if present to get the exact label
+            # Extract index if present to get the exact label (only when analysis entry type matches base_type)
             if "_" in choice_key:
                 try:
                     idx = int(choice_key.rsplit("_", 1)[1])
-                    if idx < len(payload.analysis.choices_required):
+                    if 0 <= idx < len(payload.analysis.choices_required):
                         req = payload.analysis.choices_required[idx]
-                        choice_label = req.label
+                        if req.type == base_type:
+                            choice_label = req.label
                 except ValueError:
                     pass
 
-            if choice_type == "spell" or "spell" in choice_label.lower():
-                clean_val = choice_val
+            if choice_type in structured_choice_types:
+                clean_choice = str(choice_val).strip()
+                if clean_choice and clean_choice.lower() not in ("roll", "average", "manual"):
+                    structured_entries.append((base_type, choice_label, clean_choice))
+            elif choice_type == "spell" or "spell" in choice_label.lower():
+                clean_val = str(choice_val).strip()
+                norm_val = clean_val.lower().replace("\u2019", "'").replace("\u2018", "'")
+                if norm_val in selected_spells_in_payload:
+                    raise HTTPException(
+                        status_code=status.HTTP_400_BAD_REQUEST,
+                        detail=f"Duplicate spell selection '{clean_val}' for '{choice_label}'. Please choose distinct options.",
+                    )
 
                 rules_repo = RulesRepository()
-                edition = char_doc.get("dnd_edition", "2014 Edition")
                 all_spells = rules_repo.get_all_spells(edition)
 
-                spell_level = next(
-                    (s.get("level") for s in all_spells if s.get("name") == clean_val), None
+                matched_spell = next(
+                    (
+                        s
+                        for s in all_spells
+                        if str(s.get("name", ""))
+                        .strip()
+                        .lower()
+                        .replace("\u2019", "'")
+                        .replace("\u2018", "'")
+                        == norm_val
+                    ),
+                    None,
                 )
+                if matched_spell is None:
+                    logger.warning(
+                        "Ignoring unknown spell choice %r during level-up for %s",
+                        clean_val,
+                        payload.character_id,
+                    )
+                    continue
+
+                selected_spells_in_payload.add(norm_val)
+                spell_level = matched_spell.get("level")
+                canonical_name = matched_spell.get("name") or clean_val
+                spell_selections_count += 1
+                if spell_selections_count > auth_spell_slots_count:
+                    raise HTTPException(
+                        status_code=status.HTTP_400_BAD_REQUEST,
+                        detail=(
+                            f"Spell selection count exceeds allowed picks "
+                            f"({auth_spell_slots_count}) for {target_class} level {new_class_level}."
+                        ),
+                    )
+                canon_sp_norm = _norm_auth_spell(canonical_name)
+                if (not allowed_spell_names_low and canon_sp_norm not in pre_known_spells_low) or (
+                    canon_sp_norm not in allowed_spell_names_low
+                    and canon_sp_norm not in pre_known_spells_low
+                ):
+                    raise HTTPException(
+                        status_code=status.HTTP_400_BAD_REQUEST,
+                        detail=(
+                            f"Spell '{canonical_name}' is not permitted for "
+                            f"{target_class} level {new_class_level}."
+                        ),
+                    )
                 spells_dict = char_doc.setdefault("spells", {})
 
-                target_list = None
-                if spell_level == 0 or spell_level is None:
+                if spell_level == 0:
                     target_list = spells_dict.setdefault("cantrips", [])
                 else:
                     target_list = spells_dict.setdefault(f"level_{spell_level}", [])
 
-                if clean_val not in target_list:
-                    target_list.append(clean_val)
-            elif choice_type == "feat" or "feat" in choice_label.lower():
-                if choice_val == "+2 to one Stat":
-                    # Reconstruct the stat keys (e.g. feat_stat1_0)
-                    parts = choice_key.rsplit("_", 1)
-                    idx_suffix = f"_{parts[1]}" if len(parts) > 1 else ""
-                    base = parts[0] if len(parts) > 1 else choice_key
-                    stat1_key = f"{base}_stat1{idx_suffix}"
+                def _norm_sp(val: str) -> str:
+                    return (
+                        str(val or "").strip().lower().replace("\u2019", "'").replace("\u2018", "'")
+                    )
 
-                    stat1 = payload.user_choices.get(stat1_key)
+                canon_norm = _norm_sp(canonical_name)
+                if not any(_norm_sp(s) == canon_norm for s in target_list):
+                    target_list.append(canonical_name)
+                prepared_list = char_doc.get("prepared_spells")
+                if not isinstance(prepared_list, list):
+                    prepared_list = []
+                    char_doc["prepared_spells"] = prepared_list
+                if not any(_norm_sp(s) == canon_norm for s in prepared_list):
+                    prepared_list.append(canonical_name)
+            elif choice_type == "feat" or "feat" in choice_label.lower():
+                feat_selections_count += 1
+                if feat_selections_count > auth_feat_slots:
+                    raise HTTPException(
+                        status_code=status.HTTP_400_BAD_REQUEST,
+                        detail=(
+                            f"ASI / Feat selection is not permitted at {target_class} level "
+                            f"{new_class_level} (maximum {auth_feat_slots} allowed)."
+                        ),
+                    )
+                if choice_val == "+2 to one Stat":
+                    stat1_key, _ = stat_choice_keys_for(choice_key)
+                    stat1 = _norm_stat(payload.user_choices.get(stat1_key))
+                    if stat1 not in valid_stat_keys:
+                        raise HTTPException(
+                            status_code=status.HTTP_400_BAD_REQUEST,
+                            detail="Please select a valid ability score for '+2 to one Stat'.",
+                        )
                     _bump_stat(stat1, 2)
                 elif choice_val == "+1 to two Stats":
-                    parts = choice_key.rsplit("_", 1)
-                    idx_suffix = f"_{parts[1]}" if len(parts) > 1 else ""
-                    base = parts[0] if len(parts) > 1 else choice_key
-                    stat1_key = f"{base}_stat1{idx_suffix}"
-                    stat2_key = f"{base}_stat2{idx_suffix}"
-
-                    stat1 = payload.user_choices.get(stat1_key)
-                    stat2 = payload.user_choices.get(stat2_key)
+                    stat1_key, stat2_key = stat_choice_keys_for(choice_key)
+                    stat1 = _norm_stat(payload.user_choices.get(stat1_key))
+                    stat2 = _norm_stat(payload.user_choices.get(stat2_key))
+                    if stat1 not in valid_stat_keys or stat2 not in valid_stat_keys:
+                        raise HTTPException(
+                            status_code=status.HTTP_400_BAD_REQUEST,
+                            detail="Please select two valid ability scores for '+1 to two Stats'.",
+                        )
+                    if stat1 == stat2:
+                        raise HTTPException(
+                            status_code=status.HTTP_400_BAD_REQUEST,
+                            detail="Choose two different ability scores for '+1 to two Stats'.",
+                        )
                     _bump_stat(stat1, 1)
                     _bump_stat(stat2, 1)
                 else:
-                    rules_repo = RulesRepository()
-                    edition = char_doc.get("dnd_edition", "2014 Edition")
-                    feat_data = next(
-                        (
-                            f
-                            for f in rules_repo.get_all_feats(edition)
-                            if f.get("name") == choice_val
-                        ),
-                        None,
+                    resolved = resolve_known_feat(str(choice_val), feat_lookup, source="Feat")
+                    canon_name, feat_data = (
+                        resolved if resolved else (str(choice_val).strip(), None)
                     )
+                    canon_low = canon_name.lower()
+                    if (
+                        feat_data is not None
+                        and not is_feat_repeatable(feat_data, canon_low)
+                        and canon_low in owned_non_repeatable
+                    ):
+                        raise HTTPException(
+                            status_code=status.HTTP_400_BAD_REQUEST,
+                            detail=f"Character already has non-repeatable feat '{canon_name}'.",
+                        )
+                    if feat_data is not None and not is_feat_repeatable(feat_data, canon_low):
+                        owned_non_repeatable.add(canon_low)
 
                     feat_desc = "Selected via Level Up."
                     if feat_data:
@@ -374,53 +900,339 @@ async def apply_level_up(
                                 if bonus > 0:
                                     _bump_stat(stat, bonus)
 
-                        # Handle stat choice for half-feats if user provided it
+                        # Handle stat choice for half-feats cleanly with validation
                         if feat_data.get("has_stat_choice"):
-                            parts = choice_key.rsplit("_", 1)
-                            idx_suffix = f"_{parts[1]}" if len(parts) > 1 else ""
-                            base = parts[0] if len(parts) > 1 else choice_key
-                            stat1_key = f"{base}_stat1{idx_suffix}"
-                            stat1 = payload.user_choices.get(stat1_key)
+                            stat1_key, _ = stat_choice_keys_for(choice_key)
+                            stat1 = _norm_stat(payload.user_choices.get(stat1_key))
+                            if stat1 not in valid_stat_keys:
+                                raise HTTPException(
+                                    status_code=status.HTTP_400_BAD_REQUEST,
+                                    detail=f"Please select a valid ability score for half-feat '{canon_name}'.",
+                                )
+                            allowed_opts = {
+                                _norm_stat(opt)
+                                for opt in (feat_data.get("stat_choice_options") or [])
+                                if str(opt).strip()
+                            }
+                            if allowed_opts and stat1 not in allowed_opts:
+                                raise HTTPException(
+                                    status_code=status.HTTP_400_BAD_REQUEST,
+                                    detail=f"Feat '{canon_name}' only allows increasing {', '.join(sorted(allowed_opts))}.",
+                                )
                             _bump_stat(stat1, 1)
+                            if canon_low == "resilient":
+                                from backend.services.forge_service import _seed_class_saving_throws
+
+                                saves = _seed_class_saving_throws(
+                                    char_doc.get("saving_throws"),
+                                    str(char_doc.get("char_class") or target_class),
+                                    RulesRepository(),
+                                    edition,
+                                )
+                                if stat1 not in saves:
+                                    saves.append(stat1)
+                                char_doc["saving_throws"] = saves
 
                     char_doc.setdefault("features_traits", []).append(
-                        {"name": choice_val, "description": feat_desc}
+                        {"name": canon_name, "description": feat_desc, "source": "Feat"}
                     )
+                    if canon_low != "ability score improvement":
+                        char_doc.setdefault("advancements", []).append(
+                            {
+                                "level": char_doc["char_level"],
+                                "type": "Feat",
+                                "name": canon_name,
+                                "description": feat_desc[:200],
+                            }
+                        )
             elif "expertise" in choice_label.lower():
-                char_doc.setdefault("skill_expertise", []).append(choice_val)
-            elif "skill" in choice_label.lower() or "proficiency" in choice_label.lower():
-                char_doc.setdefault("skill_proficiencies", []).append(choice_val)
-            else:
-                # Fallback: just add it as a feature
-                char_doc.setdefault("features_traits", []).append(
-                    {"name": choice_val, "description": f"Selected for {choice_label}"}
+                exp_list = char_doc.setdefault("skill_expertise", [])
+                clean_exp = str(choice_val).strip()
+                expertise_selections_count += 1
+                if expertise_selections_count > auth_expertise_slots:
+                    raise HTTPException(
+                        status_code=status.HTTP_400_BAD_REQUEST,
+                        detail=(
+                            f"Expertise selection is not permitted at {target_class} level "
+                            f"{new_class_level} (maximum {auth_expertise_slots} allowed)."
+                        ),
+                    )
+                if allowed_expertise_low and clean_exp.lower() not in allowed_expertise_low:
+                    raise HTTPException(
+                        status_code=status.HTTP_400_BAD_REQUEST,
+                        detail=f"Skill '{clean_exp}' is not an eligible Expertise choice.",
+                    )
+                if clean_exp and not any(
+                    str(s or "").strip().lower() == clean_exp.lower() for s in exp_list
+                ):
+                    exp_list.append(clean_exp)
+            elif (
+                base_type == "skill"
+                or "skill" in choice_label.lower()
+                or "proficiency" in choice_label.lower()
+            ):
+                clean_skill = str(choice_val).strip()
+                if not (
+                    is_new_multiclass
+                    and target_class.strip().lower() in ("bard", "ranger", "rogue")
+                ):
+                    raise HTTPException(
+                        status_code=status.HTTP_400_BAD_REQUEST,
+                        detail=f"Skill selection is not permitted when advancing {target_class}.",
+                    )
+                if multiclass_skill_selected:
+                    raise HTTPException(
+                        status_code=status.HTTP_400_BAD_REQUEST,
+                        detail=f"Only 1 bonus skill proficiency may be selected when multiclassing into {target_class}.",
+                    )
+                allowed_mc_skills = get_multiclass_skill_options(target_class, pre_level_skills)
+                canon_skill = next(
+                    (s for s in allowed_mc_skills if s.lower() == clean_skill.lower()), None
                 )
+                if canon_skill is None:
+                    raise HTTPException(
+                        status_code=status.HTTP_400_BAD_REQUEST,
+                        detail=f"Skill '{clean_skill}' is not a valid multiclass skill option for {target_class}.",
+                    )
+                clean_skill = canon_skill
+                multiclass_skill_selected = True
+                prof_list = char_doc.setdefault("skill_proficiencies", [])
+                if clean_skill and not any(
+                    str(s or "").strip().lower() == clean_skill.lower() for s in prof_list
+                ):
+                    prof_list.append(clean_skill)
+            elif base_type == "tool" or "musical instrument" in choice_label.lower():
+                clean_tool = str(choice_val).strip()
+                if not (is_new_multiclass and target_class.strip().lower() == "bard"):
+                    raise HTTPException(
+                        status_code=status.HTTP_400_BAD_REQUEST,
+                        detail=f"Instrument selection is not permitted when advancing {target_class}.",
+                    )
+                if multiclass_tool_selected:
+                    raise HTTPException(
+                        status_code=status.HTTP_400_BAD_REQUEST,
+                        detail="Only 1 Musical Instrument proficiency may be selected when multiclassing into Bard.",
+                    )
+                allowed_instruments = get_multiclass_instrument_options(pre_level_tools)
+                canon_inst = next(
+                    (i for i in allowed_instruments if i.lower() == clean_tool.lower()), None
+                )
+                if canon_inst is None:
+                    raise HTTPException(
+                        status_code=status.HTTP_400_BAD_REQUEST,
+                        detail=f"Instrument '{clean_tool}' is not a valid multiclass Musical Instrument option.",
+                    )
+                multiclass_tool_selected = True
+                tool_list = char_doc.setdefault("tool_proficiencies", [])
+                if not any(str(t or "").strip().lower() == canon_inst.lower() for t in tool_list):
+                    tool_list.append(canon_inst)
+            elif (
+                choice_key.startswith("level_up")
+                or choice_key in ("hp_method", "hp_roll", "subclass", "hit_die_roll")
+                or "level_up" in choice_label.lower()
+                or "hp_method" in choice_label.lower()
+                or str(choice_val).lower() in ("roll", "average", "manual")
+            ):
+                # Metadata / mechanical level-up choices: do not append to features_traits
+                pass
+            else:
+                # Structured class choice options (Divine/Primal Order, Fighting Style, Invocation, Metamagic, Maneuver, Pact Boon, Infusion, Hunter)
+                if choice_val and str(choice_val).lower() not in ("roll", "average", "manual"):
+                    clean_choice = str(choice_val).strip()
+                    if clean_choice:
+                        structured_entries.append((base_type, choice_label, clean_choice))
+
+    if (
+        is_new_multiclass
+        and target_class.strip().lower() in ("bard", "ranger", "rogue")
+        and get_multiclass_skill_options(target_class, pre_level_skills)
+        and not multiclass_skill_selected
+    ):
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=f"Multiclassing into {target_class} requires selecting 1 bonus skill proficiency.",
+        )
+
+    if (
+        is_new_multiclass
+        and target_class.strip().lower() == "bard"
+        and get_multiclass_instrument_options(pre_level_tools)
+        and not multiclass_tool_selected
+    ):
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Multiclassing into Bard requires selecting 1 Musical Instrument proficiency.",
+        )
+
+    if structured_entries:
+        try:
+            validated_structured = validate_level_up_structured_choices(
+                structured_entries=structured_entries,
+                pre_features_traits=pre_features_traits,
+                target_class=target_class,
+                new_class_level=new_class_level,
+                chosen_subclass=chosen_subclass,
+                edition=edition,
+                repo=RulesRepository(),
+            )
+        except ValueError as e:
+            raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(e))
+        for feat_entry in validated_structured:
+            if feat_entry["name"] not in existing_features:
+                char_doc.setdefault("features_traits", []).append(feat_entry)
+                existing_features.add(feat_entry["name"])
+
+    # Process optional 1-for-1 leveled spell swap during Level Up
+    if payload.user_choices:
+        swap_out = str(payload.user_choices.get("spell_swap_out") or "").strip()
+        swap_in = str(payload.user_choices.get("spell_swap_in") or "").strip()
+        if swap_out or swap_in:
+            try:
+                apply_level_up_spell_swap(
+                    char_doc=char_doc,
+                    pre_level_spells=pre_level_spells,
+                    target_class=target_class,
+                    chosen_subclass=chosen_subclass,
+                    new_class_level=new_class_level,
+                    swap_out=swap_out,
+                    swap_in=swap_in,
+                    selected_spells_in_payload=selected_spells_in_payload,
+                    edition=edition,
+                    rules_repo=RulesRepository(),
+                    pre_total_level=old_level,
+                )
+            except ValueError as e:
+                raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(e))
+
+    # Grant any Domain/Oath/Circle/Patron bonus spells unlocked for the active subclass up to new_class_level
+    if chosen_subclass:
+        from backend.services.rules_service import grant_subclass_bonus_spells
+
+        grant_subclass_bonus_spells(
+            char_doc, target_class, chosen_subclass, new_class_level, edition
+        )
 
     # Sync stats deterministically
-    from backend.services.homebrew_service import HomebrewService
-    from backend.services.mechanics_service import sync_character_stats
 
-    homebrew_service = HomebrewService()
-    homebrew_items = await homebrew_service.get_campaign_homebrew(
-        db, char_doc.get("active_campaign")
+    old_resource_state = {
+        str(r.get("name")): (int(r.get("current", 0) or 0), int(r.get("max", 0) or 0))
+        for r in (char_doc.get("class_resources") or [])
+        if isinstance(r, dict) and r.get("name")
+    }
+
+    from backend.services.companion_service import (
+        load_character_companions_from_db,
+        sync_character_companions_to_db,
     )
 
-    synced_char = sync_character_stats(char_doc, homebrew_content=homebrew_items)
+    await load_character_companions_from_db(db, char_doc)
+    synced_char = await run_in_threadpool(
+        sync_character_stats, char_doc, homebrew_content=homebrew_items
+    )
+    if not is_deceased_by_exhaustion(synced_char):
+        synced_char["hp_current"] = synced_char.get("hp_max", char_doc.get("hp_max", 10))
+
+    # Grant newly gained resource capacity delta on level-up even when pool was partially spent
+    for r in synced_char.get("class_resources") or []:
+        if isinstance(r, dict) and r.get("name") in old_resource_state:
+            old_cur, old_max = old_resource_state[str(r.get("name"))]
+            new_max = int(r.get("max", 0) or 0)
+            if 0 < old_cur < old_max and new_max > old_max:
+                r["current"] = min(new_max, old_cur + (new_max - old_max))
 
     # Ensure nested _id is not updated
     if "_id" in synced_char:
         del synced_char["_id"]
 
-    client_version = char_doc.get("version", 0)
+    raw_version = char_doc.get("version")
+    client_version = int(raw_version or 0)
     synced_char["version"] = client_version + 1
+    version_filter = (
+        {"$or": [{"version": 0}, {"version": None}, {"version": {"$exists": False}}]}
+        if raw_version in (None, 0)
+        else {"version": client_version}
+    )
 
     result = await db["characters"].update_one(
-        {"char_id": payload.character_id, "version": client_version}, {"$set": synced_char}
+        {"char_id": payload.character_id, **version_filter}, {"$set": synced_char}
     )
     if result.modified_count == 0 and result.matched_count == 0:
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
             detail="Conflict: Character was modified concurrently during level up. Please refresh.",
+        )
+
+    await sync_character_companions_to_db(db, synced_char)
+
+    active_camp = synced_char.get("active_campaign")
+    if active_camp:
+        from backend.services.encounter_service import calculate_danger_indicator
+        from server.routers.websocket_router import manager
+
+        # Atomically update only this character's encounter combatant fields so DM reloads
+        # see post-level-up HP/AC/danger without colliding on homonyms or overwriting concurrent edits.
+        camp_doc = await db["campaigns"].find_one({"campaign_name": active_camp})
+        camp_edition = (camp_doc or {}).get("dnd_edition", "2014 Edition")
+        char_name_lower = str(synced_char.get("char_name") or "").strip().lower()
+        new_hp = synced_char.get("hp_current") or 0
+        new_hp_max = synced_char.get("hp_max") or 0
+        new_ac = synced_char.get("armor_class", 10)
+
+        for _attempt in range(2):
+            enc_doc = await db["campaign_encounters"].find_one({"campaign_name": active_camp})
+            if not enc_doc or not isinstance(enc_doc.get("combatants"), list):
+                break
+            filter_query: Dict[str, Any] = {"campaign_name": active_camp}
+            set_fields: Dict[str, Any] = {}
+            preview_combatants = []
+            for idx, c in enumerate(enc_doc["combatants"]):
+                if not isinstance(c, dict):
+                    preview_combatants.append(c)
+                    continue
+                c_id = c.get("char_id")
+                c_name_lower = str(c.get("name") or "").strip().lower()
+                is_match = bool(c.get("is_player")) and (
+                    c_id == payload.character_id
+                    if c_id
+                    else (bool(char_name_lower) and c_name_lower == char_name_lower)
+                )
+                if is_match:
+                    if c.get("id") is not None:
+                        filter_query[f"combatants.{idx}.id"] = c["id"]
+                    if c_id:
+                        filter_query[f"combatants.{idx}.char_id"] = c_id
+                    else:
+                        filter_query[f"combatants.{idx}.char_id"] = {"$in": [None, ""]}
+                    set_fields[f"combatants.{idx}.hp"] = new_hp
+                    set_fields[f"combatants.{idx}.max_hp"] = new_hp_max
+                    set_fields[f"combatants.{idx}.ac"] = new_ac
+                    set_fields[f"combatants.{idx}.health_status"] = "Healthy"
+                    preview_combatants.append(
+                        {**c, "hp": new_hp, "max_hp": new_hp_max, "ac": new_ac}
+                    )
+                else:
+                    preview_combatants.append(c)
+
+            if not set_fields:
+                break
+
+            set_fields["danger_indicator"] = await calculate_danger_indicator(
+                preview_combatants, db, edition=camp_edition
+            )
+            enc_res = await db["campaign_encounters"].update_one(filter_query, {"$set": set_fields})
+            if enc_res.matched_count > 0:
+                break
+
+        from backend.services.campaign_service import build_party_update_payload
+
+        await manager.broadcast(
+            active_camp,
+            {
+                "type": "party_update",
+                "payload": build_party_update_payload(
+                    synced_char, source="player", action="level_up"
+                ),
+            },
         )
 
     return CharacterSchema.model_validate(synced_char, strict=False)

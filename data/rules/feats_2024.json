@@ -41,7 +41,8 @@
             "CHA": 0
         },
         "hp_bonus_per_level": 0,
-        "has_stat_choice": false
+        "has_stat_choice": false,
+        "repeatable": true
     },
     {
         "name": "Musician",
@@ -104,7 +105,8 @@
             "CHA": 0
         },
         "hp_bonus_per_level": 0,
-        "has_stat_choice": false
+        "has_stat_choice": false,
+        "repeatable": true
     },
     {
         "name": "Tavern Brawler",
@@ -185,7 +187,7 @@
         "prerequisites": {
             "min_level": 4,
             "stat_requirements": {
-                "DEX": 13
+                "STR_OR_DEX": 13
             },
             "other": []
         },
@@ -211,9 +213,7 @@
         "description": "You are practiced in the art of using bludgeoning weapons. You gain the following benefits:\n- **Ability Score Increase.** Increase your Strength or Constitution score by 1, to a maximum of 20.\n- **Push.** When you hit a creature with bludgeoning damage, you can move it 5 feet.\n- **Critical Crush.** When you score a Critical Hit with bludgeoning damage, attacks against that creature have Advantage until your next turn.",
         "prerequisites": {
             "min_level": 4,
-            "stat_requirements": {
-                "CON": 13
-            },
+            "stat_requirements": {},
             "other": []
         },
         "category": "General Feats",
@@ -239,7 +239,7 @@
         "prerequisites": {
             "min_level": 4,
             "stat_requirements": {
-                "DEX": 13
+                "STR_OR_DEX": 13
             },
             "other": []
         },
@@ -266,7 +266,7 @@
         "prerequisites": {
             "min_level": 4,
             "stat_requirements": {
-                "DEX": 13
+                "STR_OR_DEX": 13
             },
             "other": []
         },
@@ -366,7 +366,7 @@
         "prerequisites": {
             "min_level": 4,
             "stat_requirements": {
-                "CHA": 13
+                "WIS_OR_CHA": 13
             },
             "other": []
         },
@@ -440,9 +440,7 @@
         "description": "You are exceptionally fleet of foot. You gain the following benefits:\n- **Ability Score Increase.** Increase your Strength or Dexterity score by 1, to a maximum of 20.\n- **Speed Increase.** Your walking speed increases by 10 feet.\n- **Agile.** When you make a melee attack, you don't provoke Opportunity Attacks from that target for the rest of the turn.",
         "prerequisites": {
             "min_level": 4,
-            "stat_requirements": {
-                "DEX": 13
-            },
+            "stat_requirements": {},
             "other": []
         },
         "category": "General Feats",
@@ -468,7 +466,7 @@
         "prerequisites": {
             "min_level": 4,
             "stat_requirements": {
-                "WIS": 13
+                "INT_OR_WIS": 13
             },
             "other": []
         },
@@ -495,7 +493,7 @@
         "prerequisites": {
             "min_level": 4,
             "stat_requirements": {
-                "DEX": 13
+                "STR_OR_DEX": 13
             },
             "other": []
         },
@@ -551,7 +549,7 @@
         "prerequisites": {
             "min_level": 4,
             "stat_requirements": {
-                "DEX": 13
+                "STR_OR_DEX": 13
             },
             "other": []
         },
@@ -600,11 +598,9 @@
         "description": "You use your shield for both offense and defense. You gain the following benefits:\n- **Ability Score Increase.** Increase your Strength score by 1, to a maximum of 20.\n- **Shield Bash.** If you take the Attack action, you can use a Bonus Action to shove a creature within 5ft with your shield.\n- **Interpose Shield.** When you make a Dexterity Saving Throw against an effect that only targets you, you can add your Shield's AC bonus to the roll.",
         "prerequisites": {
             "min_level": 4,
-            "stat_requirements": {
-                "STR": 13
-            },
+            "stat_requirements": {},
             "other": [
-                "Level 4+, Strength 13+, Shield Proficiency"
+                "Shield Proficiency"
             ]
         },
         "category": "General Feats",
@@ -625,9 +621,7 @@
         "description": "You've learned to use slashing weapons to slow your foes. You gain the following benefits:\n- **Ability Score Increase.** Increase your Strength or Dexterity score by 1, to a maximum of 20.\n- **Hamstring.** When you hit a creature with slashing damage, you can reduce its speed by 10ft.\n- **Critical Bleed.** When you score a Critical Hit with slashing damage, the target has Disadvantage on all attacks until your next turn.",
         "prerequisites": {
             "min_level": 4,
-            "stat_requirements": {
-                "DEX": 13
-            },
+            "stat_requirements": {},
             "other": []
         },
         "category": "General Feats",
@@ -653,7 +647,7 @@
         "prerequisites": {
             "min_level": 4,
             "stat_requirements": {
-                "DEX": 13
+                "DEX_OR_CON": 13
             },
             "other": []
         },
@@ -679,9 +673,7 @@
         "description": "You learn to move things with your mind. You gain the following benefits:\n- **Ability Score Increase.** Increase your Intelligence, Wisdom, or Charisma score by 1, to a maximum of 20.\n- **Mage Hand.** You learn the *Mage Hand* cantrip. It is invisible and requires no components.\n- **Telekinetic Shove.** As a Bonus Action, you can try to telekinetically shove one creature within 30ft (DC 8 + Prof + Ability).",
         "prerequisites": {
             "min_level": 4,
-            "stat_requirements": {
-                "CHA": 13
-            },
+            "stat_requirements": {},
             "other": []
         },
         "category": "General Feats",
@@ -707,9 +699,7 @@
         "description": "You awaken your mind's ability to communicate. You gain the following benefits:\n- **Ability Score Increase.** Increase your Intelligence, Wisdom, or Charisma score by 1, to a maximum of 20.\n- **Telepathy.** You can speak telepathically to any creature you can see within 60ft.\n- **Detect Thoughts.** You can cast *Detect Thoughts* once per long rest without a spell slot.",
         "prerequisites": {
             "min_level": 4,
-            "stat_requirements": {
-                "CHA": 13
-            },
+            "stat_requirements": {},
             "other": []
         },
         "category": "General Feats",
@@ -732,13 +722,13 @@
     },
     {
         "name": "Tough",
-        "description": "Your hit point maximum increases by an amount equal to twice your level when you gain this feat. Whenever you gain a level thereafter, your hit point maximum increases by an additional 2 hit points.",
+        "description": "Your hit point maximum increases by an amount equal to twice your character level when you gain this feat. Whenever you gain a character level thereafter, your hit point maximum increases by an additional 2 hit points.",
         "prerequisites": {
-            "min_level": 4,
+            "min_level": 0,
             "stat_requirements": {},
             "other": []
         },
-        "category": "General Feats",
+        "category": "Origin Feats",
         "is_official": true,
         "stat_bonus": {
             "STR": 0,
@@ -749,24 +739,77 @@
             "CHA": 0
         },
         "hp_bonus_per_level": 2,
-        "has_stat_choice": true,
-        "stat_choice_options": [
-            "STR",
-            "DEX",
-            "CON",
-            "INT",
-            "WIS",
-            "CHA"
-        ]
+        "has_stat_choice": false
+    },
+    {
+        "name": "Crafter",
+        "description": "You are adept at crafting nonmagical objects and gain the following benefits:\n- **Tool Proficiency.** You gain proficiency with three different Artisan's Tools of your choice.\n- **Discount.** Whenever you buy a nonmagical item, you receive a 20 percent discount on it.\n- **Faster Crafting.** When you finish a Long Rest, you can craft one piece of gear from the Fast Crafting table, provided you have the Artisan's Tools associated with that item.",
+        "prerequisites": {
+            "min_level": 0,
+            "stat_requirements": {},
+            "other": []
+        },
+        "category": "Origin Feats",
+        "is_official": true,
+        "stat_bonus": {
+            "STR": 0,
+            "DEX": 0,
+            "CON": 0,
+            "INT": 0,
+            "WIS": 0,
+            "CHA": 0
+        },
+        "hp_bonus_per_level": 0,
+        "has_stat_choice": false
+    },
+    {
+        "name": "Healer",
+        "description": "You have the training and intuition to administer first aid and other care effectively:\n- **Battle Medic.** If you have a Healer's Kit, you can expend one use of it and tend to a creature within 5 feet as a Utilize action. That creature can expend one of its Hit Point Dice, and you roll that die. The creature regains a number of Hit Points equal to the roll plus your Proficiency Bonus.\n- **Healing Rerolls.** Whenever you roll a die to determine the number of Hit Points you restore with a spell or with this feat's Battle Medic benefit, you can reroll the die if it rolls a 1, and you must use the new roll.",
+        "prerequisites": {
+            "min_level": 0,
+            "stat_requirements": {},
+            "other": []
+        },
+        "category": "Origin Feats",
+        "is_official": true,
+        "stat_bonus": {
+            "STR": 0,
+            "DEX": 0,
+            "CON": 0,
+            "INT": 0,
+            "WIS": 0,
+            "CHA": 0
+        },
+        "hp_bonus_per_level": 0,
+        "has_stat_choice": false
+    },
+    {
+        "name": "Lucky",
+        "description": "You have inexplicable luck that can kick in at just the right moment:\n- **Luck Points.** You have a number of Luck Points equal to your Proficiency Bonus and can spend the points on the benefits below. You regain your expended Luck Points when you finish a Long Rest.\n- **Advantage.** Immediately after you roll a d20 for a d20 Test, you can spend 1 Luck Point to give yourself Advantage on the roll.\n- **Disadvantage.** When a creature rolls a d20 for an attack roll against you, you can spend 1 Luck Point to impose Disadvantage on that roll.",
+        "prerequisites": {
+            "min_level": 0,
+            "stat_requirements": {},
+            "other": []
+        },
+        "category": "Origin Feats",
+        "is_official": true,
+        "stat_bonus": {
+            "STR": 0,
+            "DEX": 0,
+            "CON": 0,
+            "INT": 0,
+            "WIS": 0,
+            "CHA": 0
+        },
+        "hp_bonus_per_level": 0,
+        "has_stat_choice": false
     },
     {
         "name": "War Caster",
         "description": "You are a master of casting spells in the heat of battle. You gain the following benefits:\n- **Ability Score Increase.** Increase your Intelligence, Wisdom, or Charisma score by 1, to a maximum of 20.\n- **Combat Concentration.** You have Advantage on Concentration saves.\n- **Somatic Components.** You can perform somatic components even with weapons/shields in hand.\n- **Reactive Spell.** You can cast a spell as an Opportunity Attack.",
         "prerequisites": {
             "min_level": 4,
-            "stat_requirements": {
-                "CHA": 13
-            },
+            "stat_requirements": {},
             "other": [
                 "Spellcasting"
             ]
@@ -784,6 +827,356 @@
         "hp_bonus_per_level": 0,
         "has_stat_choice": true,
         "stat_choice_options": [
+            "INT",
+            "WIS",
+            "CHA"
+        ]
+    },
+    {
+        "name": "Boon of Combat Prowess",
+        "description": "You gain the following benefits:\n- **Ability Score Increase.** Increase one ability score of your choice by 1, to a maximum of 30.\n- **Peerless Aim.** When you miss with an attack roll, you can hit instead. Once you use this benefit, you can't use it again until the start of your next turn.",
+        "prerequisites": {
+            "min_level": 19,
+            "stat_requirements": {},
+            "other": []
+        },
+        "category": "Epic Boon",
+        "is_official": true,
+        "stat_bonus": {
+            "STR": 0,
+            "DEX": 0,
+            "CON": 0,
+            "INT": 0,
+            "WIS": 0,
+            "CHA": 0
+        },
+        "hp_bonus_per_level": 0,
+        "has_stat_choice": true,
+        "stat_choice_options": [
+            "STR",
+            "DEX",
+            "CON",
+            "INT",
+            "WIS",
+            "CHA"
+        ]
+    },
+    {
+        "name": "Boon of Dimensional Travel",
+        "description": "You gain the following benefits:\n- **Ability Score Increase.** Increase one ability score of your choice by 1, to a maximum of 30.\n- **Blink Steps.** Immediately after you take the Attack action or the Magic action, you can teleport up to 30 feet to an unoccupied space you can see.",
+        "prerequisites": {
+            "min_level": 19,
+            "stat_requirements": {},
+            "other": []
+        },
+        "category": "Epic Boon",
+        "is_official": true,
+        "stat_bonus": {
+            "STR": 0,
+            "DEX": 0,
+            "CON": 0,
+            "INT": 0,
+            "WIS": 0,
+            "CHA": 0
+        },
+        "hp_bonus_per_level": 0,
+        "has_stat_choice": true,
+        "stat_choice_options": [
+            "STR",
+            "DEX",
+            "CON",
+            "INT",
+            "WIS",
+            "CHA"
+        ]
+    },
+    {
+        "name": "Boon of Energy Resistance",
+        "description": "You gain the following benefits:\n- **Ability Score Increase.** Increase one ability score of your choice by 1, to a maximum of 30.\n- **Energy Resistances.** You gain Resistance to two of the following damage types of your choice: Acid, Cold, Fire, Lightning, Poison, or Thunder. Whenever you finish a Long Rest, you can change your choices.\n- **Energy Redirection.** When you take damage of one of the types chosen for Energy Resistances, you can take a Reaction to direct damage of the same type toward another creature you can see within 60 feet (2d12 + CON mod on failed DEX save).",
+        "prerequisites": {
+            "min_level": 19,
+            "stat_requirements": {},
+            "other": []
+        },
+        "category": "Epic Boon",
+        "is_official": true,
+        "stat_bonus": {
+            "STR": 0,
+            "DEX": 0,
+            "CON": 0,
+            "INT": 0,
+            "WIS": 0,
+            "CHA": 0
+        },
+        "hp_bonus_per_level": 0,
+        "has_stat_choice": true,
+        "stat_choice_options": [
+            "STR",
+            "DEX",
+            "CON",
+            "INT",
+            "WIS",
+            "CHA"
+        ]
+    },
+    {
+        "name": "Boon of Fate",
+        "description": "You gain the following benefits:\n- **Ability Score Increase.** Increase one ability score of your choice by 1, to a maximum of 30.\n- **Improve Fate.** When you or another creature within 60 feet succeeds on or fails a D20 Test, you can roll 2d4 and apply the total as a bonus or penalty to the d20 roll. Recharges on Initiative or Short/Long Rest.",
+        "prerequisites": {
+            "min_level": 19,
+            "stat_requirements": {},
+            "other": []
+        },
+        "category": "Epic Boon",
+        "is_official": true,
+        "stat_bonus": {
+            "STR": 0,
+            "DEX": 0,
+            "CON": 0,
+            "INT": 0,
+            "WIS": 0,
+            "CHA": 0
+        },
+        "hp_bonus_per_level": 0,
+        "has_stat_choice": true,
+        "stat_choice_options": [
+            "STR",
+            "DEX",
+            "CON",
+            "INT",
+            "WIS",
+            "CHA"
+        ]
+    },
+    {
+        "name": "Boon of Fortitude",
+        "description": "You gain the following benefits:\n- **Ability Score Increase.** Increase one ability score of your choice by 1, to a maximum of 30.\n- **Fortified Health.** Your Hit Point maximum increases by 40. In addition, whenever you regain Hit Points, you regain additional Hit Points equal to your Constitution modifier (once per turn).",
+        "prerequisites": {
+            "min_level": 19,
+            "stat_requirements": {},
+            "other": []
+        },
+        "category": "Epic Boon",
+        "is_official": true,
+        "stat_bonus": {
+            "STR": 0,
+            "DEX": 0,
+            "CON": 0,
+            "INT": 0,
+            "WIS": 0,
+            "CHA": 0
+        },
+        "hp_bonus_per_level": 0,
+        "flat_hp_bonus": 40,
+        "has_stat_choice": true,
+        "stat_choice_options": [
+            "STR",
+            "DEX",
+            "CON",
+            "INT",
+            "WIS",
+            "CHA"
+        ]
+    },
+    {
+        "name": "Boon of Irresistible Offense",
+        "description": "You gain the following benefits:\n- **Ability Score Increase.** Increase one ability score of your choice by 1, to a maximum of 30.\n- **Overcome Defenses.** The Bludgeoning, Piercing, and Slashing damage you deal always ignores Resistance.\n- **Overwhelming Strike.** When you roll a 20 on the d20 for an attack roll, you can deal extra damage equal to the ability score used for the attack.",
+        "prerequisites": {
+            "min_level": 19,
+            "stat_requirements": {},
+            "other": []
+        },
+        "category": "Epic Boon",
+        "is_official": true,
+        "stat_bonus": {
+            "STR": 0,
+            "DEX": 0,
+            "CON": 0,
+            "INT": 0,
+            "WIS": 0,
+            "CHA": 0
+        },
+        "hp_bonus_per_level": 0,
+        "has_stat_choice": true,
+        "stat_choice_options": [
+            "STR",
+            "DEX",
+            "CON",
+            "INT",
+            "WIS",
+            "CHA"
+        ]
+    },
+    {
+        "name": "Boon of Recovery",
+        "description": "You gain the following benefits:\n- **Ability Score Increase.** Increase one ability score of your choice by 1, to a maximum of 30.\n- **Last Stand.** When you would be reduced to 0 Hit Points, you can drop to 1 Hit Point instead and regain HP equal to half your HP maximum (once per Long Rest).\n- **Recover Vitality.** You have a pool of ten d10s you can expend as a Bonus Action to regain Hit Points (recovers on Long Rest).",
+        "prerequisites": {
+            "min_level": 19,
+            "stat_requirements": {},
+            "other": []
+        },
+        "category": "Epic Boon",
+        "is_official": true,
+        "stat_bonus": {
+            "STR": 0,
+            "DEX": 0,
+            "CON": 0,
+            "INT": 0,
+            "WIS": 0,
+            "CHA": 0
+        },
+        "hp_bonus_per_level": 0,
+        "has_stat_choice": true,
+        "stat_choice_options": [
+            "STR",
+            "DEX",
+            "CON",
+            "INT",
+            "WIS",
+            "CHA"
+        ]
+    },
+    {
+        "name": "Boon of Skill",
+        "description": "You gain the following benefits:\n- **Ability Score Increase.** Increase one ability score of your choice by 1, to a maximum of 30.\n- **All-Around Adept.** You gain proficiency in all skills.\n- **Expertise.** Choose one skill in which you lack Expertise to gain Expertise in it.",
+        "prerequisites": {
+            "min_level": 19,
+            "stat_requirements": {},
+            "other": []
+        },
+        "category": "Epic Boon",
+        "is_official": true,
+        "stat_bonus": {
+            "STR": 0,
+            "DEX": 0,
+            "CON": 0,
+            "INT": 0,
+            "WIS": 0,
+            "CHA": 0
+        },
+        "hp_bonus_per_level": 0,
+        "has_stat_choice": true,
+        "stat_choice_options": [
+            "STR",
+            "DEX",
+            "CON",
+            "INT",
+            "WIS",
+            "CHA"
+        ]
+    },
+    {
+        "name": "Boon of Speed",
+        "description": "You gain the following benefits:\n- **Ability Score Increase.** Increase one ability score of your choice by 1, to a maximum of 30.\n- **Escape Artist.** As a Bonus Action, you can take the Disengage action, which also ends the Grappled condition on you.\n- **Quickness.** Your Speed increases by 30 feet.",
+        "prerequisites": {
+            "min_level": 19,
+            "stat_requirements": {},
+            "other": []
+        },
+        "category": "Epic Boon",
+        "is_official": true,
+        "stat_bonus": {
+            "STR": 0,
+            "DEX": 0,
+            "CON": 0,
+            "INT": 0,
+            "WIS": 0,
+            "CHA": 0
+        },
+        "hp_bonus_per_level": 0,
+        "speed_bonus": 30,
+        "has_stat_choice": true,
+        "stat_choice_options": [
+            "STR",
+            "DEX",
+            "CON",
+            "INT",
+            "WIS",
+            "CHA"
+        ]
+    },
+    {
+        "name": "Boon of Spell Recall",
+        "description": "You gain the following benefits:\n- **Ability Score Increase.** Increase one ability score of your choice by 1, to a maximum of 30.\n- **Free Casting.** Whenever you cast a spell with a level 1-4 spell slot, roll 1d4. If the number rolled equals the slot's level, the slot isn't expended.",
+        "prerequisites": {
+            "min_level": 19,
+            "stat_requirements": {},
+            "other": []
+        },
+        "category": "Epic Boon",
+        "is_official": true,
+        "stat_bonus": {
+            "STR": 0,
+            "DEX": 0,
+            "CON": 0,
+            "INT": 0,
+            "WIS": 0,
+            "CHA": 0
+        },
+        "hp_bonus_per_level": 0,
+        "has_stat_choice": true,
+        "stat_choice_options": [
+            "STR",
+            "DEX",
+            "CON",
+            "INT",
+            "WIS",
+            "CHA"
+        ]
+    },
+    {
+        "name": "Boon of the Night Spirit",
+        "description": "You gain the following benefits:\n- **Ability Score Increase.** Increase one ability score of your choice by 1, to a maximum of 30.\n- **Merge with Shadows.** While within Dim Light or Darkness, you can give yourself the Invisible condition as a Bonus Action.\n- **Shadowy Form.** While within Dim Light or Darkness, you have Resistance to all damage except Psychic and Radiant.",
+        "prerequisites": {
+            "min_level": 19,
+            "stat_requirements": {},
+            "other": []
+        },
+        "category": "Epic Boon",
+        "is_official": true,
+        "stat_bonus": {
+            "STR": 0,
+            "DEX": 0,
+            "CON": 0,
+            "INT": 0,
+            "WIS": 0,
+            "CHA": 0
+        },
+        "hp_bonus_per_level": 0,
+        "has_stat_choice": true,
+        "stat_choice_options": [
+            "STR",
+            "DEX",
+            "CON",
+            "INT",
+            "WIS",
+            "CHA"
+        ]
+    },
+    {
+        "name": "Boon of Truesight",
+        "description": "You gain the following benefits:\n- **Ability Score Increase.** Increase one ability score of your choice by 1, to a maximum of 30.\n- **Truesight.** You have Truesight with a range of 60 feet.",
+        "prerequisites": {
+            "min_level": 19,
+            "stat_requirements": {},
+            "other": []
+        },
+        "category": "Epic Boon",
+        "is_official": true,
+        "stat_bonus": {
+            "STR": 0,
+            "DEX": 0,
+            "CON": 0,
+            "INT": 0,
+            "WIS": 0,
+            "CHA": 0
+        },
+        "hp_bonus_per_level": 0,
+        "has_stat_choice": true,
+        "stat_choice_options": [
+            "STR",
+            "DEX",
+            "CON",
             "INT",
             "WIS",
             "CHA"

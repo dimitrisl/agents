@@ -166,4 +166,32 @@ describe('Manual Build Recommendations Rules', () => {
     expect(getSubclassUnlockLevel('Cleric', true)).toBe(3);
     expect(getSubclassUnlockLevel('Wizard', true)).toBe(3);
   });
+
+  it('should compute racial skills accurately across 2014 subraces and 2024 species', () => {
+    const { getRacialSkills } = require('./recommendations');
+
+    expect(getRacialSkills('High Elf', false)).toEqual(['Perception']);
+    expect(getRacialSkills('Wood Elf', false)).toEqual(['Perception']);
+    expect(getRacialSkills('Dark Elf (Drow)', false)).toEqual(['Perception']);
+    expect(getRacialSkills('Half-Elf', false)).toEqual([]);
+    expect(getRacialSkills('Lightfoot Halfling', false)).toEqual([]);
+    expect(getRacialSkills('Half-Orc', false)).toEqual(['Intimidation']);
+
+    expect(getRacialSkills('Halfling', true)).toEqual([]);
+    expect(getRacialSkills('Elf', true)).toEqual(['Perception']);
+  });
+
+  it('should compute racial bonus skill counts and 2014 Variant Human feat slots', () => {
+    const { getMaxOriginFeats, getRacialBonusSkillCount } = require('./recommendations');
+
+    expect(getRacialBonusSkillCount('Half-Elf', false)).toBe(2);
+    expect(getRacialBonusSkillCount('Variant Human', false)).toBe(1);
+    expect(getRacialBonusSkillCount('Human', false)).toBe(0);
+    expect(getRacialBonusSkillCount('Human', true)).toBe(1);
+    expect(getRacialBonusSkillCount('Warforged', true)).toBe(1);
+
+    expect(getMaxOriginFeats('Variant Human', '2014')).toBe(1);
+    expect(getMaxOriginFeats('Human', '2014')).toBe(0);
+    expect(getMaxOriginFeats('Human', '2024')).toBe(2);
+  });
 });

@@ -1,0 +1,364 @@
+<section
+  class="flex flex-col gap-3 rounded-xl bg-panel p-4"
+  aria-label="Party Treasury and Loot"
+  data-testid="party-loot-panel"
+>
+  <div class="flex flex-wrap items-center justify-between gap-2">
+    <button
+      type="button"
+      class="flex min-w-0 items-center gap-2 rounded-lg text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 focus-visible:ring-offset-deep"
+      [attr.aria-expanded]="expanded()"
+      aria-controls="party-loot-panel-body"
+      (click)="expanded.set(!expanded())"
+    >
+      <forge-icon
+        name="chevron-down"
+        size="sm"
+        class="text-muted transition-transform duration-150"
+        [class.-rotate-90]="!expanded()"
+      />
+      <h3 class="font-display text-title font-bold text-ink">💰 Party Treasury &amp; Loot</h3>
+      @if (activeContainers.length > 0) {
+        <forge-badge tone="success" size="sm">
+          {{ activeContainers.length }} Ready
+        </forge-badge>
+      }
+    </button>
+
+    <div class="flex shrink-0 items-center gap-2">
+      <button
+        forgeButton
+        variant="secondary"
+        size="sm"
+        type="button"
+        (click)="openDeposit()"
+        data-testid="player-treasury-deposit-btn"
+      >
+        ↑ Deposit
+      </button>
+      <button
+        forgeButton
+        variant="secondary"
+        tone="accent"
+        size="sm"
+        type="button"
+        [disabled]="!allowWithdraw"
+        [title]="allowWithdraw ? 'Withdraw coins from Shared Party Treasury' : 'Withdrawals locked by DM'"
+        (click)="openWithdraw()"
+        data-testid="player-treasury-withdraw-btn"
+      >
+        ↓ Withdraw
+      </button>
+    </div>
+  </div>
+
+  @if (expanded()) {
+    <div id="party-loot-panel-body" class="flex flex-col gap-4">
+      @if (loading && !treasury && containers.length === 0) {
+        <div class="flex items-center justify-center py-4">
+          <forge-spinner size="sm" label="Loading campaign treasury & loot..." />
+        </div>
+      } @else {
+        <!-- REVEALED CORPSES & CHESTS -->
+        @if (activeContainers.length > 0) {
+          <div class="flex flex-col gap-2" data-testid="player-revealed-containers">
+            <p class="text-micro font-semibold uppercase text-muted">Revealed Corpses &amp; Chests</p>
+            @for (c of activeContainers; track c.container_id) {
+              <article
+                class="flex min-w-0 flex-col gap-3 rounded-xl bg-tile p-3 ring-1 ring-emerald/35"
+                [attr.data-testid]="'player-container-' + c.container_id"
+              >
+                <div class="flex flex-wrap items-center justify-between gap-2">
+                  <div class="flex min-w-0 flex-wrap items-center gap-2">
+                    <span class="truncate text-body font-bold text-ink">
+                      {{ kindEmoji(c.kind) }} {{ c.name }}
+                    </span>
+                    <forge-badge tone="muted" size="sm">{{ c.kind }}</forge-badge>
+                    @if (c.is_locked) {
+                      <forge-badge tone="danger" size="sm">Locked</forge-badge>
+                    }
+                  </div>
+
+                  @if (hasCoins(c.currency)) {
+                    <div class="flex flex-wrap items-center gap-2">
+                      <forge-badge tone="gold" size="sm">{{ coinsSummary(c.currency) }}</forge-badge>
+                      <button
+                        forgeButton
+                        variant="secondary"
+                        tone="success"
+                        size="sm"
+                        type="button"
+                        [disabled]="c.is_locked"
+                        [loading]="busyKey === 'coins:' + c.container_id + ':character'"
+                        (click)="claimContainerCoins.emit({ container: c, target: 'character' })"
+                        [attr.data-testid]="'grab-coins-btn-' + c.container_id"
+                      >
+                        Grab Coins
+                      </button>
+                      <button
+                        forgeButton
+                        variant="secondary"
+                        size="sm"
+                        type="button"
+                        [disabled]="c.is_locked"
+                        [loading]="busyKey === 'coins:' + c.container_id + ':treasury'"
+                        (click)="claimContainerCoins.emit({ container: c, target: 'treasury' })"
+                      >
+                        → Treasury
+                      </button>
+                    </div>
+                  }
+                </div>
+
+                @if (c.items.length > 0) {
+                  <div class="flex flex-col divide-y divide-hairline border-t border-hairline pt-1">
+                    @for (it of c.items; track it.item_id) {
+                      <div class="flex flex-wrap items-center justify-between gap-2 py-2">
+                        <div class="min-w-0 flex-1">
+                          <span class="text-body font-semibold text-ink">
+                            {{ it.quantity > 1 ? it.quantity + '× ' : '' }}{{ it.name }}
+                          </span>
+                          @if (it.description) {
+                            <span class="ml-1.5 text-label text-muted">{{ it.description }}</span>
+                          }
+                        </div>
+                        <div class="flex shrink-0 items-center gap-2">
+                          <button
+                            forgeButton
+                            variant="secondary"
+                            tone="accent"
+                            size="sm"
+                            type="button"
+                            [disabled]="c.is_locked"
+                            [loading]="busyKey === 'item:' + c.container_id + ':' + it.item_id + ':character'"
+                            (click)="claimContainerItem.emit({ container: c, item: it, target: 'character' })"
+                            [attr.data-testid]="'grab-item-btn-' + it.item_id"
+                          >
+                            Grab
+                          </button>
+                          <button
+                            forgeButton
+                            variant="secondary"
+                            size="sm"
+                            type="button"
+                            [disabled]="c.is_locked"
+                            [loading]="busyKey === 'item:' + c.container_id + ':' + it.item_id + ':treasury'"
+                            (click)="claimContainerItem.emit({ container: c, item: it, target: 'treasury' })"
+                          >
+                            → Treasury
+                          </button>
+                        </div>
+                      </div>
+                    }
+                  </div>
+                }
+              </article>
+            }
+          </div>
+        }
+
+        <!-- SHARED PARTY TREASURY -->
+        <div class="flex flex-col gap-3" data-testid="player-shared-treasury">
+          <div class="flex items-center justify-between gap-2">
+            <p class="text-micro font-semibold uppercase text-muted">Shared Party Treasury</p>
+            @if (!allowWithdraw) {
+              <forge-badge tone="muted" size="sm">🔒 DM Locked</forge-badge>
+            }
+          </div>
+
+          <div class="grid grid-cols-5 divide-x divide-hairline overflow-hidden rounded-xl bg-tile">
+            <div class="flex min-w-0 flex-col items-center justify-center px-1 py-2 text-center">
+              <span class="text-micro font-semibold uppercase text-muted">PP</span>
+              <span class="text-body font-bold tabular-nums text-ink">{{ treasury?.currency?.pp || 0 }}</span>
+            </div>
+            <div class="flex min-w-0 flex-col items-center justify-center px-1 py-2 text-center">
+              <span class="text-micro font-semibold uppercase text-muted">GP</span>
+              <span class="text-body font-bold tabular-nums text-gold">{{ treasury?.currency?.gp || 0 }}</span>
+            </div>
+            <div class="flex min-w-0 flex-col items-center justify-center px-1 py-2 text-center">
+              <span class="text-micro font-semibold uppercase text-muted">EP</span>
+              <span class="text-body font-bold tabular-nums text-cobalt">{{ treasury?.currency?.ep || 0 }}</span>
+            </div>
+            <div class="flex min-w-0 flex-col items-center justify-center px-1 py-2 text-center">
+              <span class="text-micro font-semibold uppercase text-muted">SP</span>
+              <span class="text-body font-bold tabular-nums text-muted">{{ treasury?.currency?.sp || 0 }}</span>
+            </div>
+            <div class="flex min-w-0 flex-col items-center justify-center px-1 py-2 text-center">
+              <span class="text-micro font-semibold uppercase text-muted">CP</span>
+              <span class="text-body font-bold tabular-nums text-gold/80">{{ treasury?.currency?.cp || 0 }}</span>
+            </div>
+          </div>
+
+          @if ((treasury?.items || []).length > 0) {
+            <div class="flex flex-col divide-y divide-hairline rounded-xl bg-tile px-3">
+              @for (item of treasury?.items || []; track item.item_id) {
+                <div class="flex items-center justify-between gap-2 py-2">
+                  <div class="min-w-0 flex-1">
+                    <span class="text-body font-semibold text-ink">
+                      {{ item.quantity > 1 ? item.quantity + '× ' : '' }}{{ item.name }}
+                    </span>
+                    @if (item.description) {
+                      <span class="ml-1.5 text-label text-muted">{{ item.description }}</span>
+                    }
+                  </div>
+                  <button
+                    forgeButton
+                    variant="secondary"
+                    tone="accent"
+                    size="sm"
+                    type="button"
+                    [disabled]="!allowWithdraw"
+                    [loading]="busyKey === 'treasury-claim:' + item.item_id"
+                    (click)="claimTreasuryItem.emit(item)"
+                    [attr.data-testid]="'claim-treasury-item-' + item.item_id"
+                  >
+                    Claim
+                  </button>
+                </div>
+              }
+            </div>
+          }
+
+          @if (recentLedger.length > 0) {
+            <p class="truncate text-label text-muted">
+              📜 Recent:
+              @for (entry of recentLedger; track entry.id; let last = $last) {
+                <strong class="text-ink">{{ entry.actor }}</strong> {{ entry.summary }}{{ last ? '' : ' · ' }}
+              }
+            </p>
+          }
+        </div>
+      }
+    </div>
+  }
+
+  <!-- PLAYER DEPOSIT MODAL -->
+  <forge-modal
+    [open]="showDepositModal()"
+    [sheetOnMobile]="true"
+    title="Deposit to Party Treasury"
+    (closed)="showDepositModal.set(false)"
+  >
+    <div class="flex flex-col gap-4">
+      <p class="text-label text-muted">
+        Transfer coins or an item from {{ char.char_name }}'s sheet into the Shared Party Treasury.
+      </p>
+
+      <div class="grid grid-cols-3 gap-2 sm:grid-cols-5">
+        <label class="flex flex-col gap-1">
+          <span class="text-micro uppercase text-muted">PP ({{ char.currency?.pp || 0 }})</span>
+          <input forgeInput dense type="number" min="0" [max]="char.currency?.pp || 0" [(ngModel)]="depositCoins.pp" />
+        </label>
+        <label class="flex flex-col gap-1">
+          <span class="text-micro uppercase text-gold">GP ({{ char.currency?.gp || 0 }})</span>
+          <input forgeInput dense type="number" min="0" [max]="char.currency?.gp || 0" [(ngModel)]="depositCoins.gp" />
+        </label>
+        <label class="flex flex-col gap-1">
+          <span class="text-micro uppercase text-cobalt">EP ({{ char.currency?.ep || 0 }})</span>
+          <input forgeInput dense type="number" min="0" [max]="char.currency?.ep || 0" [(ngModel)]="depositCoins.ep" />
+        </label>
+        <label class="flex flex-col gap-1">
+          <span class="text-micro uppercase text-muted">SP ({{ char.currency?.sp || 0 }})</span>
+          <input forgeInput dense type="number" min="0" [max]="char.currency?.sp || 0" [(ngModel)]="depositCoins.sp" />
+        </label>
+        <label class="flex flex-col gap-1">
+          <span class="text-micro uppercase text-gold/80">CP ({{ char.currency?.cp || 0 }})</span>
+          <input forgeInput dense type="number" min="0" [max]="char.currency?.cp || 0" [(ngModel)]="depositCoins.cp" />
+        </label>
+      </div>
+
+      @if (depositableEquipment.length > 0) {
+        <label class="flex flex-col gap-1">
+          <span class="text-label font-semibold text-muted">Transfer Sheet Item (optional)</span>
+          <select forgeSelect dense [(ngModel)]="depositItemSelection">
+            <option value="">— Coins only —</option>
+            @for (opt of depositableEquipment; track opt.value) {
+              <option [value]="opt.value">{{ opt.label }}</option>
+            }
+          </select>
+        </label>
+      }
+
+      <label class="flex flex-col gap-1">
+        <span class="text-label font-semibold text-muted">Note (optional)</span>
+        <input forgeInput dense type="text" [(ngModel)]="depositReason" placeholder="e.g., Party rations fund" />
+      </label>
+
+      <div class="flex justify-end gap-2">
+        <button forgeButton variant="ghost" size="sm" type="button" (click)="showDepositModal.set(false)">
+          Cancel
+        </button>
+        <button
+          forgeButton
+          variant="primary"
+          size="sm"
+          type="button"
+          [disabled]="!canSubmitDeposit || busyKey === 'deposit'"
+          [loading]="busyKey === 'deposit'"
+          (click)="submitDeposit()"
+        >
+          Deposit
+        </button>
+      </div>
+    </div>
+  </forge-modal>
+
+  <!-- PLAYER WITHDRAW MODAL -->
+  <forge-modal
+    [open]="showWithdrawModal()"
+    [sheetOnMobile]="true"
+    title="Withdraw from Party Treasury"
+    (closed)="showWithdrawModal.set(false)"
+  >
+    <div class="flex flex-col gap-4">
+      <p class="text-label text-muted">
+        Withdraw coins from the Shared Party Treasury onto {{ char.char_name }}'s sheet.
+      </p>
+
+      <div class="grid grid-cols-3 gap-2 sm:grid-cols-5">
+        <label class="flex flex-col gap-1">
+          <span class="text-micro uppercase text-muted">PP ({{ treasury?.currency?.pp || 0 }})</span>
+          <input forgeInput dense type="number" min="0" [max]="treasury?.currency?.pp || 0" [(ngModel)]="withdrawCoins.pp" />
+        </label>
+        <label class="flex flex-col gap-1">
+          <span class="text-micro uppercase text-gold">GP ({{ treasury?.currency?.gp || 0 }})</span>
+          <input forgeInput dense type="number" min="0" [max]="treasury?.currency?.gp || 0" [(ngModel)]="withdrawCoins.gp" />
+        </label>
+        <label class="flex flex-col gap-1">
+          <span class="text-micro uppercase text-cobalt">EP ({{ treasury?.currency?.ep || 0 }})</span>
+          <input forgeInput dense type="number" min="0" [max]="treasury?.currency?.ep || 0" [(ngModel)]="withdrawCoins.ep" />
+        </label>
+        <label class="flex flex-col gap-1">
+          <span class="text-micro uppercase text-muted">SP ({{ treasury?.currency?.sp || 0 }})</span>
+          <input forgeInput dense type="number" min="0" [max]="treasury?.currency?.sp || 0" [(ngModel)]="withdrawCoins.sp" />
+        </label>
+        <label class="flex flex-col gap-1">
+          <span class="text-micro uppercase text-gold/80">CP ({{ treasury?.currency?.cp || 0 }})</span>
+          <input forgeInput dense type="number" min="0" [max]="treasury?.currency?.cp || 0" [(ngModel)]="withdrawCoins.cp" />
+        </label>
+      </div>
+
+      <label class="flex flex-col gap-1">
+        <span class="text-label font-semibold text-muted">Reason (optional)</span>
+        <input forgeInput dense type="text" [(ngModel)]="withdrawReason" placeholder="e.g., Buying healing potions" />
+      </label>
+
+      <div class="flex justify-end gap-2">
+        <button forgeButton variant="ghost" size="sm" type="button" (click)="showWithdrawModal.set(false)">
+          Cancel
+        </button>
+        <button
+          forgeButton
+          variant="primary"
+          size="sm"
+          type="button"
+          [disabled]="!canSubmitWithdraw || busyKey === 'withdraw'"
+          [loading]="busyKey === 'withdraw'"
+          (click)="submitWithdraw()"
+        >
+          Withdraw
+        </button>
+      </div>
+    </div>
+  </forge-modal>
+</section>

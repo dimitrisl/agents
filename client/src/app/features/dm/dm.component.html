@@ -1,5 +1,15 @@
 <forge-page>
-  @if (campaignsStatus === 'loading') {
+  @if (isMobileViewport()) {
+    <forge-empty-state
+      icon="🏰"
+      title="Desktop Workspace Only"
+      description="The DM Workspace is designed for desktop screens (min 1024px) for map management, tactical combat, and encounter preparation. On mobile and tablet devices, please use the Player Companion."
+    >
+      <button forgeButton variant="primary" type="button" (click)="goToPlayer()">
+        Switch to Player Companion
+      </button>
+    </forge-empty-state>
+  } @else if (campaignsStatus === 'loading') {
     <forge-empty-state
       icon="⏳"
       title="Opening the Workspace"
@@ -31,23 +41,71 @@
     [userCampaigns]="userCampaigns"
     [inviteCode]="inviteCode"
     [editionShort]="editionShort"
+    [hasParty]="partyMembers.length > 0"
     (campaignSelected)="onCampaignSelect()"
     (createCampaign)="openNewCampaignModal()"
+    (copyInvite)="copyInviteCode()"
     (generateInvite)="generateInviteCode()"
-    (sendWhisper)="showWhisperModal = true"
+    (sendWhisper)="openWhisperInbox()"
+    (requestRoll)="openGlobalRollModal()"
     (deleteCampaign)="deleteCampaign()"
   ></app-campaign-header>
 
-  <div class="grid grid-cols-1 gap-6 xl:grid-cols-[340px_minmax(0,1fr)]">
+  <div
+    class="grid grid-cols-1 gap-6"
+    [ngClass]="isSidebarCollapsed ? 'xl:grid-cols-[48px_minmax(0,1fr)]' : 'xl:grid-cols-[280px_minmax(0,1fr)]'"
+  >
     <aside class="flex min-w-0 flex-col gap-4 xl:sticky xl:top-6 xl:max-h-[calc(100vh-6rem)] xl:self-start xl:overflow-y-auto">
       <forge-card padding="none" [hoverable]="false">
+        @if (isSidebarCollapsed) {
+          <div class="flex flex-col items-center gap-2 py-3">
+            <button
+              forgeButton
+              variant="ghost"
+              size="sm"
+              type="button"
+              data-testid="toggle-dm-sidebar-btn"
+              title="Expand session sidebar"
+              aria-label="Expand session sidebar"
+              (click)="toggleSidebar()"
+            >
+              »
+            </button>
+          </div>
+        } @else {
         <div class="flex flex-col">
           <header class="border-b border-hairline p-4">
-            <p class="text-micro font-semibold uppercase text-muted">Session Board</p>
-            <h2 class="mt-1 truncate font-display text-title text-ink">{{ campaignName }}</h2>
-            <p class="mt-1 truncate text-label text-muted">
-              {{ inviteCode ? 'Invite code · ' + inviteCode : 'No invite code yet' }}
-            </p>
+            <div class="flex items-start justify-between gap-2">
+              <div class="min-w-0 flex-1">
+                <p class="text-micro font-semibold uppercase text-muted">Session Board</p>
+                <h2 class="mt-1 truncate font-display text-title text-ink">{{ campaignName }}</h2>
+              </div>
+              <button
+                forgeButton
+                variant="ghost"
+                size="sm"
+                type="button"
+                class="hidden shrink-0 xl:inline-flex"
+                data-testid="toggle-dm-sidebar-btn"
+                title="Collapse session sidebar for full workspace width"
+                aria-label="Collapse session sidebar"
+                (click)="toggleSidebar()"
+              >
+                «
+              </button>
+            </div>
+            <button
+              type="button"
+              class="mt-1 flex max-w-full items-center gap-1.5 truncate rounded text-left text-label text-muted transition-colors hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+              data-testid="sidebar-copy-invite-btn"
+              [title]="inviteCode ? 'Click to copy invite code' : 'Generate an invite code'"
+              (click)="inviteCode ? copyInviteCode() : generateInviteCode()"
+            >
+              <span class="truncate">{{ inviteCode ? '🔑 Invite · ' + inviteCode : '🔑 Generate invite code' }}</span>
+              @if (inviteCode) {
+                <span class="shrink-0 text-micro text-accent">Copy</span>
+              }
+            </button>
           </header>
 
           <div class="p-4">
@@ -66,14 +124,22 @@
               </div>
               <div class="border-l border-t border-hairline px-3 py-3 text-center">
                 <p class="text-micro font-semibold uppercase text-muted">Current Turn</p>
-                <p class="mt-1 truncate text-body font-semibold leading-tight text-ink">{{ currentTurnName }}</p>
+                <p class="mt-1 truncate text-body font-semibold leading-tight text-ink" [title]="currentTurnName">{{ currentTurnName }}</p>
                 <p class="mt-1 truncate text-micro uppercase text-muted">{{ roundLabel }}</p>
               </div>
             </div>
           </div>
 
-            <div class="border-t border-hairline p-4">
+            <div class="flex flex-col gap-2 border-t border-hairline p-4">
               <button forgeButton variant="primary" class="w-full" (click)="openVTT()">🗺️ Open VTT Grid</button>
+              <button forgeButton variant="secondary" tone="accent" class="w-full" data-testid="open-scene-caster-btn" (click)="openSceneCasterModal()">
+                🎬 Cast Scene Pop-up
+              </button>
+              @if (partyMembers.length > 0) {
+                <button forgeButton variant="secondary" type="button" class="w-full" data-testid="sidebar-distribute-loot-btn" (click)="openLootModal()">
+                  💰 Distribute Loot
+                </button>
+              }
             </div>
 
           <div class="border-t border-hairline">
@@ -97,25 +163,36 @@
             <ul class="divide-y divide-hairline/70">
               <li
                 *ngFor="let member of partyMembers; trackBy: trackPartyMember"
-                class="flex min-h-11 items-center gap-3 px-4 py-2"
+                class="group flex min-h-11 items-center gap-2 px-3 py-2"
               >
-                @if (member.portrait) {
+                @if (portraits.has(member.portrait)) {
                   <img
                     [src]="member.portrait"
-                    (error)="member.portrait = ''"
+                    (error)="portraits.mark(member.portrait)"
                     alt=""
-                    class="h-8 w-8 shrink-0 rounded-full border border-hairline object-cover"
+                    class="h-7 w-7 shrink-0 rounded-full border border-hairline object-cover"
                   />
                 } @else {
                   <div
-                    class="flex h-8 w-8 shrink-0 items-center justify-center rounded-full border border-accent/30 bg-accent/15 text-micro font-bold text-accent uppercase"
+                    class="flex h-7 w-7 shrink-0 items-center justify-center rounded-full border border-accent/30 bg-accent/15 text-micro font-bold text-accent uppercase"
                     aria-hidden="true"
                   >
                     {{ (member.name || '?').charAt(0) }}
                   </div>
                 }
                 <div class="min-w-0 flex-1">
-                  <p class="truncate text-body font-semibold text-ink">{{ member.name }}</p>
+                  <div class="flex items-center justify-between gap-1">
+                    <p
+                      class="truncate text-label font-semibold text-ink leading-snug"
+                      [title]="member.name + (member.owner_username ? ' (' + member.owner_username + ')' : '')"
+                    >
+                      {{ member.name }}
+                      @if (member.owner_username) {
+                        <span class="text-micro font-normal text-muted">({{ member.owner_username }})</span>
+                      }
+                    </p>
+                    <span class="shrink-0 text-micro font-semibold tabular-nums text-muted">{{ member.hp_current }}/{{ member.hp_max }}</span>
+                  </div>
                   <div
                     class="mt-1 h-1 overflow-hidden rounded-full bg-tile"
                     role="meter"
@@ -129,71 +206,214 @@
                       [style.width.%]="hpPercent(member)"
                     ></div>
                   </div>
+                  <div class="mt-1 flex items-center justify-between gap-1 text-micro text-muted">
+                    <span>AC {{ member.ac }} · PP {{ member.passive_perception }}</span>
+                    <div class="flex items-center gap-1 opacity-85 group-hover:opacity-100">
+                      <button
+                        type="button"
+                        class="inline-flex min-h-7 min-w-7 items-center justify-center rounded px-1.5 hover:bg-tile hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+                        [attr.aria-label]="'Request roll from ' + member.name"
+                        [title]="'Request roll from ' + member.name"
+                        (click)="openSingleRollModal(member)"
+                      >
+                        🎲
+                      </button>
+                      <button
+                        type="button"
+                        class="inline-flex min-h-7 min-w-7 items-center justify-center rounded px-1.5 hover:bg-tile hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+                        [attr.aria-label]="'Whisper ' + member.name"
+                        [title]="'Whisper ' + member.name"
+                        (click)="openWhisperInbox(member.char_id || member.name)"
+                      >
+                        💬
+                      </button>
+                    </div>
+                  </div>
                 </div>
-                <span class="shrink-0 text-label text-muted">{{ member.hp_current }}/{{ member.hp_max }}</span>
               </li>
             </ul>
           </div>
 
           <!-- Homebrew panel lives only in the main tab section below to avoid double-rendering -->
         </div>
+        }
       </forge-card>
     </aside>
 
     <section class="min-w-0">
       <forge-card padding="none" [hoverable]="false">
         <div class="flex min-h-0 flex-col">
-          <div class="border-b border-hairline p-4">
+          <!-- Master Mode Switcher Bar -->
+          <div class="border-b border-hairline p-4 flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
+            <div class="inline-flex rounded-full border border-hairline bg-panel p-1" role="tablist" aria-label="DM Master Mode">
+              <button
+                type="button"
+                role="tab"
+                [attr.aria-selected]="dmMode === 'live'"
+                class="flex min-h-9 items-center justify-center gap-2 rounded-full px-4 text-body transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent"
+                [ngClass]="dmMode === 'live'
+                  ? 'bg-tile text-ink font-semibold ring-1 ring-inset ring-hairline-hover'
+                  : 'text-muted hover:text-ink'"
+                (click)="setDmMode('live')"
+              >
+                <span>⚔️</span> Live DM
+              </button>
+              <button
+                type="button"
+                role="tab"
+                [attr.aria-selected]="dmMode === 'prep'"
+                class="flex min-h-9 items-center justify-center gap-2 rounded-full px-4 text-body transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent"
+                [ngClass]="dmMode === 'prep'
+                  ? 'bg-tile text-ink font-semibold ring-1 ring-inset ring-hairline-hover'
+                  : 'text-muted hover:text-ink'"
+                (click)="setDmMode('prep')"
+              >
+                <span>🛠️</span> DM Preparation
+              </button>
+            </div>
+
+            <div class="flex items-center gap-2">
+              <span class="text-micro font-semibold uppercase text-muted">
+                {{ dmMode === 'live' ? 'In-Session Cockpit' : 'Workshop & Studio' }}
+              </span>
+              @if (dmMode === 'live' && combatants.length > 0) {
+                <forge-badge tone="accent" size="sm">⚔️ Encounter Active</forge-badge>
+              }
+            </div>
+          </div>
+
+          <!-- Mode Tabs Strip -->
+          <div class="border-b border-hairline px-4 pt-2">
             <forge-tabs
               class="block min-w-0"
-              instanceId="dm-tabs"
+              [instanceId]="'dm-tabs-' + dmMode"
               variant="underline"
-              [tabs]="dmTabs"
+              [tabs]="activeTabs"
               [(activeId)]="activeTab"
+              (activeIdChange)="onTabChange($event)"
             ></forge-tabs>
           </div>
 
-          <app-notes-panel
-            *ngIf="activeTab === 'notes'"
-            class="block min-w-0"
-            role="tabpanel"
-            aria-labelledby="dm-tabs-tab-notes"
-            [(campaignNotes)]="campaignNotes"
-            (saveNotes)="saveCampaignNotes()"
-          ></app-notes-panel>
+          <!-- Pinned Active Combat Bar (Only on non-initiative Live DM tabs when encounter is active) -->
+          @if (dmMode === 'live' && activeTab !== 'initiative' && combatants.length > 0) {
+            <div class="border-b border-hairline bg-panel p-3 pinned-combat-bar" data-testid="pinned-combat-bar">
+              <div class="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+                <div class="flex items-center gap-3 min-w-0">
+                  <forge-badge [tone]="round > 0 ? 'accent' : 'muted'" size="sm">{{ roundLabel }}</forge-badge>
+                  <span class="text-label text-muted truncate">
+                    Active: <span class="font-semibold text-ink">{{ currentTurnName }}</span>
+                  </span>
+                </div>
+                <div class="flex flex-wrap items-center gap-2 shrink-0">
+                  <button
+                    forgeButton
+                    variant="secondary"
+                    size="sm"
+                    type="button"
+                    [disabled]="partyMembers.length === 0"
+                    data-testid="pinned-request-roll-btn"
+                    (click)="openGlobalRollModal()"
+                  >
+                    🎲 Request Roll
+                  </button>
+                  <button forgeButton variant="secondary" size="sm" [disabled]="round <= 0" (click)="previousTurn()">
+                    ⬅️ Prev
+                  </button>
+                  <button forgeButton variant="secondary" tone="accent" size="sm" (click)="nextTurn()">
+                    Next Turn ➡️
+                  </button>
+                  <button forgeButton variant="ghost" size="sm" (click)="onTabChange('initiative')">
+                    ⚔️ Full Tracker
+                  </button>
+                </div>
+              </div>
 
-          <app-party-panel
-            *ngIf="activeTab === 'party'"
-            class="block min-w-0"
-            role="tabpanel"
-            aria-labelledby="dm-tabs-tab-party"
-            [campaignName]="campaignName"
-            [partyMembers]="partyMembers"
-            [availableConditions]="availableConditions"
-            (addMember)="openAddMemberModal()"
-            (adjustHp)="adjustHp($event.member, $event.delta)"
-            (setHp)="setPartyHp($event.member, $event.hp)"
-            (quickStatRoll)="quickDmStatRoll($event.member, $event.stat)"
-            (toggleCondition)="toggleCondition($event.member, $event.condition)"
-            (privateRollRequest)="openSingleRollModal($event)"
-            (removeMember)="removePartyMember($event)"
-          ></app-party-panel>
+              <!-- Combatant quick-row -->
+              <div class="mt-2 flex items-center gap-2 overflow-x-auto pb-1" role="region" aria-label="Active combatants quick view">
+                @for (c of combatants; track c.id) {
+                  <div
+                    class="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border text-label shrink-0 transition-colors"
+                    [ngClass]="c.id === activeCombatantId ? 'bg-tile border-accent/40 ring-1 ring-accent' : 'bg-tile/40 border-hairline'"
+                  >
+                    <span class="font-semibold text-ink truncate max-w-28">{{ c.name }}</span>
+                    <span class="text-micro px-1 py-0.5 rounded bg-surface border border-hairline text-muted">AC {{ c.ac }}</span>
+                    <span class="text-micro font-bold" [ngClass]="c.hp <= 0 ? 'text-red' : 'text-accent'">
+                      {{ c.hp }}/{{ c.max_hp }}
+                    </span>
+                    <div class="flex items-center gap-0.5 rounded border border-hairline bg-surface px-0.5">
+                      <button
+                        type="button"
+                        class="inline-flex min-h-7 min-w-7 items-center justify-center rounded text-micro font-bold text-red hover:bg-tile focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+                        [attr.aria-label]="'Damage ' + c.name + ' by 1'"
+                        (click)="adjustPinnedCombatantHp(c, -1)"
+                      >
+                        −
+                      </button>
+                      <input
+                        #pinnedHpInput
+                        type="text"
+                        inputmode="numeric"
+                        class="w-11 bg-transparent text-center text-micro text-ink placeholder:text-muted/70 focus:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+                        [attr.aria-label]="c.name + ' quick HP adjustment'"
+                        placeholder="±HP"
+                        title="Type -12, +8, or 45-12 and press Enter"
+                        (change)="onPinnedCombatantHpInput(c, pinnedHpInput)"
+                        (keydown.enter)="onPinnedCombatantHpInput(c, pinnedHpInput); pinnedHpInput.blur()"
+                      />
+                      <button
+                        type="button"
+                        class="inline-flex min-h-7 min-w-7 items-center justify-center rounded text-micro font-bold text-emerald hover:bg-tile focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+                        [attr.aria-label]="'Heal ' + c.name + ' by 1'"
+                        (click)="adjustPinnedCombatantHp(c, 1)"
+                      >
+                        +
+                      </button>
+                    </div>
+                    <button
+                      type="button"
+                      class="inline-flex min-h-7 min-w-7 items-center justify-center rounded text-micro text-muted hover:bg-surface hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+                      (click)="openStatblock(c)"
+                      [attr.aria-label]="'View statblock for ' + c.name"
+                      title="View Statblock"
+                    >
+                      📜
+                    </button>
+                  </div>
+                }
+              </div>
+            </div>
+          }
 
+          <!-- Live DM Tab Panels -->
           <app-initiative-panel
-            *ngIf="activeTab === 'initiative'"
+            *ngIf="dmMode === 'live' && activeTab === 'initiative'"
             class="block min-w-0"
             role="tabpanel"
-            aria-labelledby="dm-tabs-tab-initiative"
+            aria-labelledby="dm-tabs-live-tab-initiative"
             [combatants]="combatants"
             [activeCombatantId]="activeCombatantId"
             [round]="round"
+            [dangerIndicator]="encounterDangerIndicator"
             [availableConditions]="availableConditions"
+            [partyMembers]="partyMembers"
+            [quickAddResults]="quickAddResults"
+            [isSearching]="isSearchingBestiary"
+            [presetCount]="campaignLootService.presets().length"
+            [lootContainers]="campaignLootService.containers()"
             [(newCombatantName)]="newCombatantName"
             [(newCombatantInit)]="newCombatantInit"
             [(newCombatantHp)]="newCombatantHp"
             [(newCombatantAc)]="newCombatantAc"
-            (importParty)="importPartyToInitiative()"
-            (rollAll)="rollAllInitiative()"
+            (openPresets)="lootToolkit.openEncounterPresetsModal()"
+            (openCombatantLoot)="openCombatantLootPanel($event)"
+            (searchBestiary)="combatEngine.onQuickAddSearch($event)"
+            (addMonster)="addMonsterToInitiative($event)"
+            (importParty)="combatEngine.importPartyToInitiative()"
+            (rollAll)="combatEngine.rollAllInitiative()"
+            (rollMonstersOnly)="rollMonstersInitiative()"
+            (requestInitiative)="openInitiativeRollModal()"
+            (initiativeChange)="onInitiativeChange($event)"
+            (acChange)="onAcChange($event)"
             (advanceTurn)="nextTurn()"
             (rewindTurn)="previousTurn()"
             (endCombat)="endCombat()"
@@ -208,68 +428,266 @@
             (setDeathSave)="setDeathSave($event.combatant, $event.kind, $event.value)"
           ></app-initiative-panel>
 
-          <app-entities-panel
-            *ngIf="activeTab === 'entities'"
+          <div
+            *ngIf="dmMode === 'live' && activeTab === 'vtt'"
+            class="block min-w-0 p-4"
+            role="tabpanel"
+            aria-labelledby="dm-tabs-live-tab-vtt"
+          >
+            @if (!vttState()?.is_active) {
+              @if (!vttGrid?.prepScene()) {
+                <forge-empty-state
+                  icon="🗺️"
+                  title="Tactical VTT Offline"
+                  description="The tactical grid is currently closed for players. Open it to reveal battlemaps, prep scenes offline, or launch it in a dedicated fullscreen browser tab."
+                >
+                  <div class="flex flex-wrap items-center justify-center gap-2">
+                    <button forgeButton variant="primary" type="button" (click)="openVTT()">
+                      🗺️ Open VTT Grid
+                    </button>
+                    <button
+                      forgeButton
+                      variant="secondary"
+                      type="button"
+                      (click)="vttGrid?.openSceneModal()"
+                      data-testid="dm-prep-scenes-offline-btn"
+                    >
+                      🛠️ Prep Scenes Offline
+                    </button>
+                    <button
+                      forgeButton
+                      variant="secondary"
+                      type="button"
+                      (click)="vttGrid?.openInNewTab()"
+                      data-testid="dm-popout-vtt-btn"
+                    >
+                      ↗️ Open in New Tab
+                    </button>
+                  </div>
+                </forge-empty-state>
+              }
+            }
+            <app-vtt-grid
+              #vttGrid
+              *ngIf="campaignName"
+              role="dm"
+              [combatants]="combatants"
+              [activeCombatantId]="activeCombatantId"
+              [campaignName]="campaignName"
+            ></app-vtt-grid>
+          </div>
+
+          <app-party-panel
+            *ngIf="dmMode === 'live' && activeTab === 'party'"
             class="block min-w-0"
             role="tabpanel"
-            aria-labelledby="dm-tabs-tab-entities"
+            aria-labelledby="dm-tabs-live-tab-party"
             [campaignName]="campaignName"
+            [partyMembers]="partyMembers"
+            [availableConditions]="availableConditions"
+            (addMember)="openAddMemberModal()"
+            (partyActionUnlock)="unlockPartyAction($event.actionType, $event.unlocked)"
+            (memberActionToggle)="toggleMemberAction($event.member, $event.field, $event.value)"
+            (adjustExhaustion)="adjustExhaustion($event.member, $event.delta)"
+            (openModifiers)="partyComms.openDmModifiersModal($event)"
+            (adjustHp)="adjustHp($event.member, $event.delta)"
+            (setHp)="setPartyHp($event.member, $event.hp)"
+            (quickStatRoll)="quickDmStatRoll($event.member, $event.stat)"
+            (toggleCondition)="toggleCondition($event.member, $event.condition)"
+            (privateRollRequest)="openSingleRollModal($event)"
+            (requestRoll)="openGlobalRollModal()"
+            (distributeLoot)="openLootModal()"
+            (longRest)="partyComms.longRestParty()"
+            (removeMember)="removePartyMember($event)"
+          ></app-party-panel>
+
+          <app-notes-panel
+            *ngIf="dmMode === 'live' && activeTab === 'notes'"
+            class="block min-w-0"
+            role="tabpanel"
+            aria-labelledby="dm-tabs-live-tab-notes"
+            [campaignName]="campaignName"
+            [(campaignNotes)]="campaignNotes"
+            (saveNotes)="saveCampaignNotes()"
+          ></app-notes-panel>
+
+          @if (dmMode === 'live' && activeTab === 'loot') {
+            <app-dm-loot-vault-panel
+              class="block min-w-0"
+              role="tabpanel"
+              aria-labelledby="dm-tabs-live-tab-loot"
+              [campaignName]="campaignName"
+              [treasury]="campaignLootService.treasury()"
+              [containers]="campaignLootService.containers()"
+              [partyMembers]="partyMembers"
+              [loading]="campaignLootService.treasuryLoading() || campaignLootService.containersLoading()"
+              [busyKey]="lootToolkit.lootVaultBusyKey"
+              [prefillCombatant]="lootToolkit.prefillLootCombatant"
+              [saveSuccessSeq]="lootToolkit.lootVaultSaveSuccessSeq"
+              (prefillConsumed)="lootToolkit.prefillLootCombatant = null"
+              (openDistributeLoot)="openLootModal()"
+              (toggleWithdrawPolicy)="lootToolkit.onToggleTreasuryWithdrawPolicy($event)"
+              (depositToTreasury)="lootToolkit.onDmDepositTreasury($event)"
+              (assignTreasuryItem)="lootToolkit.onDmAssignTreasuryItem($event)"
+              (deleteTreasuryItem)="lootToolkit.onDmDeleteTreasuryItem($event)"
+              (createContainer)="lootToolkit.onDmCreateContainer($event)"
+              (updateContainer)="lootToolkit.onDmUpdateContainer($event)"
+              (deleteContainer)="lootToolkit.onDmDeleteContainer($event)"
+            ></app-dm-loot-vault-panel>
+          }
+
+          @if (dmMode === 'live' && activeTab === 'chronicle') {
+            <app-dm-chronicle-panel
+              class="block min-w-0"
+              role="tabpanel"
+              aria-labelledby="dm-tabs-live-tab-chronicle"
+              [campaignName]="campaignName"
+              [sessions]="chronicleService.sessions()"
+              [entities]="chronicleService.entities()"
+              [quests]="chronicleService.quests()"
+              [notes]="chronicleService.notes()"
+              [loading]="
+                chronicleService.sessionsLoading() ||
+                chronicleService.entitiesLoading() ||
+                chronicleService.questsLoading() ||
+                chronicleService.notesLoading()
+              "
+              [busyKeys]="dmChronicle.chronicleBusyKeys"
+              [saveSuccessSeq]="dmChronicle.chronicleSaveSuccessSeq"
+              (createQuest)="dmChronicle.onDmCreateQuest($event)"
+              (updateQuest)="dmChronicle.onDmUpdateQuest($event)"
+              (deleteQuest)="dmChronicle.onDmDeleteQuest($event)"
+              (createSession)="dmChronicle.onDmCreateSession($event)"
+              (updateSession)="dmChronicle.onDmUpdateSession($event)"
+              (deleteSession)="dmChronicle.onDmDeleteSession($event)"
+              (toggleEntityReveal)="dmChronicle.onDmToggleEntityReveal($event)"
+              (createNote)="dmChronicle.onDmCreateChronicleNote($event)"
+              (updateNote)="dmChronicle.onDmUpdateChronicleNote($event)"
+              (deleteNote)="dmChronicle.onDmDeleteChronicleNote($event)"
+            ></app-dm-chronicle-panel>
+          }
+
+          @if (dmMode === 'live' && activeTab === 'scenes') {
+            <app-story-scenes-panel
+              class="block min-w-0"
+              role="tabpanel"
+              aria-labelledby="dm-tabs-live-tab-scenes"
+              [compact]="true"
+              [scenes]="storyScenes"
+              [partyMembers]="partyMembers"
+              [entities]="storyScenesSvc.storyEntities"
+              [(selectedSceneId)]="selectedStorySceneId"
+              [loading]="storyScenesSvc.loadingStoryScenes"
+              [busyCardId]="storyScenesSvc.castingStoryCardId"
+              [dismissing]="storyScenesSvc.dismissingStoryPopup"
+              [lastCastCardId]="lastCastCardId"
+              (castCard)="castStoryCard($event)"
+              (dismissPopup)="dismissStoryPopup($event)"
+              (openPrepEditor)="openStoryPrepFromCaster()"
+            ></app-story-scenes-panel>
+          }
+
+          <!-- DM Preparation Tab Panels -->
+          <app-homebrew-panel
+            *ngIf="dmMode === 'prep' && activeTab === 'homebrew'"
+            class="block min-w-0"
+            role="tabpanel"
+            aria-labelledby="dm-tabs-prep-tab-homebrew"
+            [campaignName]="campaignName"
+            [edition]="editionShort"
+            (addMonsterToTracker)="addHomebrewMonsterToInitiative($event)"
+            (addToInitiative)="addMonsterToInitiative($event)"
+            (viewStatblock)="openBestiaryStatblock($event)"
+          ></app-homebrew-panel>
+
+          <app-entities-panel
+            *ngIf="dmMode === 'prep' && activeTab === 'entities'"
+            class="block min-w-0"
+            role="tabpanel"
+            aria-labelledby="dm-tabs-prep-tab-entities"
+            [campaignName]="campaignName"
+            (addToInitiative)="combatEngine.addEntityToInitiative($event)"
           ></app-entities-panel>
 
           <app-generators-panel
-            *ngIf="activeTab === 'generators'"
+            *ngIf="dmMode === 'prep' && activeTab === 'generators'"
             class="block min-w-0"
             role="tabpanel"
-            aria-labelledby="dm-tabs-tab-generators"
+            aria-labelledby="dm-tabs-prep-tab-generators"
             [partySize]="partyMembers.length"
             [(avgLevel)]="avgLevel"
             [(difficulty)]="encounterDifficulty"
             [(location)]="location"
             [encounterResult]="encounterResult"
-            [isGeneratingEncounter]="isGeneratingEncounter"
-            [(npcConcept)]="npcConcept"
-            [npcResult]="npcResult"
-            [isGeneratingNpc]="isGeneratingNpc"
+            [isGeneratingEncounter]="generators.isGeneratingEncounter"
+            [(npcConcept)]="generators.npcConcept"
+            [npcResult]="generators.npcResult"
+            [isGeneratingNpc]="generators.isGeneratingNpc"
+            [(riddleTheme)]="riddleTheme"
+            [riddleResult]="riddleResult"
+            [isGeneratingRiddle]="generators.isGeneratingRiddle"
             (generateEncounter)="generateEncounter()"
             (addEncounterMonsters)="addEncounterMonstersToInitiative()"
             (generateNpc)="generateNpc()"
+            (generateRiddle)="generators.generateRiddle(activeEdition)"
+            (copyRiddle)="generators.copyRiddleToClipboard()"
+            (pinRiddleToNotes)="pinRiddleToNotes()"
           ></app-generators-panel>
 
           <app-prep-panel
-            *ngIf="activeTab === 'prep'"
+            *ngIf="dmMode === 'prep' && activeTab === 'prep'"
             class="block min-w-0"
             role="tabpanel"
-            aria-labelledby="dm-tabs-tab-prep"
+            aria-labelledby="dm-tabs-prep-tab-prep"
             [campaignName]="campaignName"
           ></app-prep-panel>
 
-          <app-homebrew-panel
-            *ngIf="activeTab === 'homebrew'"
-            class="block min-w-0"
-            role="tabpanel"
-            aria-labelledby="dm-tabs-tab-homebrew"
-            [campaignName]="campaignName"
-          ></app-homebrew-panel>
+          @if (dmMode === 'prep' && activeTab === 'scenes') {
+            <app-story-scenes-panel
+              class="block min-w-0"
+              role="tabpanel"
+              aria-labelledby="dm-tabs-prep-tab-scenes"
+              [compact]="false"
+              [scenes]="storyScenes"
+              [partyMembers]="partyMembers"
+              [entities]="storyScenesSvc.storyEntities"
+              [(selectedSceneId)]="selectedStorySceneId"
+              [loading]="storyScenesSvc.loadingStoryScenes"
+              [saving]="storyScenesSvc.savingStoryScene"
+              [uploadingRequestId]="uploadingStoryRequestId"
+              [busyCardId]="storyScenesSvc.castingStoryCardId"
+              [dismissing]="storyScenesSvc.dismissingStoryPopup"
+              [lastCastCardId]="lastCastCardId"
+              [uploadedAssetResult]="uploadedStoryAssetResult"
+              [saveSuccessSeq]="storySaveSuccessSeq"
+              (createScene)="storyScenesSvc.createStoryScene($event)"
+              (saveScene)="saveStoryScene($event)"
+              (deleteScene)="storyScenesSvc.deleteStoryScene($event)"
+              (reorderScene)="reorderStoryScene($event)"
+              (uploadCardImage)="uploadStoryCardImage($event)"
+              (castCard)="castStoryCard($event)"
+              (dismissPopup)="dismissStoryPopup($event)"
+            ></app-story-scenes-panel>
+          }
         </div>
       </forge-card>
     </section>
   </div>
 
-  <!-- VTT Grid inline below the main grid -->
-  <app-vtt-grid role="dm" [combatants]="combatants"></app-vtt-grid>
-
   <app-dm-inbox
     [open]="showDmInbox"
-    (openChange)="onDmInboxOpenChange($event)"
+    (openChange)="partyComms.onDmInboxOpenChange($event)"
     [campaignName]="campaignName"
     [partyMembers]="partyMembers"
-    [whispers]="inboxWhispers"
-    [rollRequests]="inboxRollRequests"
+    [whispers]="partyComms.inboxWhispers"
+    [rollRequests]="partyComms.inboxRollRequests"
+    [rollLogs]="inboxRollLogs"
     [unreadCount]="unreadInboxMessages"
-    [(replyRecipient)]="inboxReplyRecipient"
-    [(replyMessage)]="inboxReplyMessage"
-    [isSendingReply]="isSendingInboxReply"
-    (sendReply)="sendInboxReply()"
+    [(replyRecipient)]="partyComms.inboxReplyRecipient"
+    [(replyMessage)]="partyComms.inboxReplyMessage"
+    [isSendingReply]="partyComms.isSendingInboxReply"
+    (sendReply)="partyComms.sendInboxReply()"
+    (reportWhisper)="partyComms.onReportWhisper($event)"
   ></app-dm-inbox>
   }
 
@@ -291,7 +709,8 @@
     (rollTypeChange)="onRollTypeChange($event)"
     [(rollStat)]="rollStat"
     [(rollReason)]="rollReason"
-    [(isSecretRoll)]="isSecretRoll"
+    [(isSecretRoll)]="partyComms.isSecretRoll"
+    [(manualRoll)]="manualRoll"
     (requestRoll)="sendRollRequest()"
   ></app-roll-request-modal>
 
@@ -327,6 +746,62 @@
     [(newMemberAc)]="newMemberAc"
     [inviteCode]="inviteCode"
     (addExistingPartyMember)="addExistingPartyMember()"
+    (addCustomMember)="addCustomPartyMember()"
     (copyInviteCode)="copyInviteCode()"
   ></app-add-member-modal>
+
+  <app-loot-distribute-modal
+    [open]="showLootModal"
+    [campaignName]="campaignName"
+    [partyMembers]="partyMembers"
+    [homebrewItems]="homebrewItems"
+    [officialItems]="officialLootItems"
+    [loadingOfficialItems]="lootToolkit.loadingOfficialLootItems"
+    (openChange)="showLootModal = $event"
+    (closed)="showLootModal = false"
+    (distributed)="lootToolkit.onLootDistributed($event)"
+    (requestOfficialItems)="loadOfficialLootItems()"
+  ></app-loot-distribute-modal>
+
+  <app-dm-modifiers-modal
+    [open]="partyComms.showModifiersModal"
+    [member]="partyComms.selectedModifierMember"
+    (openChange)="partyComms.showModifiersModal = $event"
+    (closed)="partyComms.showModifiersModal = false"
+    (saveModifiers)="saveDmModifiers($event)"
+  ></app-dm-modifiers-modal>
+
+  <app-scene-caster-modal
+    [open]="showSceneCasterModal"
+    (openChange)="showSceneCasterModal = $event"
+    (closed)="showSceneCasterModal = false"
+    [scenes]="storyScenes"
+    [partyMembers]="partyMembers"
+    [entities]="storyScenesSvc.storyEntities"
+    [(selectedSceneId)]="selectedStorySceneId"
+    [loading]="storyScenesSvc.loadingStoryScenes"
+    [busyCardId]="storyScenesSvc.castingStoryCardId"
+    [dismissing]="storyScenesSvc.dismissingStoryPopup"
+    [lastCastCardId]="lastCastCardId"
+    (castCard)="castStoryCard($event)"
+    (dismissPopup)="dismissStoryPopup($event)"
+    (openPrepEditor)="openStoryPrepFromCaster()"
+  ></app-scene-caster-modal>
+
+  <app-encounter-presets-modal
+    [open]="lootToolkit.showEncounterPresetsModal"
+    [presets]="campaignLootService.presets()"
+    [loading]="campaignLootService.presetsLoading()"
+    [saving]="lootToolkit.savingEncounterPreset"
+    [saveSuccessSeq]="lootToolkit.presetSaveSuccessSeq"
+    [loadingPresetId]="lootToolkit.loadingPresetId"
+    [currentCombatants]="combatants"
+    [bestiaryResults]="lootToolkit.presetBestiaryResults"
+    [searchingBestiary]="lootToolkit.searchingPresetBestiary"
+    (closed)="lootToolkit.showEncounterPresetsModal = false"
+    (savePreset)="lootToolkit.onSaveEncounterPreset($event)"
+    (deletePreset)="lootToolkit.onDeleteEncounterPreset($event)"
+    (loadPreset)="lootToolkit.onLoadEncounterPreset($event)"
+    (searchBestiary)="lootToolkit.onSearchPresetBestiary($event)"
+  ></app-encounter-presets-modal>
 </forge-page>

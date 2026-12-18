@@ -1,3 +1,5 @@
+import pytest
+
 from backend.services.mechanics_service import (
     calculate_ac,
     calculate_hp,
@@ -214,6 +216,20 @@ class TestSavingThrows:
 
 
 class TestWeaponStats:
+    def test_edited_damage_dice_wins_over_stale_damage(self):
+        """Editing base dice on the sheet must not be reverted by the old 'damage' formula."""
+        stats = {"STR": 10, "DEX": 20}  # DEX +5
+        weapon = {
+            "name": "Rudolf's Shortsword",
+            "damage": "1d8 + 7 piercing",
+            "damage_dice": "1d6 piercing",
+            "damage_bonus": "+7",
+            "magic_bonus": 2,
+        }
+        result = calculate_weapon_stats(weapon, stats, 4)
+        assert result["damage_dice"] == "1d6 piercing"
+        assert result["damage"].startswith("1d6")
+
     def test_finesse_weapon_uses_higher_mod(self):
         """Finesse weapons should use the higher of STR or DEX."""
         stats = {"STR": 10, "DEX": 18}  # STR +0, DEX +4
@@ -250,7 +266,7 @@ class TestWeaponStats:
         weapon = {"name": "Greataxe", "damage": "1d12"}
         result = calculate_weapon_stats(weapon, stats, 2)
         assert result["attack_bonus"] == "+0"  # -2 + 2 = 0
-        assert result["damage"] == "1d12"
+        assert result["damage"] == "1d12 - 2"
 
     def test_existing_modifier_stripped(self):
         """Old modifier in stored damage string should be stripped cleanly."""
@@ -645,3 +661,152 @@ class TestSneakAttackScaling:
         synced5 = sync_character_stats(char5)
         feat5 = next(ft for ft in synced5["features_traits"] if ft["name"] == "Sneak Attack")
         assert "extra 3d6 damage" in feat5["description"]
+
+    def test_sync_character_stats_with_dict_spells(self):
+        """Test that sync_character_stats normalizes dict-based spells and does not crash on unhashable dicts."""
+        char_data = {
+            "char_name": "Edrann",
+            "char_class": "Paladin",
+            "char_level": 1,
+            "stats": {"STR": 16, "DEX": 10, "CON": 14, "INT": 8, "WIS": 12, "CHA": 16},
+            "spells": {
+                "cantrips": [{"name": "Sacred Flame", "description": "Flame descends"}],
+                "level_1": [{"name": "Bless", "level": 1}, {"name": "Cure Wounds"}],
+            },
+            "prepared_spells": [{"name": "Bless"}, "Cure Wounds"],
+        }
+        synced = sync_character_stats(char_data)
+        assert isinstance(synced["spells"], dict)
+        assert "Sacred Flame" in synced["spells"]["cantrips"]
+        assert "Bless" in synced["spells"]["level_1"]
+        assert "Cure Wounds" in synced["spells"]["level_1"]
+        assert "Bless" in synced["prepared_spells"]
+        assert "Cure Wounds" in synced["prepared_spells"]
+
+
+class TestArmorNameMatching:
+    """Sheets name armor freely: "Studded Leather Armor +1 (13 + Dex)" must still count."""
+
+    def test_named_magic_studded_leather_counts_base_and_bonus(self):
+        # Edrann's sheet: DEX 20 (+5), Studded Leather +1, Cloak of Protection -> 12 + 1 + 5 + 1 = 19
+        equipment = [
+            {
+                "name": "Studded Leather Armor +1",
+                "equipped": True,
+                "description": "Stubbed Leather +1 (13 + Dex)",
+            },
+            {"name": "Cloak of protection", "equipped": True},
+            {"name": "Gauntlets of Fumbling (+2 DEX)", "equipped": True},
+        ]
+        total, breakdown = calculate_ac(20, equipment, [], return_breakdown=True)
+        assert total == 19
+        assert breakdown["base"] == 12
+        assert breakdown["armor_type"] == "Light Armor"
+        names = {b["name"]: b["bonus"] for b in breakdown["other_bonuses"]}
+        assert names == {"Magic armor +1": 1, "Cloak of protection": 1}
+
+    def test_parenthesised_numbers_are_notes_not_bonuses(self):
+        equipment = [{"name": "Leather (+2 DEX notes)", "equipped": True}]
+        assert calculate_ac(10, equipment, []) == 11  # Leather Armor 11, no magic
+
+    def test_explicit_ac_bonus_is_not_doubled_by_the_name(self):
+        equipment = [{"name": "Chain Mail +1", "equipped": True, "ac_bonus": 1}]
+        assert calculate_ac(10, equipment, []) == 17  # 16 + 1, not 18
+
+    def test_magic_shield_from_name(self):
+        equipment = [{"name": "Shield +1", "equipped": True}]
+        assert calculate_ac(10, equipment, []) == 13  # 10 + shield 2 + 1
+
+    def test_unequipped_armor_is_ignored(self):
+        equipment = [{"name": "Studded Leather Armor +1", "equipped": False}]
+        assert calculate_ac(20, equipment, []) == 15
+
+
+class TestHomebrewItemAc:
+    """Items outside the catalog only add AC through their own ac_bonus field."""
+
+    def test_homebrew_amulet_adds_its_ac_bonus(self):
+        equipment = [
+            {
+                "name": "Arcane Focus (Amulet-Crystal)",
+                "equipped": True,
+                "attuned": True,
+                "ac_bonus": 2,
+                "description": "+2 AC attunement item",
+            }
+        ]
+        total, breakdown = calculate_ac(14, equipment, [], return_breakdown=True)  # DEX +2
+        assert total == 14  # 10 + 2 DEX + 2 amulet
+        assert breakdown["other_bonuses"] == [{"name": "Arcane Focus (Amulet-Crystal)", "bonus": 2}]
+
+    def test_unequipped_homebrew_item_does_not_count(self):
+        equipment = [{"name": "Arcane Focus (Amulet-Crystal)", "equipped": False, "ac_bonus": 2}]
+        assert calculate_ac(14, equipment, []) == 12
+
+    def test_homebrew_armor_uses_ac_bonus_as_its_base(self):
+        equipment = [{"name": "Dragonhide Coat", "equipped": True, "ac_bonus": 13}]
+        assert calculate_ac(14, equipment, []) == 15  # 13 + DEX 2
+
+
+class TestEquipmentSaveAndMagicWeaponSync:
+    """Normalized Cloak/Ring save lookup, custom SAVES modifier, and weapon +X default 0 parity (2014 & 2024)."""
+
+    @pytest.mark.parametrize("edition", ["2014 Edition", "2024 Revision (5.5e)"])
+    def test_named_cloak_with_parenthetical_note_grants_ac_and_saves_without_double_counting(
+        self, edition
+    ):
+        base = {
+            "char_name": "Ulad Sync Test",
+            "char_class": "Ranger",
+            "char_level": 11,
+            "dnd_edition": edition,
+            "stats": {"STR": 8, "DEX": 20, "CON": 14, "INT": 10, "WIS": 14, "CHA": 12},
+            "base_stats": {"STR": 8, "DEX": 20, "CON": 14, "INT": 10, "WIS": 14, "CHA": 12},
+            "saving_throws": ["STR", "DEX"],
+            "equipment": [
+                {"name": "Leather Armor", "equipped": True},
+                {"name": "Cloak of Protection (+1 AC)", "equipped": True, "attuned": True},
+            ],
+            "features_traits": [
+                {"name": "Fighting Style: Archery", "description": "+2 ranged attack"}
+            ],
+            "weapons": [{"name": "Longbow +1", "magic_bonus": 0}],
+        }
+
+        synced = sync_character_stats(base)
+        # STR 8 (-1) + PB 4 + Cloak (+1) = +4; DEX 20 (+5) + PB 4 + Cloak (+1) = +10
+        assert synced["saving_throw_values"]["STR"] == 4
+        assert synced["saving_throw_values"]["DEX"] == 10
+        assert synced["saving_throw_values"]["CON"] == 3
+        assert synced["armor_class"] == 17  # Leather 11 + DEX 5 + Cloak 1
+
+        # Longbow +1 with schema-default magic_bonus=0 infers +1 matching client extractMagicBonus()
+        longbow = synced["weapons"][0]
+        assert longbow["magic_bonus"] == 1
+        assert longbow["attack_bonus"] == "+12"  # +5 DEX + 4 PB + 2 Archery + 1 Magic
+        assert longbow["damage"].lower() == "1d8 + 6 piercing"
+
+        # Setting explicit mod1=SAVES on Cloak of Protection must NOT double count catalog save_bonus
+        with_explicit = dict(base)
+        with_explicit["equipment"] = [
+            {"name": "Leather Armor", "equipped": True},
+            {
+                "name": "Cloak of Protection",
+                "equipped": True,
+                "attuned": True,
+                "ac_bonus": 1,
+                "mod1": "SAVES",
+                "val1": 1,
+            },
+        ]
+        explicit_synced = sync_character_stats(with_explicit)
+        assert explicit_synced["saving_throw_values"]["STR"] == 4
+        assert explicit_synced["armor_class"] == 17
+
+        # Athas / Antimagic suppression removes item saves, AC, and +1 weapon bonus non-destructively
+        suppressed_input = dict(explicit_synced, magic_items_suppressed=True)
+        suppressed = sync_character_stats(suppressed_input)
+        assert suppressed["saving_throw_values"]["STR"] == 3
+        assert suppressed["armor_class"] == 16
+        assert suppressed["weapons"][0]["attack_bonus"] == "+11"
+        assert suppressed["weapons"][0]["magic_bonus"] == 1

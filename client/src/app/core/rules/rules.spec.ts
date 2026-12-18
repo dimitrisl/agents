@@ -2,6 +2,7 @@ import { CharacterSchema } from '../models/character.model';
 import {
   ALL_SKILLS,
   SkillDefinition,
+  abilityCheckModifier,
   abilityModifier,
   abilityModifierOf,
   abilityScore,
@@ -11,24 +12,49 @@ import {
   clampHp,
   conModifier,
   currentHp,
+  describeDmModifiers,
+  effectiveExhaustionLevel,
+  equipmentAbilityCheckBonus,
+  exhaustionD20Penalty,
   findSkill,
+  formatClassSummary,
   formatModifier,
+  formatSubclassSummary,
+  getMulticlassEligibility,
+  hasExhaustionDisadvantage,
+  hasJackOfAllTrades,
+  hasRemarkableAthlete,
+  hasInitiativeAdvantage,
+  hasAthleticsAdvantage,
+  hasReliableTalent,
+  is2024Edition,
+  isDeceasedByExhaustion,
+  isIncapacitated,
   hasSpellSlotLevel,
   hitDieSize,
   isProficientIn,
   isSaveProficient,
   levelUp,
+  passiveInsightOf,
+  passiveInvestigationOf,
+  passivePerceptionOf,
   planShortRest,
   proficiencyBonus,
   proficiencyBonusForLevel,
   regainSpellSlot,
+  removeClassResourceAt,
   resolveLongRest,
+  resolveRollMode,
   resolveShortRest,
+  resourceEditedMax,
+  resourceRulesMax,
   restoreAllSpellSlots,
   savingThrowModifier,
+  setClassResourceCurrent,
   skillModifier,
   skillModifierString,
   spellSlotKey,
+  upsertClassResourceList,
   spellSlotMax,
   spellSlotUsed,
   spendSpellSlot,
@@ -231,6 +257,79 @@ describe('skill rules', () => {
       expect(skillModifier(statless, skill('Perception', 'WIS'))).toBe(0);
       expect(skillModifier(null, skill('Perception', 'WIS'))).toBe(0);
     });
+
+    it('applies Bard Jack of All Trades half-proficiency to untrained skills', () => {
+      // Bard level 2, PB +2, half-prof = 1
+      // WIS 16 (+3), untrained Insight -> 3 + 1 = 4
+      const bard = hero({
+        char_class: 'Bard',
+        char_level: 2,
+        proficiency_bonus: 2,
+        skill_proficiencies: [],
+      });
+      expect(hasJackOfAllTrades(bard)).toBe(true);
+      expect(skillModifier(bard, skill('Insight', 'WIS'))).toBe(4);
+      // STR 10 (+0), untrained Athletics -> 0 + 1 = 1
+      expect(skillModifier(bard, skill('Athletics', 'STR'))).toBe(1);
+    });
+
+    it('applies Champion Remarkable Athlete half-proficiency only to physical skills', () => {
+      // Champion level 7, PB +3, half-prof (rounded up per 5e RAW) = 2
+      const champion = hero({
+        char_class: 'Fighter',
+        subclass: 'Champion',
+        char_level: 7,
+        proficiency_bonus: 3,
+        skill_proficiencies: [],
+      });
+      expect(hasRemarkableAthlete(champion)).toBe(true);
+      // STR 10 (+0) Athletics -> 0 + 2 = 2
+      expect(skillModifier(champion, skill('Athletics', 'STR'))).toBe(2);
+      // DEX 18 (+4) Stealth -> 4 + 2 = 6
+      expect(skillModifier(champion, skill('Stealth', 'DEX'))).toBe(6);
+      // WIS 16 (+3) Insight -> does not apply to WIS, remains 3
+      expect(skillModifier(champion, skill('Insight', 'WIS'))).toBe(3);
+    });
+
+    it('does not stack Jack of All Trades and Remarkable Athlete on the same check', () => {
+      // Multiclass Bard 2 / Champion 7, PB +4, half-prof = 2
+      const multiclass = hero({
+        char_class: 'Bard',
+        char_level: 9,
+        classes: [
+          { class_name: 'Bard', level: 2 },
+          { class_name: 'Fighter', level: 7, subclass: 'Champion' },
+        ],
+        proficiency_bonus: 4,
+        skill_proficiencies: [],
+      });
+      expect(hasJackOfAllTrades(multiclass)).toBe(true);
+      expect(hasRemarkableAthlete(multiclass)).toBe(true);
+      // STR 10 (+0) Athletics: bonus is +2 (not +4)
+      expect(skillModifier(multiclass, skill('Athletics', 'STR'))).toBe(2);
+    });
+
+    it('under 2024 RAW, Champion Remarkable Athlete unlocks at Level 3 and does not grant flat half-proficiency', () => {
+      // 2024 Champion level 3, PB +2
+      const champion2024 = hero({
+        char_class: 'Fighter',
+        subclass: 'Champion',
+        char_level: 3,
+        dnd_edition: '2024 Revision',
+        proficiency_bonus: 2,
+        skill_proficiencies: [],
+      });
+      expect(is2024Edition(champion2024)).toBe(true);
+      expect(hasRemarkableAthlete(champion2024)).toBe(true);
+      expect(hasInitiativeAdvantage(champion2024)).toBe(true);
+      expect(hasAthleticsAdvantage(champion2024)).toBe(true);
+
+      // In 2024, Remarkable Athlete grants Advantage, NOT flat numerical half-proficiency
+      // STR 10 (+0) Athletics -> 0 + 0 = 0 (NOT +1)
+      expect(skillModifier(champion2024, skill('Athletics', 'STR'))).toBe(0);
+      // DEX 18 (+4) Stealth -> 4 + 0 = 4 (NOT +1)
+      expect(skillModifier(champion2024, skill('Stealth', 'DEX'))).toBe(4);
+    });
   });
 
   describe('skillModifierString', () => {
@@ -251,6 +350,79 @@ describe('skill rules', () => {
 
     it('returns nothing for a name that is not a skill', () => {
       expect(findSkill(ALL_SKILLS, 'DEX')).toBeUndefined();
+    });
+  });
+
+  describe('passiveInvestigationOf & passiveInsightOf', () => {
+    it('computes 2014 passive Investigation/Insight with Observant (+5 Investigation) and L1 Exhaustion (-5)', () => {
+      const detective = hero({
+        dnd_edition: '2014 Edition',
+        stats: { STR: 10, DEX: 14, CON: 12, INT: 16, WIS: 14, CHA: 10 },
+        proficiency_bonus: 3,
+        skill_proficiencies: ['Investigation', 'Insight'],
+        features_traits: [{ name: 'Observant', description: '+5 to passive Perception and Investigation' }],
+      });
+      // Investigation: 10 + 3 (INT) + 3 (PB) + 5 (Observant) = 21
+      expect(passiveInvestigationOf(detective)).toBe(21);
+      // Perception: 10 + 2 (WIS) + 5 (Observant) = 17
+      expect(passivePerceptionOf(detective)).toBe(17);
+      // Insight: 10 + 2 (WIS) + 3 (PB) = 15
+      expect(passiveInsightOf(detective)).toBe(15);
+
+      const exhausted = { ...detective, exhaustion_level: 1 };
+      expect(passiveInvestigationOf(exhausted)).toBe(16);
+      expect(passivePerceptionOf(exhausted)).toBe(12);
+      expect(passiveInsightOf(exhausted)).toBe(10);
+    });
+
+    it('computes 2024 passive Investigation/Insight with -2 per exhaustion level and no 2014 +5 Observant bonus', () => {
+      const scholar2024 = hero({
+        dnd_edition: '2024 Revision (5.5e)',
+        stats: { STR: 10, DEX: 14, CON: 12, INT: 16, WIS: 14, CHA: 10 },
+        proficiency_bonus: 3,
+        skill_proficiencies: ['Investigation', 'Insight'],
+        features_traits: [{ name: 'Observant', description: '2024 Observant feat' }],
+        exhaustion_level: 2,
+      });
+      // Investigation: 10 + (3 + 3 - 4) = 12
+      expect(passiveInvestigationOf(scholar2024)).toBe(12);
+      // Perception: 10 + (2 - 4) = 8 (no 2014 +5 flat Observant bonus under 2024 rules)
+      expect(passivePerceptionOf(scholar2024)).toBe(8);
+      // Insight: 10 + (2 + 3 - 4) = 11
+      expect(passiveInsightOf(scholar2024)).toBe(11);
+    });
+  });
+
+  describe('class resource helpers', () => {
+    it('adds, edits auto bonus adjustments, updates current immutably, and deletes pools', () => {
+      const added = upsertClassResourceList([], null, {
+        name: 'Lucky Points',
+        max: 3,
+        recharge: 'long',
+        current: 3,
+        bonus: 0,
+      })!;
+      expect(added).toEqual([{ name: 'Lucky Points', current: 3, max: 3, recharge: 'long' }]);
+      expect(upsertClassResourceList(added, null, { name: '  ', max: 3, recharge: 'long', current: 3, bonus: 0 })).toBeNull();
+
+      const autoPool = { name: 'Rage', current: 2, max: 3, bonus: 1, recharge: 'long' as const, auto: true };
+      expect(resourceRulesMax(autoPool)).toBe(2);
+      expect(resourceEditedMax(autoPool, 3, 2)).toBe(4);
+
+      const editedAuto = upsertClassResourceList([autoPool], autoPool, {
+        name: 'Ignored',
+        max: 3,
+        recharge: 'short',
+        current: 5,
+        bonus: 2,
+      })!;
+      expect(editedAuto[0].max).toBe(4);
+      expect(editedAuto[0].current).toBe(4);
+      expect(editedAuto[0].bonus).toBe(2);
+
+      const decremented = setClassResourceCurrent(editedAuto, editedAuto[0], -3);
+      expect(decremented[0].current).toBe(0);
+      expect(removeClassResourceAt(decremented, 0)).toEqual([]);
     });
   });
 });
@@ -408,7 +580,7 @@ describe('short rest', () => {
       const single = hero({ char_class: 'Paladin', char_level: 4 });
       const options = availableHitDieOptions(single);
       expect(options).toEqual([
-        { className: 'Paladin', level: 4, dieSize: 10 },
+        { className: 'Paladin', level: 4, dieSize: 10, used: 0, remaining: 4 },
       ]);
     });
 
@@ -423,8 +595,8 @@ describe('short rest', () => {
       });
       const options = availableHitDieOptions(multi);
       expect(options).toEqual([
-        { className: 'Barbarian', level: 5, dieSize: 12 },
-        { className: 'Wizard', level: 3, dieSize: 6 },
+        { className: 'Barbarian', level: 5, dieSize: 12, used: 0, remaining: 5 },
+        { className: 'Wizard', level: 3, dieSize: 6, used: 0, remaining: 3 },
       ]);
     });
   });
@@ -442,6 +614,7 @@ describe('short rest', () => {
         hpBefore: 20,
         hpAfter: 35,
         hitDiceUsed: 3,
+        hitDiceUsedBySize: { d10: 2 },
         restoresPactSlots: false,
       });
     });
@@ -661,6 +834,29 @@ describe('hit points', () => {
       expect(adjustedHp(hero({ hp_max: 44, hp_current: undefined }), 5)).toBe(44);
     });
   });
+
+  describe('isIncapacitated', () => {
+    it('returns false for healthy characters even when hp_current is undefined (Issue DEF-CR-01)', () => {
+      expect(isIncapacitated(hero({ hp_max: 44, hp_current: undefined }))).toBe(false);
+      expect(isIncapacitated(hero({ hp_max: 44, hp_current: 44 }))).toBe(false);
+    });
+
+    it('returns true when current HP is 0', () => {
+      expect(isIncapacitated(hero({ hp_max: 44, hp_current: 0 }))).toBe(true);
+    });
+
+    it('returns true when afflicted by an incapacitating condition', () => {
+      expect(isIncapacitated(hero({ hp_max: 44, hp_current: 30, conditions: ['Incapacitated'] }))).toBe(true);
+      expect(isIncapacitated(hero({ hp_max: 44, hp_current: 30, conditions: ['unconscious'] }))).toBe(true);
+      expect(isIncapacitated(hero({ hp_max: 44, hp_current: 30, conditions: ['Paralyzed'] }))).toBe(true);
+      expect(isIncapacitated(hero({ hp_max: 44, hp_current: 30, conditions: ['Petrified'] }))).toBe(true);
+      expect(isIncapacitated(hero({ hp_max: 44, hp_current: 30, conditions: ['Stunned'] }))).toBe(true);
+    });
+
+    it('returns false for non-incapacitating conditions when HP > 0', () => {
+      expect(isIncapacitated(hero({ hp_max: 44, hp_current: 30, conditions: ['Poisoned', 'Charmed', 'Frightened'] }))).toBe(false);
+    });
+  });
 });
 
 // --------------------------------------------------------------------------- //
@@ -762,5 +958,650 @@ describe('2024 Weapon Masteries rules', () => {
     expect(calculateToppleDc(3, 2)).toBe(13);
     // 8 + STR(+4) + PB(+3) = 15
     expect(calculateToppleDc(4, 3)).toBe(15);
+  });
+});
+
+describe('Multiclass Pact Magic & 2024 Short Rest Resource Recovery', () => {
+  const { restorePactSpellSlots, spendSpellSlot } = require('./spell-slots');
+  const { rechargeShortRestResources } = require('./rest');
+
+  it('prevents Short Rest from recharging regular Paladin slots on a Paladin/Warlock multiclass', () => {
+    // Paladin 4 (3 L1 slots) + Warlock 2 (2 L1 Pact slots) = 5 max, 2 pact_max
+    let slots = {
+      level_1: { max: 5, used: 0, pact_max: 2, pact_used: 0 },
+      pact: { max: 2, used: 0, level: 1 },
+    };
+    // Spend 4 slots total (2 Pact + 2 Paladin)
+    slots = spendSpellSlot(slots, 1);
+    slots = spendSpellSlot(slots, 1);
+    slots = spendSpellSlot(slots, 1);
+    slots = spendSpellSlot(slots, 1);
+    expect(slots.level_1.used).toBe(4);
+    expect(slots.level_1.pact_used).toBe(2);
+
+    // First Short Rest recovers the 2 Pact Magic slots (leaving 2 Paladin slots spent)
+    slots = restorePactSpellSlots(slots, 1, 2);
+    expect(slots.level_1.used).toBe(2);
+    expect(slots.level_1.pact_used).toBe(0);
+    expect(slots.pact.used).toBe(0);
+
+    // A second consecutive Short Rest without spending Pact slots recovers 0 Paladin slots!
+    slots = restorePactSpellSlots(slots, 1, 2);
+    expect(slots.level_1.used).toBe(2);
+  });
+
+  it('restores +1 use on 2024 Rage, Second Wind, Channel Divinity & Wild Shape on Short Rest', () => {
+    const pools = [
+      { name: 'Rage', current: 0, max: 3, recharge: 'long' as const },
+      { name: 'Second Wind', current: 0, max: 3, recharge: 'short' as const },
+      { name: 'Channel Divinity', current: 0, max: 2, recharge: 'short' as const },
+      { name: 'Focus Points', current: 1, max: 5, recharge: 'short' as const },
+    ];
+    const after2024 = rechargeShortRestResources(pools, '2024 Revision');
+    expect(after2024.find((p: any) => p.name === 'Rage')?.current).toBe(1);
+    expect(after2024.find((p: any) => p.name === 'Second Wind')?.current).toBe(1);
+    expect(after2024.find((p: any) => p.name === 'Channel Divinity')?.current).toBe(1);
+    expect(after2024.find((p: any) => p.name === 'Focus Points')?.current).toBe(5);
+  });
+});
+
+describe('2014 vs 2024 Exhaustion & Pact Slot Regain QA Fixes', () => {
+  const { calculateWeaponBreakdown } = require('./weapon-calc');
+
+  it('applies -2/lvl exhaustion D20 penalty only in 2024 Revision', () => {
+    const c2024 = hero({
+      dnd_edition: '2024 Revision (5.5e)',
+      exhaustion_level: 2,
+      stats: { STR: 10, DEX: 16, CON: 14, INT: 12, WIS: 14, CHA: 10 },
+      skill_proficiencies: ['Perception'],
+    });
+    const c2014 = hero({
+      dnd_edition: '2014 Edition',
+      exhaustion_level: 2,
+      stats: { STR: 10, DEX: 16, CON: 14, INT: 12, WIS: 14, CHA: 10 },
+      skill_proficiencies: ['Perception'],
+    });
+
+    expect(exhaustionD20Penalty(c2024)).toBe(4);
+    expect(exhaustionD20Penalty(c2014)).toBe(0);
+
+    // Perception: WIS (+2) + Prof (+3) = +5; minus 4 under 2024 Exh 2 -> +1
+    expect(skillModifier(c2024, skill('Perception', 'WIS'))).toBe(1);
+    expect(skillModifier(c2014, skill('Perception', 'WIS'))).toBe(5);
+
+    // INT save fallback: +1 -> -3 under 2024 Exh 2
+    expect(savingThrowModifier(c2024, 'INT')).toBe(-3);
+    expect(savingThrowModifier(c2014, 'INT')).toBe(1);
+
+    const wpnBd2024 = calculateWeaponBreakdown(
+      { name: 'Rapier', damage_dice: '1d8 piercing', properties: 'Finesse' },
+      c2024
+    );
+    const wpnBd2014 = calculateWeaponBreakdown(
+      { name: 'Rapier', damage_dice: '1d8 piercing', properties: 'Finesse' },
+      c2014
+    );
+    // DEX (+3) + Prof (+3) = +6; minus 4 -> +2 under 2024 Exh 2
+    expect(wpnBd2024.attack.total).toBe(2);
+    expect(wpnBd2024.attack.formulaText).toContain('Exh (-4)');
+    expect(wpnBd2014.attack.total).toBe(6);
+    expect(wpnBd2014.attack.formulaText).not.toContain('Exh');
+  });
+
+  it('restores 2014 L4 HP Max when exhaustion drops to L3 and applies edition hit-dice rest rules', () => {
+    const l5_2014 = hero({
+      dnd_edition: '2014 Edition',
+      char_level: 5,
+      hp_max: 22,
+      base_hp_max: 44,
+      exhaustion_level: 4,
+      hit_dice_used: 4,
+    });
+    const res2014 = resolveLongRest(l5_2014);
+    expect(res2014.exhaustionLevel).toBe(3);
+    expect(res2014.hpMax).toBe(44);
+    expect(res2014.hitDiceRecovered).toBe(2);
+    expect(res2014.hitDiceUsed).toBe(2);
+
+    const l5_2024 = hero({
+      dnd_edition: '2024 Revision (5.5e)',
+      char_level: 5,
+      hp_max: 44,
+      exhaustion_level: 2,
+      hit_dice_used: 4,
+    });
+    const res2024 = resolveLongRest(l5_2024);
+    expect(res2024.exhaustionLevel).toBe(1);
+    expect(res2024.hitDiceRecovered).toBe(5);
+    expect(res2024.hitDiceUsed).toBe(0);
+  });
+
+  it('decrements mirrored pact.used when regaining a pact-backed slot level', () => {
+    const slots = {
+      level_3: { max: 2, used: 2, pact_max: 2, pact_used: 2 },
+      pact: { max: 2, used: 2, level: 3 },
+    };
+    const regained = regainSpellSlot(slots as any, 3);
+    expect(regained['level_3'].used).toBe(1);
+    expect((regained['level_3'] as any).pact_used).toBe(1);
+    expect(regained['pact'].used).toBe(1);
+  });
+});
+
+describe('Code Review Regression Fixes (Rules)', () => {
+  const { calculateWeaponBreakdown } = require('./weapon-calc');
+  const {
+    getMaxPreparedSpells,
+    getMaxOriginFeats,
+    getMaxGeneralFeats,
+  } = require('./recommendations');
+
+  it('includes 2024 Artificer in halfCaster table for getMaxPreparedSpells', () => {
+    expect(getMaxPreparedSpells('Artificer', 5, 4, true)).toBe(6);
+    expect(getMaxPreparedSpells('Artificer', 5, 4, false)).toBe(6); // floor(5/2) + 4 = 6
+    expect(getMaxPreparedSpells('Artificer', 1, 3, true)).toBe(2);
+  });
+
+  it('grants Human (2024) 2 origin feats without treating half-races as Human, and sums multiclass general feats', () => {
+    expect(getMaxOriginFeats('Human (2024)', '2024 Revision (5.5e)')).toBe(2);
+    expect(getMaxOriginFeats('Half-Elf', '2024 Revision (5.5e)')).toBe(1);
+    expect(
+      getMaxGeneralFeats('Fighter', 8, [
+        { class_name: 'Fighter', level: 4 },
+        { class_name: 'Rogue', level: 4 },
+      ])
+    ).toBe(2);
+  });
+
+  it('treats Dart as finesse/ranged and includes global weapon bonuses', () => {
+    const rogue = hero({
+      stats: { STR: 8, DEX: 18, CON: 12, INT: 10, WIS: 12, CHA: 10 },
+      proficiency_bonus: 3,
+      global_attack_bonus: 2,
+      global_damage_bonus: 1,
+    });
+    const bd = calculateWeaponBreakdown({ name: 'Dart', damage_dice: '1d4 piercing' }, rogue);
+    // DEX +4 + Prof +3 + Global +2 = +9 attack; DEX +4 + Global +1 = +5 damage
+    expect(bd.attack.statName).toBe('DEX');
+    expect(bd.attack.total).toBe(9);
+    expect(bd.damage.totalBonus).toBe(5);
+  });
+
+  it('prefers authoritative char.skills[name] value when present and numeric', () => {
+    const customHero = hero({
+      stats: { STR: 10, DEX: 12, CON: 12, INT: 10, WIS: 14, CHA: 10 },
+      proficiency_bonus: 3,
+      skill_proficiencies: ['Perception'],
+      skills: { Perception: 11 },
+    });
+    expect(skillModifier(customHero, skill('Perception', 'WIS'))).toBe(11);
+  });
+
+  it('formats single-class and multiclass summaries cleanly', () => {
+    const single = hero({ char_class: 'Paladin', char_level: 5, subclass: 'Oath of Devotion' });
+    expect(formatClassSummary(single, 'long')).toBe('Paladin • Level 5');
+    expect(formatClassSummary(single, 'compact')).toBe('Paladin Lv 5');
+    expect(formatSubclassSummary(single)).toBe('Oath of Devotion');
+
+    const multi = hero({
+      char_class: 'Paladin',
+      char_level: 8,
+      subclass: 'Oath of Devotion',
+      classes: [
+        { class_name: 'Paladin', level: 5, subclass: 'Oath of Devotion' },
+        { class_name: 'Sorcerer', level: 3, subclass: 'Draconic Sorcery' },
+      ],
+    });
+    expect(formatClassSummary(multi, 'long')).toBe('Paladin 5 / Sorcerer 3');
+    expect(formatClassSummary(multi, 'compact')).toBe('Paladin 5 / Sorcerer 3');
+    expect(formatSubclassSummary(multi)).toBe('Oath of Devotion / Draconic Sorcery');
+  });
+});
+
+describe('DM Controls, 2014 vs 2024 Exhaustion Parity, Roll Modes & Passive Perception', () => {
+  it('computes effectiveExhaustionLevel, isDeceasedByExhaustion, and exhaustionD20Penalty with bypass', () => {
+    const h2024 = hero({ dnd_edition: '2024 Revision (5.5e)', exhaustion_level: 3 });
+    expect(effectiveExhaustionLevel(h2024)).toBe(3);
+    expect(isDeceasedByExhaustion(h2024)).toBe(false);
+    expect(exhaustionD20Penalty(h2024)).toBe(6);
+
+    const deadHero = hero({ dnd_edition: '2014 Edition', exhaustion_level: 6 });
+    expect(isDeceasedByExhaustion(deadHero)).toBe(true);
+    expect(exhaustionD20Penalty(deadHero)).toBe(0); // 2014 uses Disadvantage instead of flat penalty
+
+    const waived = hero({ dnd_edition: '2024 Revision (5.5e)', exhaustion_level: 6, exhaustion_bypass: true });
+    expect(effectiveExhaustionLevel(waived)).toBe(0);
+    expect(isDeceasedByExhaustion(waived)).toBe(false);
+    expect(exhaustionD20Penalty(waived)).toBe(0);
+  });
+
+  it('enforces 2014 Exhaustion Disadvantage thresholds and adv/dis cancellation', () => {
+    const h2014L1 = hero({ dnd_edition: '2014 Edition', exhaustion_level: 1 });
+    expect(hasExhaustionDisadvantage(h2014L1, 'check')).toBe(true);
+    expect(hasExhaustionDisadvantage(h2014L1, 'initiative')).toBe(true);
+    expect(hasExhaustionDisadvantage(h2014L1, 'save')).toBe(false);
+    expect(hasExhaustionDisadvantage(h2014L1, 'attack')).toBe(false);
+
+    const h2014L3 = hero({ dnd_edition: '2014 Edition', exhaustion_level: 3 });
+    expect(hasExhaustionDisadvantage(h2014L3, 'save')).toBe(true);
+    expect(hasExhaustionDisadvantage(h2014L3, 'attack')).toBe(true);
+
+    const h2014Waived = hero({ dnd_edition: '2014 Edition', exhaustion_level: 5, exhaustion_bypass: true });
+    expect(hasExhaustionDisadvantage(h2014Waived, 'check')).toBe(false);
+    expect(hasExhaustionDisadvantage(h2014Waived, 'save')).toBe(false);
+
+    const h2024L5 = hero({ dnd_edition: '2024 Revision (5.5e)', exhaustion_level: 5 });
+    expect(hasExhaustionDisadvantage(h2024L5, 'check')).toBe(false);
+    expect(hasExhaustionDisadvantage(h2024L5, 'save')).toBe(false);
+
+    expect(resolveRollMode('advantage', true)).toEqual({ mode: 'normal', cancelled: true });
+    expect(resolveRollMode('normal', true, true)).toEqual({ mode: 'normal', cancelled: true });
+    expect(resolveRollMode('normal', true, false)).toEqual({ mode: 'disadvantage', cancelled: false });
+    expect(resolveRollMode('disadvantage', false, false)).toEqual({ mode: 'disadvantage', cancelled: false });
+  });
+
+  it('calculates abilityCheckModifier, passivePerceptionOf, and describeDmModifiers accurately', () => {
+    const modHero = hero({
+      dnd_edition: '2024 Revision (5.5e)',
+      stats: { STR: 10, DEX: 18, CON: 14, INT: 12, WIS: 16, CHA: 8 },
+      proficiency_bonus: 3,
+      skill_proficiencies: ['Perception'],
+      exhaustion_level: 2, // -4 in 2024
+      dm_modifiers: {
+        ability_checks_bonus: 2,
+        passive_perception_bonus: -1,
+        speed_bonus: -5,
+        attack_bonus: 1,
+        note: 'Swamp miasma',
+      },
+    });
+    // DEX +4 - 4 (Exh) + 2 (DM check) = +2
+    expect(abilityCheckModifier(modHero, 'DEX')).toBe(2);
+    // Passive Perception: 10 + (3 WIS + 3 prof - 4 exh + 2 DM check) - 1 DM passive = 13
+    expect(passivePerceptionOf(modHero)).toBe(13);
+
+    const h2014L1 = hero({
+      dnd_edition: '2014 Edition',
+      stats: { STR: 10, DEX: 18, CON: 14, INT: 12, WIS: 16, CHA: 8 },
+      proficiency_bonus: 3,
+      skill_proficiencies: ['Perception'],
+      features_traits: [{ name: 'Observant', description: '+5 passive' }],
+      exhaustion_level: 1, // -5 passive in 2014 due to Perception Disadvantage
+    });
+    // 10 + (3 + 3) + 5 (Observant) - 5 (2014 Disadvantage) = 16
+    expect(passivePerceptionOf(h2014L1)).toBe(16);
+
+    expect(describeDmModifiers(modHero.dm_modifiers)).toEqual([
+      '+1 Atk',
+      '-5ft Spd',
+      '+2 Checks',
+      '-1 Passive Perc',
+    ]);
+  });
+
+  it('normalizes saving throws and resolves Diamond Soul, Slippery Mind, Aura of Protection, Soul of Artifice, and Reliable Talent', () => {
+    const monk14 = hero({
+      char_class: 'Monk',
+      char_level: 14,
+      proficiency_bonus: 5,
+      stats: { STR: 10, DEX: 18, CON: 14, INT: 10, WIS: 16, CHA: 8 },
+      saving_throws: ['Strength', 'Dexterity'],
+    });
+    expect(isSaveProficient(monk14, 'STR')).toBe(true);
+    expect(isSaveProficient(monk14, 'WIS')).toBe(true); // Diamond Soul
+    expect(savingThrowModifier(monk14, 'CHA')).toBe(4); // -1 + 5
+
+    const rogue15 = hero({
+      char_class: 'Rogue',
+      char_level: 15,
+      proficiency_bonus: 5,
+      stats: { STR: 8, DEX: 20, CON: 14, INT: 14, WIS: 12, CHA: 10 },
+      saving_throws: ['DEX', 'INT'],
+      dnd_edition: '2014 Edition',
+    });
+    expect(isSaveProficient(rogue15, 'WIS')).toBe(true); // Slippery Mind
+    expect(isSaveProficient(rogue15, 'CHA')).toBe(false);
+    expect(savingThrowModifier(rogue15, 'WIS')).toBe(6);
+
+    const rogue15_2024 = hero({
+      char_class: 'Rogue',
+      char_level: 15,
+      proficiency_bonus: 5,
+      stats: { STR: 8, DEX: 20, CON: 14, INT: 14, WIS: 12, CHA: 10 },
+      saving_throws: ['DEX', 'INT'],
+      dnd_edition: '2024 Revision (5.5e)',
+    });
+    expect(isSaveProficient(rogue15_2024, 'WIS')).toBe(true);
+    expect(isSaveProficient(rogue15_2024, 'CHA')).toBe(true); // 2024 Slippery Mind grants WIS + CHA
+    expect(savingThrowModifier(rogue15_2024, 'CHA')).toBe(5);
+
+    const paladin6 = hero({
+      char_class: 'Paladin',
+      char_level: 6,
+      proficiency_bonus: 3,
+      stats: { STR: 18, DEX: 10, CON: 14, INT: 8, WIS: 12, CHA: 18 },
+      saving_throws: ['WIS', 'CHA'],
+    });
+    expect(savingThrowModifier(paladin6, 'DEX')).toBe(4); // +4 Aura of Protection
+
+    const artificer20 = hero({
+      char_class: 'Artificer',
+      char_level: 20,
+      proficiency_bonus: 6,
+      stats: { STR: 10, DEX: 14, CON: 16, INT: 20, WIS: 12, CHA: 10 },
+      saving_throws: ['CON', 'INT'],
+      equipment: [
+        { name: 'Item 1', attuned: true },
+        { name: 'Item 2', attuned: true },
+        { name: 'Item 3', attuned: true },
+      ],
+    });
+    expect(savingThrowModifier(artificer20, 'INT')).toBe(14); // +5 + 6 + 3
+    expect(savingThrowModifier({ ...artificer20, magic_items_suppressed: true }, 'INT')).toBe(11); // Suppressed disables Soul of Artifice
+
+    // Reliable Talent edition parity: L11 in 2014 vs L7 in 2024
+    expect(hasReliableTalent(hero({ char_class: 'Rogue', char_level: 10, dnd_edition: '2014 Edition' }))).toBe(false);
+    expect(hasReliableTalent(hero({ char_class: 'Rogue', char_level: 11, dnd_edition: '2014 Edition' }))).toBe(true);
+    expect(hasReliableTalent(hero({ char_class: 'Rogue', char_level: 6, dnd_edition: '2024 Revision' }))).toBe(false);
+    expect(hasReliableTalent(hero({ char_class: 'Rogue', char_level: 7, dnd_edition: '2024 Revision' }))).toBe(true);
+  });
+
+  it('applies equipment save bonuses (mod1 SAVES, STR_SAVE, Cloak of Protection) across 2014 & 2024 with suppression and attunement caps', () => {
+    for (const edition of ['2014 Edition', '2024 Revision (5.5e)']) {
+      const ranger = hero({
+        char_class: 'Ranger',
+        char_level: 11,
+        dnd_edition: edition,
+        proficiency_bonus: 4,
+        stats: { STR: 8, DEX: 20, CON: 14, INT: 10, WIS: 14, CHA: 12 },
+        saving_throws: ['STR', 'DEX'],
+        equipment: [
+          {
+            name: 'Cloak of Protection (+1 AC)',
+            equipped: true,
+            attuned: true,
+            mod1: 'SAVES',
+            val1: 1,
+          },
+          {
+            name: 'Ring of Warmth',
+            equipped: false,
+            attuned: true,
+            mod1: 'SAVES',
+            val1: 2,
+          },
+          {
+            name: 'Belt Tag',
+            equipped: true,
+            attuned: false,
+            mod1: 'STR_SAVE',
+            val1: 1,
+          },
+        ],
+      });
+
+      // Base STR save (-1 + 4 = +3) + Cloak (+1) + Belt STR_SAVE (+1) = +5; unequipped Ring (+2) ignored
+      expect(savingThrowModifier(ranger, 'STR')).toBe(5);
+      // DEX save (+5 + 4 + 1 = +10)
+      expect(savingThrowModifier(ranger, 'DEX')).toBe(10);
+
+      // Cloak named without mod1 still resolves normalized catalog +1 save without double counting
+      const namedCloakRanger = hero({
+        ...ranger,
+        equipment: [{ name: 'Cloak of Protection (+1 AC)', equipped: true, attuned: true }],
+      });
+      expect(savingThrowModifier(namedCloakRanger, 'STR')).toBe(4);
+
+      // Athas / Antimagic suppresses item save bonuses cleanly
+      expect(savingThrowModifier({ ...ranger, magic_items_suppressed: true }, 'STR')).toBe(3);
+
+      // 4th attuned+equipped item exceeds 3-slot cap and is ignored
+      const overAttuned = hero({
+        ...ranger,
+        equipment: [
+          { name: 'Item 1', equipped: true, attuned: true },
+          { name: 'Item 2', equipped: true, attuned: true },
+          { name: 'Item 3', equipped: true, attuned: true },
+          { name: 'Cloak of Protection', equipped: true, attuned: true, mod1: 'SAVES', val1: 1 },
+        ],
+      });
+      expect(savingThrowModifier(overAttuned, 'STR')).toBe(3);
+    }
+  });
+
+  describe('2024 Divine Order (Thaumaturge) & Primal Order (Magician) skill bonuses', () => {
+    const { orderSkillBonus } = require('./skills');
+    const { getMaxCantrips } = require('./recommendations');
+    const arcana = { name: 'Arcana', ability: 'INT' as const };
+    const religion = { name: 'Religion', ability: 'INT' as const };
+    const nature = { name: 'Nature', ability: 'INT' as const };
+
+    it('adds +max(1, WIS mod) to Arcana & Religion for 2024 Cleric Thaumaturge and ignores 2014 / generic placeholders', () => {
+      const thaum = hero({
+        dnd_edition: '2024 Revision (5.5e)',
+        char_class: 'Cleric',
+        stats: { STR: 10, DEX: 10, CON: 12, INT: 10, WIS: 16, CHA: 10 },
+        skills: {},
+        skill_proficiencies: [],
+        features_traits: [{ name: 'Divine Order: Thaumaturge', description: '' }],
+      });
+      expect(orderSkillBonus(thaum, 'Arcana')).toBe(3);
+      expect(skillModifier(thaum, arcana)).toBe(3);
+      expect(skillModifier(thaum, religion)).toBe(3);
+      expect(skillModifier(thaum, nature)).toBe(0);
+
+      // Floor at +1 when WIS mod <= 0
+      const lowWis = hero({ ...thaum, stats: { STR: 10, DEX: 10, CON: 12, INT: 10, WIS: 8, CHA: 10 } });
+      expect(orderSkillBonus(lowWis, 'Arcana')).toBe(1);
+      expect(skillModifier(lowWis, arcana)).toBe(1);
+
+      // Generic or combined placeholder "Divine Order (Protector or Thaumaturge)" does not apply bonus
+      const generic = hero({ ...thaum, features_traits: [{ name: 'Divine Order', description: 'Protector or Thaumaturge' }] });
+      expect(orderSkillBonus(generic, 'Arcana')).toBe(0);
+      const combined = hero({
+        ...thaum,
+        features_traits: [{ name: 'Divine Order (Protector or Thaumaturge)', description: '' }],
+      });
+      expect(orderSkillBonus(combined, 'Arcana')).toBe(0);
+
+      // Legacy string entries in features_traits are normalized safely
+      const legacyStringFeat = hero({
+        ...thaum,
+        features_traits: ['Divine Order: Thaumaturge' as any],
+      });
+      expect(orderSkillBonus(legacyStringFeat, 'Arcana')).toBe(3);
+
+      // 2014 Edition ignores 2024 Thaumaturge bonus
+      const legacy = hero({ ...thaum, dnd_edition: '2014 Edition' });
+      expect(orderSkillBonus(legacy, 'Arcana')).toBe(0);
+    });
+
+    it('adds +max(1, WIS mod) to Arcana & Nature for 2024 Druid Magician and +1 cantrip in getMaxCantrips', () => {
+      const mag = hero({
+        dnd_edition: '2024 Revision (5.5e)',
+        char_class: 'Druid',
+        stats: { STR: 10, DEX: 12, CON: 12, INT: 10, WIS: 18, CHA: 10 },
+        skills: {},
+        skill_proficiencies: [],
+        features_traits: [{ name: 'Primal Order: Magician', description: '' }],
+      });
+      expect(skillModifier(mag, arcana)).toBe(4);
+      expect(skillModifier(mag, nature)).toBe(4);
+      expect(skillModifier(mag, religion)).toBe(0);
+
+      expect(getMaxCantrips('Cleric', 1, '', [])).toBe(3);
+      expect(getMaxCantrips('Cleric', 1, '', ['Divine Order: Thaumaturge'], true)).toBe(4);
+      expect(getMaxCantrips('Cleric', 1, '', ['Divine Order: Thaumaturge'], false)).toBe(3);
+      expect(getMaxCantrips('Druid', 1, '', [])).toBe(2);
+      expect(getMaxCantrips('Druid', 1, '', ['Primal Order: Magician'], true)).toBe(3);
+      expect(getMaxCantrips('Druid', 1, '', ['Primal Order: Magician'], false)).toBe(2);
+    });
+  });
+
+  describe('2014 & 2024 expanded magic items (Luckstone, Staff of Power, Sentinel Shield)', () => {
+    it.each(['2014 Edition', '2024 Revision (5.5e)'])(
+      'adds +1 to ability checks, all skills, passive scores, and saving throws for Stone of Good Luck in %s (and respects Athas)',
+      (edition) => {
+        const wiz = hero({
+          char_class: 'Wizard',
+          char_level: 5,
+          proficiency_bonus: 3,
+          dnd_edition: edition,
+          stats: { STR: 10, DEX: 14, CON: 14, INT: 18, WIS: 12, CHA: 10 },
+          skill_proficiencies: ['Arcana', 'Perception'],
+          saving_throws: ['INT', 'WIS'],
+          skills: undefined,
+          passive_perception: undefined,
+          saving_throw_values: undefined,
+          equipment: [
+            { name: 'Stone of Good Luck (Luckstone)', equipped: true, attuned: true } as any,
+            { name: 'Staff of Power', equipped: true, attuned: true } as any,
+          ],
+        });
+
+        expect(equipmentAbilityCheckBonus(wiz)).toBe(1);
+        expect(abilityCheckModifier(wiz, 'STR')).toBe(1); // 0 STR + 1 Luckstone
+        expect(skillModifier(wiz, skill('Arcana', 'INT'))).toBe(8); // +4 INT + 3 PB + 1 Luckstone
+        expect(passivePerceptionOf(wiz)).toBe(15); // 10 + 1 WIS + 3 PB + 1 Luckstone
+        expect(savingThrowModifier(wiz, 'CON')).toBe(5); // +2 CON + 1 Luckstone + 2 Staff of Power
+
+        const suppressed = { ...wiz, magic_items_suppressed: true };
+        expect(equipmentAbilityCheckBonus(suppressed)).toBe(0);
+        expect(abilityCheckModifier(suppressed, 'STR')).toBe(0);
+        expect(skillModifier(suppressed, skill('Arcana', 'INT'))).toBe(7);
+        expect(savingThrowModifier(suppressed, 'CON')).toBe(2);
+      },
+    );
+
+    it.each(['2014 Edition', '2024 Revision (5.5e)'])(
+      'grants initiative advantage from Sentinel Shield in %s and suppresses it under Athas',
+      (edition) => {
+        const cleric = hero({
+          char_class: 'Cleric',
+          dnd_edition: edition,
+          equipment: [{ name: 'Sentinel Shield', equipped: true } as any],
+        });
+        expect(hasInitiativeAdvantage(cleric)).toBe(true);
+        expect(hasInitiativeAdvantage({ ...cleric, magic_items_suppressed: true })).toBe(false);
+      },
+    );
+
+    it('enforces attunement cap on Weapon of Warning in hasInitiativeAdvantage', () => {
+      const capped = hero({
+        char_class: 'Fighter',
+        char_level: 5,
+        equipment: [
+          { name: 'Ring A', equipped: true, attuned: true } as any,
+          { name: 'Ring B', equipped: true, attuned: true } as any,
+          { name: 'Ring C', equipped: true, attuned: true } as any,
+          { name: 'Weapon of Warning', equipped: true, attuned: true } as any,
+        ],
+      });
+      expect(hasInitiativeAdvantage(capped)).toBe(false);
+
+      const artificer10 = hero({
+        char_class: 'Artificer',
+        char_level: 10,
+        equipment: capped.equipment,
+      });
+      expect(hasInitiativeAdvantage(artificer10)).toBe(true);
+    });
+
+    it('supports comma-separated "+N" catalog names and omits flat Scarab of Protection save bonus', () => {
+      const commaHero = hero({
+        char_class: 'Wizard',
+        char_level: 5,
+        proficiency_bonus: 3,
+        stats: { STR: 10, DEX: 14, CON: 14, INT: 18, WIS: 12, CHA: 10 },
+        saving_throws: ['INT', 'WIS'],
+        skills: undefined,
+        saving_throw_values: undefined,
+        equipment: [
+          { name: 'Stone of Good Luck, +1', equipped: true, attuned: true } as any,
+          { name: 'Cloak of Protection, +1', equipped: true, attuned: true } as any,
+          { name: 'Scarab of Protection', equipped: true, attuned: true } as any,
+        ],
+      });
+      expect(equipmentAbilityCheckBonus(commaHero)).toBe(1);
+      expect(savingThrowModifier(commaHero, 'CON')).toBe(4); // +2 CON + 1 Luckstone + 1 Cloak (Scarab adds +0)
+    });
+  });
+
+  describe('Multiclass Eligibility & 2014/2024 Proficiencies (#264)', () => {
+    it('evaluates 13+ rules (Fighter OR vs Paladin AND) and current-class gatekeeper lock', () => {
+      const fighter = hero({
+        char_class: 'Fighter',
+        char_level: 3,
+        stats: { STR: 16, DEX: 14, CON: 14, INT: 10, WIS: 12, CHA: 10 },
+        classes: [{ class_name: 'Fighter', level: 3 }],
+      });
+      const options = getMulticlassEligibility(fighter);
+      expect(options).toHaveLength(13);
+
+      const byName = new Map(options.map((o) => [o.class_name, o]));
+      expect(byName.get('Fighter')?.is_existing).toBe(true);
+      expect(byName.get('Fighter')?.eligible).toBe(true);
+      expect(byName.get('Rogue')?.eligible).toBe(true);
+      expect(byName.get('Barbarian')?.eligible).toBe(true);
+      expect(byName.get('Wizard')?.eligible).toBe(false);
+      expect(byName.get('Paladin')?.eligible).toBe(false); // STR 16 ok, CHA 10 fails
+      expect(byName.get('Ranger')?.eligible).toBe(false); // DEX 14 ok, WIS 12 fails
+
+      // Fighter missing STR/DEX 13 cannot multiclass into anything, but still levels Fighter
+      const weakFighter = hero({
+        char_class: 'Fighter',
+        char_level: 3,
+        stats: { STR: 10, DEX: 10, CON: 14, INT: 16, WIS: 16, CHA: 16 },
+        classes: [{ class_name: 'Fighter', level: 3 }],
+      });
+      const weakMap = new Map(getMulticlassEligibility(weakFighter).map((o) => [o.class_name, o]));
+      expect(weakMap.get('Fighter')?.eligible).toBe(true);
+      expect(weakMap.get('Wizard')?.eligible).toBe(false);
+      expect(weakMap.get('Wizard')?.missing_prerequisites[0]).toContain('Current class Fighter requires STR 13 or DEX 13');
+    });
+
+    it('matches 2014 vs 2024 PHB multiclass proficiency grants for Druid, Monk, Warlock, and Rogue', () => {
+      const proStats = { STR: 14, DEX: 14, CON: 14, INT: 14, WIS: 14, CHA: 14 };
+      const hero2014 = hero({
+        char_class: 'Fighter',
+        char_level: 4,
+        dnd_edition: '2014 Edition',
+        stats: proStats,
+      });
+      const hero2024 = hero({
+        char_class: 'Fighter',
+        char_level: 4,
+        dnd_edition: '2024 Revision (5.5e)',
+        stats: proStats,
+      });
+
+      const map2014 = new Map(getMulticlassEligibility(hero2014).map((o) => [o.class_name, o]));
+      const map2024 = new Map(getMulticlassEligibility(hero2024).map((o) => [o.class_name, o]));
+
+      expect(map2014.get('Druid')?.granted_proficiencies).toEqual(['Light Armor', 'Medium Armor', 'Shields']);
+      expect(map2024.get('Druid')?.granted_proficiencies).toEqual(['Light Armor', 'Shields']);
+
+      expect(map2014.get('Monk')?.granted_proficiencies).toEqual(['Simple Weapons', 'Shortswords']);
+      expect(map2024.get('Monk')?.granted_proficiencies).toEqual([]);
+
+      expect(map2014.get('Warlock')?.granted_proficiencies).toEqual(['Light Armor', 'Simple Weapons']);
+      expect(map2024.get('Warlock')?.granted_proficiencies).toEqual(['Light Armor']);
+
+      expect(map2024.get('Rogue')?.granted_proficiencies).toEqual([
+        'Light Armor',
+        "Thieves' Tools",
+        '1 Rogue Skill',
+      ]);
+
+      // Empty base_stats object falls back to populated stats (matches Python falsiness)
+      const emptyBaseHero = hero({
+        char_class: 'Fighter',
+        char_level: 3,
+        base_stats: {} as any,
+        stats: { STR: 16, DEX: 12, CON: 14, INT: 16, WIS: 10, CHA: 8 },
+      });
+      const emptyBaseMap = new Map(getMulticlassEligibility(emptyBaseHero).map((o) => [o.class_name, o]));
+      expect(emptyBaseMap.get('Wizard')?.eligible).toBe(true);
+    });
   });
 });

@@ -1,24 +1,35 @@
-import { ChangeDetectionStrategy, Component, EventEmitter, Input, OnInit, Output, signal } from '@angular/core';
+import { ChangeDetectionStrategy, Component, DestroyRef, EventEmitter, Input, OnInit, Output, inject, signal } from '@angular/core';
+import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { CommonModule } from '@angular/common';
 import { HttpClient } from '@angular/common/http';
 import { environment } from '../../../../../environments/environment';
 import { CharacterStateService } from '../../../../core/services/character-state.service';
-import { DiceService } from '../../../../core/services/dice.service';
+import { DiceService, RollMode } from '../../../../core/services/dice.service';
 import { RollToastService } from '../../../../core/services/roll-toast.service';
-import { ForgeBadgeComponent, ForgeButtonDirective, ForgeModalComponent } from '../../../../shared/ui';
+import { resolveEffectiveRoll } from '../../services/player-sheet.utils';
+import { ForgeBadgeComponent, ForgeButtonDirective, ForgeModalComponent, ForgeSpinnerComponent } from '../../../../shared/ui';
 
 @Component({
   selector: 'app-spell-detail-modal',
   standalone: true,
-  imports: [CommonModule, ForgeModalComponent, ForgeButtonDirective, ForgeBadgeComponent],
+  imports: [CommonModule, ForgeModalComponent, ForgeButtonDirective, ForgeBadgeComponent, ForgeSpinnerComponent],
   templateUrl: './spell-detail-modal.component.html',
   changeDetection: ChangeDetectionStrategy.OnPush,
 })
 export class SpellDetailModalComponent implements OnInit {
+  private readonly destroyRef = inject(DestroyRef);
   @Input({ required: true }) spellName!: string;
   @Input() isPrepared = false;
+  @Input() isAlwaysPrepared = false;
+  @Input() spellLevel?: number;
+  @Input() canCast = false;
+  @Input() canCastAsRitual = false;
+  @Input() rollMode: RollMode = 'normal';
 
   @Output() close = new EventEmitter<void>();
+  @Output() cast = new EventEmitter<void>();
+  @Output() castRitual = new EventEmitter<void>();
+  @Output() openUpcast = new EventEmitter<void>();
 
   isLoading = signal(true);
   error = signal<string | null>(null);
@@ -50,7 +61,7 @@ export class SpellDetailModalComponent implements OnInit {
     // We use exact search or just grab the first result
     this.http.get<any[]>(`${environment.apiBaseUrl}/rules/spells`, {
       params: { search: this.spellName, edition }
-    }).subscribe({
+    }).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
       next: (results) => {
         if (results && results.length > 0) {
           // Find exact match if possible, otherwise first
@@ -97,11 +108,13 @@ export class SpellDetailModalComponent implements OnInit {
 
     const modifierStr = char.spell_attack_bonus || '+0';
     const modifier = parseInt(modifierStr.replace('+', ''), 10) || 0;
+    const { resolved, noteSuffix } = resolveEffectiveRoll(char, 'attack', this.rollMode, 'SPELL');
 
-    const result = this.dice.rollD20(modifier, 'normal');
+    const result = this.dice.rollD20(modifier, resolved.mode);
 
     this.toast.showRoll({
-      title: `${this.spellName} Attack`,
+      title: `${this.spellName} Attack${this.dice.modeLabel(result.mode)}${noteSuffix}`,
+      rollType: 'spell',
       ...result
     });
   }
@@ -114,6 +127,7 @@ export class SpellDetailModalComponent implements OnInit {
 
     this.toast.showRoll({
       title: `${this.spellName} (${notation})`,
+      rollType: 'spell',
       ...result
     });
   }

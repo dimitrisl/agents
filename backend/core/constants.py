@@ -4,7 +4,7 @@ EDITION_2014 = "2014 Edition"
 EDITION_2024 = "2024 Revision (5.5e)"
 EDITIONS = [EDITION_2014, EDITION_2024]
 
-GENDERS = ["Male", "Female", "Non-binary", "Other"]
+GENDERS = ["Male", "Female", "Other"]
 
 ALIGNMENTS = [
     "Lawful Good",
@@ -89,7 +89,7 @@ SUBCLASSES_2014 = {
         "Way of the Drunken Master",
         "Way of the Kensei",
         "Way of the Astral Self",
-        "Way of the Mercy",
+        "Way of Mercy",
         "Way of the Ascendant Dragon",
     ],
     "Paladin": [
@@ -132,6 +132,7 @@ SUBCLASSES_2014 = {
         "Storm Sorcery",
         "Aberrant Mind",
         "Clockwork Soul",
+        "Lunar Sorcery",
     ],
     "Warlock": [
         "The Archfey",
@@ -212,7 +213,7 @@ SUBCLASSES_2024 = {
         "Aberrant Sorcery",
         "Clockwork Sorcery",
         "Draconic Sorcery",
-        "Wild Magic",
+        "Wild Magic Sorcery",
     ],
     "Warlock": [
         "Archfey Patron",

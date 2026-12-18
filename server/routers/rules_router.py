@@ -1,7 +1,8 @@
+import copy
 import functools
 from typing import Any, Dict, List, Optional
 
-from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from fastapi.concurrency import run_in_threadpool
 from pydantic import BaseModel
 
@@ -18,6 +19,7 @@ from backend.core.schemas import (
     RulesQueryResponse,
     RulesValidationResponse,
     SpellSchema,
+    WeaponMasterySchema,
 )
 from backend.repositories.rules_repository import RulesRepository
 from backend.services.rules_service import (
@@ -25,16 +27,24 @@ from backend.services.rules_service import (
     compare_rules,
     query_rules,
 )
-from backend.services.validation_service import deterministic_validate_build
+from backend.services.stats_service import sync_character_stats
+from backend.services.validation_service import (
+    collect_build_suggestions,
+    deterministic_validate_build,
+)
+from server.config import settings
+from server.db_async import get_database
 from server.dependencies.auth import get_current_user
+from server.rate_limiter import limiter
 
 
 def parse_edition(
     edition: str = Query(EDITION_2014, description="D&D Edition (2014 or 2024)"),
 ) -> str:
-    if edition in ["2014", EDITION_2014]:
+    norm = (edition or "").strip().lower()
+    if norm in ("2014", EDITION_2014.lower(), "2014 edition", "2014 legacy"):
         return EDITION_2014
-    if edition in ["2024", EDITION_2024]:
+    if norm in ("2024", EDITION_2024.lower(), "2024 edition", "2024 revision", "5.5e"):
         return EDITION_2024
     raise HTTPException(
         status_code=400, detail=f"Unknown edition: {edition}. Use '2014' or '2024'."
@@ -58,16 +68,22 @@ class CharacterValidationRequest(BaseModel):
 
 
 @router.post("/query", response_model=RulesQueryResponse)
+@limiter.limit(settings.AI_RATE_LIMIT)
 async def ask_rules_oracle(
-    payload: RulesQueryRequest, current_user: dict = Depends(get_current_user)
+    request: Request,
+    payload: RulesQueryRequest,
+    current_user: dict = Depends(get_current_user),
 ):
     answer = await run_in_threadpool(query_rules, payload.query, payload.edition)
     return {"answer_markdown": answer}
 
 
 @router.post("/compare", response_model=RulesCompareResponse)
+@limiter.limit(settings.AI_RATE_LIMIT)
 async def compare_rule_editions(
-    payload: RulesCompareRequest, current_user: dict = Depends(get_current_user)
+    request: Request,
+    payload: RulesCompareRequest,
+    current_user: dict = Depends(get_current_user),
 ):
     comparison = await run_in_threadpool(compare_rules, payload.query)
     return {"comparison_markdown": comparison}
@@ -77,21 +93,29 @@ async def compare_rule_editions(
 async def validate_rules(
     payload: CharacterValidationRequest, current_user: dict = Depends(get_current_user)
 ):
-    corrected, issues = deterministic_validate_build(payload.character)
-    is_valid = len(issues) == 0
-    return {
-        "validation_result": {
-            "is_valid": is_valid,
-            "issues": issues,
-            "suggestions": [],
-            "corrections": corrected,
+    def _run_validation():
+        corrected, issues = deterministic_validate_build(payload.character)
+        is_valid = len(issues) == 0
+        synced_preview = sync_character_stats(copy.deepcopy(corrected))
+        suggestions = collect_build_suggestions(synced_preview)
+        return {
+            "validation_result": {
+                "is_valid": is_valid,
+                "issues": issues,
+                "suggestions": suggestions,
+                "corrections": corrected,
+            }
         }
-    }
+
+    return await run_in_threadpool(_run_validation)
 
 
 @router.post("/autofix", response_model=RulesAutofixResponse)
+@limiter.limit(settings.AI_RATE_LIMIT)
 async def autofix_rules(
-    payload: CharacterValidationRequest, current_user: dict = Depends(get_current_user)
+    request: Request,
+    payload: CharacterValidationRequest,
+    current_user: dict = Depends(get_current_user),
 ):
     result = await run_in_threadpool(autofix_character_build, payload.character)
     return result
@@ -150,11 +174,9 @@ async def get_class_scaling(
     scaling_dict = dict(data.get("scaling", {}))
 
     if subclass:
-        subclass_data = repo.get_subclass_mechanics(class_name, edition)
-        if subclass_data and "subclasses" in subclass_data:
-            specific_subclass = subclass_data["subclasses"].get(subclass, {})
-            subclass_scaling = specific_subclass.get("scaling", {})
-            scaling_dict.update(subclass_scaling)
+        specific_subclass = repo.get_subclass_entry(class_name, subclass, edition) or {}
+        subclass_scaling = specific_subclass.get("scaling", {})
+        scaling_dict.update(subclass_scaling)
 
     resolved_actions = []
     cantripTier = 4 if level >= 17 else 3 if level >= 11 else 2 if level >= 5 else 1
@@ -222,11 +244,12 @@ async def get_combat_profile(
         scaling_dict = dict(data.get("scaling", {}))
 
         if cls_entry.subclass:
-            subclass_data = repo.get_subclass_mechanics(cls_entry.class_name, payload.edition)
-            if subclass_data and "subclasses" in subclass_data:
-                specific_subclass = subclass_data["subclasses"].get(cls_entry.subclass, {})
-                subclass_scaling = specific_subclass.get("scaling", {})
-                scaling_dict.update(subclass_scaling)
+            specific_subclass = (
+                repo.get_subclass_entry(cls_entry.class_name, cls_entry.subclass, payload.edition)
+                or {}
+            )
+            subclass_scaling = specific_subclass.get("scaling", {})
+            scaling_dict.update(subclass_scaling)
 
         for action_id, action_def in scaling_dict.items():
             steps = action_def.get("steps", [])
@@ -294,7 +317,7 @@ async def get_spells(
     if char_class and char_level is not None:
         from backend.services.stats_service import calculate_max_spell_slots
 
-        max_slots = calculate_max_spell_slots(char_class, char_level, None)
+        max_slots = calculate_max_spell_slots(char_class, char_level, None, edition=edition)
         max_spell_level = 0
         for i in range(1, 10):
             if max_slots.get(f"level_{i}", 0) > 0:
@@ -340,3 +363,67 @@ async def get_backgrounds(
 async def get_items(current_user: dict = Depends(get_current_user)):
     repo = get_rules_repo()
     return repo.get_all_items()
+
+
+@router.get("/weapon-masteries", response_model=List[WeaponMasterySchema])
+async def get_weapon_masteries(
+    edition: str = Query(EDITION_2024, description="D&D Edition (defaults to 2024)"),
+    current_user: dict = Depends(get_current_user),
+):
+    repo = get_rules_repo()
+    resolved = parse_edition(edition)
+    return repo.get_all_weapon_masteries(resolved)
+
+
+@router.get("/class-choices", response_model=Dict[str, Any])
+async def get_class_choices(
+    edition: str = Depends(parse_edition),
+    current_user: dict = Depends(get_current_user),
+):
+    repo = get_rules_repo()
+    return repo.get_class_choices(edition)
+
+
+@router.get("/wild-shape/beasts", response_model=List[Dict[str, Any]])
+async def get_wild_shape_beasts(
+    edition: str = Depends(parse_edition),
+    druid_level: int = Query(2, ge=1, le=20),
+    subclass: Optional[str] = Query(None),
+    current_user: dict = Depends(get_current_user),
+):
+    from backend.services.companion_service import get_eligible_wild_shape_beasts
+
+    repo = get_rules_repo()
+    char_stub = {
+        "dnd_edition": edition,
+        "char_class": "Druid",
+        "char_level": druid_level,
+        "subclass": subclass or "",
+        "classes": [{"class_name": "Druid", "level": druid_level, "subclass": subclass}],
+    }
+    return get_eligible_wild_shape_beasts(char_stub, repo=repo, edition=edition)
+
+
+@router.get("/companions/templates", response_model=List[Dict[str, Any]])
+async def get_companion_templates(
+    edition: str = Depends(parse_edition),
+    char_class: str = Query("Ranger"),
+    subclass: Optional[str] = Query(None),
+    char_level: int = Query(3, ge=1, le=20),
+    wis: int = Query(14, ge=1, le=30),
+    intel: int = Query(14, ge=1, le=30),
+    cha: int = Query(14, ge=1, le=30),
+    current_user: dict = Depends(get_current_user),
+    db=Depends(get_database),
+):
+    from backend.services.companion_service import load_companion_templates_from_db
+
+    char_stub = {
+        "dnd_edition": edition,
+        "char_class": char_class,
+        "subclass": subclass or "",
+        "char_level": char_level,
+        "classes": [{"class_name": char_class, "level": char_level, "subclass": subclass}],
+        "stats": {"STR": 10, "DEX": 14, "CON": 14, "INT": intel, "WIS": wis, "CHA": cha},
+    }
+    return await load_companion_templates_from_db(db, char_stub, edition=edition)

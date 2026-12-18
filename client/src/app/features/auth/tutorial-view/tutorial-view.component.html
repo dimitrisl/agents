@@ -1,22 +1,24 @@
 <forge-card class="text-center" [hoverable]="false" padding="lg">
   <div class="mb-4 flex items-center justify-between">
     <h2 class="font-display text-title text-accent flex items-center gap-2">
-      <svg class="h-6 w-6" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+      <svg class="h-6 w-6 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
         <path stroke-linecap="round" stroke-linejoin="round" d="M12 6.253v13m0-13C10.832 5.477 9.246 5 7.5 5S4.168 5.477 3 6.253v13C4.168 18.477 5.754 18 7.5 18s3.332.477 4.5 1.253m0-13C13.168 5.477 14.754 5 16.5 5c1.747 0 3.332.477 4.5 1.253v13C19.832 18.477 18.247 18 16.5 18c-1.746 0-3.332.477-4.5 1.253" />
       </svg>
       @if (role === 'none') {
         Choose Your Path
+      } @else if (role === 'intro') {
+        📽️ What is D&amp;D? (Slide {{ step + 1 }} of 5)
       } @else {
-        {{ role === 'player' ? 'Player Guide' : 'DM Guide' }}: Step {{ step + 1 }} of 5
+        {{ role === 'player' ? '🗡️ Player Guide' : '🏰 Dungeon Master Guide' }}: Step {{ step + 1 }} of 5
       }
     </h2>
-    <button forgeButton variant="ghost" size="sm" (click)="finish.emit()">
-      Skip
+    <button forgeButton variant="ghost" size="sm" type="button" (click)="finish.emit()" title="Skip guide">
+      Skip <forge-icon name="close" size="xs" />
     </button>
   </div>
 
   @if (role !== 'none') {
-    <div class="my-6 flex justify-center gap-2">
+    <div class="my-5 flex justify-center gap-2">
       <span [class]="dotClasses(0)"></span>
       <span [class]="dotClasses(1)"></span>
       <span [class]="dotClasses(2)"></span>
@@ -25,210 +27,834 @@
     </div>
   }
 
-  <section class="mb-6 rounded-[10px] border border-hairline bg-panel p-5">
+  <section class="mb-6 rounded-[12px] border border-hairline bg-panel p-5 text-left">
     @if (role === 'none') {
       <div class="flex flex-col gap-4">
-        <button class="w-full flex items-center gap-4 p-4 rounded-md bg-black/40 border border-hairline hover:border-accent transition-colors group" (click)="selectRole('player')">
-          <div class="w-12 h-12 rounded-full bg-accent/20 text-accent flex items-center justify-center group-hover:scale-110 transition-transform">
-            <svg class="w-6 h-6" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M16 7a4 4 0 11-8 0 4 4 0 018 0zM12 14a7 7 0 00-7 7h14a7 7 0 00-7-7z" /></svg>
+        <!-- WHAT IS D&D? INTRO PRESENTATION -->
+        <button
+          class="w-full flex items-center gap-4 p-4 rounded-xl bg-deep/60 border border-hairline hover:border-gold hover:bg-tile/40 transition-all group cursor-pointer text-left"
+          (click)="selectRole('intro')"
+        >
+          <div class="w-13 h-13 rounded-2xl bg-gold/20 text-gold flex items-center justify-center text-2xl group-hover:scale-110 transition-transform shrink-0">
+            📽️
           </div>
-          <div class="text-left flex-1">
-            <div class="font-display text-lg text-gold group-hover:text-accent transition-colors">I am a Player</div>
-            <div class="text-sm text-muted">Create heroes, track stats, and manage inventory.</div>
+          <div class="flex-1 min-w-0">
+            <div class="font-display text-lg text-ink font-bold group-hover:text-gold transition-colors flex items-center gap-2">
+              What is D&amp;D?
+              <forge-badge tone="gold" class="text-micro font-sans font-semibold">Intro Deck</forge-badge>
+            </div>
+            <div class="text-sm text-muted mt-1 leading-snug">
+              Never played before? Watch a fun 2-minute slide deck showing how the game works!
+            </div>
           </div>
         </button>
 
-        <button class="w-full flex items-center gap-4 p-4 rounded-md bg-black/40 border border-hairline hover:border-accent transition-colors group" (click)="selectRole('dm')">
-          <div class="w-12 h-12 rounded-full bg-accent/20 text-accent flex items-center justify-center group-hover:scale-110 transition-transform">
-            <svg class="w-6 h-6" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 12l2 2 4-4m5.618-4.016A11.955 11.955 0 0112 2.944a11.955 11.955 0 01-8.618 3.04A12.02 12.02 0 003 9c0 5.591 3.824 10.29 9 11.622 5.176-1.332 9-6.03 9-11.622 0-1.042-.133-2.052-.382-3.016z" /></svg>
+        <button
+          class="w-full flex items-center gap-4 p-4 rounded-xl bg-deep/60 border border-hairline hover:border-accent hover:bg-tile/40 transition-all group cursor-pointer text-left"
+          (click)="selectRole('player')"
+        >
+          <div class="w-13 h-13 rounded-2xl bg-accent/20 text-accent flex items-center justify-center text-2xl group-hover:scale-110 transition-transform shrink-0">
+            🗡️
           </div>
-          <div class="text-left flex-1">
-            <div class="font-display text-lg text-gold group-hover:text-accent transition-colors">I am a Dungeon Master</div>
-            <div class="text-sm text-muted">Command campaigns, track initiatives, and shape the realm.</div>
+          <div class="flex-1 min-w-0">
+            <div class="font-display text-lg text-ink font-bold group-hover:text-accent transition-colors">
+              I am a Player
+            </div>
+            <div class="text-sm text-muted mt-1 leading-snug">
+              New to D&amp;D? Learn in 1 minute how to play straight from your phone with zero rule-crunching!
+            </div>
+          </div>
+        </button>
+
+        <button
+          class="w-full flex items-center gap-4 p-4 rounded-xl bg-deep/60 border border-hairline hover:border-gold hover:bg-tile/40 transition-all group cursor-pointer text-left"
+          (click)="selectRole('dm')"
+        >
+          <div class="w-13 h-13 rounded-2xl bg-gold/20 text-gold flex items-center justify-center text-2xl group-hover:scale-110 transition-transform shrink-0">
+            🏰
+          </div>
+          <div class="flex-1 min-w-0">
+            <div class="font-display text-lg text-ink font-bold group-hover:text-gold transition-colors">
+              I am a Dungeon Master
+            </div>
+            <div class="text-sm text-muted mt-1 leading-snug">
+              I run the table, combat encounters, monsters, initiative, and the story of the world.
+            </div>
           </div>
         </button>
       </div>
     }
 
-    @if (role === 'player') {
+    <!-- ========================================== -->
+    <!-- WHAT IS D&D? "POWERPOINT" INTRO DECK       -->
+    <!-- ========================================== -->
+    @if (role === 'intro') {
+      <!-- Slide 1: The Big Picture -->
       @if (step === 0) {
-        <div class="mb-6 rounded-md bg-black/40 p-4 border border-hairline flex items-center justify-between gap-2">
-          <forge-stat-box label="STR" value="16" modifier="+3" valueTone="muted" class="flex-1"></forge-stat-box>
-          <span class="text-accent font-display text-2xl">+</span>
-          <forge-stat-box label="Prof" value="+3" valueTone="muted" class="flex-1"></forge-stat-box>
-          <span class="text-accent font-display text-2xl">=</span>
-          <forge-stat-box label="Athletics" value="+6" valueTone="success" class="flex-1"></forge-stat-box>
+        <div class="space-y-4">
+          <div class="flex items-center justify-between border-b border-hairline/60 pb-3">
+            <div class="flex items-center gap-2">
+              <forge-badge tone="gold" class="text-micro font-sans font-bold tracking-wider uppercase">Slide 1 / 5</forge-badge>
+              <span class="text-xs text-muted font-mono uppercase tracking-wider">The Big Picture</span>
+            </div>
+            <span class="text-xs text-gold font-medium">🎬 Intro 101</span>
+          </div>
+
+          <div>
+            <h3 class="font-display text-xl font-bold text-ink flex items-center gap-2">
+              🎬 What on Earth Is Dungeons &amp; Dragons?
+            </h3>
+            <p class="text-sm text-muted mt-1">
+              No, it's not complicated math for nerds. Think of it as an interactive fantasy movie where <strong>you are the lead hero</strong>!
+            </p>
+          </div>
+
+          <!-- Video Game vs D&D Comparison Deck -->
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
+            <div class="p-3.5 rounded-xl bg-deep/60 border border-hairline/70 flex flex-col justify-between">
+              <div>
+                <div class="flex items-center gap-2 text-ink font-bold text-sm mb-2">
+                  <span class="text-base">🎮</span> In Video Games
+                </div>
+                <ul class="text-xs text-muted space-y-1.5 list-disc list-inside">
+                  <li>You have 4 buttons on a controller.</li>
+                  <li>You run into invisible walls.</li>
+                  <li>If you try to bribe a guard with a slice of pizza, the computer just says <em>"Action not allowed"</em>.</li>
+                </ul>
+              </div>
+              <div class="mt-3 pt-2 border-t border-hairline/40 text-micro text-muted italic">
+                🔒 Limited by hard-coded rules
+              </div>
+            </div>
+
+            <div class="p-3.5 rounded-xl bg-gold/10 border border-gold/40 flex flex-col justify-between">
+              <div>
+                <div class="flex items-center gap-2 text-gold font-bold text-sm mb-2">
+                  <span class="text-base">🐉</span> In Dungeons &amp; Dragons
+                </div>
+                <ul class="text-xs text-ink/90 space-y-1.5 list-disc list-inside">
+                  <li><strong>Zero limits!</strong></li>
+                  <li>You can literally say: <em>"I throw my soup in the orc's eyes and vault off the balcony!"</em></li>
+                  <li>Whatever you can imagine, you can try!</li>
+                </ul>
+              </div>
+              <div class="mt-3 pt-2 border-t border-gold/20 text-micro text-gold font-medium">
+                ✨ Only limit: your imagination (and the dice)
+              </div>
+            </div>
+          </div>
+
+          <!-- Slide Presentation Takeaway -->
+          <div class="p-3 rounded-lg bg-panel border border-hairline text-xs text-ink flex items-start gap-2.5">
+            <span class="text-base shrink-0">💡</span>
+            <div>
+              <strong class="text-gold">Slide Takeaway:</strong>
+              D&amp;D is part board game, part improv theater, and part epic action movie with your friends — powered by your imagination (and Phyrexian Forge)!
+            </div>
+          </div>
         </div>
-        <h3 class="mb-2 font-display text-title text-gold">Rules Automated</h3>
-        <p class="text-body leading-relaxed text-ink text-sm">
-          Math-induced headaches are gone. The Forge automatically calculates your stats, saves, and skills in real-time.
-        </p>
       }
 
+      <!-- Slide 2: The Crew -->
       @if (step === 1) {
-        <div class="mb-6 rounded-md bg-black/40 border border-hairline p-4 flex flex-col gap-3">
-          <div class="flex items-center gap-3">
-             <div class="w-12 h-12 rounded-full bg-tile border border-accent flex items-center justify-center text-accent shrink-0">
-               <svg class="w-6 h-6" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M16 7a4 4 0 11-8 0 4 4 0 018 0zM12 14a7 7 0 00-7 7h14a7 7 0 00-7-7z" /></svg>
-             </div>
-             <div class="text-left flex-1 min-w-0">
-               <div class="font-display text-ink text-lg truncate">Gorthor The Fierce</div>
-               <div class="text-label text-muted truncate">Level 5 Barbarian</div>
-             </div>
-             <forge-badge tone="accent">Ready</forge-badge>
+        <div class="space-y-4">
+          <div class="flex items-center justify-between border-b border-hairline/60 pb-3">
+            <div class="flex items-center gap-2">
+              <forge-badge tone="gold" class="text-micro font-sans font-bold tracking-wider uppercase">Slide 2 / 5</forge-badge>
+              <span class="text-xs text-muted font-mono uppercase tracking-wider">The Roles</span>
+            </div>
+            <span class="text-xs text-gold font-medium">🎭 Who Does What?</span>
           </div>
-          <div class="grid grid-cols-2 gap-2">
-             <forge-stat-box label="HP" value="55" valueTone="success"></forge-stat-box>
-             <forge-stat-box label="AC" value="15" valueTone="accent"></forge-stat-box>
+
+          <div>
+            <h3 class="font-display text-xl font-bold text-ink flex items-center gap-2">
+              🎭 Who Sits Around the Table?
+            </h3>
+            <p class="text-sm text-muted mt-1">
+              Nobody is playing against each other. You're all on the same team — even the Dungeon Master!
+            </p>
+          </div>
+
+          <div class="space-y-3 pt-1">
+            <!-- DM Card -->
+            <div class="p-3.5 rounded-xl bg-deep/60 border border-gold/30 hover:border-gold/50 transition-colors">
+              <div class="flex items-center gap-2.5 text-gold font-bold text-sm mb-1.5">
+                <span class="text-xl">🏰</span> The Dungeon Master (DM) — "The Director"
+              </div>
+              <p class="text-xs text-ink/90 leading-relaxed">
+                Describes the world (<em>"You step into a dark catacomb smelling of sulfur..."</em>) and controls the monsters, merchants, traps, and quests.
+              </p>
+              <div class="mt-2 text-micro text-gold/80 bg-gold/10 px-2 py-1 rounded inline-block">
+                💡 <strong>Myth Busted:</strong> The DM is NOT your enemy! They want just enough challenge so victory feels legendary.
+              </div>
+            </div>
+
+            <!-- Party Card -->
+            <div class="p-3.5 rounded-xl bg-deep/60 border border-accent/30 hover:border-accent/50 transition-colors">
+              <div class="flex items-center gap-2.5 text-accent font-bold text-sm mb-1.5">
+                <span class="text-xl">🗡️</span> You &amp; Your Friends (The Party) — "The Protagonists"
+              </div>
+              <p class="text-xs text-ink/90 leading-relaxed">
+                Everyone plays a hero: a fearless warrior, a wise elf, a fireball-hurling wizard, or a cunning rogue.
+              </p>
+              <div class="mt-2 text-micro text-accent/80 bg-accent/10 px-2 py-1 rounded inline-block">
+                🤝 <strong>Teamwork:</strong> Alone you might not survive 2 rounds. Together as a party you're unstoppable!
+              </div>
+            </div>
+          </div>
+
+          <!-- Slide Presentation Takeaway -->
+          <div class="p-3 rounded-lg bg-panel border border-hairline text-xs text-ink flex items-start gap-2.5">
+            <span class="text-base shrink-0">🍿</span>
+            <div>
+              <strong class="text-gold">Slide Takeaway:</strong>
+              The DM sets the stage, the party brings the glorious chaos, and together you create a story nobody could have predicted!
+            </div>
           </div>
         </div>
-        <h3 class="mb-2 font-display text-title text-gold">Your Dashboard</h3>
-        <p class="text-body leading-relaxed text-ink text-sm">
-          Your entire character sheet, digitalized. Manage hit points, inventory, and spells with a clean interface.
-        </p>
       }
 
+      <!-- Slide 3: The d20 -->
       @if (step === 2) {
-        <div class="mb-6 rounded-md bg-black/40 p-4 border border-hairline flex flex-col gap-2">
-          <forge-list-row title="Shadowdancer Bow" description="Equipped • 1d8 Piercing">
-             <forge-badge trailing tone="gold">Rare</forge-badge>
-          </forge-list-row>
-          <forge-list-row title="Fireball" description="Level 3 Evocation">
-             <forge-badge trailing tone="danger">Casting</forge-badge>
-          </forge-list-row>
+        <div class="space-y-4">
+          <div class="flex items-center justify-between border-b border-hairline/60 pb-3">
+            <div class="flex items-center gap-2">
+              <forge-badge tone="gold" class="text-micro font-sans font-bold tracking-wider uppercase">Slide 3 / 5</forge-badge>
+              <span class="text-xs text-muted font-mono uppercase tracking-wider">The Dice</span>
+            </div>
+            <span class="text-xs text-gold font-medium">🎲 The 20-Sided Die</span>
+          </div>
+
+          <div>
+            <h3 class="font-display text-xl font-bold text-ink flex items-center gap-2">
+              🎲 The Magic d20: The Ultimate Referee
+            </h3>
+            <p class="text-sm text-muted mt-1">
+              How do we know if your wild idea succeeds? Whenever there's risk, you roll a <strong>20-sided die (d20)</strong>!
+            </p>
+          </div>
+
+          <!-- The Live Dialogue Box -->
+          <div class="p-3 rounded-xl bg-deep/60 border border-hairline text-xs space-y-1.5 font-mono">
+            <div class="text-accent flex items-center gap-2">
+              <span class="font-bold">You:</span>
+              <span class="text-ink">"I leap onto the dragon to slice off its horn!"</span>
+            </div>
+            <div class="text-gold flex items-center gap-2">
+              <span class="font-bold">DM:</span>
+              <span class="text-ink">"Haha awesome! Roll a d20 and let's see what happens..."</span>
+            </div>
+          </div>
+
+          <!-- The 3 Outcomes Matrix -->
+          <div class="grid grid-cols-1 sm:grid-cols-3 gap-2.5 pt-1">
+            <div class="p-3 rounded-xl bg-crimson/10 border border-crimson/40 flex flex-col justify-between">
+              <div>
+                <div class="flex items-center gap-1.5 text-crimson font-bold text-xs mb-1">
+                  <span>💀</span> 1 • Nat 1 (Epic Fail)
+                </div>
+                <p class="text-micro text-ink/80 leading-snug">
+                  You slip on a melon rind and land face-first in the mud. <em>Everyone at the table bursts out laughing! 😂</em>
+                </p>
+              </div>
+            </div>
+
+            <div class="p-3 rounded-xl bg-deep/60 border border-hairline flex flex-col justify-between">
+              <div>
+                <div class="flex items-center gap-1.5 text-ink font-bold text-xs mb-1">
+                  <span>⚖️</span> 10-14 • Narrow Success
+                </div>
+                <p class="text-micro text-muted leading-snug">
+                  You land on its back, though the dragon thrashes wildly and you barely hang onto its scales!
+                </p>
+              </div>
+            </div>
+
+            <div class="p-3 rounded-xl bg-gold/15 border border-gold/50 flex flex-col justify-between">
+              <div>
+                <div class="flex items-center gap-1.5 text-gold font-bold text-xs mb-1">
+                  <span>👑</span> 20 • Nat 20 (CRIT!)
+                </div>
+                <p class="text-micro text-ink font-medium leading-snug">
+                  You sever the horn mid-air with a backflip! <em>The whole party jumps up cheering! 🎉</em>
+                </p>
+              </div>
+            </div>
+          </div>
+
+          <!-- Slide Presentation Takeaway -->
+          <div class="p-3 rounded-lg bg-panel border border-hairline text-xs text-ink flex items-start gap-2.5">
+            <span class="text-base shrink-0">✨</span>
+            <div>
+              <strong class="text-gold">Slide Takeaway:</strong>
+              There's no "Game Over." In D&amp;D, even the most spectacular failures turn into the best stories you'll laugh about for years!
+            </div>
+          </div>
         </div>
-        <h3 class="mb-2 font-display text-title text-gold">Arsenal & Magic</h3>
-        <p class="text-body leading-relaxed text-ink text-sm">
-          Equip magical loot and manage your spell slots effortlessly. The Forge tracks every detail.
-        </p>
       }
 
+      <!-- Slide 4: Zero Homework -->
       @if (step === 3) {
-        <div class="mb-6 rounded-md bg-black/40 p-4 border border-hairline">
-          <div class="bg-accent/10 border border-accent/30 rounded-lg p-3 relative flex gap-3 text-left">
-             <div class="w-8 h-8 rounded-full bg-accent flex items-center justify-center text-black shrink-0">
-               <svg class="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 10V3L4 14h7v7l9-11h-7z" /></svg>
-             </div>
-             <div class="text-sm text-ink leading-relaxed">
-               <span class="text-accent font-semibold">Gemini AI:</span> I have drafted an epic backstory for your Barbarian, detailing the tragic fall of your tribe...
-             </div>
+        <div class="space-y-4">
+          <div class="flex items-center justify-between border-b border-hairline/60 pb-3">
+            <div class="flex items-center gap-2">
+              <forge-badge tone="gold" class="text-micro font-sans font-bold tracking-wider uppercase">Slide 4 / 5</forge-badge>
+              <span class="text-xs text-muted font-mono uppercase tracking-wider">No Homework</span>
+            </div>
+            <span class="text-xs text-gold font-medium">📜 Zero Reading</span>
+          </div>
+
+          <div>
+            <h3 class="font-display text-xl font-bold text-ink flex items-center gap-2">
+              📜 Your Hero: Zero Reading, 100% Action
+            </h3>
+            <p class="text-sm text-muted mt-1">
+              Do you need to study 300-page rulebooks before playing? <strong>Absolutely NOT!</strong>
+            </p>
+          </div>
+
+          <div class="space-y-3 pt-1">
+            <!-- Myth vs Reality Box -->
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+              <div class="p-3 rounded-xl bg-deep/60 border border-hairline text-xs">
+                <div class="text-crimson font-bold mb-1 flex items-center gap-1.5">
+                  <span>❌</span> The Beginner Fear
+                </div>
+                <p class="text-muted leading-relaxed">
+                  "I have to memorize 100 rules, do complex mental math, and track 50 pages of paper notes."
+                </p>
+              </div>
+
+              <div class="p-3 rounded-xl bg-accent/10 border border-accent/40 text-xs">
+                <div class="text-accent font-bold mb-1 flex items-center gap-1.5">
+                  <span>✅</span> The Forge Reality
+                </div>
+                <p class="text-ink leading-relaxed">
+                  You just look at your phone screen! Phyrexian Forge calculates every roll and rule automatically in one tap.
+                </p>
+              </div>
+            </div>
+
+            <!-- What You Actually Need -->
+            <div class="p-3.5 rounded-xl bg-deep/60 border border-hairline text-xs space-y-2">
+              <div class="font-bold text-ink flex items-center gap-2 text-sm text-gold">
+                <span>📱</span> What You See on Your Screen:
+              </div>
+              <div class="grid grid-cols-1 sm:grid-cols-3 gap-2 pt-1 text-micro">
+                <div class="p-2 rounded bg-tile/50 border border-hairline">
+                  <div class="text-accent font-bold">1. Who you are</div>
+                  <div class="text-muted">e.g. Grommash, Orc Barbarian with a giant greataxe.</div>
+                </div>
+                <div class="p-2 rounded bg-tile/50 border border-hairline">
+                  <div class="text-accent font-bold">2. What you can do</div>
+                  <div class="text-muted">A few clear buttons (e.g. "Attack", "Rage", "Leap").</div>
+                </div>
+                <div class="p-2 rounded bg-tile/50 border border-hairline">
+                  <div class="text-accent font-bold">3. One simple tap</div>
+                  <div class="text-muted">Tap the button and the app rolls the die and adds all bonuses!</div>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <!-- Slide Presentation Takeaway -->
+          <div class="p-3 rounded-lg bg-panel border border-hairline text-xs text-ink flex items-start gap-2.5">
+            <span class="text-base shrink-0">🤖</span>
+            <div>
+              <strong class="text-gold">Slide Takeaway:</strong>
+              You bring the imagination, the chaos, and your friends — Phyrexian Forge handles everything else.
+            </div>
           </div>
         </div>
-        <h3 class="mb-2 font-display text-title text-gold">AI Companion</h3>
-        <p class="text-body leading-relaxed text-ink text-sm">
-          Harness the power of AI to write backstories, generate unique item descriptions, and craft beautiful hero portraits.
-        </p>
       }
 
+      <!-- Slide 5: Ready to Roll / Final Slide -->
       @if (step === 4) {
-        <div class="mb-6 rounded-md bg-black/40 p-4 border border-hairline flex justify-center items-center gap-4">
-          <div class="w-16 h-16 rounded bg-panel border border-accent text-accent flex flex-col items-center justify-center shadow-[0_0_15px_var(--theme-accent)]">
-            <span class="text-[10px] uppercase tracking-widest mt-1">d20</span>
-            <span class="text-2xl font-bold font-display leading-none">18</span>
+        <div class="space-y-4">
+          <div class="flex items-center justify-between border-b border-hairline/60 pb-3">
+            <div class="flex items-center gap-2">
+              <forge-badge tone="gold" class="text-micro font-sans font-bold tracking-wider uppercase">Slide 5 / 5</forge-badge>
+              <span class="text-xs text-muted font-mono uppercase tracking-wider">Ready to Roll</span>
+            </div>
+            <span class="text-xs text-gold font-medium">🚀 Let's Play</span>
           </div>
-          <div class="flex flex-col items-start gap-1">
-            <span class="text-sm text-muted">Attack Roll</span>
-            <span class="text-xl font-display text-success">Hit! (Total: 24)</span>
+
+          <div>
+            <h3 class="font-display text-xl font-bold text-ink flex items-center gap-2">
+              🚀 Congratulations, You Just Learned D&amp;D!
+            </h3>
+            <p class="text-sm text-muted mt-1">
+              Pizza, good friends, and an epic adventure await. What's your next step?
+            </p>
+          </div>
+
+          <!-- Direct Pathways Inside Slide -->
+          <div class="space-y-2.5 pt-1">
+            <button
+              class="w-full flex items-center justify-between p-3.5 rounded-xl bg-deep/60 border border-accent/40 hover:border-accent hover:bg-tile/40 transition-all text-left group cursor-pointer"
+              (click)="selectRole('player')"
+            >
+              <div class="flex items-center gap-3">
+                <span class="text-2xl group-hover:scale-110 transition-transform">🗡️</span>
+                <div>
+                  <div class="font-display text-sm font-bold text-ink group-hover:text-accent transition-colors">
+                    1. I Want to Build a Player (Player Guide)
+                  </div>
+                  <div class="text-micro text-muted">
+                    Learn in 1 minute how to forge a hero with an AI portrait &amp; automatic stats!
+                  </div>
+                </div>
+              </div>
+              <span class="text-accent text-xs font-semibold group-hover:translate-x-1 transition-transform">View Guide →</span>
+            </button>
+
+            <button
+              class="w-full flex items-center justify-between p-3.5 rounded-xl bg-deep/60 border border-gold/40 hover:border-gold hover:bg-tile/40 transition-all text-left group cursor-pointer"
+              (click)="selectRole('dm')"
+            >
+              <div class="flex items-center gap-3">
+                <span class="text-2xl group-hover:scale-110 transition-transform">🏰</span>
+                <div>
+                  <div class="font-display text-sm font-bold text-ink group-hover:text-gold transition-colors">
+                    2. I Want to Be a Dungeon Master (DM Guide)
+                  </div>
+                  <div class="text-micro text-muted">
+                    Learn how to run battles, monsters, initiative, and secret rolls behind the screen.
+                  </div>
+                </div>
+              </div>
+              <span class="text-gold text-xs font-semibold group-hover:translate-x-1 transition-transform">View Guide →</span>
+            </button>
+          </div>
+
+          <!-- Slide Presentation Takeaway -->
+          <div class="p-3.5 rounded-xl bg-gold/10 border border-gold/40 text-xs text-ink flex items-start gap-2.5">
+            <span class="text-xl shrink-0">🥂</span>
+            <div>
+              <strong class="text-gold">Happy Adventuring!</strong>
+              Wishing you plenty of Natural 20s, unforgettable laughs, and remember: <em>never trust a treasure chest that looks too tempting</em> (it's probably a Mimic!).
+            </div>
           </div>
         </div>
-        <h3 class="mb-2 font-display text-title text-gold">Integrated Dice</h3>
-        <p class="text-body leading-relaxed text-ink text-sm">
-          Roll in real-time with automatic modifier additions. The whole party sees the results instantly.
-        </p>
       }
     }
 
+    <!-- ========================================== -->
+    <!-- PLAYER GUIDE (BEGINNER FRIENDLY)           -->
+    <!-- ========================================== -->
+    @if (role === 'player') {
+      <!-- STEP 0: HOW D&D WORKS WITHOUT MATH -->
+      @if (step === 0) {
+        <div class="flex flex-col gap-4">
+          <div class="flex items-center justify-between border-b border-hairline/60 pb-2">
+            <forge-badge tone="accent" class="text-micro">STEP 1 / 5 · THE BASICS</forge-badge>
+            <span class="text-micro font-semibold text-muted">1-Tap Calculations</span>
+          </div>
+
+          <!-- Visual Demonstration Card -->
+          <div class="rounded-xl bg-deep/60 p-4 border border-hairline flex flex-col gap-3">
+            <div class="flex items-center justify-between text-micro font-semibold uppercase text-muted">
+              <span>⚔️ Example: Sword Strike</span>
+              <span class="text-emerald font-bold">Auto-Calculated</span>
+            </div>
+            <div class="flex items-center justify-center gap-2.5 py-2">
+              <div class="flex h-12 w-12 items-center justify-center rounded-xl bg-accent/20 border border-accent/40 font-display text-2xl font-bold text-accent shadow-glow">
+                18
+              </div>
+              <span class="text-xl font-bold text-muted">+</span>
+              <div class="flex flex-col items-center">
+                <span class="text-micro font-bold uppercase text-muted">Weapon Bonus</span>
+                <span class="text-base font-bold text-ink">+5</span>
+              </div>
+              <span class="text-xl font-bold text-muted">=</span>
+              <div class="flex flex-col items-center">
+                <span class="text-micro font-bold uppercase text-emerald">Total Attack</span>
+                <span class="text-base font-bold text-emerald">23 (Hit!)</span>
+              </div>
+            </div>
+            <div class="rounded-lg bg-surface/80 p-2.5 text-micro text-muted flex items-start gap-2">
+              <span class="text-accent text-sm">💡</span>
+              <span>The die rolls right on your screen and the app adds your hero's bonuses automatically!</span>
+            </div>
+          </div>
+
+          <!-- Structured Beginner Explanation -->
+          <div>
+            <h3 class="font-display text-lg font-bold text-gold mb-2">
+              1. Forget Math &amp; 300-Page Rulebooks!
+            </h3>
+            <div class="flex flex-col gap-2.5 text-sm text-ink/90 leading-relaxed">
+              <div class="flex items-start gap-2">
+                <span class="text-accent shrink-0 mt-0.5">🎯</span>
+                <p>
+                  <strong>What is D&amp;D?</strong> It's a collaborative fantasy game where you and your friends live through a story. The Dungeon Master describes the world and you simply say what your hero wants to do (e.g. <em>"I swing at the orc"</em> or <em>"I try to pick the lock"</em>).
+                </p>
+              </div>
+              <div class="flex items-start gap-2">
+                <span class="text-accent shrink-0 mt-0.5">🎲</span>
+                <p>
+                  <strong>When do you roll?</strong> Whenever an action has risk, you roll the 20-sided die (d20). Higher numbers mean bigger success!
+                </p>
+              </div>
+              <div class="flex items-start gap-2">
+                <span class="text-accent shrink-0 mt-0.5">✨</span>
+                <p>
+                  <strong>Do you need to calculate anything? </strong><strong>No!</strong> The app knows all the official rules (5e &amp; 5.5e), adds the right modifiers automatically, and gives you the final result in a split second.
+                </p>
+              </div>
+            </div>
+          </div>
+        </div>
+      }
+
+      <!-- STEP 1: FORGE A HERO WITH AI -->
+      @if (step === 1) {
+        <div class="flex flex-col gap-4">
+          <div class="flex items-center justify-between border-b border-hairline/60 pb-2">
+            <forge-badge tone="accent" class="text-micro">STEP 2 / 5 · YOUR HERO</forge-badge>
+            <span class="text-micro font-semibold text-muted">AI Character Forge</span>
+          </div>
+
+          <!-- Visual Demonstration Card -->
+          <div class="rounded-xl bg-deep/60 p-4 border border-hairline flex flex-col gap-2.5">
+            <div class="flex flex-col gap-1 rounded-lg bg-tile/90 p-3 border border-dashed border-hairline">
+              <span class="text-micro font-bold uppercase text-accent">Just describe your concept:</span>
+              <p class="text-xs italic text-ink font-serif">"A dwarf warrior who loves cooking and fights with a heavy iron skillet"</p>
+            </div>
+            <div class="flex items-center justify-center text-accent text-xs font-bold gap-1">
+              <span>⚡</span> AI forges your hero in 10 seconds:
+            </div>
+            <div class="flex items-center gap-3 rounded-lg bg-panel p-3 border border-accent/40">
+              <div class="h-12 w-12 rounded-xl bg-accent/20 border border-accent/40 flex items-center justify-center text-2xl shrink-0 shadow-glow">
+                🍳
+              </div>
+              <div class="min-w-0 flex-1">
+                <div class="font-display font-bold text-ink truncate text-sm">Balgor the Iron Chef</div>
+                <div class="text-micro font-semibold uppercase text-muted">Level 1 Dwarf Fighter · HP 12 · AC 16</div>
+              </div>
+              <forge-badge tone="success">100% Ready</forge-badge>
+            </div>
+          </div>
+
+          <!-- Structured Beginner Explanation -->
+          <div>
+            <h3 class="font-display text-lg font-bold text-gold mb-2">
+              2. Forge a Hero in 10 Seconds with AI!
+            </h3>
+            <div class="flex flex-col gap-2.5 text-sm text-ink/90 leading-relaxed">
+              <div class="flex items-start gap-2">
+                <span class="text-accent shrink-0 mt-0.5">👤</span>
+                <p>
+                  <strong>Don't know builds, races, or spells yet?</strong> No problem! In the <strong>Character Forge</strong>, you don't need to pick stats one by one — just describe your character idea in your own words.
+                </p>
+              </div>
+              <div class="flex items-start gap-2">
+                <span class="text-accent shrink-0 mt-0.5">🤖</span>
+                <p>
+                  <strong>Complete &amp; Rules-Legal Sheet:</strong> AI calculates Hit Points, Armor Class, weapons, gear, and crafts a rich backstory alongside a custom fantasy portrait!
+                </p>
+              </div>
+              <div class="flex items-start gap-2">
+                <span class="text-accent shrink-0 mt-0.5">🎨</span>
+                <p>
+                  <strong>Full Freedom:</strong> Want to tweak anything? Edit any detail freely right away or as your hero advances through Level-Ups.
+                </p>
+              </div>
+            </div>
+          </div>
+        </div>
+      }
+
+      <!-- STEP 2: YOUR PHONE AT THE TABLE -->
+      @if (step === 2) {
+        <div class="flex flex-col gap-4">
+          <div class="flex items-center justify-between border-b border-hairline/60 pb-2">
+            <forge-badge tone="accent" class="text-micro">STEP 3 / 5 · AT THE TABLE</forge-badge>
+            <span class="text-micro font-semibold text-muted">Mobile Companion</span>
+          </div>
+
+          <!-- Visual Demonstration Card -->
+          <div class="rounded-xl bg-deep/60 p-4 border border-hairline flex flex-col gap-2.5">
+            <div class="grid grid-cols-2 gap-2 text-left">
+              <div class="rounded-lg bg-tile p-2.5 border border-hairline">
+                <span class="text-micro font-bold uppercase text-muted">❤️ Health (HP)</span>
+                <div class="text-base font-bold text-ink mt-0.5">28 / 28</div>
+                <span class="text-micro text-muted">− / + buttons for damage or healing</span>
+              </div>
+              <div class="rounded-lg bg-tile p-2.5 border border-hairline">
+                <span class="text-micro font-bold uppercase text-muted">🛡️ Armor (AC)</span>
+                <div class="text-base font-bold text-accent mt-0.5">AC 16</div>
+                <span class="text-micro text-muted">How hard you are to hit</span>
+              </div>
+            </div>
+            <div class="flex flex-col gap-1.5 mt-0.5 text-left">
+              <forge-list-row title="⚔️ Longsword" description="1-Tap: Roll attack &amp; calculate damage">
+                <forge-badge trailing tone="accent">1d8+3</forge-badge>
+              </forge-list-row>
+              <forge-list-row title="🧪 Potion of Healing" description="1-Tap: Auto-heal &amp; consume from pack">
+                <forge-badge trailing tone="success">+2d4+2 HP</forge-badge>
+              </forge-list-row>
+            </div>
+          </div>
+
+          <!-- Structured Beginner Explanation -->
+          <div>
+            <h3 class="font-display text-lg font-bold text-gold mb-2">
+              3. Your Phone Is Your Only Tool!
+            </h3>
+            <div class="flex flex-col gap-2.5 text-sm text-ink/90 leading-relaxed">
+              <div class="flex items-start gap-2">
+                <span class="text-accent shrink-0 mt-0.5">📱</span>
+                <p>
+                  <strong>No more crumpled paper sheets:</strong> At the table, simply open the app on your phone. It switches automatically to <strong>Mobile Companion</strong> mode with thumb-friendly controls.
+                </p>
+              </div>
+              <div class="flex items-start gap-2">
+                <span class="text-accent shrink-0 mt-0.5">❤️</span>
+                <p>
+                  <strong>What are HP &amp; AC?</strong> <strong>HP (Hit Points)</strong> is your health — tap "−" when you take damage and "+" when healed. <strong>AC (Armor Class)</strong> is how well-protected you are.
+                </p>
+              </div>
+              <div class="flex items-start gap-2">
+                <span class="text-accent shrink-0 mt-0.5">⚡</span>
+                <p>
+                  <strong>1-Tap Actions:</strong> Attack, cast spells, drink potions, and take Short or Long Rests without flipping through notes.
+                </p>
+              </div>
+            </div>
+          </div>
+        </div>
+      }
+
+      <!-- STEP 3: COMBAT TURN ALERTS -->
+      @if (step === 3) {
+        <div class="flex flex-col gap-4">
+          <div class="flex items-center justify-between border-b border-hairline/60 pb-2">
+            <forge-badge tone="accent" class="text-micro">STEP 4 / 5 · IN COMBAT</forge-badge>
+            <span class="text-micro font-semibold text-muted">Live Turn Alerts</span>
+          </div>
+
+          <!-- Visual Demonstration Card -->
+          <div class="rounded-xl bg-deep/60 p-4 border border-hairline flex flex-col gap-2.5 text-left">
+            <div class="rounded-xl border border-emerald/50 bg-emerald/15 p-3 flex items-center gap-3 animate-pulse">
+              <span class="text-2xl shrink-0">⚔️</span>
+              <div class="min-w-0 flex-1">
+                <div class="font-bold text-emerald text-sm">It's Your Turn!</div>
+                <div class="text-micro text-ink/80">Haptic vibration alert triggered on your phone</div>
+              </div>
+              <forge-badge tone="success">Active</forge-badge>
+            </div>
+            <div class="rounded-xl border border-gold/40 bg-gold/10 p-3 flex items-center gap-3 opacity-90">
+              <span class="text-xl shrink-0">⏳</span>
+              <div class="min-w-0 flex-1">
+                <div class="font-bold text-gold text-sm">You're Up Next (On Deck)</div>
+                <div class="text-micro text-ink/80">Plan your move ahead so combat stays fast!</div>
+              </div>
+            </div>
+          </div>
+
+          <!-- Structured Beginner Explanation -->
+          <div>
+            <h3 class="font-display text-lg font-bold text-gold mb-2">
+              4. You'll Never Ask "Whose Turn Is It?" Again
+            </h3>
+            <div class="flex flex-col gap-2.5 text-sm text-ink/90 leading-relaxed">
+              <div class="flex items-start gap-2">
+                <span class="text-accent shrink-0 mt-0.5">⚔️</span>
+                <p>
+                  <strong>How combat works in D&amp;D:</strong> Every combatant follows a turn order (Initiative) and acts when their turn comes up.
+                </p>
+              </div>
+              <div class="flex items-start gap-2">
+                <span class="text-accent shrink-0 mt-0.5">📳</span>
+                <p>
+                  <strong>Haptics &amp; Green Banner:</strong> As soon as the DM advances the turn to you, your phone gently <strong>vibrates</strong> and flashes a green alert banner so you know it's your time to shine!
+                </p>
+              </div>
+              <div class="flex items-start gap-2">
+                <span class="text-accent shrink-0 mt-0.5">🧠</span>
+                <p>
+                  <strong>Zero Stress:</strong> When you're next in line (On Deck), the app gives you a subtle heads-up so the table keeps moving fast.
+                </p>
+              </div>
+            </div>
+          </div>
+        </div>
+      }
+
+      <!-- STEP 4: JOIN THE TABLE -->
+      @if (step === 4) {
+        <div class="flex flex-col gap-4">
+          <div class="flex items-center justify-between border-b border-hairline/60 pb-2">
+            <forge-badge tone="accent" class="text-micro">STEP 5 / 5 · LIVE SYNC</forge-badge>
+            <span class="text-micro font-semibold text-muted">Join Campaign &amp; Whispers</span>
+          </div>
+
+          <!-- Visual Demonstration Card -->
+          <div class="rounded-xl bg-deep/60 p-4 border border-hairline flex flex-col gap-2.5 text-left">
+            <div class="flex items-center justify-between rounded-lg bg-tile p-3 border border-hairline">
+              <div class="flex items-center gap-2.5">
+                <span class="text-xl">🔑</span>
+                <div>
+                  <div class="text-micro font-bold uppercase text-muted">Join Campaign</div>
+                  <div class="font-mono font-bold text-accent tracking-wider text-sm">Code: AB12CD</div>
+                </div>
+              </div>
+              <forge-badge tone="accent">Joined!</forge-badge>
+            </div>
+            <div class="rounded-lg bg-surface/80 p-3 border border-hairline flex flex-col gap-1.5">
+              <div class="flex items-center justify-between text-micro text-muted">
+                <span class="font-bold text-accent">🎲 DM Roll Request:</span>
+                <span class="text-gold font-semibold">30s Timer</span>
+              </div>
+              <p class="text-xs text-ink">"Make a Wisdom (Perception) check to see if you hear footsteps outside the door..."</p>
+            </div>
+          </div>
+
+          <!-- Structured Beginner Explanation -->
+          <div>
+            <h3 class="font-display text-lg font-bold text-gold mb-2">
+              5. Join the Table with 1 Code &amp; You're Ready!
+            </h3>
+            <div class="flex flex-col gap-2.5 text-sm text-ink/90 leading-relaxed">
+              <div class="flex items-start gap-2">
+                <span class="text-accent shrink-0 mt-0.5">🔑</span>
+                <p>
+                  <strong>Connect in 5 seconds:</strong> Your Dungeon Master shares a 6-character invite code. Tap <strong>Join Campaign</strong>, enter it, and your hero joins the live table immediately.
+                </p>
+              </div>
+              <div class="flex items-start gap-2">
+                <span class="text-accent shrink-0 mt-0.5">🎲</span>
+                <p>
+                  <strong>Live Roll Requests:</strong> When the DM asks you for a check or saving throw, an interactive prompt pops up on your phone. Tap to roll and the result appears instantly on the DM's screen!
+                </p>
+              </div>
+              <div class="flex items-start gap-2">
+                <span class="text-accent shrink-0 mt-0.5">💬</span>
+                <p>
+                  <strong>Secret Whispers:</strong> Exchange private messages with the DM that no other player at the table can see.
+                </p>
+              </div>
+            </div>
+          </div>
+        </div>
+      }
+    }
+
+    <!-- ========================================== -->
+    <!-- DUNGEON MASTER GUIDE -->
+    <!-- ========================================== -->
     @if (role === 'dm') {
       @if (step === 0) {
-        <div class="mb-6 rounded-md bg-black/40 border border-hairline flex flex-col overflow-hidden">
-          <div class="bg-panel px-4 py-2 text-label text-muted border-b border-hairline text-left uppercase tracking-wider">Initiative Tracker</div>
-          <forge-list-row title="1. Elara (Paladin)" description="Initiative: 22">
-             <forge-badge trailing tone="success">HP 72/85</forge-badge>
-          </forge-list-row>
-          <forge-list-row title="2. Crypt Warden" description="Initiative: 18">
-             <forge-badge trailing tone="danger">Hostile</forge-badge>
-          </forge-list-row>
-          <forge-list-row title="3. Gorthor" description="Initiative: 15">
-             <forge-badge trailing tone="accent">HP 55/55</forge-badge>
-          </forge-list-row>
+        <div class="flex flex-col gap-4">
+          <div class="mb-2 rounded-md bg-deep/60 border border-hairline flex flex-col overflow-hidden">
+            <div class="bg-panel px-4 py-2 text-label text-muted border-b border-hairline text-left uppercase tracking-wider">Initiative Tracker</div>
+            <forge-list-row title="1. Elara (Paladin)" description="Initiative: 22">
+              <forge-badge trailing tone="success">HP 72/85</forge-badge>
+            </forge-list-row>
+            <forge-list-row title="2. Crypt Warden" description="Initiative: 18">
+              <forge-badge trailing tone="danger">Hostile</forge-badge>
+            </forge-list-row>
+            <forge-list-row title="3. Gorthor" description="Initiative: 15">
+              <forge-badge trailing tone="accent">HP 55/55</forge-badge>
+            </forge-list-row>
+          </div>
+          <div>
+            <h3 class="font-display text-lg font-bold text-gold mb-2">1. Turn Order Management (Initiative)</h3>
+            <p class="text-sm text-ink/90 leading-relaxed">
+              Roll initiative for everyone in one click, step cleanly through rounds, and send automatic haptic turn alerts to players' phones when it's their turn!
+            </p>
+          </div>
         </div>
-        <h3 class="mb-2 font-display text-title text-gold">Combat Sequences</h3>
-        <p class="text-body leading-relaxed text-ink text-sm">
-          Keep the battle flowing. Live party trackers and initiative sequencing keep everything organized and visible.
-        </p>
       }
 
       @if (step === 1) {
-        <div class="mb-6 rounded-md bg-black/40 p-4 border border-hairline grid grid-cols-2 gap-3">
-          <div class="border border-success/30 bg-success/10 rounded p-2 text-center">
-             <div class="text-success font-display">Elara</div>
-             <div class="text-xl font-bold">72 / 85</div>
+        <div class="flex flex-col gap-4">
+          <div class="mb-2 rounded-md bg-deep/60 p-4 border border-hairline grid grid-cols-2 gap-3">
+            <div class="border border-emerald/30 bg-emerald/10 rounded p-2 text-center">
+              <div class="text-emerald font-display">Elara</div>
+              <div class="text-xl font-bold">72 / 85</div>
+            </div>
+            <div class="border border-crimson/30 bg-crimson/10 rounded p-2 text-center">
+              <div class="text-crimson font-display">Sylvis</div>
+              <div class="text-xl font-bold">12 / 45</div>
+            </div>
+            <div class="border border-accent/30 bg-accent/10 rounded p-2 text-center">
+              <div class="text-accent font-display">Gorthor</div>
+              <div class="text-xl font-bold">55 / 55</div>
+            </div>
+            <div class="border border-hairline bg-panel rounded p-2 flex items-center justify-center">
+              <span class="text-muted text-sm">+ Add NPC</span>
+            </div>
           </div>
-          <div class="border border-crimson/30 bg-crimson/10 rounded p-2 text-center">
-             <div class="text-crimson font-display">Sylvis</div>
-             <div class="text-xl font-bold">12 / 45</div>
-          </div>
-          <div class="border border-accent/30 bg-accent/10 rounded p-2 text-center">
-             <div class="text-accent font-display">Gorthor</div>
-             <div class="text-xl font-bold">55 / 55</div>
-          </div>
-          <div class="border border-hairline bg-panel rounded p-2 flex items-center justify-center">
-             <span class="text-muted text-sm">+ Add NPC</span>
+          <div>
+            <h3 class="font-display text-lg font-bold text-gold mb-2">2. Live Party Status</h3>
+            <p class="text-sm text-ink/90 leading-relaxed">
+              No more asking "how much HP do you have left?". View everyone's HP, Conditions, Armor Class, and Passive Perception in real time.
+            </p>
           </div>
         </div>
-        <h3 class="mb-2 font-display text-title text-gold">Live Party Status</h3>
-        <p class="text-body leading-relaxed text-ink text-sm">
-          No more asking "what\'s your HP?". Monitor your entire party\'s vital stats and active conditions in real-time.
-        </p>
       }
 
       @if (step === 2) {
-        <div class="mb-6 rounded-md bg-black/40 p-4 border border-hairline flex flex-col gap-3">
-          <div class="flex items-center gap-2 p-2 rounded bg-panel border border-hairline text-left text-muted">
-             <svg class="w-4 h-4 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z" /></svg>
-             <span class="text-sm truncate">Search rules, spells, monsters...</span>
+        <div class="flex flex-col gap-4">
+          <div class="mb-2 rounded-md bg-deep/60 p-4 border border-hairline flex flex-col gap-3">
+            <div class="flex items-center gap-2 p-2 rounded bg-panel border border-hairline text-left text-muted">
+              <svg class="w-4 h-4 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z" /></svg>
+              <span class="text-sm truncate">Search rules, spells, monsters...</span>
+            </div>
+            <div class="border-l-2 border-accent pl-3 text-left">
+              <div class="font-display text-gold">Condition: Paralyzed</div>
+              <div class="text-xs text-ink mt-1 leading-relaxed">A paralyzed creature is incapacitated and can't move or speak.</div>
+            </div>
           </div>
-          <div class="border-l-2 border-accent pl-3 text-left">
-             <div class="font-display text-gold">Condition: Paralyzed</div>
-             <div class="text-xs text-ink mt-1 leading-relaxed">A paralyzed creature is incapacitated and can't move or speak.</div>
+          <div>
+            <h3 class="font-display text-lg font-bold text-gold mb-2">3. Digital Rules Compendium &amp; AI Arbiter</h3>
+            <p class="text-sm text-ink/90 leading-relaxed">
+              Both D&amp;D 2014 and 2024 rulesets are indexed and searchable. Ask the AI Arbiter for tough rulings or edition comparisons in seconds.
+            </p>
           </div>
         </div>
-        <h3 class="mb-2 font-display text-title text-gold">Digital Oracle</h3>
-        <p class="text-body leading-relaxed text-ink text-sm">
-          Never flip through heavy books again. The entire 2014 & 2024 ruleset is completely indexed and at your fingertips.
-        </p>
       }
 
       @if (step === 3) {
-        <div class="mb-6 rounded-md bg-black/40 p-4 border border-hairline flex flex-col gap-2">
-          <forge-list-row title="The Obsidian Citadel" description="Location • Dungeon">
-             <forge-badge trailing tone="muted">Lore</forge-badge>
-          </forge-list-row>
-          <forge-list-row title="Lord Malakor" description="NPC • Villain">
-             <forge-badge trailing tone="danger">Hostile</forge-badge>
-          </forge-list-row>
+        <div class="flex flex-col gap-4">
+          <div class="mb-2 rounded-md bg-deep/60 border border-hairline flex flex-col gap-2">
+            <forge-list-row title="The Obsidian Citadel" description="Location • Dungeon">
+              <forge-badge trailing tone="muted">Lore</forge-badge>
+            </forge-list-row>
+            <forge-list-row title="Lord Malakor" description="NPC • Villain">
+              <forge-badge trailing tone="danger">Hostile</forge-badge>
+            </forge-list-row>
+          </div>
+          <div>
+            <h3 class="font-display text-lg font-bold text-gold mb-2">4. World Lore Database &amp; Paste &amp; Go Extractor</h3>
+            <p class="text-sm text-ink/90 leading-relaxed">
+              Organize your campaign world: NPCs, Villains, Factions, and Locations. With Paste &amp; Go, drop in raw notes and AI automatically extracts structured entities!
+            </p>
+          </div>
         </div>
-        <h3 class="mb-2 font-display text-title text-gold">Campaign Entities</h3>
-        <p class="text-body leading-relaxed text-ink text-sm">
-          Organize your world. Keep track of NPCs, locations, and lore in a structured, easily searchable database.
-        </p>
       }
 
       @if (step === 4) {
-        <div class="mb-6 rounded-md bg-black/40 p-4 border border-hairline flex flex-col gap-2">
-           <div class="flex items-center gap-2 p-2 rounded bg-panel border border-hairline text-left">
-             <span class="text-accent font-bold text-sm">Whisper to Sylvis:</span>
-             <span class="text-sm text-ink truncate">You spot a hidden trapdoor...</span>
-           </div>
-           <div class="flex items-center gap-2 p-2 rounded bg-panel border border-hairline text-left">
-             <span class="text-gold font-bold text-sm">Roll (Secret):</span>
-             <span class="text-sm text-ink truncate">Stealth check [Nat 20]</span>
-           </div>
+        <div class="flex flex-col gap-4">
+          <div class="mb-2 rounded-md bg-deep/60 p-4 border border-hairline flex flex-col gap-2">
+            <div class="flex items-center gap-2 p-2 rounded bg-panel border border-hairline text-left">
+              <span class="text-accent font-bold text-sm">Whisper to Sylvis:</span>
+              <span class="text-sm text-ink truncate">You spot a concealed trapdoor...</span>
+            </div>
+            <div class="flex items-center gap-2 p-2 rounded bg-panel border border-hairline text-left">
+              <span class="text-gold font-bold text-sm">Secret Roll:</span>
+              <span class="text-sm text-ink truncate">Stealth check behind the DM Screen</span>
+            </div>
+          </div>
+          <div>
+            <h3 class="font-display text-lg font-bold text-gold mb-2">5. Private Whispers &amp; Secret Rolls</h3>
+            <p class="text-sm text-ink/90 leading-relaxed">
+              Send private whispers to individual players, roll secret checks behind the DM screen, and keep suspense sharp across the table.
+            </p>
+          </div>
         </div>
-        <h3 class="mb-2 font-display text-title text-gold">Secrets & Whispers</h3>
-        <p class="text-body leading-relaxed text-ink text-sm">
-          Send private messages to individual players, roll secretly, and manage the hidden story behind the screen.
-        </p>
       }
     }
   </section>

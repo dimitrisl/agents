@@ -1,0 +1,154 @@
+<forge-modal
+  [open]="open"
+  [sheetOnMobile]="true"
+  (closed)="close()"
+  title="🎲 Quick-Dice Tray"
+  maxWidth="420px"
+>
+  <div class="flex flex-col gap-4 p-2">
+    <!-- Roll Mode Selector Row -->
+    <div class="flex items-center justify-between gap-1 bg-surface p-1.5 rounded-xl border border-hairline">
+      <button
+        type="button"
+        (click)="setRollMode('normal')"
+        class="flex-1 py-1.5 rounded-lg text-xs font-bold transition-all"
+        [ngClass]="rollMode === 'normal' ? 'bg-tile text-ink shadow-sm' : 'text-muted hover:text-ink'"
+      >
+        Normal
+      </button>
+      <button
+        type="button"
+        (click)="setRollMode('advantage')"
+        class="flex-1 py-1.5 rounded-lg text-xs font-bold transition-colors flex items-center justify-center gap-1"
+        [ngClass]="rollMode === 'advantage' ? 'bg-emerald/20 text-emerald border border-emerald/40' : 'text-muted hover:text-emerald'"
+      >
+        <span>▲ Adv</span>
+      </button>
+      <button
+        type="button"
+        (click)="setRollMode('disadvantage')"
+        class="flex-1 py-1.5 rounded-lg text-xs font-bold transition-colors flex items-center justify-center gap-1"
+        [ngClass]="rollMode === 'disadvantage' ? 'bg-crimson/20 text-crimson border border-crimson/40' : 'text-muted hover:text-crimson'"
+      >
+        <span>▼ Dis</span>
+      </button>
+    </div>
+
+    <!-- Active Formula & Live Pool Display -->
+    <div class="flex flex-col items-center justify-center p-3 bg-tile/70 rounded-xl border border-hairline min-h-17.5">
+      <span class="text-micro font-semibold uppercase text-muted mb-0.5">Dice Formula</span>
+      <span class="text-2xl font-mono font-bold text-accent tracking-wide text-center truncate max-w-full">
+        {{ diceFormula }}
+      </span>
+    </div>
+
+    <!-- Dice Buttons Grid (Fat-finger friendly) -->
+    <div class="grid grid-cols-4 gap-2">
+      <div *ngFor="let sides of [4, 6, 8, 10, 12, 20, 100]" class="relative">
+        <button
+          type="button"
+          (click)="addDie(sides)"
+          (contextmenu)="$event.preventDefault(); removeDie(sides, $event)"
+          [title]="'Left-click to add d' + sides + (dicePool()[sides] > 0 ? '; click badge or right-click to remove 1' : '')"
+          class="flex h-14 min-h-12.5 w-full flex-col items-center justify-center rounded-xl border border-hairline bg-panel transition-colors hover:bg-tile focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+        >
+          <span class="font-display text-title font-extrabold text-ink">d{{ sides }}</span>
+        </button>
+        @if (dicePool()[sides] > 0) {
+          <button
+            type="button"
+            [attr.aria-label]="'Remove 1 d' + sides"
+            [attr.data-testid]="'remove-die-' + sides"
+            (click)="removeDie(sides, $event)"
+            class="absolute -right-2 -top-2 z-10 inline-flex min-h-7 min-w-7 items-center justify-center rounded-full border border-accent/60 bg-surface px-1.5 text-micro font-bold text-accent shadow-card transition-colors hover:border-red hover:bg-red/20 hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+          >
+            {{ dicePool()[sides] }}×
+          </button>
+        }
+      </div>
+
+      <!-- Clear Button in grid -->
+      <button
+        type="button"
+        (click)="clearPool()"
+        class="h-14 min-h-12.5 rounded-xl bg-surface hover:bg-tile border border-hairline text-xs font-bold text-muted uppercase transition-colors flex items-center justify-center cursor-pointer"
+        title="Clear dice pool"
+      >
+        Clear
+      </button>
+    </div>
+
+    <!-- Modifier Controls -->
+    <div class="flex items-center justify-between px-3 py-2 bg-surface rounded-xl border border-hairline">
+      <span class="text-xs font-semibold text-muted uppercase">Modifier</span>
+      <div class="flex items-center gap-3">
+        <button
+          type="button"
+          aria-label="Decrease modifier"
+          (click)="adjustModifier(-1)"
+          class="min-w-11 min-h-11 rounded-lg bg-tile hover:bg-tile/80 text-ink font-bold flex items-center justify-center border border-hairline cursor-pointer transition-colors"
+        >
+          −
+        </button>
+        <span class="font-mono font-bold text-base text-ink min-w-8 text-center">
+          {{ modifier() >= 0 ? '+' + modifier() : modifier() }}
+        </span>
+        <button
+          type="button"
+          aria-label="Increase modifier"
+          (click)="adjustModifier(1)"
+          class="min-w-11 min-h-11 rounded-lg bg-tile hover:bg-tile/80 text-ink font-bold flex items-center justify-center border border-hairline cursor-pointer transition-colors"
+        >
+          +
+        </button>
+      </div>
+    </div>
+
+    <!-- Options: Broadcast to DM & Auto-Reset Mode -->
+    <div class="flex items-center justify-between text-xs text-muted px-1">
+      <label class="flex items-center gap-2 cursor-pointer select-none">
+        <input type="checkbox" [ngModel]="broadcastToTable()" (ngModelChange)="broadcastToTable.set($event)" class="accent-accent w-4 h-4 rounded">
+        <span>Broadcast roll to DM</span>
+      </label>
+      <label class="flex items-center gap-2 cursor-pointer select-none">
+        <input type="checkbox" [ngModel]="autoResetRollMode()" (ngModelChange)="autoResetRollMode.set($event)" class="accent-accent w-4 h-4 rounded">
+        <span>Reset Adv after roll</span>
+      </label>
+    </div>
+
+    <!-- Roll Action Button -->
+    <button
+      forgeButton
+      variant="primary"
+      size="lg"
+      type="button"
+      (click)="executeRoll()"
+      class="w-full h-12 text-base font-bold shadow-md uppercase tracking-wider flex items-center justify-center gap-2"
+    >
+      <span>🎲 Roll Dice</span>
+    </button>
+
+    <!-- Last Roll Result Card -->
+    <div
+      *ngIf="lastRoll() as lr"
+      class="mt-1 p-3 rounded-xl border bg-panel transition-colors"
+      [ngClass]="{
+        'border-emerald/50 bg-emerald/10': lr.isCritSuccess,
+        'border-crimson/50 bg-crimson/10': lr.isCritFail,
+        'border-accent/40': !lr.isCritSuccess && !lr.isCritFail
+      }"
+    >
+      <div class="flex items-center justify-between">
+        <span class="text-micro font-bold uppercase text-muted">Last Roll Result</span>
+        <span *ngIf="lr.isCritSuccess" class="text-xs font-black text-emerald">💥 NATURAL 20!</span>
+        <span *ngIf="lr.isCritFail" class="text-xs font-black text-crimson">💀 CRITICAL FAIL!</span>
+      </div>
+      <div class="flex items-baseline justify-between mt-1">
+        <span class="text-xs font-mono text-muted">
+          {{ lr.expression }} <span *ngIf="lr.rolls.length > 0">({{ lr.rolls.join(', ') }})</span>
+        </span>
+        <span class="text-3xl font-display font-black text-ink">{{ lr.total }}</span>
+      </div>
+    </div>
+  </div>
+</forge-modal>

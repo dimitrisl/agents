@@ -1,15 +1,9 @@
 /**
- * Level-scaling combat dice, per class and edition.
+ * Client-side fallback table for level-scaling combat dice, per class and edition.
  *
- * This table exists because `data/rules/classes/{2014,2024}/*.json` stores feature
- * *prose* but not the tables the prose refers to: the Rogue entry says the extra
- * damage grows "as shown in the Sneak Attack column of the Rogue table" and that
- * column is nowhere in the file. There is also no endpoint that would serve class
- * progression to the client. Until both of those are fixed (see
- * `docs/BACKEND_COMBAT_RULES_TODO.md`) the numbers live here.
- *
- * Keep this file free of Angular: it is the data seam. When the backend starts
- * serving scaling tables, only `ClassCombatService` has to change.
+ * The backend serves authoritative scaling via `/api/v1/rules/classes/{name}/scaling`
+ * and `/api/v1/rules/combat-profile`; this Angular-free data seam keeps offline
+ * combat calculations and unit tests deterministic when the server is unreachable.
  */
 
 export type CombatActionKind = 'rider' | 'attack' | 'heal' | 'defense' | 'utility';

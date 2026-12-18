@@ -1,3 +1,4 @@
+import { TestBed } from '@angular/core/testing';
 import { PartyPanelComponent } from './party-panel.component';
 import { PartyMember } from '../../../../core/models/party.model';
 
@@ -86,5 +87,80 @@ describe('PartyPanelComponent', () => {
       expect(input.value).toBe('35');
       expect(emitted?.hp).toBe(35);
     });
+  });
+
+  describe('DM control outputs (exhaustion, unlocks, Athas suppression, inspiration, modifiers)', () => {
+    it('emits partyActionUnlock, memberActionToggle, adjustExhaustion, and openModifiers', () => {
+      const partyUnlockSpy = jest.spyOn(component.partyActionUnlock, 'emit');
+      const memberToggleSpy = jest.spyOn(component.memberActionToggle, 'emit');
+      const exhSpy = jest.spyOn(component.adjustExhaustion, 'emit');
+      const modsSpy = jest.spyOn(component.openModifiers, 'emit');
+
+      component.partyActionUnlock.emit({ actionType: 'suppress_magic_items', unlocked: true });
+      component.memberActionToggle.emit({ member: mockMember, field: 'inspiration', value: true });
+      component.adjustExhaustion.emit({ member: mockMember, delta: 1 });
+      component.openModifiers.emit(mockMember);
+
+      expect(partyUnlockSpy).toHaveBeenCalledWith({ actionType: 'suppress_magic_items', unlocked: true });
+      expect(memberToggleSpy).toHaveBeenCalledWith({
+        member: mockMember,
+        field: 'inspiration',
+        value: true,
+      });
+      expect(exhSpy).toHaveBeenCalledWith({ member: mockMember, delta: 1 });
+      expect(modsSpy).toHaveBeenCalledWith(mockMember);
+    });
+  });
+
+  it('surfaces antidote countermeasures and speed lock indicators even when no other status badges exist', () => {
+    const paladinL10: PartyMember = {
+      ...mockMember,
+      level: 10,
+      conditions: ['Frightened', 'Grappled'],
+    };
+    const antidotes = component.conditionAntidotes(paladinL10);
+    expect(antidotes.some((a) => a.condition === 'Frightened' && a.source === 'Aura of Courage')).toBe(true);
+    expect(component.speedLock(paladinL10)).toBe('Grappled');
+    expect(component.hasStatusBadges(paladinL10)).toBe(true);
+
+    TestBed.configureTestingModule({
+      imports: [PartyPanelComponent],
+    });
+    const fixture = TestBed.createComponent(PartyPanelComponent);
+    fixture.componentInstance.campaignName = 'Iron Vault';
+    fixture.componentInstance.partyMembers = [paladinL10];
+    fixture.detectChanges();
+
+    const text = fixture.nativeElement.textContent as string;
+    expect(text).toContain('0 ft (Grappled)');
+    expect(text).toContain('Frightened Antidote (Aura of Courage)');
+    expect(component.hasCondition({ ...mockMember, conditions: ['poisoned'] }, 'Poisoned')).toBe(true);
+    expect(component.conditionTone({ ...mockMember, conditions: ['poisoned'] }, 'Poisoned')).toBe('danger');
+  });
+
+  it('evaluates inline HP math (45-12) and emits global requestRoll on button click (#319)', () => {
+    TestBed.configureTestingModule({
+      imports: [PartyPanelComponent],
+    });
+    const fixture = TestBed.createComponent(PartyPanelComponent);
+    const panel = fixture.componentInstance;
+    panel.campaignName = 'Iron Vault';
+
+    let emittedHp: number | undefined;
+    panel.setHp.subscribe((e) => (emittedHp = e.hp));
+
+    const input = { value: '45-12' } as HTMLInputElement;
+    panel.onHpInput(mockMember, input);
+    expect(input.value).toBe('33');
+    expect(emittedHp).toBe(33);
+
+    panel.partyMembers = [mockMember];
+    fixture.detectChanges();
+    const rollSpy = jest.spyOn(panel.requestRoll, 'emit');
+    const reqBtn = fixture.nativeElement.querySelector('[data-testid="party-request-roll-btn"]') as HTMLButtonElement;
+    expect(reqBtn).toBeTruthy();
+    expect(reqBtn.disabled).toBe(false);
+    reqBtn.click();
+    expect(rollSpy).toHaveBeenCalledTimes(1);
   });
 });

@@ -2,6 +2,7 @@ import functools
 import json
 import logging
 import re
+from typing import Any
 
 from backend.core.ai_client import generate_ai_json, generate_ai_response
 from backend.core.constants import EDITION_2014, EDITION_2024
@@ -24,7 +25,6 @@ def _get_rules_repo():
     return RulesRepository()
 
 
-@functools.lru_cache(maxsize=128)
 def query_rules(query: str, edition: str = EDITION_2014) -> str:
     """Uses AI to answer questions about D&D rules."""
     prompt = RULES_ORACLE_PROMPT.format(
@@ -34,17 +34,924 @@ def query_rules(query: str, edition: str = EDITION_2014) -> str:
     return generate_ai_response(prompt)
 
 
-@functools.lru_cache(maxsize=128)
 def compare_rules(query: str) -> str:
     """Uses AI to compare 2014 and 2024 rules."""
     prompt = RULE_COMPARISON_PROMPT.format(query=query)
     return generate_ai_response(prompt)
 
 
+_DEFAULT_STARTING_EQUIPMENT_BY_CLASS: dict[str, list[dict]] = {
+    "paladin": [
+        {"name": "Chain Mail", "equipped": True},
+        {"name": "Shield", "equipped": True},
+        {"name": "Holy Symbol", "equipped": False},
+        {"name": "Priest's Pack", "equipped": False},
+    ],
+    "fighter": [
+        {"name": "Chain Mail", "equipped": True},
+        {"name": "Shield", "equipped": True},
+        {"name": "Dungeoneer's Pack", "equipped": False},
+    ],
+    "barbarian": [
+        {"name": "Explorer's Pack", "equipped": False},
+    ],
+    "monk": [
+        {"name": "Explorer's Pack", "equipped": False},
+    ],
+    "rogue": [
+        {"name": "Leather Armor", "equipped": True},
+        {"name": "Thieves' Tools", "equipped": False},
+        {"name": "Burglar's Pack", "equipped": False},
+    ],
+    "ranger": [
+        {"name": "Studded Leather Armor", "equipped": True},
+        {"name": "Explorer's Pack", "equipped": False},
+    ],
+    "cleric": [
+        {"name": "Chain Shirt", "equipped": True},
+        {"name": "Shield", "equipped": True},
+        {"name": "Holy Symbol", "equipped": False},
+        {"name": "Priest's Pack", "equipped": False},
+    ],
+    "druid": [
+        {"name": "Leather Armor", "equipped": True},
+        {"name": "Wooden Shield", "equipped": True},
+        {"name": "Druidic Focus", "equipped": False},
+        {"name": "Explorer's Pack", "equipped": False},
+    ],
+    "bard": [
+        {"name": "Leather Armor", "equipped": True},
+        {"name": "Lute", "equipped": False},
+        {"name": "Entertainer's Pack", "equipped": False},
+    ],
+    "wizard": [
+        {"name": "Spellbook", "equipped": False},
+        {"name": "Arcane Focus", "equipped": False},
+        {"name": "Scholar's Pack", "equipped": False},
+    ],
+    "sorcerer": [
+        {"name": "Arcane Focus", "equipped": False},
+        {"name": "Dungeoneer's Pack", "equipped": False},
+    ],
+    "warlock": [
+        {"name": "Leather Armor", "equipped": True},
+        {"name": "Arcane Focus", "equipped": False},
+        {"name": "Scholar's Pack", "equipped": False},
+    ],
+    "artificer": [
+        {"name": "Studded Leather Armor", "equipped": True},
+        {"name": "Thieves' Tools", "equipped": False},
+        {"name": "Dungeoneer's Pack", "equipped": False},
+    ],
+}
+
+_DEFAULT_STARTING_WEAPONS_BY_CLASS: dict[str, list[dict]] = {
+    "paladin": [
+        {"name": "Longsword", "damage_dice": "1d8"},
+        {"name": "Javelin", "damage_dice": "1d6"},
+    ],
+    "fighter": [
+        {"name": "Longsword", "damage_dice": "1d8"},
+        {"name": "Light Crossbow", "damage_dice": "1d8"},
+    ],
+    "barbarian": [
+        {"name": "Greataxe", "damage_dice": "1d12"},
+        {"name": "Handaxe", "damage_dice": "1d6"},
+    ],
+    "monk": [
+        {"name": "Quarterstaff", "damage_dice": "1d6"},
+        {"name": "Dagger", "damage_dice": "1d4"},
+    ],
+    "rogue": [
+        {"name": "Shortsword", "damage_dice": "1d6"},
+        {"name": "Shortbow", "damage_dice": "1d6"},
+        {"name": "Dagger", "damage_dice": "1d4"},
+    ],
+    "ranger": [
+        {"name": "Longbow", "damage_dice": "1d8"},
+        {"name": "Shortsword", "damage_dice": "1d6"},
+    ],
+    "cleric": [
+        {"name": "Mace", "damage_dice": "1d6"},
+        {"name": "Light Crossbow", "damage_dice": "1d8"},
+    ],
+    "druid": [
+        {"name": "Quarterstaff", "damage_dice": "1d6"},
+        {"name": "Dagger", "damage_dice": "1d4"},
+    ],
+    "bard": [
+        {"name": "Rapier", "damage_dice": "1d8"},
+        {"name": "Dagger", "damage_dice": "1d4"},
+    ],
+    "wizard": [
+        {"name": "Quarterstaff", "damage_dice": "1d6"},
+        {"name": "Dagger", "damage_dice": "1d4"},
+    ],
+    "sorcerer": [
+        {"name": "Quarterstaff", "damage_dice": "1d6"},
+        {"name": "Light Crossbow", "damage_dice": "1d8"},
+    ],
+    "warlock": [
+        {"name": "Quarterstaff", "damage_dice": "1d6"},
+        {"name": "Dagger", "damage_dice": "1d4"},
+    ],
+    "artificer": [
+        {"name": "Light Crossbow", "damage_dice": "1d8"},
+        {"name": "Dagger", "damage_dice": "1d4"},
+    ],
+}
+
+_DEFAULT_STARTING_SPELLS_BY_CLASS: dict[str, dict[str, list[str]]] = {
+    "wizard": {
+        "cantrips": ["Fire Bolt", "Mage Hand", "Prestidigitation"],
+        "level_1": ["Shield", "Magic Missile", "Detect Magic", "Mage Armor"],
+    },
+    "cleric": {
+        "cantrips": ["Sacred Flame", "Guidance", "Thaumaturgy"],
+        "level_1": ["Bless", "Cure Wounds", "Guiding Bolt", "Healing Word"],
+    },
+    "druid": {
+        "cantrips": ["Produce Flame", "Guidance"],
+        "level_1": ["Entangle", "Healing Word", "Faerie Fire", "Goodberry"],
+    },
+    "bard": {
+        "cantrips": ["Vicious Mockery", "Minor Illusion"],
+        "level_1": ["Healing Word", "Faerie Fire", "Dissonant Whispers", "Charm Person"],
+    },
+    "sorcerer": {
+        "cantrips": ["Fire Bolt", "Ray of Frost", "Mage Hand", "Prestidigitation"],
+        "level_1": ["Shield", "Magic Missile"],
+    },
+    "warlock": {
+        "cantrips": ["Eldritch Blast", "Minor Illusion"],
+        "level_1": ["Hex", "Armor of Agathys"],
+    },
+    "paladin": {
+        "cantrips": [],
+        "level_1": ["Bless", "Cure Wounds"],
+    },
+    "ranger": {
+        "cantrips": [],
+        "level_1": ["Hunter's Mark", "Cure Wounds"],
+    },
+    "artificer": {
+        "cantrips": ["Fire Bolt", "Mending"],
+        "level_1": ["Cure Wounds", "Faerie Fire"],
+    },
+}
+
+_RACIAL_LANGUAGE_MAP: dict[str, str] = {
+    "elf": "Elvish",
+    "drow": "Elvish",
+    "half-elf": "Elvish",
+    "dwarf": "Dwarvish",
+    "halfling": "Halfling",
+    "gnome": "Gnomish",
+    "dragonborn": "Draconic",
+    "tiefling": "Infernal",
+    "orc": "Orc",
+    "half-orc": "Orc",
+    "goliath": "Giant",
+    "aasimar": "Celestial",
+}
+
+
+def grant_subclass_bonus_spells(
+    char_data: dict,
+    class_name: str,
+    subclass_name: str | None,
+    class_level: int,
+    edition: str,
+    repo: RulesRepository | None = None,
+) -> None:
+    """Grant Domain/Oath/Circle/Patron bonus spells unlocked up to class_level deterministically."""
+    if not class_name or not subclass_name:
+        return
+    repo = repo or RulesRepository()
+    sub_entry = repo.get_subclass_entry(class_name, subclass_name, edition)
+    bonus_spells_map = (sub_entry or {}).get("bonus_spells") or {}
+    if not isinstance(bonus_spells_map, dict) or not bonus_spells_map:
+        return
+
+    def _norm_spell_key(name: str) -> str:
+        return str(name or "").strip().lower().replace("\u2019", "'").replace("\u2018", "'")
+
+    all_ed_spells = repo.get_all_spells(edition)
+    spell_lvl_lookup = {
+        _norm_spell_key(sp.get("name")): (
+            str(sp.get("name") or "").strip(),
+            int(sp["level"]) if sp.get("level") is not None else 1,
+        )
+        for sp in all_ed_spells
+        if isinstance(sp, dict) and sp.get("name")
+    }
+    sp_dict = char_data.setdefault("spells", {})
+    if not isinstance(sp_dict, dict):
+        sp_dict = {}
+        char_data["spells"] = sp_dict
+    prep_list = char_data.setdefault("prepared_spells", [])
+    if not isinstance(prep_list, list):
+        prep_list = []
+        char_data["prepared_spells"] = prep_list
+    prep_low = {_norm_spell_key(p) for p in prep_list}
+
+    for req_lvl_str, sp_names in bonus_spells_map.items():
+        try:
+            req_lvl = int(req_lvl_str)
+        except (TypeError, ValueError):
+            continue
+        if class_level < req_lvl:
+            continue
+        for raw_sp in sp_names or []:
+            sp_clean = str(raw_sp or "").strip()
+            if not sp_clean:
+                continue
+            sp_key = _norm_spell_key(sp_clean)
+            canon, sp_tier = spell_lvl_lookup.get(sp_key, (sp_clean, max(1, (req_lvl + 1) // 2)))
+            b_key = "cantrips" if sp_tier == 0 else f"level_{sp_tier}"
+            bucket = sp_dict.setdefault(b_key, [])
+            if not any(_norm_spell_key(x) == _norm_spell_key(canon) for x in bucket):
+                bucket.append(canon)
+            if _norm_spell_key(canon) not in prep_low:
+                prep_list.append(canon)
+                prep_low.add(_norm_spell_key(canon))
+
+
+def inject_mandatory_character_grants(
+    char_data: dict,
+    edition: str | None = None,
+    is_forge: bool = False,
+    auto_feats: bool = True,
+    auto_spells: bool = True,
+    chosen_feats: list | None = None,
+    chosen_spells: list | None = None,
+    chosen_equipment: list | None = None,
+) -> dict:
+    """
+    Deterministically injects all mandatory D&D 5e (2014) and 5.5e (2024 Revision)
+    features, traits, skill proficiencies, tool proficiencies, origin feats, racial speed,
+    and fallback starting gear/spells from static JSON rulesets in RulesRepository.
+    """
+    repo = _get_rules_repo()
+    edition_str = str(edition or char_data.get("dnd_edition") or EDITION_2014)
+    is_2024 = "2024" in edition_str
+
+    char_class = str(char_data.get("char_class") or "").strip()
+    class_lower = char_class.lower()
+    subclass = str(char_data.get("subclass") or "").strip()
+    level = int(char_data.get("char_level") or 1)
+    race = str(char_data.get("race") or "").strip()
+    background = str(char_data.get("background") or "").strip()
+
+    class_data = repo.get_class_progression(char_class, edition_str) if char_class else None
+    race_data = repo.get_race_data(race, edition_str) if race else None
+    bg_data = repo.get_background_data(background, edition_str) if background else None
+
+    # Normalize features_traits list
+    raw_features = char_data.get("features_traits") or []
+    features_list: list[dict] = []
+    for f in raw_features:
+        if isinstance(f, dict):
+            features_list.append(f)
+        elif hasattr(f, "model_dump"):
+            features_list.append(f.model_dump())
+        elif isinstance(f, str) and f.strip():
+            features_list.append({"name": f.strip(), "description": "", "source": "Imported"})
+    char_data["features_traits"] = features_list
+
+    existing_names = {
+        str(f.get("name") or "").strip().lower() for f in features_list if isinstance(f, dict)
+    }
+
+    def _add_feature(name: str, description: str, source: str) -> None:
+        clean_name = name.strip()
+        if not clean_name:
+            return
+        low = clean_name.lower()
+        if low in existing_names:
+            return
+        # Avoid duplicate feat prefixes (e.g. "Feat: Alert" vs "Origin Feat: Alert" vs "Alert")
+        bare = low.replace("origin feat: ", "").replace("feat: ", "").strip()
+        if source.lower() == "feat":
+            for ex in existing_names:
+                ex_bare = ex.replace("origin feat: ", "").replace("feat: ", "").strip()
+                if ex_bare == bare:
+                    return
+        features_list.append(
+            {"name": clean_name, "description": description.strip(), "source": source}
+        )
+        existing_names.add(low)
+
+    # 1. Mandatory Species / Racial Traits & Base Speed
+    racial_mandatory_skills: list[str] = []
+    has_skill_versatility_one = False
+    has_skill_versatility_two = False
+
+    if race_data:
+        race_speed = race_data.get("speed")
+        if isinstance(race_speed, int) and char_data.get("base_speed") is None:
+            if char_data.get("speed") in (None, 30):
+                char_data["speed"] = race_speed
+                char_data["base_speed"] = race_speed
+
+        for trait in race_data.get("traits", []):
+            if not isinstance(trait, dict):
+                continue
+            t_name = str(trait.get("name") or "").strip()
+            t_desc = str(trait.get("description") or "").strip()
+            t_low = t_name.lower()
+            desc_low = t_desc.lower()
+
+            if t_low == "ability score increase":
+                continue
+
+            _add_feature(t_name, t_desc, "Race")
+
+            if t_low == "keen senses" or "proficiency in the perception skill" in desc_low:
+                racial_mandatory_skills.append("Perception")
+            elif (
+                t_low == "naturally stealthy" and is_2024
+            ) or "proficiency in the stealth skill" in desc_low:
+                racial_mandatory_skills.append("Stealth")
+            elif t_low == "menacing" or "proficiency in the intimidation skill" in desc_low:
+                racial_mandatory_skills.append("Intimidation")
+            elif "proficiency in two skills of your choice" in desc_low:
+                has_skill_versatility_two = True
+            elif "proficiency in one skill of your choice" in desc_low:
+                has_skill_versatility_one = True
+
+    # 2. Mandatory Static Class & Subclass Features (per-class level for multiclass safety)
+    raw_classes = char_data.get("classes")
+    class_entries: list[tuple[str, int, str]] = []
+    if isinstance(raw_classes, list):
+        for entry in raw_classes:
+            if not isinstance(entry, dict):
+                continue
+            cname = str(entry.get("class_name") or "").strip()
+            if not cname:
+                continue
+            try:
+                clvl = max(1, min(20, int(entry.get("level") or 1)))
+            except (TypeError, ValueError):
+                clvl = 1
+            csub = str(
+                entry.get("subclass") or (subclass if cname.lower() == class_lower else "") or ""
+            ).strip()
+            class_entries.append((cname, clvl, csub))
+    if not class_entries and char_class and level >= 1:
+        class_entries = [(char_class, max(1, min(20, level)), subclass)]
+
+    pending_subclass_bonus_spells: list[tuple[str, str, int]] = []
+    if class_entries:
+        from backend.services.forge_service import (
+            is_subclass_placeholder_name,
+            resolve_level_up_automatic_features,
+        )
+
+        any_active_subclass = any(
+            csub and csub.lower() not in ("none", "n/a") and not (is_2024 and clvl < 3)
+            for _, clvl, csub in class_entries
+        )
+        if any_active_subclass:
+            features_list[:] = [
+                f for f in features_list if not is_subclass_placeholder_name(f.get("name", ""))
+            ]
+            existing_names.clear()
+            existing_names.update(
+                str(f.get("name") or "").strip().lower()
+                for f in features_list
+                if isinstance(f, dict)
+            )
+
+        for cname, clvl, csub in class_entries:
+            effective_sub = (
+                csub
+                if csub and csub.lower() not in ("none", "n/a") and not (is_2024 and clvl < 3)
+                else None
+            )
+            for lvl in range(1, clvl + 1):
+                for feat in resolve_level_up_automatic_features(
+                    char_class=cname,
+                    target_level=lvl,
+                    subclass_to_use=effective_sub,
+                    edition=edition_str,
+                ):
+                    if isinstance(feat, dict):
+                        _add_feature(
+                            str(feat.get("name") or ""),
+                            str(feat.get("description") or ""),
+                            str(feat.get("source") or "Class"),
+                        )
+
+            if effective_sub:
+                sub_entry = repo.get_subclass_entry(cname, effective_sub, edition_str) or {}
+                for entry in (sub_entry.get("scaling") or {}).values():
+                    if not isinstance(entry, dict):
+                        continue
+                    valid_steps = [
+                        st
+                        for st in (entry.get("steps") or [])
+                        if isinstance(st, dict) and int(st.get("level", 99)) <= clvl
+                    ]
+                    if valid_steps:
+                        best_step = max(valid_steps, key=lambda s: int(s.get("level", 0)))
+                        s_name = str(entry.get("name") or "").strip()
+                        hint = str(entry.get("hint") or "").strip()
+                        notation = str(best_step.get("notation") or "").strip()
+                        s_desc = f"{hint} ({notation})".strip(" ()") if notation else hint
+                        _add_feature(s_name, s_desc, "Subclass")
+
+                # Queue Domain/Oath/Circle/Patron bonus spells so base-class auto-spells seed first
+                pending_subclass_bonus_spells.append((cname, effective_sub, clvl))
+
+    # 3. Mandatory Background Features, Tools & Skills
+    bg_mandatory_skills: list[str] = []
+    bg_valid_tools: list[str] = []
+    if bg_data:
+        for s in bg_data.get("skills", []) or []:
+            s_str = str(s).strip()
+            if s_str and "any " not in s_str.lower():
+                bg_mandatory_skills.append(s_str)
+
+        for t in bg_data.get("tools", []) or []:
+            t_str = str(t).strip()
+            if t_str and "any " not in t_str.lower():
+                bg_valid_tools.append(t_str)
+
+        if not is_2024 and isinstance(bg_data.get("feature"), dict):
+            bf_name = str(bg_data["feature"].get("name") or "").strip()
+            bf_desc = str(bg_data["feature"].get("description") or "").strip()
+            if bf_name:
+                _add_feature(bf_name, bf_desc, "Background")
+
+        if bg_valid_tools:
+            bg_label = bg_data.get("name", background)
+            _add_feature(
+                f"Background Tool Proficiency ({bg_label})",
+                f"Tool Proficiency granted by {bg_label} background: {', '.join(bg_valid_tools)}.",
+                "Background",
+            )
+
+    # Merge mandatory Background & Racial skill proficiencies on character forge (or initial sync with explicit background)
+    if is_forge:
+        skill_profs = [
+            str(s).strip() for s in (char_data.get("skill_proficiencies") or []) if str(s).strip()
+        ]
+        had_no_user_skills = len(skill_profs) == 0
+        seen_skills = {s.lower() for s in skill_profs}
+
+        def _add_skill(sk: str) -> bool:
+            sk_clean = sk.strip()
+            if sk_clean and sk_clean.lower() not in seen_skills:
+                skill_profs.append(sk_clean)
+                seen_skills.add(sk_clean.lower())
+                return True
+            return False
+
+        # Always merge mandatory Background skills
+        for b_sk in bg_mandatory_skills:
+            _add_skill(b_sk)
+
+        # Always merge mandatory Racial skills (e.g., Elf Perception, Halfling Stealth)
+        for r_sk in racial_mandatory_skills:
+            _add_skill(r_sk)
+
+        # If user omitted class skills completely, deterministically fill class skill slots from class options
+        class_skills_cfg = (
+            (class_data or {}).get("starting_proficiencies", {}).get("skills", {})
+            if isinstance(class_data, dict)
+            else {}
+        )
+        class_skill_count = int(class_skills_cfg.get("count", 2) or 2)
+        class_skill_options = list(class_skills_cfg.get("options") or [])
+
+        if had_no_user_skills and class_skill_options:
+            added_class_skills = 0
+            for opt in class_skill_options:
+                if added_class_skills >= class_skill_count:
+                    break
+                if _add_skill(str(opt)):
+                    added_class_skills += 1
+
+        # Bonus skill choices from Species (Human 2024 Skill Versatility / Warforged Specialized Design / Half-Elf / Variant Human)
+        bonus_racial_choices = (
+            2 if has_skill_versatility_two else (1 if has_skill_versatility_one else 0)
+        )
+        if (
+            bonus_racial_choices > 0
+            and (
+                had_no_user_skills
+                or len(skill_profs)
+                <= len(bg_mandatory_skills) + len(racial_mandatory_skills) + class_skill_count
+            )
+            and class_skill_options
+        ):
+            added_bonus = 0
+            for opt in class_skill_options + [
+                "Perception",
+                "Insight",
+                "Athletics",
+                "Stealth",
+                "Investigation",
+            ]:
+                if added_bonus >= bonus_racial_choices:
+                    break
+                if _add_skill(str(opt)):
+                    added_bonus += 1
+
+        char_data["skill_proficiencies"] = skill_profs
+
+    # 4. Mandatory 2024 Background Origin Feat, Human Versatile Origin Feat & 2014 Variant Human Bonus Feat
+    if is_2024 and auto_feats and is_forge:
+        all_feats_2024 = repo.get_all_feats("2024")
+        feats_by_name = {
+            str(f.get("name") or "").lower(): f for f in all_feats_2024 if isinstance(f, dict)
+        }
+
+        def _find_feat_meta(feat_label: str) -> tuple[str, str]:
+            clean_lbl = feat_label.strip()
+            low_lbl = clean_lbl.lower()
+            base_lbl = low_lbl.split("(")[0].strip()
+            f_obj = feats_by_name.get(low_lbl) or feats_by_name.get(base_lbl)
+            desc = (
+                str(f_obj.get("description") or "")
+                if f_obj
+                else f"2024 Origin Feat granted by {background or 'Background'}."
+            )
+            return clean_lbl, desc
+
+        bg_feat_raw = str((bg_data or {}).get("feat") or "").strip()
+        if not bg_feat_raw or "any origin feat" in bg_feat_raw.lower():
+            bg_feat_raw = "Skilled"
+
+        is_2024_human = "human" in race.lower() and "half" not in race.lower()
+        entitled_origin_count = 2 if is_2024_human else 1
+        user_chosen_count = len(chosen_feats) if chosen_feats else 0
+
+        advancements = list(char_data.get("advancements") or [])
+        existing_adv_names = {
+            str(a.get("name") or "").strip().lower().split("(")[0].strip()
+            for a in advancements
+            if isinstance(a, dict)
+        }
+
+        def _inject_origin_feat(feat_title: str) -> None:
+            name_val, desc_val = _find_feat_meta(feat_title)
+            base_key = name_val.lower().split("(")[0].strip()
+            _add_feature(f"Origin Feat: {name_val}", desc_val, "Feat")
+            if base_key not in existing_adv_names:
+                advancements.append(
+                    {
+                        "level": 1,
+                        "type": "Feat",
+                        "name": name_val,
+                        "description": desc_val[:200],
+                    }
+                )
+                existing_adv_names.add(base_key)
+
+        if user_chosen_count < entitled_origin_count:
+            # Ensure Background's mandatory Origin Feat is present
+            _inject_origin_feat(bg_feat_raw)
+
+            # If 2024 Human (Versatile) still needs their 2nd Origin Feat, inject Skilled (or Tough if Skilled is taken)
+            if is_2024_human and len(existing_adv_names) < 2:
+                versatile_pick = "Skilled" if "skilled" not in existing_adv_names else "Tough"
+                _inject_origin_feat(versatile_pick)
+
+        char_data["advancements"] = advancements
+    elif not is_2024 and auto_feats and is_forge and "variant human" in race.lower():
+        has_any_feat = any(
+            isinstance(f, dict) and str(f.get("name") or "").lower().startswith("feat:")
+            for f in features_list
+        )
+        advancements = list(char_data.get("advancements") or [])
+        has_l1_feat = any(
+            isinstance(a, dict) and int(a.get("level") or 0) == 1 for a in advancements
+        )
+        if not has_any_feat and not has_l1_feat and not chosen_feats:
+            all_feats_2014 = repo.get_all_feats("2014")
+            tough_obj = next(
+                (f for f in all_feats_2014 if str(f.get("name") or "").lower() == "tough"),
+                None,
+            )
+            vh_desc = (
+                str(tough_obj.get("description") or "")
+                if tough_obj
+                else "Your hit point maximum increases by an amount equal to twice your level."
+            )
+            _add_feature("Feat: Tough", vh_desc, "Feat")
+            advancements.append(
+                {
+                    "level": 1,
+                    "type": "Feat",
+                    "name": "Tough",
+                    "description": vh_desc[:200],
+                }
+            )
+            char_data["advancements"] = advancements
+
+    # 5. Deterministic Starting Languages, Equipment, Weapons & Spells Fallback (on Forge)
+    if is_forge:
+        # Languages
+        if not char_data.get("languages"):
+            langs = ["Common"]
+            r_low = race.lower()
+            for r_key, lang_name in _RACIAL_LANGUAGE_MAP.items():
+                if r_key in r_low and lang_name not in langs:
+                    langs.append(lang_name)
+                    break
+            if len(langs) == 1:
+                langs.append("Dwarvish" if "soldier" in background.lower() else "Elvish")
+            char_data["languages"] = langs
+
+        # Starting Equipment
+        if chosen_equipment is None and not char_data.get("equipment"):
+            default_eq = [
+                dict(item)
+                for item in _DEFAULT_STARTING_EQUIPMENT_BY_CLASS.get(
+                    class_lower, [{"name": "Explorer's Pack", "equipped": False}]
+                )
+            ]
+            eq_names_lower = {it["name"].lower() for it in default_eq}
+            for tool_name in bg_valid_tools:
+                if tool_name.lower() not in eq_names_lower:
+                    default_eq.append({"name": tool_name, "equipped": False})
+                    eq_names_lower.add(tool_name.lower())
+            char_data["equipment"] = default_eq
+
+        # Starting Weapons
+        if not char_data.get("weapons"):
+            default_weapons = [
+                dict(w)
+                for w in _DEFAULT_STARTING_WEAPONS_BY_CLASS.get(
+                    class_lower, [{"name": "Longsword", "damage_dice": "1d8"}]
+                )
+            ]
+            char_data["weapons"] = default_weapons
+
+        # Starting Spells (for spellcasters when auto_spells=True and chosen_spells is None)
+        if auto_spells and chosen_spells is None:
+            from backend.services.stats_service import calculate_max_spell_slots
+
+            current_spells = char_data.get("spells") or {}
+            has_any_spells = isinstance(current_spells, dict) and any(
+                isinstance(v, list) and len(v) > 0 for v in current_spells.values()
+            )
+            sub_low = subclass.lower()
+            spell_cls_low = (
+                "wizard"
+                if (
+                    (class_lower == "fighter" and "eldritch knight" in sub_low)
+                    or (class_lower == "rogue" and "arcane trickster" in sub_low)
+                )
+                else class_lower
+            )
+            max_slots = calculate_max_spell_slots(
+                char_class, level, subclass=subclass, edition=edition_str
+            )
+            unlocked_tiers = [i for i in range(1, 10) if max_slots.get(f"level_{i}", 0) > 0]
+            if class_lower == "warlock":
+                if level >= 11:
+                    unlocked_tiers.append(6)
+                if level >= 13:
+                    unlocked_tiers.append(7)
+                if level >= 15:
+                    unlocked_tiers.append(8)
+                if level >= 17:
+                    unlocked_tiers.append(9)
+
+            expected_cantrips = 0
+            if class_lower in ("wizard", "cleric"):
+                expected_cantrips = 3 if level < 4 else (4 if level < 10 else 5)
+            elif class_lower == "sorcerer":
+                expected_cantrips = 4 if level < 4 else (5 if level < 10 else 6)
+            elif class_lower in ("bard", "druid", "warlock"):
+                expected_cantrips = 2 if level < 4 else (3 if level < 10 else 4)
+            elif class_lower == "artificer":
+                expected_cantrips = 2 if level < 10 else (3 if level < 14 else 4)
+            elif class_lower == "fighter" and "eldritch knight" in sub_low and level >= 3:
+                expected_cantrips = 2 if level < 10 else 3
+            elif class_lower == "rogue" and "arcane trickster" in sub_low and level >= 3:
+                expected_cantrips = 3 if level < 10 else 4
+
+            if is_2024:
+                ft_low = [
+                    str((f.get("name") if isinstance(f, dict) else f) or "").strip().lower()
+                    for f in (char_data.get("features_traits") or [])
+                ]
+                if class_lower == "cleric" and any(
+                    "thaumaturge" in fn and "protector" not in fn for fn in ft_low
+                ):
+                    expected_cantrips += 1
+                if class_lower == "druid" and any(
+                    "warden" not in fn
+                    and (
+                        "primal order: magician" in fn
+                        or fn == "magician"
+                        or ("magician" in fn and ("primal" in fn or "druid" in fn))
+                    )
+                    for fn in ft_low
+                ):
+                    expected_cantrips += 1
+
+            can_cast_at_lvl = bool(unlocked_tiers) or expected_cantrips > 0
+
+            if not has_any_spells and can_cast_at_lvl:
+                starter_src = _DEFAULT_STARTING_SPELLS_BY_CLASS.get(spell_cls_low, {})
+                starter_spells = {k: list(v) for k, v in starter_src.items() if v}
+                char_data["spells"] = starter_spells
+                current_spells = starter_spells
+
+            # If fallback or high-level caster lacks spells at newly unlocked tiers (or lacks cantrips),
+            # fill deterministically from static rules without discarding existing picks.
+            current_cantrip_count = (
+                len(current_spells.get("cantrips") or []) if isinstance(current_spells, dict) else 0
+            )
+            if can_cast_at_lvl and (
+                not has_any_spells
+                or current_cantrip_count < expected_cantrips
+                or not any(current_spells.get(f"level_{t}") for t in unlocked_tiers if t >= 2)
+            ):
+                spells_dict = (
+                    dict(current_spells) if isinstance(current_spells, dict) else {"cantrips": []}
+                )
+                all_edition_spells = repo.get_all_spells(edition_str)
+                known_lower = {
+                    str(s.get("name") if isinstance(s, dict) else s).strip().lower()
+                    for lst in spells_dict.values()
+                    if isinstance(lst, list)
+                    for s in lst
+                }
+
+                # Fill missing cantrips up to expected count
+                cantrips_list = list(spells_dict.get("cantrips") or [])
+                if len(cantrips_list) < expected_cantrips:
+                    for sp in all_edition_spells:
+                        if len(cantrips_list) >= expected_cantrips:
+                            break
+                        if sp.get("level", 0) != 0:
+                            continue
+                        sp_classes = [str(c).lower() for c in sp.get("classes", [])]
+                        if not sp_classes or spell_cls_low in sp_classes:
+                            sname = sp.get("name", "")
+                            if sname and sname.lower() not in known_lower:
+                                cantrips_list.append(sname)
+                                known_lower.add(sname.lower())
+                if cantrips_list:
+                    spells_dict["cantrips"] = cantrips_list
+
+                # Fill up to 2 curated spells per unlocked tier that is currently empty
+                for tier in sorted(set(unlocked_tiers)):
+                    tier_key = f"level_{tier}"
+                    if spells_dict.get(tier_key):
+                        continue
+                    tier_picks: list[str] = []
+                    for sp in all_edition_spells:
+                        if sp.get("level", 0) != tier:
+                            continue
+                        sp_classes = [str(c).lower() for c in sp.get("classes", [])]
+                        if not sp_classes or spell_cls_low in sp_classes:
+                            sname = sp.get("name", "")
+                            if sname and sname.lower() not in known_lower:
+                                tier_picks.append(sname)
+                                known_lower.add(sname.lower())
+                                if len(tier_picks) >= (
+                                    1 if class_lower == "warlock" and tier >= 6 else 2
+                                ):
+                                    break
+                    if tier_picks:
+                        spells_dict[tier_key] = tier_picks
+
+                char_data["spells"] = spells_dict
+                from backend.services.stats_service import calculate_max_prepared_spells
+
+                prep_cap = calculate_max_prepared_spells(
+                    classes=(char_data.get("classes") or []),
+                    char_class=char_data.get("char_class"),
+                    subclass=char_data.get("subclass"),
+                    level=level,
+                    stats=char_data.get("stats") or {},
+                    edition=edition_str,
+                )
+                prepared = list(char_data.get("prepared_spells") or [])
+                leveled_seeded = 0
+                for s_key, s_list in spells_dict.items():
+                    if not isinstance(s_list, list):
+                        continue
+                    for s_name in s_list:
+                        if (
+                            s_key != "cantrips"
+                            and prep_cap is not None
+                            and leveled_seeded >= prep_cap
+                        ):
+                            continue
+                        if s_name not in prepared:
+                            prepared.append(s_name)
+                        if s_key != "cantrips":
+                            leveled_seeded += 1
+                char_data["prepared_spells"] = prepared
+
+    # Grant Domain/Oath/Circle/Patron/Specialist bonus spells AFTER base-class auto-spell seeding
+    for cname, effective_sub, clvl in pending_subclass_bonus_spells:
+        grant_subclass_bonus_spells(char_data, cname, effective_sub, clvl, edition_str, repo=repo)
+
+    # 2024 base-class always-prepared spells (Favored Enemy, Paladin's Smite, Faithful Steed, Words of Creation)
+    if is_2024 and auto_spells:
+        sp_dict = char_data.setdefault("spells", {})
+        prep_list = char_data.setdefault("prepared_spells", [])
+        if isinstance(sp_dict, dict):
+            cls_entries = [
+                (
+                    str((c if isinstance(c, dict) else {}).get("class_name") or "").strip().lower(),
+                    max(1, int((c if isinstance(c, dict) else {}).get("level") or 1)),
+                )
+                for c in (char_data.get("classes") or [])
+                if isinstance(c, dict) and c.get("class_name")
+            ]
+            if not cls_entries and char_class:
+                cls_entries = [(str(char_class).strip().lower(), max(1, int(level or 1)))]
+            base_always_2024 = (
+                ("ranger", 1, "level_1", "Hunter's Mark"),
+                ("paladin", 2, "level_1", "Divine Smite"),
+                ("paladin", 5, "level_2", "Find Steed"),
+                ("bard", 20, "level_9", "Power Word Heal"),
+                ("bard", 20, "level_9", "Power Word Kill"),
+            )
+            for cname_low, clvl in cls_entries:
+                for req_cls, req_lvl, bucket_key, sp_name in base_always_2024:
+                    if cname_low == req_cls and clvl >= req_lvl:
+                        bucket = sp_dict.setdefault(bucket_key, [])
+                        sp_low = sp_name.lower().replace("\u2019", "'")
+                        if not any(
+                            str(x or "").strip().lower().replace("\u2019", "'") == sp_low
+                            for x in bucket
+                        ):
+                            bucket.append(sp_name)
+                        if isinstance(prep_list, list) and not any(
+                            str(x or "").strip().lower().replace("\u2019", "'") == sp_low
+                            for x in prep_list
+                        ):
+                            prep_list.append(sp_name)
+
+        # Populate structured innate racial spells (High Elf cantrip, Drow Magic, Forest Gnome, Tiefling)
+    if auto_spells and race_data and isinstance(race_data.get("innate_spells"), dict):
+        innate = race_data["innate_spells"]
+        sp_dict = char_data.setdefault("spells", {})
+        if isinstance(sp_dict, dict):
+            known_low = {
+                str(s.get("name") if isinstance(s, dict) else s).strip().lower()
+                for lst in sp_dict.values()
+                if isinstance(lst, list)
+                for s in lst
+            }
+            all_ed_spells = repo.get_all_spells(edition_str)
+            sp_lookup = {
+                str(sp.get("name") or "").strip().lower(): (
+                    str(sp.get("name") or "").strip(),
+                    int(sp.get("level", 0) or 0),
+                )
+                for sp in all_ed_spells
+                if isinstance(sp, dict) and sp.get("name")
+            }
+
+            def _grant_innate(sp_title: str) -> None:
+                canon, tier = sp_lookup.get(sp_title.lower(), (sp_title, 1))
+                key = "cantrips" if tier == 0 else f"level_{tier}"
+                lst = sp_dict.setdefault(key, [])
+                if canon.lower() not in known_low:
+                    lst.append(canon)
+                    known_low.add(canon.lower())
+
+            for req_str, sp_list in (innate.get("by_level") or {}).items():
+                try:
+                    req_l = int(req_str)
+                except (TypeError, ValueError):
+                    continue
+                if level >= req_l:
+                    for sp_title in sp_list or []:
+                        _grant_innate(str(sp_title))
+
+            if innate.get("cantrip_choice") and is_forge and chosen_spells is None:
+                if not (sp_dict.get("cantrips") or []):
+                    _grant_innate("Prestidigitation")
+
+    if auto_spells:
+        from backend.services.stats_service import cap_prepared_leveled_spells
+
+        cap_prepared_leveled_spells(char_data, edition_str, repo=repo)
+
+    return char_data
+
+
 def autofix_character_build(char_data: dict, homebrew_content: list[dict] | None = None) -> dict:
     """Validates character build against edition rules deterministically, applies corrections, and resynchronizes mechanics."""
     from backend.services.stats_service import sync_character_stats
-    from backend.services.validation_service import deterministic_validate_build
+    from backend.services.validation_service import (
+        build_armor_items_lookup,
+        collect_build_suggestions,
+        deterministic_validate_build,
+    )
 
     # 1. Deterministic Validation & Corrections
     corrected_char, issues = deterministic_validate_build(char_data)
@@ -64,7 +971,7 @@ def autofix_character_build(char_data: dict, homebrew_content: list[dict] | None
         or corrected_char.get("weapon_masteries")
         or any("origin feat" in str(f).lower() for f in corrected_char.get("features_traits", []))
     ):
-        edition = "2024 Edition"
+        edition = EDITION_2024
         corrected_char["dnd_edition"] = edition
 
     char_class = corrected_char.get("char_class", "")
@@ -74,29 +981,20 @@ def autofix_character_build(char_data: dict, homebrew_content: list[dict] | None
     if "2024" in edition and level < 3:
         corrected_char["subclass"] = ""
 
-    # Add missing static class features
-    from backend.repositories.rules_repository import RulesRepository
-
-    repo = RulesRepository()
-    all_static_features = []
-    if char_class and level:
-        for lvl in range(1, level + 1):
-            all_static_features.extend(repo.get_features_at_level(char_class, lvl, edition))
-
-    existing_feat_names = {
-        f.get("name", "").lower()
-        for f in corrected_char.get("features_traits", [])
-        if isinstance(f, dict)
-    }
-    for feat in all_static_features:
-        if feat.get("name", "").lower() not in existing_feat_names:
-            corrected_char.setdefault("features_traits", []).append(feat)
+    # Deterministically inject mandatory Class, Subclass, Species/Race, and Background traits
+    corrected_char = inject_mandatory_character_grants(
+        corrected_char, edition=edition, is_forge=False
+    )
 
     # Re-sync derived stats using mechanics engine for the specific edition
     class_data = _get_rules_repo().get_class_progression(char_class, edition)
     synced_char = sync_character_stats(
         corrected_char, class_data, homebrew_content=homebrew_content
     )
+    items_lookup = build_armor_items_lookup(homebrew_content) if homebrew_content else None
+    for suggestion in collect_build_suggestions(synced_char, items_lookup=items_lookup):
+        if suggestion not in validation["suggestions"]:
+            validation["suggestions"].append(suggestion)
 
     try:
         validated = CharacterSchema.model_validate(synced_char, strict=False)
@@ -113,22 +1011,25 @@ def parse_character_from_text(
     Parses raw text extracted from a D&D Character Sheet PDF into the app's JSON structure.
     Uses a 2-step chained process for maximum precision.
     """
-    if (
-        "2024" in sheet_text
-        or "mastery" in sheet_text.lower()
-        or "origin feat" in sheet_text.lower()
+    bounded_text = (sheet_text or "")[:30000]
+    fenced_text = f"<document>\n{bounded_text}\n</document>"
+
+    if edition == EDITION_2014 and (
+        "2024 player's handbook" in bounded_text.lower()
+        or "weapon mastery" in bounded_text.lower()
+        or "origin feat" in bounded_text.lower()
     ):
-        edition = "2024 Edition"
+        edition = EDITION_2024
 
     logger.info(f"Starting Chained Character Parsing (Edition: {edition}, Step 1: Core Stats)...")
 
     # STEP 1: Core Statistics & Identity
     step1_prompt = PDF_PARSING_STEP1_PROMPT.format(
         edition=edition,
-        sheet_text=sheet_text,
+        sheet_text=fenced_text,
     )
     core_data = generate_ai_json(step1_prompt)
-    if not core_data:
+    if not isinstance(core_data, dict):
         logger.error("Step 1 of chained parsing failed.")
         return None
 
@@ -138,19 +1039,135 @@ def parse_character_from_text(
     step2_prompt = PDF_PARSING_STEP2_PROMPT.format(
         edition=edition,
         core_json=json.dumps(core_data),
-        sheet_text=sheet_text,
+        sheet_text=fenced_text,
     )
     combat_data = generate_ai_json(step2_prompt)
+    if not isinstance(combat_data, dict):
+        logger.warning(
+            "Step 2 of chained parsing failed; weapons, equipment and spells will be empty."
+        )
+        combat_data = {}
 
-    # Merge the results
-    final_raw = {**core_data, **(combat_data or {})}
+    # Allowlist safe merge keys instead of raw dict spread
+    allowed_fields = set(CharacterSchema.model_fields.keys()) - {
+        "owner_id",
+        "active_campaign",
+        "char_id",
+    }
+    merged = {k: v for k, v in core_data.items() if k in allowed_fields}
+    for k, v in combat_data.items():
+        if k in allowed_fields:
+            merged[k] = v
+    final_raw = merged
     final_raw["dnd_edition"] = edition
 
-    # Synchronize derived stats according to edition rules
-    from backend.services.stats_service import sync_character_stats
+    # Strip LLM-guessed derived math so deterministic rules calculations own them.
+    # For imported PDFs, preserve hp_max ONLY when within legal D&D Hit Die bounds.
+    from backend.services.progression_service import get_level_up_vitals
+    from backend.services.stats_service import strip_derived_character_fields, sync_character_stats
+
+    strip_derived_character_fields(final_raw, strip_hp=False, strip_weapon_bonuses=False)
+
+    def _safe_int(val: Any, default: int) -> int:
+        if isinstance(val, bool) or val is None:
+            return default
+        try:
+            return int(float(val))
+        except (TypeError, ValueError):
+            return default
+
+    parsed_level = max(1, min(20, _safe_int(final_raw.get("char_level"), 1)))
+    final_raw["char_level"] = parsed_level
+    raw_stats = final_raw.get("stats") if isinstance(final_raw.get("stats"), dict) else {}
+    stat_keys = ("STR", "DEX", "CON", "INT", "WIS", "CHA")
+    parsed_stats = {k: max(1, min(30, _safe_int(raw_stats.get(k), 10))) for k in stat_keys}
+    final_raw["stats"] = parsed_stats
+    parsed_con = parsed_stats["CON"]
+
+    raw_classes = final_raw.get("classes")
+    valid_classes = (
+        [c for c in raw_classes if isinstance(c, dict) and c.get("class_name")]
+        if isinstance(raw_classes, list)
+        else []
+    )
+    baked_feat_hp = 0
+    if valid_classes:
+        min_legal_hp = 0
+        max_legal_hp = 0
+        total_cls_levels = 0
+        for cls_entry in valid_classes:
+            cls_name = str(cls_entry.get("class_name") or "Fighter")
+            cls_lvl = max(1, min(20, _safe_int(cls_entry.get("level"), 1)))
+            cls_sub = cls_entry.get("subclass") or final_raw.get("subclass")
+            cls_vitals = get_level_up_vitals(
+                char_class=cls_name,
+                current_level=cls_lvl,
+                con_score=parsed_con,
+                edition=edition,
+                features=final_raw.get("features_traits", []),
+                subclass=cls_sub,
+            )
+            min_legal_hp += cls_lvl * max(
+                1, 1 + cls_vitals["con_mod"] + cls_vitals["hp_bonus_per_level"]
+            )
+            max_legal_hp += cls_lvl * cls_vitals["max_hp_gain"]
+            baked_feat_hp += cls_lvl * cls_vitals["hp_bonus_per_level"]
+            total_cls_levels += cls_lvl
+        if total_cls_levels > 0:
+            parsed_level = total_cls_levels
+    else:
+        parsed_vitals = get_level_up_vitals(
+            char_class=str(final_raw.get("char_class") or "Fighter"),
+            current_level=parsed_level,
+            con_score=parsed_con,
+            edition=edition,
+            features=final_raw.get("features_traits", []),
+            subclass=final_raw.get("subclass"),
+        )
+        min_legal_hp = parsed_level * max(
+            1, 1 + parsed_vitals["con_mod"] + parsed_vitals["hp_bonus_per_level"]
+        )
+        max_legal_hp = parsed_level * parsed_vitals["max_hp_gain"]
+        baked_feat_hp += parsed_level * parsed_vitals["hp_bonus_per_level"]
+
+    from backend.services.validation_service import calculate_feature_flat_hp_bonus
+
+    flat_feat_hp = calculate_feature_flat_hp_bonus(
+        final_raw.get("features_traits", []),
+        edition=edition,
+        homebrew_content=homebrew_content,
+    )
+    min_legal_hp += flat_feat_hp
+    max_legal_hp += flat_feat_hp
+    baked_feat_hp += flat_feat_hp
+
+    raw_hp = final_raw.get("hp_max")
+    hp_max_rejected = False
+    if raw_hp is not None:
+        try:
+            hp_int = int(raw_hp)
+            if hp_int < min_legal_hp or hp_int > max_legal_hp:
+                final_raw.pop("hp_max", None)
+                hp_max_rejected = True
+            elif baked_feat_hp > 0:
+                # Preserve feat HP already included on imported PDF so sync doesn't double-add it
+                final_raw["feat_hp_bonus"] = baked_feat_hp
+        except (TypeError, ValueError):
+            final_raw.pop("hp_max", None)
+            hp_max_rejected = True
 
     class_data = _get_rules_repo().get_class_progression(final_raw.get("char_class", ""), edition)
     final_raw = sync_character_stats(final_raw, class_data, homebrew_content=homebrew_content)
+    synced_hp_max = int(final_raw.get("hp_max") or 10)
+    if hp_max_rejected or final_raw.get("hp_current") is None:
+        final_raw["hp_current"] = synced_hp_max
+    else:
+        raw_cur = final_raw.get("hp_current")
+        try:
+            cur_int = int(raw_cur)
+            final_raw["hp_current"] = max(0, min(synced_hp_max, cur_int))
+        except (TypeError, ValueError):
+            final_raw["hp_current"] = synced_hp_max
 
     try:
         # Validate against schema to ensure data integrity
@@ -193,6 +1210,9 @@ def parse_character_from_text(
                 fallback_data[key] = final_raw[key]
 
         try:
+            fallback_data = sync_character_stats(fallback_data)
+            if fallback_data.get("hp_current") is None:
+                fallback_data["hp_current"] = fallback_data.get("hp_max", 10)
             validated = CharacterSchema.model_validate(fallback_data, strict=False)
             return validated.model_dump()
         except Exception as fallback_err:
@@ -212,6 +1232,9 @@ def parse_character_from_text(
             ]:
                 if final_raw.get(k):
                     default_char[k] = final_raw[k]
+            default_char["dnd_edition"] = edition
+            default_char = sync_character_stats(default_char)
+            default_char["hp_current"] = default_char.get("hp_max", 10)
             return default_char
 
 

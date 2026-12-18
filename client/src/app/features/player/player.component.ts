@@ -1,73 +1,108 @@
-import { LevelUpAnalysis, LevelUpApplyRequest, LevelUpChoice } from '../../core/models/character.model';
 import {
   AfterViewChecked,
+  ChangeDetectorRef,
   Component,
+  DestroyRef,
   ElementRef,
   OnDestroy,
   OnInit,
-  ViewChild,
-  effect, signal,
+  QueryList,
+  ViewChildren,
+  computed,
+  effect,
+  inject,
+  signal,
+  untracked,
 } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
-import { HttpClient } from '@angular/common/http';
-import { Router } from '@angular/router';
-import { EMPTY, Subject, Subscription, catchError, debounceTime, switchMap, tap } from 'rxjs';
+import { ActivatedRoute, Router } from '@angular/router';
+import { Subscription } from 'rxjs';
+import { VTTVibeMeta, VTT_VIBE_PRESETS } from '../../core/models/vtt.model';
+import { CharacterSchema, Companion, EquipmentItem, LevelUpAnalysis } from '../../core/models/character.model';
+import {
+  CampaignRollLog,
+  RollRequest,
+  SheetRollVisibility,
+  Whisper,
+} from '../../core/models/campaign.model';
+import type { InboxEntry } from '../../core/models/campaign-inbox';
+import type { LootContainer, LootStashItem } from '../../core/models/campaign-loot.model';
+import type {
+  ChronicleNoteCreateRequest,
+  ChronicleNoteUpdateRequest,
+} from '../../core/models/chronicle.model';
+import type { HealRollRequest } from '../../core/models/heal-roll.model';
+import { resolvePortraitUrl } from '../../core/utils/portrait';
+import type { PhotoImportPayload } from '../../core/services/character-import.service';
 import { CharacterStateService } from '../../core/services/character-state.service';
-import { HomebrewService } from '../../core/services/homebrew.service';
-import { DiceRoll, DiceService, RollMode } from '../../core/services/dice.service';
+import { CampaignLootService } from '../../core/services/campaign-loot.service';
+import { ChronicleService } from '../../core/services/chronicle.service';
+import { AuthService } from '../../core/services/auth.service';
+import { RollMode } from '../../core/services/dice.service';
+import { SpellRulesService } from '../../core/services/spell-rules.service';
 import { RollToastService } from '../../core/services/roll-toast.service';
 import { WebSocketService, WsMessage } from '../../core/services/websocket.service';
-import { CharacterSchema, EquipmentItem } from '../../core/models/character.model';
-import { CampaignMessages, RollRequest, Whisper, campaignUrl } from '../../core/models/campaign.model';
-import { buildInboxFeed, type InboxEntry } from '../../core/models/campaign-inbox';
-import {
-  ROLL_PROMPT_TIMEOUT_SECONDS,
-  dropStalePrompts,
-  isAwaitingPlayer,
-  shouldPrompt,
-} from '../../core/models/roll-prompt';
+import { WakeLockService } from '../../core/services/wake-lock.service';
+import { HapticsService } from '../../core/services/haptics.service';
 import {
   ALL_SKILLS,
+  DamageMitigationMode,
+  HitDieOption,
   SkillDefinition,
+  SpellCastProfile,
+  UtilityConsumableAction,
+  abilityCheckModifier,
   abilityModifier,
   abilityModifierOf,
-  adjustedHp,
   availableHitDice,
   availableHitDieOptions,
+  classLevelFor,
   conModifier,
-  findSkill,
+  describeDmModifiers,
+  formatClassSummary,
   formatModifier,
-  hasSpellSlotLevel,
-  HitDieOption,
+  harnessDivinePowerMaxSlotLevel,
+  hasConditionAdvantage,
+  hasConditionDisadvantage,
+  hasExhaustionDisadvantage,
+  hasExpertiseIn,
+  hasInitiativeAdvantage,
+  hasReliableTalent,
   hitDieSize,
+  is2024Edition,
+  isDeceasedByExhaustion,
   isProficientIn,
-  levelUp,
-  planShortRest,
-  regainSpellSlot,
-  resolveLongRest,
-  resolveShortRest,
-  restoreAllSpellSlots,
-  restorePactSpellSlots,
-  savingThrowModifier,
-  skillModifier,
-  skillModifierString,
+  passiveInsightOf,
+  passiveInvestigationOf,
+  shortRestRecoveryBudget,
+  songOfRestDie,
   spellSlotMax,
   spellSlotUsed,
-  spendSpellSlot,
   warlockPactDetails,
 } from '../../core/rules';
 import {
+  ForgeBadgeComponent,
   ForgeButtonDirective,
   ForgeCardComponent,
   ForgeEmptyStateComponent,
+  ForgeIconComponent,
+  ForgeInputDirective,
+  ForgeModalComponent,
   ForgePageComponent,
+  ForgeSkeletonComponent,
+  ForgeSpinnerComponent,
   ForgeTab,
   ForgeTextareaDirective,
 } from '../../shared/ui';
+import { CharacterImportPanelComponent } from '../../shared/components/character-import-panel/character-import-panel.component';
 import { PlayerDashboardHeaderComponent } from './player-dashboard-header/player-dashboard-header.component';
+import { HeroSwitcherComponent } from './hero-switcher/hero-switcher.component';
 import { CharacterOverviewCardComponent } from './character-overview-card/character-overview-card.component';
+import { HitPointsControlComponent } from './hit-points-control/hit-points-control.component';
+import { MobileHeroViewComponent } from './mobile-hero-view/mobile-hero-view.component';
+import { PartyChroniclePanelComponent } from './tabs/party-chronicle-panel/party-chronicle-panel.component';
 import { CharacterTabsComponent } from './character-tabs/character-tabs.component';
 import { RollModeSelectorComponent } from './roll-mode-selector/roll-mode-selector.component';
 import { SkillsPanelComponent } from './tabs/skills-panel/skills-panel.component';
@@ -87,35 +122,55 @@ import { EditSheetModalComponent } from './modals/edit-sheet-modal/edit-sheet-mo
 import { ConditionsModalComponent } from './modals/conditions-modal/conditions-modal.component';
 import { PlayerHomebrewModalComponent } from './modals/player-homebrew-modal/player-homebrew-modal.component';
 import { VttGridComponent } from '../campaigns/vtt-grid/vtt-grid.component';
-import { environment } from '../../../environments/environment';
+import { QuickDiceDrawerComponent } from './quick-dice-drawer/quick-dice-drawer.component';
+import { ScenePopupModalComponent } from './modals/scene-popup-modal/scene-popup-modal.component';
+import type { PlayerDepositEvent, PlayerWithdrawEvent } from './tabs/party-loot-panel/party-loot-panel.component';
+import { PlayerSaveCoordinatorService } from './services/player-save-coordinator.service';
+import { PlayerCombatRollService } from './services/player-combat-roll.service';
+import { PlayerCampaignSyncService } from './services/player-campaign-sync.service';
+import { PlayerRestLevelService } from './services/player-rest-level.service';
+import { PlayerLootChronicleService } from './services/player-loot-chronicle.service';
+import {
+  describeConflictPatch as describeConflictPatchPure,
+  formatWhisperTime as formatWhisperTimePure,
+  isOwnRollLog as isOwnRollLogPure,
+  isOwnWhisper as isOwnWhisperPure,
+  senderInitials as senderInitialsPure,
+} from './services/player-sheet.utils';
 
-// The panels and modals under `features/player/` still import this from here.
-// It lives in `core/rules` now, next to the maths that consumes it.
+// Panels and modals under `features/player/` still import this from here.
 export type { SkillDefinition } from '../../core/rules';
-
-/** What the DM's `roll_type` + `stat` pair actually means on this hero's sheet. */
-interface RollTarget {
-  /** Toast heading, e.g. `🎲 PERCEPTION CHECK`. */
-  title: string;
-  /** Prose for the prompt, e.g. `Perception check`. */
-  label: string;
-  /** The modifier read off the sheet, before anything the player adds. */
-  modifier: number;
-}
 
 @Component({
   selector: 'app-player',
   standalone: true,
+  providers: [
+    PlayerSaveCoordinatorService,
+    PlayerLootChronicleService,
+    PlayerCombatRollService,
+    PlayerCampaignSyncService,
+    PlayerRestLevelService,
+  ],
   imports: [
+    CharacterImportPanelComponent,
     CommonModule,
     FormsModule,
+    ForgeBadgeComponent,
     ForgeButtonDirective,
+    ForgeIconComponent,
+    ForgeInputDirective,
+    ForgeSpinnerComponent,
+    ForgeSkeletonComponent,
     ForgeCardComponent,
     ForgeEmptyStateComponent,
+    ForgeModalComponent,
     ForgePageComponent,
     ForgeTextareaDirective,
     PlayerDashboardHeaderComponent,
+    HeroSwitcherComponent,
     CharacterOverviewCardComponent,
+    HitPointsControlComponent,
+    MobileHeroViewComponent,
     CharacterTabsComponent,
     RollModeSelectorComponent,
     SkillsPanelComponent,
@@ -135,285 +190,605 @@ interface RollTarget {
     ConditionsModalComponent,
     PlayerHomebrewModalComponent,
     VttGridComponent,
+    QuickDiceDrawerComponent,
+    ScenePopupModalComponent,
+    PartyChroniclePanelComponent,
   ],
   templateUrl: './player.component.html',
   styleUrl: './player.component.css',
 })
 export class PlayerComponent implements OnInit, OnDestroy, AfterViewChecked {
-  @ViewChild('whisperFeed') private whisperFeed?: ElementRef<HTMLElement>;
+  private readonly destroyRef = inject(DestroyRef);
+  private readonly cdr = inject(ChangeDetectorRef);
+  readonly campaignLootService = inject(CampaignLootService);
+  readonly chronicleService = inject(ChronicleService);
+  readonly auth = inject(AuthService);
 
-  sheetSubTab = signal<'skills' | 'combat' | 'spells' | 'roleplay'>('skills');
+  readonly saveCoord = inject(PlayerSaveCoordinatorService);
+  readonly combatRoll = inject(PlayerCombatRollService);
+  readonly campaignSync = inject(PlayerCampaignSyncService);
+  readonly restLevel = inject(PlayerRestLevelService);
+  readonly lootChronicle = inject(PlayerLootChronicleService);
 
+  @ViewChildren('whisperFeed') private whisperFeeds?: QueryList<ElementRef<HTMLElement>>;
+
+  // --- Tabs & Companion Layout State ---
+  sheetSubTab = signal<'skills' | 'combat' | 'spells' | 'roleplay' | 'chronicle'>('skills');
   readonly sheetTabs: ForgeTab[] = [
     { id: 'skills', label: '📜 Skills & Checks' },
     { id: 'combat', label: '⚔️ Combat & Inventory' },
     { id: 'spells', label: '✨ Spells & Features' },
     { id: 'roleplay', label: '📖 Lore & Roleplay' },
   ];
+  readonly activeSheetTabs = computed<ForgeTab[]>(() => {
+    const inCampaign = !!this.charState.activeCharacter()?.active_campaign;
+    return inCampaign
+      ? [...this.sheetTabs, { id: 'chronicle', label: '📜 Chronicle' }]
+      : this.sheetTabs;
+  });
 
-  selectSheetSubTab(tabId: string): void {
-    if (tabId === 'skills' || tabId === 'combat' || tabId === 'spells' || tabId === 'roleplay') {
-      this.sheetSubTab.set(tabId);
-    }
-  }
-  editMode = signal(false);
-  showEditModal = signal(false);
+  isMobileViewport = signal(false);
+  companionModeOverride = signal<boolean | null>(null);
+  isCompanionMode = computed(() =>
+    this.companionModeOverride() !== null ? !!this.companionModeOverride() : this.isMobileViewport()
+  );
+  mobileActiveTab = signal<'hero' | 'combat' | 'skills' | 'spells' | 'table'>('hero');
+  mobileHeroSubTab = signal<'abilities' | 'senses'>('abilities');
+  mobileTableSubTab = signal<'chat' | 'chronicle' | 'lore'>('chat');
+  mobileTableFeedFilter = signal<'all' | 'whispers' | 'rolls'>('all');
+  desktopFeedFilter = signal<'all' | 'whispers' | 'rolls'>('all');
+  showMobileQuickWhispers = signal(false);
+  showMobileHeaderActions = signal(false);
+  showMobileHpSheet = signal(false);
+  showMobileRestSheet = signal(false);
+  showMobileAcSheet = signal(false);
+  stickyPortraitError = signal(false);
+  showQuickDiceDrawer = signal(false);
   showConditionsModal = signal(false);
-  showPortraitModal = signal(false);
-  showJoinModal = signal(false);
   showHomebrewModal = signal(false);
-  showShortRestModal = signal(false);
   showProficientOnly = signal(false);
-  showLevelUpModal = signal(false);
-  showValidationModal = signal(false);
-  showWhisperInbox = signal(false);
-  editDraftChar: CharacterSchema | null = null;
-  isValidating = false;
-  isAutoFixing = false;
-  validationResult: any = null;
-  levelUpAnalysis: LevelUpAnalysis | null = null;
-  levelUpUserChoices: Record<string, any> = {};
-  shortRestDiceToSpend = 1;
-  shortRestDieSize = 8;
-  joinInviteCode = '';
-  rollMode: RollMode = 'normal';
-  encounterState: any = null;
 
-  portraitPrompt = '';
-  strategyGuideText: string | null = null;
-
-  openGroups: { [key: string]: boolean } = {
-    STR: true,
-    DEX: true,
-    INT: false,
-    WIS: false,
-    CHA: false
-  };
-
+  openGroups: { [key: string]: boolean } = { STR: true, DEX: true, INT: false, WIS: false, CHA: false };
   readonly skillAttributes = ['STR', 'DEX', 'INT', 'WIS', 'CHA'];
-
-  // Snapshot of `openGroups` taken when the proficiency filter is switched on,
-  // so switching it back off returns the sheet to the user's own layout.
   private openGroupsBeforeFilter: { [key: string]: boolean } | null = null;
-
   allSkills: SkillDefinition[] = [...ALL_SKILLS];
+
+  readonly activeVibeMeta = computed<VTTVibeMeta | null>(() => {
+    const id = this.wsService?.activeVibePreset?.();
+    if (!id) return null;
+    return VTT_VIBE_PRESETS.find((v) => v.id === id) ?? null;
+  });
+
+  // --- Shared Signals Forwarded from Domain Services ---
+  readonly editMode = this.saveCoord.editMode;
+  readonly showEditModal = this.saveCoord.showEditModal;
+  readonly showSyncConflictModal = this.saveCoord.showSyncConflictModal;
+  readonly isSyncingVault = this.saveCoord.isSyncingVault;
+  readonly resolvingSyncConflict = this.saveCoord.resolvingSyncConflict;
+
+  readonly rollVisibility = this.combatRoll.rollVisibility;
+  readonly rollSyncWarning = this.combatRoll.rollSyncWarning;
+  readonly showConcentrationPrompt = this.combatRoll.showConcentrationPrompt;
+  readonly concentrationDc = this.combatRoll.concentrationDc;
+  readonly spellCastPreview = this.combatRoll.spellCastPreview;
+
+  readonly showJoinModal = this.campaignSync.showJoinModal;
+  readonly isJoining = this.campaignSync.isJoining;
+  readonly showWhisperInbox = this.campaignSync.showWhisperInbox;
+  readonly latestUnreadWhisper = this.campaignSync.latestUnreadWhisper;
+  readonly unreadWhisperCount = this.campaignSync.unreadWhisperCount;
+  readonly activeScenePopup = this.campaignSync.activeScenePopup;
+
+  readonly showShortRestModal = this.restLevel.showShortRestModal;
+  readonly showLevelUpModal = this.restLevel.showLevelUpModal;
+  readonly levelUpLoading = this.restLevel.levelUpLoading;
+  readonly isApplyingLevelUp = this.restLevel.isApplyingLevelUp;
+  readonly showValidationModal = this.restLevel.showValidationModal;
+  readonly isGeneratingStrategy = this.restLevel.isGeneratingStrategy;
+  readonly showImportModal = this.restLevel.showImportModal;
+  readonly isImporting = this.restLevel.isImporting;
+  readonly importError = this.restLevel.importError;
+  readonly importWarnings = this.restLevel.importWarnings;
+  readonly importResetSeq = this.restLevel.importResetSeq;
+  readonly showPortraitModal = this.restLevel.showPortraitModal;
+  readonly isUpdatingPortrait = this.restLevel.isUpdatingPortrait;
+  readonly exportingPdfKey = this.restLevel.exportingPdfKey;
+  readonly wildShapeBeasts = this.restLevel.wildShapeBeasts;
+  readonly bestiaryCreatures = this.restLevel.bestiaryCreatures;
+  readonly sidekickCatalog = this.restLevel.sidekickCatalog;
+  readonly dbCompanionTemplates = this.restLevel.dbCompanionTemplates;
+  readonly beastsLoading = this.restLevel.beastsLoading;
+  readonly bestiaryLoading = this.restLevel.bestiaryLoading;
+  readonly companionCatalogLoading = this.restLevel.companionCatalogLoading;
+
+  readonly partyLootBusyKey = this.lootChronicle.partyLootBusyKey;
+  readonly partyLootSaveSuccessSeq = this.lootChronicle.partyLootSaveSuccessSeq;
+  readonly chronicleBusyKeys = this.lootChronicle.chronicleBusyKeys;
+  readonly chronicleSaveSuccessSeq = this.lootChronicle.chronicleSaveSuccessSeq;
+  readonly resolvedChronicleEntityImages = this.lootChronicle.resolvedChronicleEntityImages;
 
   private wsSub: Subscription | null = null;
   private openedSub: Subscription | null = null;
-  pdfPreviewUrl: string | null = null;
-  pdfPreviewBlobUrl: string | null = null;
-  whisperHistory: Whisper[] = [];
-  rollRequestHistory: RollRequest[] = [];
-  /** Both kinds in one chronological thread — the timestamps tell them apart. */
-  inboxFeed: InboxEntry[] = [];
-  unreadMessages = 0;
-  whisperReply = '';
-  isSendingWhisperReply = false;
-  private loadedCampaignMessageKey: string | null = null;
-  private pendingFeedScroll = false;
-  private resolvedRollRequestIds = new Set<string>();
-
-  // --- DM roll requests (#26) ---
-  // The DM's request is a question, not an order to the dice: it opens a prompt and
-  // waits. Requests that arrive while one is open queue behind it, so a reconnect
-  // that replays four missed requests asks four times instead of rolling four times.
-  activeRollPrompt: RollRequest | null = null;
-  promptRollMode: RollMode = 'normal';
-  promptSituationalBonus = 0;
-  promptSecondsRemaining = 0;
-  private rollPromptQueue: RollRequest[] = [];
-  private promptTimer: ReturnType<typeof setInterval> | null = null;
-
-  // The HP steppers fire once per click; only the value the user settles on is
-  // worth a round trip, so writes are collapsed into a single trailing save.
-  private readonly hpSave$ = new Subject<{ char: CharacterSchema; version: number }>();
-  private localSaveVersion = 0;
+  private queryParamsSub?: Subscription;
+  private campaignInitialLoad = new Set<string>();
+  private mq?: MediaQueryList;
+  private readonly mqListener = (e: MediaQueryListEvent) => this.isMobileViewport.set(e.matches);
+  private readonly visibilityListener = () => {
+    if (typeof document !== 'undefined' && document.visibilityState === 'visible') {
+      const char = this.charState.activeCharacter();
+      if (char && char.active_campaign) {
+        this.wsService.connect(char.active_campaign, { character: char.char_name });
+        this.campaignSync.loadCampaignMessageHistory(char.active_campaign, char, true);
+        this.campaignSync.loadActiveEncounter(char.active_campaign);
+        this.lootChronicle.refreshCampaignLootForPlayer(char.active_campaign);
+      }
+    }
+  };
 
   constructor(
     public charState: CharacterStateService,
-    private dice: DiceService,
+    private spellRules: SpellRulesService,
     private rollToast: RollToastService,
-    private http: HttpClient,
     private router: Router,
+    private route: ActivatedRoute,
     private wsService: WebSocketService,
-    private homebrewService: HomebrewService
+    public wakeLock: WakeLockService,
+    public haptics: HapticsService
   ) {
-    this.hpSave$
-      .pipe(
-        debounceTime(700),
-        switchMap(({ char, version }) =>
-          this.http.put<CharacterSchema>(`${environment.apiBaseUrl}/characters/${char.char_id!}`, char)
-            .pipe(
-              tap(updated => {
-                // ONLY apply the backend response if no newer local edits have occurred
-                // during the 700ms debounce + network delay.
-                if (this.localSaveVersion === version) {
-                  this.charState.activeCharacter.set(updated);
-                  // also update the cache silently
-                  const list = this.charState.characters();
-                  const idx = list.findIndex(c => c.char_id === updated.char_id);
-                  if (idx >= 0) {
-                    this.charState.characters.set(list.map((c, i) => i === idx ? updated : c));
-                  }
-                }
-              }),
-              catchError(() => EMPTY)
-            )
-        ),
-        takeUntilDestroyed()
-      )
-      .subscribe();
+    this.combatRoll.bindHost({
+      onRollLogPublished: (rollLog) => this.campaignSync.addRollLog(rollLog),
+      closeConditionsModal: () => this.showConditionsModal.set(false),
+    });
+    this.campaignSync.bindHost({
+      isCompanionMode: () => this.isCompanionMode(),
+      isViewingMobileWhisperChat: () =>
+        this.isCompanionMode() &&
+        this.mobileActiveTab() === 'table' &&
+        this.mobileTableSubTab() === 'chat',
+      onCampaignJoined: () => this.mobileTableSubTab.set('chat'),
+      markForCheck: () => this.cdr.markForCheck(),
+    });
 
-    effect((onCleanup) => {
+    this.rollToast.rollEvents$
+      .pipe(takeUntilDestroyed())
+      .subscribe((event) => this.combatRoll.broadcastRollEvent(event));
+
+    effect(() => {
       const char = this.charState.activeCharacter();
-      if (char && char.active_campaign) {
-        // The character rides along on the handshake so the server can route
-        // private whispers and roll requests to this hero alone.
-        this.wsService.connect(char.active_campaign, {
-          character: char.char_name,
-        });
+      this.stickyPortraitError.set(false);
+      const hasSpells = Object.values(char?.spells || {}).some((list) => Array.isArray(list) && list.length > 0);
+      if (char && hasSpells) {
+        this.spellRules
+          .load(char.dnd_edition || this.charState.dndEdition())
+          .pipe(takeUntilDestroyed(this.destroyRef))
+          .subscribe(() => {
+            this.combatRoll.refreshSpellProfileLookup();
+            this.cdr.markForCheck();
+          });
+      }
+    });
+
+    const activeHeroKey = computed(() => {
+      const char = this.charState.activeCharacter();
+      return char ? char.char_id || char.char_name : null;
+    });
+    const wildShapeCacheKey = computed(() => {
+      const char = this.charState.activeCharacter();
+      const ed = char ? (is2024Edition(char) ? '2024' : '2014') : this.charState.dndEdition();
+      const druidEntry = (char?.classes || []).find((c) => (c.class_name || '').toLowerCase() === 'druid');
+      const druidLvl = classLevelFor(char, 'druid');
+      const sub = druidEntry
+        ? druidEntry.subclass || ''
+        : (char?.char_class || '').toLowerCase() === 'druid'
+          ? char?.subclass || ''
+          : '';
+      return `${char?.char_id || ''}|${ed}|${druidLvl}|${sub}`;
+    });
+    const bestiaryCacheKey = computed(() => {
+      const char = this.charState.activeCharacter();
+      return char ? (is2024Edition(char) ? '2024' : '2014') : this.charState.dndEdition();
+    });
+    const companionCatalogCacheKey = computed(() => {
+      const char = this.charState.activeCharacter();
+      const ed = char ? (is2024Edition(char) ? '2024' : '2014') : this.charState.dndEdition();
+      const classSig = (char?.classes || [])
+        .map((c) => `${c.class_name}:${c.level}:${c.subclass || ''}`)
+        .join(',');
+      return [
+        char?.char_id || '',
+        ed,
+        char?.char_class || '',
+        char?.subclass || '',
+        char?.char_level || 1,
+        classSig,
+        char?.stats?.['INT'] || 10,
+        char?.stats?.['WIS'] || 10,
+        char?.stats?.['CHA'] || 10,
+      ].join('|');
+    });
+
+    let prevWildShapeCacheKey: string | undefined;
+    effect(() => {
+      const nextKey = wildShapeCacheKey();
+      if (prevWildShapeCacheKey !== undefined && nextKey !== prevWildShapeCacheKey) {
+        this.restLevel.resetWildShapeCache();
+      }
+      prevWildShapeCacheKey = nextKey;
+    });
+
+    let prevBestiaryCacheKey: string | undefined;
+    effect(() => {
+      const nextKey = bestiaryCacheKey();
+      if (prevBestiaryCacheKey !== undefined && nextKey !== prevBestiaryCacheKey) {
+        this.restLevel.resetBestiaryCache();
+      }
+      prevBestiaryCacheKey = nextKey;
+    });
+
+    let prevCompanionCatalogKey: string | undefined;
+    effect(() => {
+      const nextKey = companionCatalogCacheKey();
+      if (prevCompanionCatalogKey !== undefined && nextKey !== prevCompanionCatalogKey) {
+        this.restLevel.resetCompanionCatalogCache();
+      }
+      prevCompanionCatalogKey = nextKey;
+    });
+
+    let prevCharKey: string | null | undefined;
+    effect(() => {
+      const charKey = activeHeroKey();
+      const char = untracked(() => this.charState.activeCharacter());
+      if (prevCharKey !== undefined && charKey !== prevCharKey) {
+        this.saveCoord.bumpLocalSaveVersion();
+        this.campaignSync.resetCommsState();
+        this.showMobileHpSheet.set(false);
+        this.showMobileAcSheet.set(false);
+        this.showMobileRestSheet.set(false);
+        this.showMobileQuickWhispers.set(false);
+        this.showQuickDiceDrawer.set(false);
+        this.showMobileHeaderActions.set(false);
+        this.combatRoll.showConcentrationPrompt.set(false);
+        this.restLevel.resetForHeroSwitch();
+        this.lootChronicle.resetForHeroSwitch();
+        this.saveCoord.editMode.set(false);
+        this.mobileTableSubTab.set(char?.active_campaign ? 'chat' : 'lore');
+        if (!char?.active_campaign && untracked(() => this.sheetSubTab()) === 'chronicle') {
+          this.sheetSubTab.set('roleplay');
+        }
+      }
+      prevCharKey = charKey;
+    });
+
+    effect(() => {
+      if (this.charState.activeSyncConflict()) {
+        this.saveCoord.showSyncConflictModal.set(true);
+      }
+    });
+
+    const wsConnectionKey = computed(() => {
+      const char = this.charState.activeCharacter();
+      return char && char.active_campaign
+        ? `${char.active_campaign}::${char.char_id || char.char_name}`
+        : null;
+    });
+    effect((onCleanup) => {
+      const key = wsConnectionKey();
+      const char = untracked(() => this.charState.activeCharacter());
+
+      if (key && char && char.active_campaign) {
+        this.wsService.connect(char.active_campaign, { character: char.char_name });
+        this.lootChronicle.loadCampaignLootForPlayer(char.active_campaign);
+        const isOnChronicle = untracked(
+          () => this.sheetSubTab() === 'chronicle' || this.mobileTableSubTab() === 'chronicle'
+        );
+        this.lootChronicle.resetChronicleForCampaign(char.active_campaign, isOnChronicle);
       } else {
         this.wsService.disconnect();
-        this.whisperHistory = [];
-        this.rollRequestHistory = [];
-        this.unreadMessages = 0;
-        this.whisperReply = '';
-        this.showWhisperInbox.set(false);
-        this.loadedCampaignMessageKey = null;
-        this.clearRollPrompts();
-        this.rebuildInboxFeed();
+        this.lootChronicle.resetAll();
+        this.campaignSync.resetCommsState();
       }
-      onCleanup(() => { this.wsService.disconnect(); });
+      onCleanup(() => {
+        this.wsService.disconnect();
+      });
     });
   }
 
-  private campaignInitialLoad = new Set<string>();
+  // --- Delegated Property Accessors (Template & Spec Compatibility) ---
 
-  ngOnInit() {
-    this.charState.ensureLoaded().subscribe();
+  get editDraftChar(): CharacterSchema | null { return this.saveCoord.editDraftChar; }
+  set editDraftChar(v: CharacterSchema | null) { this.saveCoord.editDraftChar = v; }
+  get retryingVault(): boolean { return this.saveCoord.retryingVault; }
+  set retryingVault(v: boolean) { this.saveCoord.retryingVault = v; }
 
-    // Every (re)connect re-reads the thread, so a dropped socket costs nothing
-    // and the hero never has to reload the page to see what the DM sent.
+  get rollMode(): RollMode { return this.combatRoll.rollMode; }
+  set rollMode(v: RollMode) { this.combatRoll.rollMode = v; }
+  get getSpellProfile(): (spellName: string) => SpellCastProfile | null { return this.combatRoll.getSpellProfile; }
+
+  get encounterState(): any { return this.campaignSync.encounterState; }
+  set encounterState(v: any) { this.campaignSync.encounterState = v; }
+  get whisperHistory(): Whisper[] { return this.campaignSync.whisperHistory; }
+  set whisperHistory(v: Whisper[]) { this.campaignSync.whisperHistory = v; }
+  get rollRequestHistory(): RollRequest[] { return this.campaignSync.rollRequestHistory; }
+  set rollRequestHistory(v: RollRequest[]) { this.campaignSync.rollRequestHistory = v; }
+  get rollLogHistory(): CampaignRollLog[] { return this.campaignSync.rollLogHistory; }
+  set rollLogHistory(v: CampaignRollLog[]) { this.campaignSync.rollLogHistory = v; }
+  get inboxFeed(): InboxEntry[] { return this.campaignSync.inboxFeed; }
+  set inboxFeed(v: InboxEntry[]) { this.campaignSync.inboxFeed = v; }
+  get unreadMessages(): number { return this.campaignSync.unreadMessages; }
+  set unreadMessages(v: number) { this.campaignSync.unreadMessages = v; }
+  get whisperReply(): string { return this.campaignSync.whisperReply; }
+  set whisperReply(v: string) { this.campaignSync.whisperReply = v; }
+  get isSendingWhisperReply(): boolean { return this.campaignSync.isSendingWhisperReply; }
+  set isSendingWhisperReply(v: boolean) { this.campaignSync.isSendingWhisperReply = v; }
+  get joinInviteCode(): string { return this.campaignSync.joinInviteCode; }
+  set joinInviteCode(v: string) { this.campaignSync.joinInviteCode = v; }
+  get activeRollPrompt(): RollRequest | null { return this.campaignSync.activeRollPrompt; }
+  set activeRollPrompt(v: RollRequest | null) { this.campaignSync.activeRollPrompt = v; }
+  get promptRollMode(): RollMode { return this.campaignSync.promptRollMode; }
+  set promptRollMode(v: RollMode) { this.campaignSync.promptRollMode = v; }
+  get promptSituationalBonus(): number { return this.campaignSync.promptSituationalBonus; }
+  set promptSituationalBonus(v: number) { this.campaignSync.promptSituationalBonus = v; }
+  get promptManualRoll(): number | null { return this.campaignSync.promptManualRoll; }
+  set promptManualRoll(v: number | null) { this.campaignSync.promptManualRoll = v; }
+  get promptSecondsRemaining(): number { return this.campaignSync.promptSecondsRemaining; }
+  set promptSecondsRemaining(v: number) { this.campaignSync.promptSecondsRemaining = v; }
+  get queuedRollPromptCount(): number { return this.campaignSync.queuedRollPromptCount; }
+  get activeRollPromptLabel(): string { return this.campaignSync.activeRollPromptLabel; }
+  get activeRollPromptModifier(): number { return this.campaignSync.activeRollPromptModifier; }
+  get activeRollPromptAutoFailReason(): string | null { return this.campaignSync.activeRollPromptAutoFailReason; }
+  get isMyTurn(): boolean { return this.campaignSync.isMyTurn; }
+  get isOnDeck(): boolean { return this.campaignSync.isOnDeck; }
+
+  get isValidating(): boolean { return this.restLevel.isValidating; }
+  set isValidating(v: boolean) { this.restLevel.isValidating = v; }
+  get isAutoFixing(): boolean { return this.restLevel.isAutoFixing; }
+  set isAutoFixing(v: boolean) { this.restLevel.isAutoFixing = v; }
+  get validationResult(): any { return this.restLevel.validationResult; }
+  set validationResult(v: any) { this.restLevel.validationResult = v; }
+  get levelUpAnalysis(): LevelUpAnalysis | null { return this.restLevel.levelUpAnalysis; }
+  set levelUpAnalysis(v: LevelUpAnalysis | null) { this.restLevel.levelUpAnalysis = v; }
+  get levelUpUserChoices(): Record<string, any> { return this.restLevel.levelUpUserChoices; }
+  set levelUpUserChoices(v: Record<string, any>) { this.restLevel.levelUpUserChoices = v; }
+  get shortRestDiceToSpend(): number { return this.restLevel.shortRestDiceToSpend; }
+  set shortRestDiceToSpend(v: number) { this.restLevel.shortRestDiceToSpend = v; }
+  get shortRestDieSize(): number { return this.restLevel.shortRestDieSize; }
+  set shortRestDieSize(v: number) { this.restLevel.shortRestDieSize = v; }
+  get shortRestManualHp(): number | null { return this.restLevel.shortRestManualHp; }
+  set shortRestManualHp(v: number | null) { this.restLevel.shortRestManualHp = v; }
+  get shortRestArcaneRecovery(): Record<number, number> { return this.restLevel.shortRestArcaneRecovery; }
+  set shortRestArcaneRecovery(v: Record<number, number>) { this.restLevel.shortRestArcaneRecovery = v; }
+  get shortRestNaturalRecovery(): Record<number, number> { return this.restLevel.shortRestNaturalRecovery; }
+  set shortRestNaturalRecovery(v: Record<number, number>) { this.restLevel.shortRestNaturalRecovery = v; }
+  get shortRestHarnessSlot(): number | null { return this.restLevel.shortRestHarnessSlot; }
+  set shortRestHarnessSlot(v: number | null) { this.restLevel.shortRestHarnessSlot = v; }
+  get portraitPrompt(): string { return this.restLevel.portraitPrompt; }
+  set portraitPrompt(v: string) { this.restLevel.portraitPrompt = v; }
+  get strategyGuideText(): string | null { return this.restLevel.strategyGuideText; }
+  set strategyGuideText(v: string | null) { this.restLevel.strategyGuideText = v; }
+  get pdfPreviewUrl(): string | null { return this.restLevel.pdfPreviewUrl; }
+  set pdfPreviewUrl(v: string | null) { this.restLevel.pdfPreviewUrl = v; }
+  get pdfPreviewBlobUrl(): string | null { return this.restLevel.pdfPreviewBlobUrl; }
+  set pdfPreviewBlobUrl(v: string | null) { this.restLevel.pdfPreviewBlobUrl = v; }
+
+  private pendingCampaignQuery: string | null = null;
+
+  // --- Lifecycle Hooks ---
+
+  ngOnInit(): void {
+    this.charState
+      .ensureLoaded()
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe({
+        next: () => {
+          if (this.pendingCampaignQuery) {
+            this.selectHeroForCampaignQuery(this.pendingCampaignQuery);
+            this.pendingCampaignQuery = null;
+          }
+        },
+        error: () => {},
+      });
+
+    if (typeof window !== 'undefined' && typeof window.matchMedia === 'function') {
+      this.mq = window.matchMedia('(max-width: 1023px)');
+      this.isMobileViewport.set(this.mq.matches);
+      this.mq.addEventListener('change', this.mqListener);
+    }
+
+    if (typeof document !== 'undefined') {
+      document.addEventListener('visibilitychange', this.visibilityListener);
+    }
+
+    this.queryParamsSub = this.route.queryParams.pipe(takeUntilDestroyed(this.destroyRef)).subscribe((params) => {
+      if (params['import'] === '1') {
+        this.openImportModal();
+      }
+      const campaignParam = typeof params['campaign'] === 'string' ? params['campaign'].trim() : '';
+      if (campaignParam) {
+        this.pendingCampaignQuery = campaignParam;
+        if (this.charState.characters().length > 0) {
+          this.selectHeroForCampaignQuery(campaignParam);
+          this.pendingCampaignQuery = null;
+        }
+      }
+    });
+
     this.openedSub = this.wsService.opened$.subscribe((campaignName) => {
       const char = this.charState.activeCharacter();
       if (char?.active_campaign === campaignName) {
-        const cacheKey = `${campaignName}::${char.char_name}`;
+        const cacheKey = `${campaignName}::${char.char_id || char.char_name}`;
         const isCatchUp = this.campaignInitialLoad.has(cacheKey);
         this.campaignInitialLoad.add(cacheKey);
-        this.loadCampaignMessageHistory(campaignName, char.char_name, isCatchUp);
+        this.campaignSync.loadCampaignMessageHistory(campaignName, char, isCatchUp);
+        this.loadActiveEncounter(campaignName);
+        if (isCatchUp) {
+          this.lootChronicle.refreshCampaignLootForPlayer(campaignName);
+          if (this.sheetSubTab() === 'chronicle' || this.mobileTableSubTab() === 'chronicle') {
+            this.ensurePlayerChronicleLoaded(campaignName, true);
+          } else {
+            this.lootChronicle.invalidateChronicleIfLoaded(campaignName);
+          }
+        }
       }
     });
 
-    this.wsSub = this.wsService.messages$.subscribe((msg: WsMessage) => {
-      const char = this.charState.activeCharacter();
-      if (!char) return;
+    this.wsSub = this.wsService.messages$.subscribe((msg: WsMessage) =>
+      this.campaignSync.handleWsMessage(msg)
+    );
+  }
 
-      if (msg.type === 'roll_request') {
-        const req = msg['payload'];
-        // Check if this request is for the active character
-        if (this.isRollRequestForCharacter(req, char)) {
-          this.addRollRequest(req, true);
-          // The prompt itself is the notification — a toast on top of a modal that
-          // says the same thing is just noise. Queued requests do get one, because
-          // those are the ones the player cannot see yet.
-          this.enqueueRollPrompt(req);
-        }
-      } else if (msg.type === 'encounter_update') {
-        this.encounterState = msg['payload'];
-
-      } else if (msg.type === 'party_update') {
-        const payload = msg['payload'];
-        if (payload && payload.action === 'removed' && payload.char_id === char.char_id) {
-          this.charState.loadCharacters().subscribe(() => {
-            this.router.navigate(['/']);
-          });
-          return;
-        }
-        this.applyDmPartyUpdate(payload, char);
-      } else if (msg.type === 'campaign_deleted') {
-        this.charState.loadCharacters().subscribe(() => {
-          this.router.navigate(['/']);
-        });
-      } else if (msg.type === 'homebrew_created') {
-        if (char.active_campaign) {
-          this.homebrewService.loadHomebrew(char.active_campaign).subscribe();
-        }
-      } else if (msg.type === 'whisper') {
-        const whisper = msg['payload'];
-        if (!this.isWhisperForCharacter(whisper, char.char_name)) return;
-
-        // The hero's own reply comes back down the socket too; it belongs in the
-        // thread, but it is not news worth a toast or an unread badge.
-        const isOwnReply = whisper.sender === char.char_name;
-        this.addWhisper(whisper, !isOwnReply);
-        if (!isOwnReply) {
-          this.rollToast.showMessage(`💬 WHISPER FROM ${whisper.sender}`, whisper.message);
-        }
-      }
+  ngAfterViewChecked(): void {
+    if (!this.campaignSync.pendingFeedScroll || !this.whisperFeeds?.length) return;
+    this.campaignSync.pendingFeedScroll = false;
+    this.whisperFeeds.forEach((feedRef) => {
+      const element = feedRef.nativeElement;
+      element.scrollTop = element.scrollHeight;
     });
   }
 
-  ngOnDestroy() {
-    if (this.wsSub) {
-      this.wsSub.unsubscribe();
+  ngOnDestroy(): void {
+    this.mq?.removeEventListener('change', this.mqListener);
+    if (typeof document !== 'undefined') {
+      document.removeEventListener('visibilitychange', this.visibilityListener);
     }
+    this.queryParamsSub?.unsubscribe();
+    this.wsSub?.unsubscribe();
     this.openedSub?.unsubscribe();
-    this.clearPromptCountdown();
+    this.campaignSync.clearPromptCountdown();
+    this.restLevel.closePdfPreview();
+    this.lootChronicle.resetAll();
   }
 
-  /**
-   * The DM tracked a hit or a condition at the table. The sheet is already
-   * written server-side, so this only catches the open page up — saving from
-   * here would race the DM with a stale copy of the hero.
-   */
-  private applyDmPartyUpdate(payload: any, char: CharacterSchema) {
-    if (!payload || payload.char_id !== char.char_id) return;
+  // --- Navigation, Tabs & Mobile Companion Layout ---
 
-    const previousHp = char.hp_current ?? char.hp_max;
-    const updated: CharacterSchema = { ...char };
-    if (typeof payload.hp_current === 'number') updated.hp_current = payload.hp_current;
-    if (Array.isArray(payload.conditions)) updated.conditions = [...payload.conditions];
-    this.charState.activeCharacter.set(updated);
-
-    const hp = updated.hp_current ?? updated.hp_max;
-    if (hp !== previousHp) {
-      const delta = hp - previousHp;
-      const verb = delta < 0 ? `took ${Math.abs(delta)} damage` : `healed ${delta}`;
-      this.rollToast.showMessage('❤️ DM UPDATED YOUR HP', `You ${verb} — now ${hp}/${updated.hp_max}.`);
+  selectSheetSubTab(tabId: string): void {
+    if (
+      tabId === 'skills' ||
+      tabId === 'combat' ||
+      tabId === 'spells' ||
+      tabId === 'roleplay' ||
+      tabId === 'chronicle'
+    ) {
+      this.sheetSubTab.set(tabId);
+      if (tabId === 'chronicle') {
+        const camp = this.charState.activeCharacter()?.active_campaign;
+        if (camp) this.ensurePlayerChronicleLoaded(camp);
+      }
     }
   }
 
-  /** A chat thread is only useful if it lands on the newest message. */
-  ngAfterViewChecked() {
-    if (!this.pendingFeedScroll || !this.whisperFeed) return;
-    this.pendingFeedScroll = false;
-    const element = this.whisperFeed.nativeElement;
-    element.scrollTop = element.scrollHeight;
+  goToForge(): void {
+    this.router.navigate(['/forge']);
   }
 
-  private rebuildInboxFeed() {
-    this.inboxFeed = buildInboxFeed(this.whisperHistory, this.rollRequestHistory);
-    this.pendingFeedScroll = true;
+  private selectHeroForCampaignQuery(campaignName: string): void {
+    const target = campaignName.trim();
+    if (!target) return;
+    const match = this.charState
+      .characters()
+      .find((c) => (c.active_campaign || '').trim() === target);
+    if (!match?.char_id) return;
+
+    const matchIs2024 = (match.dnd_edition || '2014 Edition').includes('2024');
+    const activeIs2024 = this.charState.dndEdition().includes('2024');
+    if (matchIs2024 !== activeIs2024) {
+      this.charState.toggleEdition();
+    }
+    this.onSelectCharacter(match.char_id);
   }
 
-  toggleGroup(attr: string) {
+  onSelectCharacter(charId: string): void {
+    if (!charId) return;
+    const success = this.charState.selectCharacter(charId);
+    if (!success) {
+      this.rollToast.showMessage('⚠️ EDITION MISMATCH', 'You can only select characters matching the active edition mode!');
+    } else {
+      this.restLevel.resetWildShapeCache();
+      this.restLevel.resetBestiaryCache();
+      this.restLevel.resetCompanionCatalogCache();
+    }
+  }
+
+  toggleCompanionMode(): void {
+    this.haptics.lightTap();
+    if (this.companionModeOverride() === null) {
+      this.companionModeOverride.set(!this.isMobileViewport());
+    } else {
+      this.companionModeOverride.set(!this.companionModeOverride());
+    }
+  }
+
+  selectMobileTab(tab: 'hero' | 'combat' | 'skills' | 'spells' | 'table'): void {
+    this.haptics.lightTap();
+    this.mobileActiveTab.set(tab);
+    if (tab === 'combat') this.selectSheetSubTab('combat');
+    else if (tab === 'skills') this.selectSheetSubTab('skills');
+    else if (tab === 'spells') this.selectSheetSubTab('spells');
+    else if (tab === 'table') {
+      this.selectSheetSubTab('roleplay');
+      const hasCampaign = !!this.charState.activeCharacter()?.active_campaign;
+      this.mobileTableSubTab.set(hasCampaign ? 'chat' : 'lore');
+      if (hasCampaign) {
+        this.campaignSync.clearMobileUnreadWhispers();
+      }
+    }
+  }
+
+  selectMobileTableSubTab(subTab: 'chat' | 'chronicle' | 'lore'): void {
+    this.mobileTableSubTab.set(subTab);
+    if (subTab === 'chat') {
+      this.campaignSync.clearMobileUnreadWhispers();
+    } else if (subTab === 'chronicle') {
+      const camp = this.charState.activeCharacter()?.active_campaign;
+      if (camp) this.ensurePlayerChronicleLoaded(camp);
+    }
+  }
+
+  openMobileWhisperChat(): void {
+    this.haptics.lightTap();
+    this.mobileActiveTab.set('table');
+    this.selectSheetSubTab('roleplay');
+    this.mobileTableSubTab.set('chat');
+    if (this.mobileTableFeedFilter() === 'rolls') {
+      this.mobileTableFeedFilter.set('all');
+    }
+    this.campaignSync.clearMobileUnreadWhispers();
+  }
+
+  dismissMobileWhisperBanner(event?: Event): void {
+    event?.stopPropagation();
+    this.latestUnreadWhisper.set(null);
+    this.unreadWhisperCount.set(0);
+  }
+
+  get filteredMobileInboxFeed(): InboxEntry[] {
+    return this.filterInboxFeed(this.mobileTableFeedFilter());
+  }
+
+  get filteredDesktopInboxFeed(): InboxEntry[] {
+    return this.filterInboxFeed(this.desktopFeedFilter());
+  }
+
+  private filterInboxFeed(filter: 'all' | 'whispers' | 'rolls'): InboxEntry[] {
+    if (filter === 'all') return this.inboxFeed;
+    if (filter === 'whispers') {
+      return this.inboxFeed.filter((e) => e.kind === 'whisper');
+    }
+    return this.inboxFeed.filter((e) => e.kind === 'campaign_roll' || e.kind === 'roll');
+  }
+
+  toggleGroup(attr: string): void {
     this.openGroups = { ...this.openGroups, [attr]: !this.openGroups[attr] };
   }
 
-  // Turning the proficiency filter on collapses every ability group that has no
-  // proficient skill and expands the ones that do, so the filtered sheet opens
-  // straight onto what is actually rollable. Turning it off restores whatever
-  // the user had expanded beforehand.
   onShowProficientOnlyChange(showProficientOnly: boolean): void {
     if (showProficientOnly === this.showProficientOnly()) return;
     this.showProficientOnly.set(showProficientOnly);
 
     if (showProficientOnly) {
       this.openGroupsBeforeFilter = { ...this.openGroups };
-
       const filtered: { [key: string]: boolean } = { ...this.openGroups };
       for (const attr of this.skillAttributes) {
-        filtered[attr] = this.hasProficientSkill(attr);
+        filtered[attr] = this.getSkillsByAttribute(attr).some((skill) => this.isProficient(skill.name));
       }
       this.openGroups = filtered;
       return;
@@ -425,1145 +800,197 @@ export class PlayerComponent implements OnInit, OnDestroy, AfterViewChecked {
     }
   }
 
-  private hasProficientSkill(attr: string): boolean {
-    return this.getSkillsByAttribute(attr).some((skill) => this.isProficient(skill.name));
-  }
-
-  getSkillsByAttribute = (attr: string): SkillDefinition[] => {
-    return this.allSkills.filter((s) => s.ability === attr);
-  }
-
-  getAttributeFullName = (attr: string): string => {
-    const names: { [key: string]: string } = {
-      STR: 'Strength',
-      DEX: 'Dexterity',
-      INT: 'Intelligence',
-      WIS: 'Wisdom',
-      CHA: 'Charisma'
-    };
-    return names[attr] || attr;
-  }
-
-  getAttributeModifier = (attr: string): string => {
-    return formatModifier(abilityModifierOf(this.charState.activeCharacter(), attr));
-  }
-
-  goToForge() {
-    this.router.navigate(['/forge']);
-  }
-
-  getClassHitDieSize(): number {
-    return hitDieSize(this.charState.activeCharacter());
-  }
-
-  getHitDieOptions(): HitDieOption[] {
-    return availableHitDieOptions(this.charState.activeCharacter());
-  }
-
-  getConModifier(): number {
-    return conModifier(this.charState.activeCharacter());
-  }
-
-  getAvailableHitDice(): number {
-    return availableHitDice(this.charState.activeCharacter());
-  }
-
-  getWarlockPactDetails() {
-    return warlockPactDetails(this.charState.activeCharacter());
-  }
-
-  openShortRestModal() {
-    this.shortRestDiceToSpend = this.getAvailableHitDice() > 0 ? 1 : 0;
-    this.shortRestDieSize = this.getClassHitDieSize();
-    this.showShortRestModal.set(true);
-  }
-
-  executeShortRest() {
-    const char = this.charState.activeCharacter();
-    if (!char) return;
-
-    const plan = planShortRest(char, this.shortRestDiceToSpend, this.shortRestDieSize);
-    if (!plan) return;
-
-    const { diceSpent, dieSize, conBonus } = plan;
-    const roll = diceSpent > 0
-      ? this.dice.roll({ numDice: diceSpent, sides: dieSize, modifier: conBonus })
-      : null;
-    const rest = resolveShortRest(char, plan, roll ? roll.total : 0);
-
-    char.hp_current = rest.hpAfter;
-    char.hit_dice_used = rest.hitDiceUsed;
-
-    if (rest.pactDetails && char.spell_slots) {
-      char.spell_slots = restorePactSpellSlots(
-        char.spell_slots,
-        rest.pactDetails.pactSlotLevel,
-        rest.pactDetails.pactSlotCount
-      );
-    }
-
-    this.saveCurrentChar();
-    this.showShortRestModal.set(false);
-
-    if (roll && diceSpent > 0) {
-      this.rollToast.showRoll({
-        title: `⛺ SHORT REST HEAL (${diceSpent}d${dieSize})`,
-        // Every hit die is worth showing here, so this spells them out rather than
-        // using the service's summed form.
-        expression: `${diceSpent}d${dieSize} (${roll.rolls.join(', ')}) ${this.dice.signed(conBonus)}`,
-        raw: roll.raw,
-        rolls: roll.rolls,
-        sides: dieSize,
-        modifier: conBonus,
-        // The roll display shows what the dice came to; the message shows what the
-        // hero actually got, which is less whenever the rest hits `hp_max`.
-        total: rest.rolled,
-        message: `Healed for +${rest.hpGained} HP! (${rest.hpBefore} ➡️ ${rest.hpAfter})`
-      });
-    } else if (rest.restoresPactSlots) {
-      this.rollToast.showMessage(
-        '⛺ SHORT REST COMPLETED',
-        `Warlock Pact Magic spell slots restored for ${char.char_name}.`
-      );
-    }
-  }
-
-  triggerLongRest() {
-    const char = this.charState.activeCharacter();
-    if (!char) return;
-
-    const rest = resolveLongRest(char);
-    char.hp_current = rest.hpCurrent;
-    char.hit_dice_used = rest.hitDiceUsed;
-
-    if (char.spell_slots) {
-      char.spell_slots = restoreAllSpellSlots(char.spell_slots);
-    }
-    this.saveCurrentChar();
-    this.rollToast.showMessage('🌙 LONG REST COMPLETED', `Full HP, spell slots, and ${rest.hitDiceRecovered} Hit Dice restored for ${char.char_name}.`);
-  }
-
-  getSpellSlotMax = (lvl: number): number => {
-    return spellSlotMax(this.charState.activeCharacter(), lvl);
-  }
-
-  getSpellSlotUsed = (lvl: number): number => {
-    return spellSlotUsed(this.charState.activeCharacter(), lvl);
-  }
-
-  useSpellSlot(lvl: number) {
-    const char = this.charState.activeCharacter();
-    // A slot the sheet does not record cannot be spent, and a save that changes
-    // nothing is still a round trip.
-    if (!char || !hasSpellSlotLevel(char, lvl)) return;
-
-    char.spell_slots = spendSpellSlot(char.spell_slots, lvl);
-    this.saveCurrentChar();
-  }
-
-  restoreSpellSlot(lvl: number) {
-    const char = this.charState.activeCharacter();
-    // A level the sheet has never recorded has nothing to give back, and a
-    // pointless save is still a round trip.
-    if (!char || !hasSpellSlotLevel(char, lvl)) return;
-
-    char.spell_slots = regainSpellSlot(char.spell_slots, lvl);
-    this.saveCurrentChar();
-  }
-
-  isProficient = (skillName: string): boolean => {
-    return isProficientIn(this.charState.activeCharacter(), skillName);
-  }
-
-  toggleSkillProficiency(skillName: string) {
-    const char = this.charState.activeCharacter();
-    if (!char) return;
-    if (!char.skill_proficiencies) char.skill_proficiencies = [];
-    const index = char.skill_proficiencies.indexOf(skillName);
-    if (index > -1) {
-      char.skill_proficiencies.splice(index, 1);
-    } else {
-      char.skill_proficiencies.push(skillName);
-    }
-    this.saveCurrentChar();
-  }
-
-  getSkillModifier(skill: SkillDefinition): number {
-    return skillModifier(this.charState.activeCharacter(), skill);
-  }
-
-  getSkillModString = (skill: SkillDefinition): string => {
-    return skillModifierString(this.charState.activeCharacter(), skill);
-  }
-
-  /**
-   * Rolls a d20 and pushes the result to the toast. The mode defaults to the sheet's
-   * own selector, which is what every button on the sheet wants; a DM roll request
-   * passes the mode the player picked in the prompt instead.
-   */
-  private showD20Roll(title: string, modifier: number, mode: RollMode = this.rollMode) {
-    const roll = this.dice.rollD20(modifier, mode);
-
-    this.rollToast.showRoll({
-      title: `${title}${this.dice.modeLabel(roll.mode)}`,
-      expression: roll.expression,
-      raw: roll.raw,
-      rolls: roll.rolls,
-      sides: roll.sides,
-      modifier: roll.modifier,
-      total: roll.total,
-      mode: roll.mode
-    });
-
-    return roll;
-  }
-
-  rollSkillCheck(skill: SkillDefinition) {
-    return this.showD20Roll(`🎲 ${skill.name.toUpperCase()} CHECK`, this.getSkillModifier(skill));
-  }
-
-  rollAbilityCheck(stat: string) {
-    const char = this.charState.activeCharacter();
-    if (!char || !char.stats) return;
-
-    return this.showD20Roll(`🎲 ${stat} CHECK`, abilityModifierOf(char, stat));
-  }
-
-  rollSavingThrow(stat: string) {
-    const char = this.charState.activeCharacter();
-    if (!char || !char.stats) return;
-
-    return this.showD20Roll(`🛡️ ${stat} SAVING THROW`, savingThrowModifier(char, stat));
-  }
-
-  /**
-   * Reads the DM's `roll_type` + `stat` off this hero's sheet without throwing
-   * anything. The prompt needs the modifier to show the player what they are about
-   * to roll, and the roll itself needs the same number — so it is worked out once.
-   */
-  private resolveRollTarget(rollType: string, stat: string): RollTarget | null {
-    const char = this.charState.activeCharacter();
-    if (!char || !char.stats) return null;
-
-    const normalizedType = rollType.toLowerCase().replace(/[\s-]+/g, '_');
-
-    if (normalizedType === 'save' || normalizedType === 'saving_throw' || normalizedType === 'savingthrow') {
-      return {
-        title: `🛡️ ${stat} SAVING THROW`,
-        label: `${stat} saving throw`,
-        modifier: savingThrowModifier(char, stat),
-      };
-    }
-
-    if (normalizedType === 'skill' || normalizedType === 'skill_check') {
-      const skill = findSkill(this.allSkills, stat);
-      // An unknown skill name falls through to a plain ability check, the same way
-      // it always has — the DM may have typed a stat where a skill was expected.
-      if (skill) {
-        return {
-          title: `🎲 ${skill.name.toUpperCase()} CHECK`,
-          label: `${skill.name} check`,
-          modifier: this.getSkillModifier(skill),
-        };
-      }
-    }
-
-    return {
-      title: `🎲 ${stat} CHECK`,
-      label: `${stat} check`,
-      modifier: abilityModifierOf(char, stat),
-    };
-  }
-
-  private executeRollRequest(
-    rollType: string,
-    stat: string,
-    mode: RollMode,
-    situationalBonus: number
-  ): DiceRoll | undefined {
-    const target = this.resolveRollTarget(rollType, stat);
-    if (!target) return undefined;
-
-    return this.showD20Roll(target.title, target.modifier + situationalBonus, mode);
-  }
-
-  private rollForRequest(
-    request: RollRequest,
-    mode: RollMode,
-    situationalBonus: number
-  ): void {
-    if (request.id && this.resolvedRollRequestIds.has(request.id)) return;
-
-    const roll = this.executeRollRequest(request.roll_type, request.stat, mode, situationalBonus);
-    if (!roll) return;
-
-    if (request.id) {
-      this.resolvedRollRequestIds.add(request.id);
-    }
-    this.markRollRequestResolved(request, roll, situationalBonus);
-    this.submitRollRequestResult(request, roll, situationalBonus);
-  }
-
-  // --- The roll request prompt (#26) ---
-
-  get queuedRollPromptCount(): number {
-    return this.rollPromptQueue.length;
-  }
-
-  /** `Perception check` — what the open prompt is asking for, in the sheet's words. */
-  get activeRollPromptLabel(): string {
-    return this.activeRollPromptTarget?.label ?? '';
-  }
-
-  get activeRollPromptModifier(): number {
-    return this.activeRollPromptTarget?.modifier ?? 0;
-  }
-
-  private get activeRollPromptTarget(): RollTarget | null {
-    const request = this.activeRollPrompt;
-    return request ? this.resolveRollTarget(request.roll_type, request.stat) : null;
-  }
-
-  /**
-   * The one gate every incoming request passes through. Catch-up replays the whole
-   * thread on each reconnect, so this is what stops a flaky socket from asking the
-   * same question five times.
-   */
-  private enqueueRollPrompt(request: RollRequest): void {
-    const promptable = shouldPrompt(request, {
-      answeredIds: this.resolvedRollRequestIds,
-      queued: this.rollPromptQueue,
-      active: this.activeRollPrompt,
-    });
-    if (!promptable) return;
-
-    if (this.activeRollPrompt) {
-      this.rollPromptQueue = [...this.rollPromptQueue, request];
-      this.rollToast.showMessage(
-        '🎲 ANOTHER ROLL QUEUED',
-        `The DM also wants a ${request.roll_type} (${request.stat}). You will be asked next.`
-      );
-      return;
-    }
-
-    this.startRollPrompt(request);
-  }
-
-  /**
-   * The inbox's own Roll button. Unlike `enqueueRollPrompt` this deliberately
-   * ignores the request's status, so a roll the player let lapse can still be
-   * answered — missing one is a slip, not a locked door.
-   */
-  openRollPrompt(request: RollRequest): void {
-    if (request.id && this.resolvedRollRequestIds.has(request.id)) return;
-    if (this.activeRollPrompt?.id === request.id) return;
-
-    if (this.activeRollPrompt) {
-      // Never swap the question out from under a player mid-decision.
-      if (!this.rollPromptQueue.some((queued) => queued.id === request.id)) {
-        this.rollPromptQueue = [...this.rollPromptQueue, request];
-      }
-      return;
-    }
-
-    this.rollPromptQueue = this.rollPromptQueue.filter((queued) => queued.id !== request.id);
-    this.startRollPrompt(request);
-  }
-
-  confirmRollPrompt(): void {
-    const request = this.activeRollPrompt;
-    if (!request) return;
-
-    this.rollForRequest(request, this.promptRollMode, this.promptSituationalBonus);
-    this.finishRollPrompt();
-  }
-
-  /** The Skip button, a dismissed dialog, and the countdown reaching zero all land here. */
-  dismissRollPrompt(): void {
-    const request = this.activeRollPrompt;
-    if (!request) return;
-
-    this.markRollRequestMissed(request);
-    this.finishRollPrompt();
-  }
-
-  /**
-   * `forge-modal` emits `openChange(false)` for a programmatic close too, so this
-   * only counts as a dismissal while a prompt is genuinely still open — otherwise
-   * confirming a roll would immediately mark the request it just answered as missed.
-   */
-  onRollPromptOpenChange(open: boolean): void {
-    if (!open && this.activeRollPrompt) {
-      this.dismissRollPrompt();
-    }
-  }
-
-  private startRollPrompt(request: RollRequest): void {
-    this.activeRollPrompt = request;
-    // Every request starts from a clean slate: advantage on the last roll says
-    // nothing about this one.
-    this.promptRollMode = 'normal';
-    this.promptSituationalBonus = 0;
-    this.promptSecondsRemaining = ROLL_PROMPT_TIMEOUT_SECONDS;
-    this.startPromptCountdown();
-  }
-
-  private finishRollPrompt(): void {
-    this.clearPromptCountdown();
-    this.activeRollPrompt = null;
-
-    const [next, ...rest] = this.rollPromptQueue;
-    if (!next) return;
-
-    this.rollPromptQueue = rest;
-    this.startRollPrompt(next);
-  }
-
-  private startPromptCountdown(): void {
-    this.clearPromptCountdown();
-    this.promptTimer = setInterval(() => {
-      this.promptSecondsRemaining -= 1;
-      if (this.promptSecondsRemaining > 0) return;
-
-      const request = this.activeRollPrompt;
-      this.dismissRollPrompt();
-      if (request) {
-        this.rollToast.showMessage(
-          '⌛ ROLL MISSED',
-          `You did not answer the DM's ${request.roll_type} (${request.stat}) in time. You can still roll it from the inbox.`
-        );
-      }
-    }, 1000);
-  }
-
-  private clearPromptCountdown(): void {
-    if (this.promptTimer === null) return;
-    clearInterval(this.promptTimer);
-    this.promptTimer = null;
-  }
-
-  /** Leaving the campaign takes its unanswered questions with it. */
-  private clearRollPrompts(): void {
-    this.clearPromptCountdown();
-    this.activeRollPrompt = null;
-    this.rollPromptQueue = [];
-    this.promptSecondsRemaining = 0;
-  }
-
-  toggleWhisperInbox(): void {
-    this.showWhisperInbox.set(!this.showWhisperInbox());
-    if (this.showWhisperInbox()) {
-      this.unreadMessages = 0;
-      this.pendingFeedScroll = true;
-    }
-  }
-
-  closeWhisperInbox(): void {
-    this.showWhisperInbox.set(false);
-  }
-
-  formatWhisperTime(timestamp?: string): string {
-    if (!timestamp) return 'Just now';
-
-    const normalized = timestamp.includes('T')
-      ? timestamp
-      : `${timestamp.replace(' ', 'T')}Z`;
-    const date = new Date(normalized);
-
-    if (Number.isNaN(date.getTime())) {
-      return timestamp;
-    }
-
-    return new Intl.DateTimeFormat('el-GR', {
-      day: '2-digit',
-      month: '2-digit',
-      hour: '2-digit',
-      minute: '2-digit',
-    }).format(date);
-  }
-
-  formatRollRequestTime(timestamp?: string): string {
-    return this.formatWhisperTime(timestamp);
-  }
-
-  /**
-   * `isCatchUp` is the reconnect case: the thread is merged rather than replaced,
-   * so whatever the DM sent while the socket was down still lands as unread
-   * instead of quietly filling in.
-   */
-  private loadCampaignMessageHistory(
-    campaignName: string,
-    characterName: string,
-    isCatchUp = false
-  ): void {
-    const key = `${campaignName}::${characterName}`;
-    if (!isCatchUp) {
-      if (this.loadedCampaignMessageKey === key) return;
-      this.loadedCampaignMessageKey = key;
-    }
-
-    this.http
-      .get<CampaignMessages>(campaignUrl(campaignName, 'messages'))
-      .subscribe({
-        next: (messages) => {
-          const char = this.charState.activeCharacter();
-          if (char?.active_campaign !== campaignName || char?.char_name !== characterName) return;
-
-          const whispers = (messages.whispers || []).filter((whisper) =>
-            this.isWhisperForCharacter(whisper, characterName)
-          );
-          const requests = (messages.roll_requests || []).filter((request) =>
-            this.isRollRequestForCharacterName(request, characterName)
-          );
-
-          if (!isCatchUp) {
-            this.whisperHistory = whispers.sort(
-              (a, b) => this.whisperSortValue(a) - this.whisperSortValue(b)
-            );
-            this.rollRequestHistory = requests.sort(
-              (a, b) => this.timestampSortValue(a.created_at) - this.timestampSortValue(b.created_at)
-            );
-            this.unreadMessages = 0;
-            this.rebuildInboxFeed();
-
-            for (const req of this.rollRequestHistory) {
-              if (req.status === 'pending') {
-                this.enqueueRollPrompt(req);
-              }
-            }
-            return;
-          }
-
-          for (const whisper of whispers) {
-            this.addWhisper(whisper, whisper.sender !== characterName);
-          }
-          for (const request of requests) {
-            this.mergeRollRequestFromHistory(request);
-          }
-        },
-        error: () => {
-          if (isCatchUp) return;
-          this.whisperHistory = [];
-          this.rollRequestHistory = [];
-          this.rebuildInboxFeed();
-        },
-      });
-  }
-
-  /** A request we never saw is news; one we already have just updates in place. */
-  private mergeRollRequestFromHistory(request: RollRequest): void {
-    const existing = request.id
-      ? this.rollRequestHistory.find((item) => item.id === request.id)
-      : undefined;
-
-    if (!existing) {
-      this.addRollRequest(request, true);
-      // Asked while offline. It goes in the queue to be answered deliberately —
-      // rolling it here would decide the player's advantage for them, on a roll
-      // they have not even read yet (#26).
-      this.enqueueRollPrompt(request);
-      return;
-    }
-
-    if (existing.status !== request.status || existing.result !== request.result) {
-      this.rollRequestHistory = this.rollRequestHistory.map((item) =>
-        item.id === request.id ? request : item
-      );
-      this.rebuildInboxFeed();
-    }
-
-    // The DM moved on — superseding a request cancels it server-side. A prompt still
-    // waiting on it is a question about a moment that has passed.
-    this.rollPromptQueue = dropStalePrompts(this.rollPromptQueue, request);
-    if (this.activeRollPrompt?.id === request.id && !isAwaitingPlayer(request)) {
-      this.finishRollPrompt();
-    }
-  }
-
-  /** Answers the DM in the same thread the whisper arrived on. */
-  sendWhisperReply(): void {
-    const char = this.charState.activeCharacter();
-    const message = this.whisperReply.trim();
-    if (!char?.active_campaign || !message || this.isSendingWhisperReply) return;
-
-    this.isSendingWhisperReply = true;
-    this.http
-      .post<{ whisper: Whisper }>(campaignUrl(char.active_campaign, 'whisper'), {
-        sender: char.char_name,
-        recipient: 'DM',
-        message,
-      })
-      .subscribe({
-        next: (res) => {
-          this.isSendingWhisperReply = false;
-          this.whisperReply = '';
-          // Thread it straight away rather than waiting on the socket echo, which
-          // never arrives if the connection happens to be down.
-          if (res?.whisper) {
-            this.addWhisper(res.whisper, false);
-          }
-        },
-        error: () => {
-          this.isSendingWhisperReply = false;
-          this.rollToast.showMessage(
-            '⚠️ REPLY NOT SENT',
-            'Your whisper did not reach the DM — try again.'
-          );
-        },
-      });
-  }
-
-  private addWhisper(whisper: Whisper, markUnread: boolean): void {
-    if (whisper.id && this.whisperHistory.some((item) => item.id === whisper.id)) return;
-
-    this.whisperHistory = [...this.whisperHistory, whisper].sort(
-      (a, b) => this.whisperSortValue(a) - this.whisperSortValue(b)
-    );
-    this.rebuildInboxFeed();
-
-    if (markUnread && !this.showWhisperInbox()) {
-      this.unreadMessages += 1;
-    }
-  }
-
-  private addRollRequest(request: RollRequest, markUnread: boolean): void {
-    if (request.id && this.rollRequestHistory.some((item) => item.id === request.id)) return;
-
-    this.rollRequestHistory = [...this.rollRequestHistory, request].sort(
-      (a, b) => this.timestampSortValue(a.created_at) - this.timestampSortValue(b.created_at)
-    );
-    this.rebuildInboxFeed();
-
-    if (markUnread && !this.showWhisperInbox()) {
-      this.unreadMessages += 1;
-    }
-  }
-
-  private markRollRequestResolved(
-    request: RollRequest,
-    roll: DiceRoll,
-    situationalBonus: number
-  ): void {
-    if (!request.id) return;
-
-    this.rollRequestHistory = this.rollRequestHistory.map((item) =>
-      item.id === request.id
-        ? {
-            ...item,
-            status: 'resolved',
-            result: {
-              total: roll.total,
-              expression: roll.expression,
-              raw: roll.raw,
-              rolls: roll.rolls,
-              modifier: roll.modifier,
-              mode: roll.mode,
-              situational_bonus: situationalBonus,
-            },
-          }
-        : item
-    );
-    this.rebuildInboxFeed();
-  }
-
-  /**
-   * The DM is told how the roll was made, not just what it came to: a 24 on
-   * advantage and a 24 on a straight d20 are different facts at the table.
-   */
-  private submitRollRequestResult(
-    request: RollRequest,
-    roll: DiceRoll,
-    situationalBonus: number
-  ): void {
-    const char = this.charState.activeCharacter();
-    if (!char?.active_campaign || !request.id) return;
-
-    this.http
-      .post(campaignUrl(char.active_campaign, `roll-request/${request.id}/result`), {
-        total: roll.total,
-        expression: roll.expression,
-        raw: roll.raw,
-        rolls: roll.rolls,
-        modifier: roll.modifier,
-        // `roll.mode` is the mode the dice service actually applied, which is not
-        // always the one asked for — advantage is meaningless on anything but a d20.
-        mode: roll.mode,
-        situational_bonus: situationalBonus,
-      })
-      .subscribe({
-        error: () =>
-          this.rollToast.showMessage(
-            '⚠️ ROLL RESULT NOT SENT',
-            'The roll completed locally, but the DM did not receive the result.'
-          ),
-      });
-  }
-
-  /** Local status first, then the DM's board — the player should not wait on a POST. */
-  private markRollRequestMissed(request: RollRequest): void {
-    if (!request.id) return;
-
-    this.rollRequestHistory = this.rollRequestHistory.map((item) =>
-      item.id === request.id ? { ...item, status: 'missed' } : item
-    );
-    this.rebuildInboxFeed();
-
-    const char = this.charState.activeCharacter();
-    if (!char?.active_campaign) return;
-
-    this.http
-      .post(campaignUrl(char.active_campaign, `roll-request/${request.id}/miss`), {})
-      // Deliberately quiet: the player already knows they skipped it, and a failure
-      // toast about a roll they chose not to make is noise. The cost of a lost POST
-      // is that the DM's board keeps showing "waiting", which is what it showed
-      // before this feature existed.
-      .subscribe({ error: () => undefined });
-  }
-
-  /** Both sides of this hero's thread with the DM, plus table-wide announcements. */
-  private isWhisperForCharacter(whisper: Whisper | undefined, characterName: string): boolean {
-    return (
-      !!whisper &&
-      (whisper.recipient === characterName ||
-        whisper.recipient === 'All' ||
-        whisper.sender === characterName)
-    );
-  }
-
-  isOwnWhisper(whisper: Whisper): boolean {
-    return whisper.sender === this.charState.activeCharacter()?.char_name;
-  }
-
-  private whisperSortValue(whisper: Whisper): number {
-    return this.timestampSortValue(whisper.timestamp);
-  }
-
-  private timestampSortValue(timestamp?: string): number {
-    if (!timestamp) return 0;
-    const normalized = timestamp.includes('T')
-      ? timestamp
-      : `${timestamp.replace(' ', 'T')}Z`;
-    const value = new Date(normalized).getTime();
-    return Number.isNaN(value) ? 0 : value;
-  }
-
-  private isRollRequestForCharacter(request: RollRequest | undefined, char: CharacterSchema): boolean {
-    if (!request) return false;
-    const requestedCharId = request.char_filename?.replace('.json', '').split('_').pop();
-    return (
-      (!!requestedCharId && requestedCharId === char.char_id) ||
-      request.char_name === char.char_name
-    );
-  }
-
-  private isRollRequestForCharacterName(request: RollRequest | undefined, characterName: string): boolean {
-    return !!request && request.char_name === characterName;
-  }
-
-  joinCampaign() {
-    const char = this.charState.activeCharacter();
-    if (!char || !this.joinInviteCode) return;
-
-    this.http.post<any>(`${environment.apiBaseUrl}/campaigns/join`, {
-      invite_code: this.joinInviteCode.toUpperCase(),
-      char_filename: `${char.char_name.toLowerCase()}_${char.char_id}.json`
-    }).subscribe({
-      next: (res) => {
-        this.showJoinModal.set(false);
-        // The backend already updated the character's active_campaign.
-        // We just need to reload from the server to get the fresh state (and correct version number).
-        this.charState.loadCharacters().subscribe();
-        this.loadedCampaignMessageKey = null;
-        this.rollToast.showMessage('🏰 CAMPAIGN JOINED', `Joined campaign "${res.campaign_name}" successfully!`);
-      },
-      error: (err) => this.rollToast.showMessage('⚠️ JOIN FAILED', err.error?.detail || 'Failed to join campaign.')
-    });
-  }
-
-  onSelectCharacter(charId: string) {
-    if (!charId) return;
-    const success = this.charState.selectCharacter(charId);
-    if (!success) {
-      this.rollToast.showMessage('⚠️ EDITION MISMATCH', 'You can only select characters matching the active edition mode!');
-    }
-  }
-
-  openConditionsModal() {
+  openConditionsModal(): void {
     this.showConditionsModal.set(true);
   }
 
-  saveConditions(data: { conditions: string[], concentratingOn: string }) {
-    const char = this.charState.activeCharacter();
-    if (!char) return;
-    const updated = {
-      ...char,
-      conditions: data.conditions,
-      concentrating_on: data.concentratingOn
+  // --- Presentation & Pure Rule Helpers ---
+
+  isHeroDeceased(char: CharacterSchema | null | undefined): boolean { return isDeceasedByExhaustion(char); }
+  hasCheckDisadvantage(char: CharacterSchema | null | undefined): boolean {
+    return hasExhaustionDisadvantage(char, 'check') || hasConditionDisadvantage(char, 'check');
+  }
+  getSkillsByAttribute = (attr: string): SkillDefinition[] => this.allSkills.filter((s) => s.ability === attr);
+  getAttributeFullName = (attr: string): string => {
+    const names: Record<string, string> = {
+      STR: 'Strength', DEX: 'Dexterity', INT: 'Intelligence', WIS: 'Wisdom', CHA: 'Charisma',
     };
-    this.charState.activeCharacter.set(updated);
-    if (this.isInVault(updated)) {
-      this.localSaveVersion++;
-      this.hpSave$.next({ char: updated, version: this.localSaveVersion });
-    }
-    this.showConditionsModal.set(false);
+    return names[attr] || attr;
+  };
+  getAttributeModifier = (attr: string): string => formatModifier(abilityModifierOf(this.charState.activeCharacter(), attr));
+  getClassHitDieSize(): number { return hitDieSize(this.charState.activeCharacter()); }
+  getHitDieOptions(): HitDieOption[] { return availableHitDieOptions(this.charState.activeCharacter()); }
+  getConModifier(): number { return conModifier(this.charState.activeCharacter()); }
+  getAvailableHitDice(): number { return availableHitDice(this.charState.activeCharacter()); }
+  getWarlockPactDetails() { return warlockPactDetails(this.charState.activeCharacter()); }
+  getSongOfRestDie(): string | null { return songOfRestDie(this.charState.activeCharacter()); }
+  getArcaneRecoveryBudget(): number { return shortRestRecoveryBudget(this.charState.activeCharacter(), 'arcane_recovery'); }
+  getNaturalRecoveryBudget(): number { return shortRestRecoveryBudget(this.charState.activeCharacter(), 'natural_recovery'); }
+  getHarnessDivinePowerMaxLevel(): number { return harnessDivinePowerMaxSlotLevel(this.charState.activeCharacter()); }
+  hasReliableTalent(char: CharacterSchema | null | undefined): boolean { return hasReliableTalent(char); }
+  classSummary(char: CharacterSchema | null | undefined, variant: 'long' | 'compact' = 'compact'): string {
+    return formatClassSummary(char, variant);
   }
-
-  openEditModal() {
-    const char = this.charState.activeCharacter();
-    if (char) {
-      this.editDraftChar = JSON.parse(JSON.stringify(char));
-      this.showEditModal.set(true);
-    }
+  getSpellSlotMax = (lvl: number): number => spellSlotMax(this.charState.activeCharacter(), lvl);
+  getSpellSlotUsed = (lvl: number): number => spellSlotUsed(this.charState.activeCharacter(), lvl);
+  isProficient = (skillName: string): boolean => isProficientIn(this.charState.activeCharacter(), skillName);
+  isExpertise = (skillName: string): boolean => hasExpertiseIn(this.charState.activeCharacter(), skillName);
+  getSkillModifier(skill: SkillDefinition): number { return this.combatRoll.getSkillModifier(skill); }
+  getSkillModString = (skill: SkillDefinition): string => this.combatRoll.getSkillModString(skill);
+  formatWhisperTime(timestamp?: string): string { return formatWhisperTimePure(timestamp); }
+  formatRollRequestTime(timestamp?: string): string { return formatWhisperTimePure(timestamp); }
+  formatRollLogTime(timestamp?: string): string { return formatWhisperTimePure(timestamp); }
+  isOwnWhisper(whisper: Whisper): boolean { return isOwnWhisperPure(whisper, this.charState.activeCharacter()); }
+  isOwnRollLog(roll: CampaignRollLog): boolean { return isOwnRollLogPure(roll, this.charState.activeCharacter()); }
+  senderInitials(name?: string): string { return senderInitialsPure(name); }
+  getInitiativeModString(char: CharacterSchema | null | undefined): string {
+    if (!char) return '+0';
+    return formatModifier(char.initiative_modifier ?? abilityCheckModifier(char, 'DEX'));
   }
-
-  saveEditModal() {
-    if (this.editDraftChar) {
-      this.charState.activeCharacter.set(JSON.parse(JSON.stringify(this.editDraftChar)));
-      this.showEditModal.set(false);
-      this.saveCurrentChar(true);
-      this.editDraftChar = null;
-    }
+  hasHeroInitiativeAdvantage(char: CharacterSchema | null | undefined): boolean {
+    return hasInitiativeAdvantage(char) || hasConditionAdvantage(char, 'initiative');
   }
-
-  toggleEditMode() {
-    this.editMode.set(!this.editMode());
-    if (!this.editMode()) {
-      this.saveCurrentChar(true);
-    }
+  getPassiveInvestigation(char: CharacterSchema | null | undefined): number { return passiveInvestigationOf(char); }
+  getPassiveInsight(char: CharacterSchema | null | undefined): number { return passiveInsightOf(char); }
+  canMobileShortRest(char: CharacterSchema | null | undefined): boolean {
+    return !!char && !this.isHeroDeceased(char) && (!char.active_campaign || !!char.dm_short_rest_unlocked);
   }
-
-  onDeleteHero() {
-    const char = this.charState.activeCharacter();
-    if (!char || !char.char_id) return;
-
-    if (confirm(`Are you sure you want to permanently delete ${char.char_name}? This action cannot be undone.`)) {
-      this.charState.deleteCharacter(char.char_id).subscribe({
-        next: () => {
-          this.rollToast.showMessage('🗑️ HERO DELETED', `${char.char_name} has been permanently deleted.`);
-        },
-        error: (err) => {
-          console.error('Failed to delete character', err);
-          this.rollToast.showMessage('❌ ERROR', 'Failed to delete character.');
-        }
-      });
-    }
+  canMobileLongRest(char: CharacterSchema | null | undefined): boolean {
+    return !!char && !this.isHeroDeceased(char) && (!char.active_campaign || !!char.dm_long_rest_unlocked);
   }
-
-  saveCurrentChar(showToast = false) {
-    const char = this.charState.activeCharacter();
-    if (!char) return;
-
-    const copy = { ...char };
-    this.charState.activeCharacter.set(copy);
-
-    if (!this.isInVault(copy)) {
-      this.createInVault(copy, showToast, '💾 HERO FORGED');
-      return;
-    }
-
-    this.charState.updateCharacter(copy.char_id!, copy).subscribe({
-      next: () => {
-        if (showToast) {
-          this.rollToast.showMessage('💾 SHEET SAVED', `Saved changes for ${copy.char_name}.`);
-        }
-      },
-      // Only a missing record justifies creating one. Any other failure is a real
-      // error, and forging a duplicate hero out of it would make things worse.
-      error: (err) => {
-        if (err?.status === 404) {
-          this.createInVault(copy, showToast, '💾 SHEET SAVED');
-        } else {
-          this.rollToast.showMessage(
-            '⚠️ SAVE FAILED',
-            `Could not save ${copy.char_name}. Your changes are still on screen — try again.`
-          );
-        }
-      }
-    });
+  canMobileLevelUp(char: CharacterSchema | null | undefined): boolean {
+    return !!char && char.char_level < 20 && !this.isHeroDeceased(char) && (!char.active_campaign || !!char.dm_level_up_unlocked);
   }
+  dmModifiersPartsOf(char: CharacterSchema | null | undefined): string[] { return describeDmModifiers(char?.dm_modifiers); }
+  getPortraitUrl(char: any): string { return resolvePortraitUrl(char); }
+  getStatsArray(stats: any) { return stats ? Object.keys(stats).map((key) => ({ key, value: stats[key] })) : []; }
+  getModifierString = (val: number): string => formatModifier(abilityModifier(val));
+  describeConflictPatch(patch: Partial<CharacterSchema>): string[] { return describeConflictPatchPure(patch); }
 
-  /** A hero without an id, or the built-in fallback, has no vault record yet. */
-  private isInVault(char: CharacterSchema): boolean {
-    return !!char.char_id && char.char_id !== 'default_paladin';
+  // --- Delegated Domain Actions ---
+
+  saveCurrentChar(showToast = false, onError?: (err: any) => void): void { this.saveCoord.saveCurrentChar(showToast, onError); }
+  queueCharSave(): void { this.saveCoord.queueCharSave(); }
+  openEditModal(): void { this.saveCoord.openEditModal(); }
+  saveEditModal(): void { this.saveCoord.saveEditModal(); }
+  toggleEditMode(): void { this.saveCoord.toggleEditMode(); }
+  onMobileHeroPatch(patch: Partial<CharacterSchema>): void { this.saveCoord.onMobileHeroPatch(patch); }
+  onDeleteHero(): Promise<void> { return this.saveCoord.onDeleteHero(); }
+  retryLoadVault(): void { this.saveCoord.retryLoadVault(); }
+  syncOfflineVault(): void { this.saveCoord.syncOfflineVault(); }
+  onResolveSyncConflict(choice: 'local' | 'server'): void { this.saveCoord.onResolveSyncConflict(choice); }
+
+  setRollMode(mode: RollMode): void { this.combatRoll.setRollMode(mode); }
+  setRollVisibility(visibility: SheetRollVisibility): void { this.combatRoll.setRollVisibility(visibility); }
+  toggleRollVisibility(): void { this.combatRoll.toggleRollVisibility(); }
+  dismissRollSyncWarning(): void { this.combatRoll.dismissRollSyncWarning(); }
+  rollSkillCheck(skill: SkillDefinition) { return this.combatRoll.rollSkillCheck(skill); }
+  rollAbilityCheck(stat: string) { return this.combatRoll.rollAbilityCheck(stat); }
+  rollSavingThrow(stat: string) { return this.combatRoll.rollSavingThrow(stat); }
+  rollInitiative() { return this.combatRoll.rollInitiative(); }
+  onCustomRoll(event: any): void { this.combatRoll.onCustomRoll(event); }
+  applyDamage(amount: number): void { this.combatRoll.applyDamage(amount); }
+  onDamageImmuneApplied(event: { raw: number; label?: string | null; mode?: DamageMitigationMode }): void {
+    this.combatRoll.onDamageImmuneApplied(event);
   }
+  applyHeal(amount: number): void { this.combatRoll.applyHeal(amount); }
+  rollAndApplyHeal(request: HealRollRequest): void { this.combatRoll.rollAndApplyHeal(request); }
+  setTempHp(amount: number): void { this.combatRoll.setTempHp(amount); }
+  adjustHp(delta: number): void { this.combatRoll.adjustHp(delta); }
+  adjustTempHp(delta: number): void { this.combatRoll.adjustTempHp(delta); }
+  setDeathSave(type: 'successes' | 'failures', value: number): void { this.combatRoll.setDeathSave(type, value); }
+  rollDeathSave(): void { this.combatRoll.rollDeathSave(); }
+  rollConcentrationSave(): void { this.combatRoll.rollConcentrationSave(); }
+  dropConcentration(): void { this.combatRoll.dropConcentration(); }
+  keepConcentration(): void { this.combatRoll.keepConcentration(); }
+  saveConditions(data: { conditions: string[]; concentratingOn: string }): void { this.combatRoll.saveConditions(data); }
+  removeCondition(condition: string): void { this.combatRoll.removeCondition(condition); }
+  endConcentration(): void { this.combatRoll.endConcentration(); }
+  onCombatAction(action: 'Dodge' | 'Dash' | 'Disengage' | 'Help'): void { this.combatRoll.onCombatAction(action); }
+  onUpdateHeroStatus(patch: { inspiration?: boolean; exhaustion_level?: number }): void { this.combatRoll.onUpdateHeroStatus(patch); }
+  toggleMobileInspiration(): void { this.combatRoll.toggleMobileInspiration(); }
+  adjustMobileExhaustion(delta: number): void { this.combatRoll.adjustMobileExhaustion(delta); }
+  useSpellSlot(lvl: number): void { this.combatRoll.useSpellSlot(lvl); }
+  restoreSpellSlot(lvl: number): void { this.combatRoll.restoreSpellSlot(lvl); }
+  onFlexibleCasting(event: { direction: 'create' | 'points'; level: number }): void { this.combatRoll.onFlexibleCasting(event); }
+  onMetamagic(event: { optionId: string; spellLevel: number }): void { this.combatRoll.onMetamagic(event); }
+  onCastSpell(event: { spellName: string; level: number; isRitual: boolean; metamagic?: string[] }): void { this.combatRoll.onCastSpell(event); }
+  onConsumePotion(event: { item: EquipmentItem; dice: string; bonus: number; name: string }): void { this.combatRoll.onConsumePotion(event); }
+  onUseConsumable(event: { item: EquipmentItem; action: UtilityConsumableAction }): void { this.combatRoll.onUseConsumable(event); }
+  toggleSkillProficiency(skillName: string): void { this.combatRoll.toggleSkillProficiency(skillName); }
+  toggleSkillExpertise(skillName: string): void { this.combatRoll.toggleSkillExpertise(skillName); }
+  addWeapon(): void { this.combatRoll.addWeapon(); }
+  deleteWeapon(index: number): void { this.combatRoll.deleteWeapon(index); }
+  addEquipment(): void { this.combatRoll.addEquipment(); }
+  deleteEquipment(index: number): void { this.combatRoll.deleteEquipment(index); }
+  toggleEquipped(item: EquipmentItem): void { this.combatRoll.toggleEquipped(item); }
 
-  private createInVault(char: CharacterSchema, showToast: boolean, title: string) {
-    this.charState.saveCharacter(char).subscribe({
-      next: () => {
-        if (showToast) {
-          this.rollToast.showMessage(title, `Saved ${char.char_name} to vault.`);
-        }
-      },
-      error: () =>
-        this.rollToast.showMessage('⚠️ SAVE FAILED', `Could not save ${char.char_name} to vault.`)
-    });
-  }
-
-  adjustHp(delta: number) {
-    const char = this.charState.activeCharacter();
-    if (!char) return;
-    const updated = { ...char, hp_current: adjustedHp(char, delta) };
-    this.charState.activeCharacter.set(updated);
-    if (this.isInVault(updated)) {
-      this.localSaveVersion++;
-      this.hpSave$.next({ char: updated, version: this.localSaveVersion });
-    }
-  }
-
-  adjustTempHp(delta: number) {
-    const char = this.charState.activeCharacter();
-    if (!char) return;
-    const newTemp = Math.max(0, (char.hp_temp || 0) + delta);
-    const updated = { ...char, hp_temp: newTemp };
-    this.charState.activeCharacter.set(updated);
-    if (this.isInVault(updated)) {
-      this.localSaveVersion++;
-      this.hpSave$.next({ char: updated, version: this.localSaveVersion });
-    }
-  }
-
-  setDeathSave(type: 'successes' | 'failures', value: number) {
-    const char = this.charState.activeCharacter();
-    if (!char) return;
-    const updated = {
-      ...char,
-      death_saves: { ...(char.death_saves || { successes: 0, failures: 0 }) }
-    };
-    updated.death_saves[type] = Math.max(0, Math.min(3, value));
-    this.charState.activeCharacter.set(updated);
-    if (this.isInVault(updated)) {
-      this.localSaveVersion++;
-      this.hpSave$.next({ char: updated, version: this.localSaveVersion });
+  loadActiveEncounter(campaignName: string): void { this.campaignSync.loadActiveEncounter(campaignName); }
+  openRollPrompt(request: RollRequest): void { this.campaignSync.openRollPrompt(request); }
+  confirmRollPrompt(): void { this.campaignSync.confirmRollPrompt(); }
+  dismissRollPrompt(): void { this.campaignSync.dismissRollPrompt(); }
+  onRollPromptOpenChange(open: boolean): void { this.campaignSync.onRollPromptOpenChange(open); }
+  toggleWhisperInbox(): void { this.campaignSync.toggleWhisperInbox(); }
+  closeWhisperInbox(): void { this.campaignSync.closeWhisperInbox(); }
+  sendWhisperReply(): void { this.campaignSync.sendWhisperReply(); }
+  onDesktopWhisperKeydown(event: KeyboardEvent): void {
+    if (event.key === 'Enter' && !event.shiftKey) {
+      if (!this.whisperReply.trim() || this.isSendingWhisperReply) return;
+      event.preventDefault();
+      this.sendWhisperReply();
     }
   }
+  sendQuickWhisper(text: string): void { this.campaignSync.sendQuickWhisper(text); }
+  reportWhisper(whisper: Whisper): Promise<void> { return this.campaignSync.reportWhisper(whisper); }
+  joinCampaign(): void { this.campaignSync.joinCampaign(); }
+  private addWhisper(whisper: Whisper, markUnread: boolean): void { this.campaignSync.addWhisper(whisper, markUnread); }
+  private addRollRequest(request: RollRequest, markUnread: boolean): void { this.campaignSync.addRollRequest(request, markUnread); }
+  private rebuildInboxFeed(): void { this.campaignSync.rebuildInboxFeed(); }
 
-  addWeapon() {
-    const char = this.charState.activeCharacter();
-    if (!char) return;
-    if (!char.weapons) char.weapons = [];
-    char.weapons.push({ name: 'New Weapon', attack_bonus: '+5', damage_dice: '1d8+3' });
-    this.saveCurrentChar();
+  openShortRestModal(): void { this.restLevel.openShortRestModal(); }
+  executeShortRest(): void { this.restLevel.executeShortRest(); }
+  triggerLongRest(): Promise<void> { return this.restLevel.triggerLongRest(); }
+  onLevelUp(): void { this.restLevel.onLevelUp(); }
+  onLevelUpChoicesChange(choices: Record<string, any>): void { this.restLevel.onLevelUpChoicesChange(choices); }
+  applyLevelUp(): void { this.restLevel.applyLevelUp(); }
+  onValidateCharacter(): void { this.restLevel.onValidateCharacter(); }
+  applyAutoFix(): void { this.restLevel.applyAutoFix(); }
+  onGenerateStrategy(): void { this.restLevel.onGenerateStrategy(); }
+  openImportModal(): void { this.restLevel.openImportModal(); }
+  closeImportModal(): void { this.restLevel.closeImportModal(); }
+  onImportPdf(file: File): void { this.restLevel.onImportPdf(file); }
+  onImportPhotos(payload: PhotoImportPayload): void { this.restLevel.onImportPhotos(payload); }
+  onImportDndBeyond(urlOrId: string): void { this.restLevel.onImportDndBeyond(urlOrId); }
+  onImportFoundry(file: File): void { this.restLevel.onImportFoundry(file); }
+  generateAiPortrait(): void { this.restLevel.generateAiPortrait(); }
+  onSavePortraitUrl(url: string): void { this.restLevel.onSavePortraitUrl(url); }
+  onUploadPortraitFile(file: File): void { this.restLevel.onUploadPortraitFile(file); }
+  onExportPdf(): void { this.restLevel.onExportPdf(); }
+  onExportCompanionPdf(comp: Companion): void { this.restLevel.onExportCompanionPdf(comp); }
+  onExportWildShapePdf(): void { this.restLevel.onExportWildShapePdf(); }
+  closePdfPreview(): void { this.restLevel.closePdfPreview(); }
+  onCompanionCharPatch(patch: Partial<CharacterSchema>): void { this.restLevel.onCompanionCharPatch(patch); }
+  onCompanionCharPatchDebounced(patch: Partial<CharacterSchema>): void { this.restLevel.onCompanionCharPatchDebounced(patch); }
+  onDeleteCompanion(comp: Companion): Promise<void> { return this.restLevel.onDeleteCompanion(comp); }
+  loadWildShapeBeasts(): void { this.restLevel.loadWildShapeBeasts(); }
+  loadBestiaryCreatures(): void { this.restLevel.loadBestiaryCreatures(); }
+  loadCompanionCatalog(): void { this.restLevel.loadCompanionCatalog(); }
+
+  onPlayerDepositTreasury(event: PlayerDepositEvent): void { this.lootChronicle.onPlayerDepositTreasury(event); }
+  onPlayerWithdrawTreasury(event: PlayerWithdrawEvent): void { this.lootChronicle.onPlayerWithdrawTreasury(event); }
+  onPlayerClaimTreasuryItem(item: LootStashItem): void { this.lootChronicle.onPlayerClaimTreasuryItem(item); }
+  onPlayerClaimContainerItem(event: { container: LootContainer; item: LootStashItem; target: 'character' | 'treasury' }): void {
+    this.lootChronicle.onPlayerClaimContainerItem(event);
   }
-
-  deleteWeapon(index: number) {
-    const char = this.charState.activeCharacter();
-    if (!char || !char.weapons) return;
-    char.weapons.splice(index, 1);
-    this.saveCurrentChar();
+  onPlayerClaimContainerCoins(event: { container: LootContainer; target: 'character' | 'treasury' }): void {
+    this.lootChronicle.onPlayerClaimContainerCoins(event);
   }
-
-  addEquipment() {
-    const char = this.charState.activeCharacter();
-    if (!char) return;
-    if (!char.equipment) char.equipment = [];
-    char.equipment.push({ name: 'New Item', equipped: false });
-    this.saveCurrentChar();
+  ensurePlayerChronicleLoaded(campaignName: string, force = false): void {
+    this.lootChronicle.ensurePlayerChronicleLoaded(campaignName, force);
   }
-
-  deleteEquipment(index: number) {
-    const char = this.charState.activeCharacter();
-    if (!char || !char.equipment) return;
-    char.equipment.splice(index, 1);
-    this.saveCurrentChar();
+  onPlayerCreateChronicleNote(payload: ChronicleNoteCreateRequest): void { this.lootChronicle.onPlayerCreateChronicleNote(payload); }
+  onPlayerUpdateChronicleNote(event: { noteId: string; payload: ChronicleNoteUpdateRequest }): void {
+    this.lootChronicle.onPlayerUpdateChronicleNote(event);
   }
-
-  toggleEquipped(item: EquipmentItem) {
-    item.equipped = !item.equipped;
-    this.saveCurrentChar();
-  }
-
-  getPortraitUrl(char: any): string {
-    if (char && char.char_portrait && !char.char_portrait.includes('anvil.png')) {
-      return char.char_portrait;
-    }
-    const className = (char?.char_class || '').toLowerCase();
-    if (className.includes('paladin') || className.includes('fighter') || className.includes('barbarian')) {
-      return 'https://image.pollinations.ai/prompt/sir%20valeros%20dnd%20paladin%20knight%20in%20shining%20armor%20cinematic%20portrait?width=300&height=300&nologo=true';
-    } else if (className.includes('wizard') || className.includes('sorcerer') || className.includes('warlock') || className.includes('mage')) {
-      return 'https://image.pollinations.ai/prompt/epic%20dnd%20wizard%20archmage%20glowing%20runes%20cinematic%20portrait?width=300&height=300&nologo=true';
-    } else if (className.includes('rogue') || className.includes('ranger') || className.includes('monk')) {
-      return 'https://image.pollinations.ai/prompt/epic%20dnd%20shadow%20rogue%20assassin%20hooded%20cinematic%20portrait?width=300&height=300&nologo=true';
-    }
-    return 'https://image.pollinations.ai/prompt/epic%20dnd%20heroic%20paladin%20knight%20in%20shining%20armor%20cinematic%20portrait?width=300&height=300&nologo=true';
-  }
-
-  generateAiPortrait() {
-    const char = this.charState.activeCharacter();
-    if (!char || !char.char_id) return;
-    this.http.post<any>(`${environment.apiBaseUrl}/forge/portrait`, {
-      char_id: char.char_id,
-      prompt: this.portraitPrompt
-    }).subscribe((res) => {
-      this.showPortraitModal.set(false);
-      if (res.portrait_url) {
-        if (typeof res.version === 'number') {
-          char.version = res.version;
-        }
-        char.char_portrait = res.portrait_url;
-        this.saveCurrentChar();
-      }
-    });
-  }
-
-  onLevelUp() {
-    const char = this.charState.activeCharacter();
-    if (!char) return;
-    this.http.post<any>(`${environment.apiBaseUrl}/forge/level-up-analysis`, {
-      character: char
-    }).subscribe((analysis) => {
-      this.levelUpAnalysis = analysis;
-      this.showLevelUpModal.set(true);
-    });
-  }
-
-  onLevelUpChoicesChange(choices: Record<string, any>) {
-    const oldClass = this.levelUpUserChoices['level_up_class'];
-    const newClass = choices['level_up_class'];
-    this.levelUpUserChoices = choices;
-
-    if (newClass && oldClass !== newClass) {
-      const char = this.charState.activeCharacter();
-      if (!char) return;
-      this.http.post<any>(`${environment.apiBaseUrl}/forge/level-up-analysis`, {
-        character: char,
-        user_choices: this.levelUpUserChoices
-      }).subscribe((analysis) => {
-        this.levelUpAnalysis = analysis;
-      });
-    }
-  }
-
-  applyLevelUp() {
-    const char = this.charState.activeCharacter();
-    if (!char || !this.levelUpAnalysis) return;
-
-    const payload: LevelUpApplyRequest = {
-      character_id: char.char_id!,
-      analysis: this.levelUpAnalysis,
-      user_choices: this.levelUpUserChoices
-    };
-
-    this.http.post<CharacterSchema>(`${environment.apiBaseUrl}/forge/level-up-apply`, payload)
-      .subscribe({
-        next: (syncedChar) => {
-          this.charState.activeCharacter.set(syncedChar);
-          // Assuming upsertCharacter is a public method or the state relies on a refresh:
-          // Just refreshing the character list is safer.
-          this.charState.loadCharacters();
-          this.showLevelUpModal.set(false);
-          this.levelUpAnalysis = null;
-          this.levelUpUserChoices = {};
-          this.rollToast.showMessage(`⚡ LEVEL UP: ${syncedChar.char_name}`, `Successfully leveled up to ${syncedChar.char_level}!`);
-        },
-        error: () => this.rollToast.showMessage('⚠️ LEVEL UP FAILED', 'Failed to save leveled up character.')
-      });
-  }
-
-  onValidateCharacter() {
-    const char = this.charState.activeCharacter();
-    if (!char) return;
-    this.isValidating = true;
-    this.validationResult = null;
-    this.showValidationModal.set(true);
-
-    this.http.post<any>(`${environment.apiBaseUrl}/rules/validate`, { character: char }).subscribe({
-      next: (res) => {
-        this.isValidating = false;
-        this.validationResult = res.validation_result;
-      },
-      error: () => {
-        this.isValidating = false;
-        this.rollToast.showMessage('⚠️ VALIDATION FAILED', 'Failed to validate character build.');
-      }
-    });
-  }
-
-  applyAutoFix() {
-    const char = this.charState.activeCharacter();
-    if (!char) return;
-    this.isAutoFixing = true;
-
-    this.http.post<any>(`${environment.apiBaseUrl}/rules/autofix`, { character: char }).subscribe({
-      next: (res) => {
-        this.isAutoFixing = false;
-        this.showValidationModal.set(false);
-        if (res.character) {
-          this.charState.activeCharacter.set(res.character);
-          this.saveCurrentChar(false);
-          this.rollToast.showMessage('✅ HERO AUTO-FIXED', `All rule issues for ${res.character.char_name} have been fixed & synchronized!`);
-        }
-      },
-      error: () => {
-        this.isAutoFixing = false;
-        this.rollToast.showMessage('⚠️ AUTO-FIX FAILED', 'Failed to auto-fix character build.');
-      }
-    });
-  }
-
-  isGeneratingStrategy = signal(false);
-
-  onGenerateStrategy() {
-    const char = this.charState.activeCharacter();
-    if (!char) return;
-    this.isGeneratingStrategy.set(true);
-    this.http.post<any>(`${environment.apiBaseUrl}/forge/playstyle-guide`, char).subscribe({
-      next: (res) => {
-        this.isGeneratingStrategy.set(false);
-        this.strategyGuideText = res.guide_markdown;
-      },
-      error: () => {
-        this.isGeneratingStrategy.set(false);
-        this.rollToast.showMessage('⚠️ GENERATION FAILED', 'Failed to generate playstyle guide.');
-      }
-    });
-  }
-
-  onExportPdf() {
-    const char = this.charState.activeCharacter();
-    if (!char || !char.char_id) return;
-    this.rollToast.showMessage('📄 EXPORTING PDF', 'Generating your character sheet...');
-    this.http.post(`${environment.apiBaseUrl}/characters/${char.char_id}/export-pdf`, {}, { responseType: 'blob' })
-      .subscribe({
-        next: (blob) => {
-          const url = window.URL.createObjectURL(blob);
-          this.pdfPreviewBlobUrl = url;
-          this.pdfPreviewUrl = url;
-        },
-        error: () => this.rollToast.showMessage('⚠️ EXPORT FAILED', 'Failed to generate character sheet.')
-      });
-  }
-
-
-  closePdfPreview() {
-    if (this.pdfPreviewBlobUrl) {
-      window.URL.revokeObjectURL(this.pdfPreviewBlobUrl);
-    }
-    this.pdfPreviewBlobUrl = null;
-    this.pdfPreviewUrl = null;
-  }
-
-  onImportPdf(event: any) {
-    const file = event.target.files[0];
-    if (!file) return;
-
-    const formData = new FormData();
-    formData.append('file', file);
-
-    this.http.post<CharacterSchema>(`${environment.apiBaseUrl}/characters/import-pdf`, formData).subscribe({
-      next: (imported) => {
-        this.charState.loadCharacters().subscribe();
-        this.rollToast.showMessage('📥 PDF IMPORTED', `Successfully imported ${imported.char_name}!`);
-      },
-      error: () => this.rollToast.showMessage('⚠️ IMPORT FAILED', 'Failed to import PDF character sheet.')
-    });
-  }
-
-  getStatsArray(stats: any) {
-    if (!stats) return [];
-    return Object.keys(stats).map((key) => ({ key, value: stats[key] }));
-  }
-
-  getModifierString = (val: number): string => {
-    return formatModifier(abilityModifier(val));
-  }
+  onPlayerDeleteChronicleNote(noteId: string): Promise<void> { return this.lootChronicle.onPlayerDeleteChronicleNote(noteId); }
 }

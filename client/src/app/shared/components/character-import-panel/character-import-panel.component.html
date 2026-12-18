@@ -1,0 +1,246 @@
+<div class="flex flex-col gap-4">
+  <forge-tabs
+    class="block min-w-0"
+    instanceId="character-import-tabs"
+    variant="underline"
+    [tabs]="tabs"
+    [activeId]="source"
+    [mobileColumns]="2"
+    (activeIdChange)="setSource($event)"
+  ></forge-tabs>
+
+  <p class="text-label text-muted">
+    The import is saved as a <strong class="text-ink">new hero</strong>. Heroes already in your vault are never
+    changed.
+  </p>
+
+  @switch (source) {
+    @case ('pdf') {
+      <div class="flex flex-col gap-3" role="tabpanel">
+        <p class="text-body text-muted">
+          Upload an official or community 5e fillable character sheet PDF (up to 10MB, max 10 pages).
+        </p>
+        <div class="flex flex-wrap items-center gap-3">
+          <input #pdfFile type="file" accept=".pdf,application/pdf" class="hidden" (change)="onFile($event, 'pdf')" />
+          <button forgeButton variant="primary" type="button" [loading]="busy" (click)="pdfFile.click()">
+            {{ busy ? 'Importing PDF…' : 'Select PDF file' }}
+          </button>
+          @if (busy) {
+            <span class="text-label text-muted">Reading the sheet: stats, weapons, equipment, spells…</span>
+          }
+        </div>
+      </div>
+    }
+    @case ('photo') {
+      <div class="flex flex-col gap-3" role="tabpanel" data-testid="photo-import-tabpanel">
+        <p class="text-body text-muted">
+          Snap or upload 1–{{ maxPhotos }} photos of your handwritten or printed paper character sheet (PNG, JPG, WEBP · max 8MB each).
+        </p>
+
+        <div class="flex flex-wrap items-center gap-2">
+          <input
+            #photoCameraInput
+            type="file"
+            accept="image/png,image/jpeg,image/webp"
+            capture="environment"
+            class="hidden"
+            (change)="onPhotosSelected($event)"
+          />
+          <input
+            #photoGalleryInput
+            type="file"
+            accept="image/png,image/jpeg,image/webp"
+            multiple
+            class="hidden"
+            (change)="onPhotosSelected($event)"
+          />
+          <button
+            forgeButton
+            variant="secondary"
+            tone="accent"
+            size="sm"
+            type="button"
+            [disabled]="busy || photoQueue.length >= maxPhotos"
+            (click)="photoCameraInput.click()"
+            data-testid="photo-camera-btn"
+          >
+            📷 Take Photo
+          </button>
+          <button
+            forgeButton
+            variant="secondary"
+            size="sm"
+            type="button"
+            [disabled]="busy || photoQueue.length >= maxPhotos"
+            (click)="photoGalleryInput.click()"
+            data-testid="photo-upload-btn"
+          >
+            🖼️ Choose Files ({{ photoQueue.length }}/{{ maxPhotos }})
+          </button>
+
+          <select
+            forgeSelect
+            [(ngModel)]="photoEdition"
+            [disabled]="busy"
+            aria-label="Character sheet D&D edition"
+            class="w-full sm:w-48"
+          >
+            <option value="">Edition: Auto-detect</option>
+            <option value="2014 Edition">2014 Edition (5e)</option>
+            <option value="2024 Revision (5.5e)">2024 Revision (5.5e)</option>
+          </select>
+        </div>
+
+        @if (photoLimitNotice) {
+          <p class="text-micro text-accent">{{ photoLimitNotice }}</p>
+        }
+
+        @if (photoQueue.length > 0) {
+          <div class="grid grid-cols-2 gap-3 sm:grid-cols-4" data-testid="photo-preview-grid">
+            @for (item of photoQueue; track item.id; let idx = $index) {
+              <div class="flex flex-col gap-1.5 rounded-xl border border-hairline bg-panel p-2">
+                @if (item.previewUrl) {
+                  <img
+                    [src]="item.previewUrl"
+                    [alt]="'Sheet page ' + (idx + 1)"
+                    class="h-24 w-full rounded-lg object-cover bg-obsidian"
+                  />
+                } @else {
+                  <div class="flex h-24 w-full items-center justify-center rounded-lg bg-obsidian text-micro text-muted">
+                    Page {{ idx + 1 }}
+                  </div>
+                }
+                <div class="flex items-center justify-between gap-1">
+                  <span class="truncate text-micro font-semibold text-ink">Page {{ idx + 1 }}</span>
+                  <div class="flex items-center gap-0.5">
+                    <button
+                      forgeButton
+                      variant="ghost"
+                      size="sm"
+                      iconOnly
+                      type="button"
+                      [disabled]="busy || idx === 0"
+                      [attr.aria-label]="'Move page ' + (idx + 1) + ' left'"
+                      (click)="movePhoto(idx, -1)"
+                    >
+                      ←
+                    </button>
+                    <button
+                      forgeButton
+                      variant="ghost"
+                      size="sm"
+                      iconOnly
+                      type="button"
+                      [disabled]="busy || idx === photoQueue.length - 1"
+                      [attr.aria-label]="'Move page ' + (idx + 1) + ' right'"
+                      (click)="movePhoto(idx, 1)"
+                    >
+                      →
+                    </button>
+                    <button
+                      forgeButton
+                      variant="ghost"
+                      size="sm"
+                      iconOnly
+                      type="button"
+                      [disabled]="busy"
+                      [attr.aria-label]="'Remove page ' + (idx + 1)"
+                      (click)="removePhoto(idx)"
+                    >
+                      <forge-icon name="close" size="xs" />
+                    </button>
+                  </div>
+                </div>
+              </div>
+            }
+          </div>
+        }
+
+        <div class="flex flex-wrap items-center gap-3 pt-1">
+          <button
+            forgeButton
+            variant="primary"
+            type="button"
+            [disabled]="photoQueue.length === 0"
+            [loading]="busy"
+            (click)="submitPhotos()"
+            data-testid="photo-submit-btn"
+          >
+            {{ busy ? 'Scanning Paper Sheet…' : 'Scan & Import Hero' }}
+          </button>
+          @if (busy) {
+            <span class="text-label text-muted">Reading handwriting, verifying rules &amp; syncing derived stats…</span>
+          }
+        </div>
+      </div>
+    }
+    @case ('dndbeyond') {
+      <div class="flex flex-col gap-3" role="tabpanel">
+        <p class="text-body text-muted">
+          Paste a public D&amp;D Beyond character link (e.g.
+          <code class="text-label text-accent">https://www.dndbeyond.com/characters/12345678</code>) or its numeric ID.
+        </p>
+        <div class="flex flex-col gap-2 sm:flex-row">
+          <input
+            forgeInput
+            type="url"
+            class="flex-1"
+            placeholder="https://www.dndbeyond.com/characters/..."
+            aria-label="D&D Beyond character link or ID"
+            [(ngModel)]="dndBeyondUrl"
+            [disabled]="busy"
+            (keyup.enter)="submitDndBeyond()"
+          />
+          <button
+            forgeButton
+            variant="primary"
+            type="button"
+            [disabled]="!dndBeyondUrl.trim()"
+            [loading]="busy"
+            (click)="submitDndBeyond()"
+          >
+            {{ busy ? 'Fetching…' : 'Import' }}
+          </button>
+        </div>
+      </div>
+    }
+    @case ('foundry') {
+      <div class="flex flex-col gap-3" role="tabpanel">
+        <p class="text-body text-muted">
+          Upload a Foundry VTT actor export (<code class="text-label text-accent">fvtt-Actor-*.json</code>, max 5MB).
+        </p>
+        <div class="flex flex-wrap items-center gap-3">
+          <input #foundryFile type="file" accept=".json,application/json" class="hidden" (change)="onFile($event, 'foundry')" />
+          <button forgeButton variant="primary" type="button" [loading]="busy" (click)="foundryFile.click()">
+            {{ busy ? 'Importing JSON…' : 'Select Foundry JSON' }}
+          </button>
+          @if (busy) {
+            <span class="text-label text-muted">Parsing the dnd5e actor…</span>
+          }
+        </div>
+      </div>
+    }
+  }
+
+  @if (error) {
+    <div class="rounded-lg border border-red/40 bg-red/10 p-3 text-label text-red" role="alert">
+      ⚠️ {{ error }}
+    </div>
+  }
+
+  @if (warnings.length > 0) {
+    <div class="flex flex-col gap-2 rounded-lg border border-gold/30 bg-gold/10 p-3" role="status">
+      <span class="text-label font-bold text-gold">⚠️ Imported, with a few things to check:</span>
+      <ul class="list-inside list-disc space-y-0.5 text-label text-muted">
+        @for (warning of warnings; track $index) {
+          <li>{{ warning }}</li>
+        }
+      </ul>
+      <div class="flex justify-end">
+        <button forgeButton variant="secondary" size="sm" type="button" (click)="warningsAcknowledged.emit()">
+          {{ warningsActionLabel }}
+        </button>
+      </div>
+    </div>
+  }
+</div>

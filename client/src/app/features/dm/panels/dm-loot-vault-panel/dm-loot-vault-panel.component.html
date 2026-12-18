@@ -1,0 +1,572 @@
+<div class="flex min-w-0 flex-col gap-4 p-4" data-testid="dm-loot-vault-panel">
+  <!-- Header -->
+  <div class="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+    <div class="min-w-0">
+      <h2 class="font-display text-title text-ink">💰 Party Treasury &amp; Corpse Loot</h2>
+      <p class="mt-1 text-label text-muted">
+        Manage shared party funds, unclaimed stash items, and hidden or revealed corpses &amp; chests.
+      </p>
+    </div>
+    <div class="flex shrink-0 flex-wrap gap-2">
+      <button forgeButton variant="secondary" size="sm" type="button" (click)="openDistributeLoot.emit()">
+        💰 Distribute Loot
+      </button>
+      <button
+        forgeButton
+        variant="secondary"
+        tone="accent"
+        size="sm"
+        type="button"
+        (click)="openCreateContainer()"
+        data-testid="dm-new-container-btn"
+      >
+        <forge-icon name="plus" size="xs" /> New Chest / Corpse
+      </button>
+    </div>
+  </div>
+
+  @if (loading && !treasury) {
+    <div class="flex items-center justify-center py-8">
+      <forge-spinner label="Loading Party Treasury & loot containers..." />
+    </div>
+  } @else {
+    <!-- SECTION 1: SHARED PARTY TREASURY -->
+    <section
+      class="flex flex-col gap-3 rounded-xl bg-panel p-4"
+      aria-label="Shared Party Treasury"
+      data-testid="dm-party-treasury-section"
+    >
+      <div class="flex flex-wrap items-center justify-between gap-2">
+        <div class="flex flex-wrap items-center gap-2">
+          <h3 class="font-display text-body font-bold text-ink">🏦 Shared Party Treasury</h3>
+          <forge-badge tone="muted" size="sm">
+            {{ treasury?.items?.length || 0 }} Stash Items
+          </forge-badge>
+        </div>
+        <div class="flex flex-wrap items-center gap-3">
+          <div class="flex items-center gap-2">
+            <span class="text-label text-muted">Allow Player Withdrawals</span>
+            <forge-toggle
+              [checked]="treasury?.allow_player_withdraw ?? true"
+              (checkedChange)="toggleWithdrawPolicy.emit($event)"
+              ariaLabel="Toggle player withdrawals from Party Treasury"
+            />
+          </div>
+          <button
+            forgeButton
+            variant="secondary"
+            size="sm"
+            type="button"
+            (click)="openTreasuryAdd()"
+            data-testid="dm-treasury-add-btn"
+          >
+            + Add Coins / Item
+          </button>
+        </div>
+      </div>
+
+      <!-- 5-coin flat hairline strip inside bg-tile -->
+      <div class="grid grid-cols-5 divide-x divide-hairline overflow-hidden rounded-xl bg-tile">
+        <div class="flex min-w-0 flex-col items-center justify-center px-2 py-2.5 text-center">
+          <span class="text-micro font-semibold uppercase text-muted">PP</span>
+          <span class="text-metric font-bold tabular-nums text-ink">{{ treasury?.currency?.pp || 0 }}</span>
+        </div>
+        <div class="flex min-w-0 flex-col items-center justify-center px-2 py-2.5 text-center">
+          <span class="text-micro font-semibold uppercase text-muted">GP</span>
+          <span class="text-metric font-bold tabular-nums text-gold">{{ treasury?.currency?.gp || 0 }}</span>
+        </div>
+        <div class="flex min-w-0 flex-col items-center justify-center px-2 py-2.5 text-center">
+          <span class="text-micro font-semibold uppercase text-muted">EP</span>
+          <span class="text-metric font-bold tabular-nums text-cobalt">{{ treasury?.currency?.ep || 0 }}</span>
+        </div>
+        <div class="flex min-w-0 flex-col items-center justify-center px-2 py-2.5 text-center">
+          <span class="text-micro font-semibold uppercase text-muted">SP</span>
+          <span class="text-metric font-bold tabular-nums text-muted">{{ treasury?.currency?.sp || 0 }}</span>
+        </div>
+        <div class="flex min-w-0 flex-col items-center justify-center px-2 py-2.5 text-center">
+          <span class="text-micro font-semibold uppercase text-muted">CP</span>
+          <span class="text-metric font-bold tabular-nums text-gold/80">{{ treasury?.currency?.cp || 0 }}</span>
+        </div>
+      </div>
+
+      <!-- Unclaimed Stash Items -->
+      @if ((treasury?.items || []).length === 0) {
+        <p class="rounded-xl bg-tile px-3 py-3 text-center text-label text-muted">
+          No unclaimed items in the Party Treasury.
+        </p>
+      } @else {
+        <div class="flex flex-col divide-y divide-hairline rounded-xl bg-tile px-3">
+          @for (item of treasury?.items || []; track item.item_id) {
+            <div class="flex flex-wrap items-center justify-between gap-2 py-2.5">
+              <div class="min-w-0 flex-1">
+                <div class="flex flex-wrap items-center gap-2">
+                  <span class="text-body font-semibold text-ink">
+                    {{ item.quantity > 1 ? item.quantity + '× ' : '' }}{{ item.name }}
+                  </span>
+                  @if (item.rarity) {
+                    <forge-badge tone="accent" size="sm">{{ item.rarity }}</forge-badge>
+                  } @else {
+                    <forge-badge tone="muted" size="sm">{{ item.item_type }}</forge-badge>
+                  }
+                </div>
+                @if (item.description || item.added_by) {
+                  <p class="mt-0.5 truncate text-label text-muted">
+                    {{ item.added_by ? 'Added by ' + item.added_by : '' }}{{ item.added_by && item.description ? ' · ' : '' }}{{ item.description || '' }}
+                  </p>
+                }
+              </div>
+
+              <div class="flex shrink-0 flex-wrap items-center gap-2">
+                @if (targetableMembers.length > 0) {
+                  <select
+                    forgeSelect
+                    dense
+                    class="w-36"
+                    [ngModel]="assignTargetByItem[item.item_id] || targetableMembers[0].char_id"
+                    (ngModelChange)="assignTargetByItem[item.item_id] = $event"
+                    [attr.aria-label]="'Choose hero for ' + item.name"
+                  >
+                    @for (m of targetableMembers; track m.char_id) {
+                      <option [value]="m.char_id">{{ m.name }}</option>
+                    }
+                  </select>
+                  <button
+                    forgeButton
+                    variant="secondary"
+                    size="sm"
+                    type="button"
+                    [loading]="busyKey === 'assign:' + item.item_id"
+                    (click)="submitAssignItem(item)"
+                  >
+                    Assign
+                  </button>
+                }
+                <button
+                  forgeButton
+                  variant="danger"
+                  iconOnly
+                  size="sm"
+                  type="button"
+                  [loading]="busyKey === 'delete-item:' + item.item_id"
+                  (click)="deleteTreasuryItem.emit(item)"
+                  [attr.aria-label]="'Remove ' + item.name + ' from treasury'"
+                >
+                  <forge-icon name="close" size="sm" />
+                </button>
+              </div>
+            </div>
+          }
+        </div>
+      }
+
+      <!-- Recent Ledger -->
+      @if (recentLedger.length > 0) {
+        <div class="flex flex-wrap items-center justify-between gap-2 border-t border-hairline pt-2 text-label text-muted">
+          <span class="min-w-0 flex-1 truncate">
+            📜 Recent:
+            @for (entry of recentLedger; track entry.id; let last = $last) {
+              <strong class="text-ink">{{ entry.actor }}</strong> {{ entry.summary }}{{ last ? '' : ' · ' }}
+            }
+          </span>
+          <button forgeButton variant="ghost" size="sm" type="button" (click)="showLedgerModal = true">
+            View All ({{ treasury?.ledger?.length || 0 }})
+          </button>
+        </div>
+      }
+    </section>
+
+    <!-- SECTION 2: CORPSES & LOOT CONTAINERS -->
+    <section
+      class="flex flex-col gap-3 rounded-xl bg-panel p-4"
+      aria-label="Corpses and Loot Containers"
+      data-testid="dm-containers-section"
+    >
+      <div class="flex flex-wrap items-center justify-between gap-2">
+        <div class="flex flex-wrap items-center gap-2">
+          <h3 class="font-display text-body font-bold text-ink">🎁 Corpses &amp; Loot Containers</h3>
+          <forge-badge tone="success" size="sm">{{ revealedCount }} Revealed</forge-badge>
+          <forge-badge tone="muted" size="sm">{{ hiddenCount }} Hidden</forge-badge>
+        </div>
+        <span class="text-label text-muted">
+          Hidden containers &amp; DM notes are redacted from players
+        </span>
+      </div>
+
+      @if (containers.length === 0) {
+        <forge-empty-state
+          icon="🎁"
+          title="No corpses or chests yet"
+          description="Attach loot to a monster in Initiative, load an Encounter Preset with pre-seeded loot, or create a chest here."
+        />
+      } @else {
+        <div class="grid grid-cols-1 gap-3 lg:grid-cols-2">
+          @for (c of containers; track c.container_id) {
+            <article
+              class="flex min-w-0 flex-col gap-3 rounded-xl bg-tile p-3"
+              [ngClass]="c.is_revealed ? 'ring-1 ring-emerald/35' : ''"
+              [attr.data-testid]="'dm-container-card-' + c.container_id"
+            >
+              <div class="flex items-start justify-between gap-2">
+                <div class="min-w-0 flex-1">
+                  <div class="flex flex-wrap items-center gap-2">
+                    <h4 class="truncate font-display text-body font-bold text-ink">
+                      {{ kindEmoji(c.kind) }} {{ c.name }}
+                    </h4>
+                    @if (c.is_revealed) {
+                      <forge-badge tone="success" size="sm">Revealed</forge-badge>
+                    } @else {
+                      <forge-badge tone="muted" size="sm">Hidden · DM Only</forge-badge>
+                    }
+                    @if (c.is_locked) {
+                      <forge-badge tone="danger" size="sm">Locked</forge-badge>
+                    }
+                  </div>
+                  @if (c.combatant_name) {
+                    <p class="mt-0.5 text-label text-muted">Linked to {{ c.combatant_name }}</p>
+                  }
+                </div>
+
+                <div class="flex shrink-0 items-center gap-1">
+                  <button
+                    forgeButton
+                    variant="secondary"
+                    size="sm"
+                    type="button"
+                    [tone]="c.is_revealed ? undefined : 'accent'"
+                    [loading]="busyKey === 'reveal:' + c.container_id"
+                    (click)="toggleReveal(c)"
+                    [attr.data-testid]="'toggle-reveal-btn-' + c.container_id"
+                  >
+                    {{ c.is_revealed ? 'Hide' : '👁️ Reveal' }}
+                  </button>
+                  <button
+                    forgeButton
+                    variant="ghost"
+                    iconOnly
+                    size="sm"
+                    type="button"
+                    [loading]="busyKey === 'lock:' + c.container_id"
+                    (click)="toggleLock(c)"
+                    [attr.aria-label]="(c.is_locked ? 'Unlock ' : 'Lock ') + c.name"
+                    [title]="c.is_locked ? 'Unlock container' : 'Lock container'"
+                  >
+                    {{ c.is_locked ? '🔓' : '🔒' }}
+                  </button>
+                  <button
+                    forgeButton
+                    variant="ghost"
+                    iconOnly
+                    size="sm"
+                    type="button"
+                    (click)="openEditContainer(c)"
+                    [attr.aria-label]="'Edit ' + c.name"
+                  >
+                    ✎
+                  </button>
+                  <button
+                    forgeButton
+                    variant="danger"
+                    iconOnly
+                    size="sm"
+                    type="button"
+                    [loading]="busyKey === 'delete-container:' + c.container_id"
+                    (click)="deleteContainer.emit(c)"
+                    [attr.aria-label]="'Delete ' + c.name"
+                  >
+                    <forge-icon name="close" size="sm" />
+                  </button>
+                </div>
+              </div>
+
+              <div class="flex flex-wrap items-center gap-2 border-y border-hairline py-2 text-label">
+                @if (hasCoins(c.currency)) {
+                  <forge-badge tone="gold" size="sm">{{ coinsSummary(c.currency) }}</forge-badge>
+                }
+                @for (it of c.items; track it.item_id) {
+                  <span class="rounded-md bg-panel px-2 py-0.5 text-ink">
+                    {{ it.quantity > 1 ? it.quantity + '× ' : '' }}{{ it.name }}
+                  </span>
+                }
+                @if (!hasCoins(c.currency) && c.items.length === 0) {
+                  <span class="text-muted">Empty (fully looted)</span>
+                }
+              </div>
+
+              @if (c.dm_notes) {
+                <p class="text-label text-muted">🔒 DM Note: {{ c.dm_notes }}</p>
+              }
+            </article>
+          }
+        </div>
+      }
+    </section>
+  }
+
+  <!-- DM DIRECT TREASURY ADD MODAL -->
+  <forge-modal
+    [open]="showTreasuryAddModal"
+    title="Add Coins or Item to Party Treasury"
+    (closed)="showTreasuryAddModal = false"
+  >
+    <div class="flex flex-col gap-4">
+      <div class="grid grid-cols-3 gap-2 sm:grid-cols-5">
+        <label class="flex flex-col gap-1">
+          <span class="text-micro uppercase text-muted">PP</span>
+          <input forgeInput dense type="number" min="0" [(ngModel)]="addTreasuryCoins.pp" />
+        </label>
+        <label class="flex flex-col gap-1">
+          <span class="text-micro uppercase text-gold">GP</span>
+          <input forgeInput dense type="number" min="0" [(ngModel)]="addTreasuryCoins.gp" />
+        </label>
+        <label class="flex flex-col gap-1">
+          <span class="text-micro uppercase text-cobalt">EP</span>
+          <input forgeInput dense type="number" min="0" [(ngModel)]="addTreasuryCoins.ep" />
+        </label>
+        <label class="flex flex-col gap-1">
+          <span class="text-micro uppercase text-muted">SP</span>
+          <input forgeInput dense type="number" min="0" [(ngModel)]="addTreasuryCoins.sp" />
+        </label>
+        <label class="flex flex-col gap-1">
+          <span class="text-micro uppercase text-gold/80">CP</span>
+          <input forgeInput dense type="number" min="0" [(ngModel)]="addTreasuryCoins.cp" />
+        </label>
+      </div>
+
+      <div class="grid grid-cols-1 gap-3 sm:grid-cols-4">
+        <label class="flex flex-col gap-1 sm:col-span-2">
+          <span class="text-label font-semibold text-muted">Stash Item Name (optional)</span>
+          <input forgeInput dense type="text" [(ngModel)]="addTreasuryItemName" placeholder="e.g., Cloak of Elvenkind, Scimitar +1" />
+        </label>
+        <label class="flex flex-col gap-1">
+          <span class="text-label font-semibold text-muted">Type</span>
+          <select forgeSelect dense [(ngModel)]="addTreasuryItemType" aria-label="Treasury item type">
+            <option value="equipment">Equipment</option>
+            <option value="weapon">Weapon</option>
+          </select>
+        </label>
+        <label class="flex flex-col gap-1">
+          <span class="text-label font-semibold text-muted">Qty</span>
+          <input forgeInput dense type="number" min="1" [max]="addTreasuryItemType === 'weapon' ? 20 : 999" [(ngModel)]="addTreasuryItemQty" />
+        </label>
+        @if (addTreasuryItemType === 'weapon') {
+          <label class="flex flex-col gap-1 sm:col-span-4">
+            <span class="text-label font-semibold text-muted">Weapon Damage Dice (optional — auto-resolved for SRD weapons)</span>
+            <input forgeInput dense type="text" [(ngModel)]="addTreasuryWeaponDice" placeholder="Auto (SRD) or e.g. 1d8" />
+          </label>
+        }
+        <label class="flex flex-col gap-1 sm:col-span-4">
+          <span class="text-label font-semibold text-muted">Item Notes</span>
+          <input forgeInput dense type="text" [(ngModel)]="addTreasuryItemDesc" placeholder="Properties, attunement, lore..." />
+        </label>
+        <label class="flex flex-col gap-1 sm:col-span-4">
+          <span class="text-label font-semibold text-muted">Ledger Reason</span>
+          <input forgeInput dense type="text" [(ngModel)]="addTreasuryReason" placeholder="Quest reward, treasure hoard..." />
+        </label>
+      </div>
+
+      <div class="flex justify-end gap-2">
+        <button forgeButton variant="ghost" size="sm" type="button" (click)="showTreasuryAddModal = false">
+          Cancel
+        </button>
+        <button
+          forgeButton
+          variant="primary"
+          size="sm"
+          type="button"
+          [disabled]="!canSubmitTreasuryAdd || busyKey === 'treasury-add'"
+          [loading]="busyKey === 'treasury-add'"
+          (click)="submitTreasuryAdd()"
+        >
+          Add to Treasury
+        </button>
+      </div>
+    </div>
+  </forge-modal>
+
+  <!-- CREATE / EDIT LOOT CONTAINER MODAL -->
+  <forge-modal
+    [open]="showContainerModal"
+    [title]="editingContainerId ? 'Edit Loot Container' : 'Create Corpse / Chest'"
+    (closed)="closeContainerModal()"
+  >
+    <div class="flex flex-col gap-4">
+      <div class="grid grid-cols-1 gap-3 sm:grid-cols-3">
+        <label class="flex flex-col gap-1 sm:col-span-2">
+          <span class="text-label font-semibold text-muted">Container Name</span>
+          <input forgeInput dense type="text" [(ngModel)]="draftName" placeholder="e.g., Goblin Boss Corpse, Vault Chest" />
+        </label>
+        <label class="flex flex-col gap-1">
+          <span class="text-label font-semibold text-muted">Kind</span>
+          <select forgeSelect dense [(ngModel)]="draftKind">
+            <option value="corpse">Corpse</option>
+            <option value="chest">Chest</option>
+            <option value="stash">Stash</option>
+          </select>
+        </label>
+      </div>
+
+      <div class="flex flex-wrap items-center justify-between gap-3 rounded-xl bg-tile px-3 py-2.5">
+        <div class="flex items-center gap-2">
+          <span class="text-label font-semibold text-ink">Revealed to Players</span>
+          <forge-toggle
+            [checked]="draftRevealed"
+            (checkedChange)="draftRevealed = $event"
+            ariaLabel="Reveal container to players"
+          />
+        </div>
+        <div class="flex items-center gap-2">
+          <span class="text-label font-semibold text-ink">Locked (view only)</span>
+          <forge-toggle
+            [checked]="draftLocked"
+            (checkedChange)="draftLocked = $event"
+            ariaLabel="Lock container against player looting"
+          />
+        </div>
+      </div>
+
+      <div class="grid grid-cols-3 gap-2 sm:grid-cols-5">
+        <label class="flex flex-col gap-1">
+          <span class="text-micro uppercase text-muted">PP</span>
+          <input forgeInput dense type="number" min="0" [(ngModel)]="draftCoins.pp" />
+        </label>
+        <label class="flex flex-col gap-1">
+          <span class="text-micro uppercase text-gold">GP</span>
+          <input forgeInput dense type="number" min="0" [(ngModel)]="draftCoins.gp" />
+        </label>
+        <label class="flex flex-col gap-1">
+          <span class="text-micro uppercase text-cobalt">EP</span>
+          <input forgeInput dense type="number" min="0" [(ngModel)]="draftCoins.ep" />
+        </label>
+        <label class="flex flex-col gap-1">
+          <span class="text-micro uppercase text-muted">SP</span>
+          <input forgeInput dense type="number" min="0" [(ngModel)]="draftCoins.sp" />
+        </label>
+        <label class="flex flex-col gap-1">
+          <span class="text-micro uppercase text-gold/80">CP</span>
+          <input forgeInput dense type="number" min="0" [(ngModel)]="draftCoins.cp" />
+        </label>
+      </div>
+
+      <div class="flex flex-col gap-2 rounded-xl bg-tile p-3">
+        <span class="text-micro font-semibold uppercase text-muted">Contained Items</span>
+        <div class="flex flex-wrap items-center gap-2">
+          <input
+            forgeInput
+            dense
+            type="text"
+            class="min-w-0 flex-1"
+            [(ngModel)]="draftNewItemName"
+            placeholder="Item name (e.g., Scimitar +1, Silver Key)..."
+          />
+          <select
+            forgeSelect
+            dense
+            class="w-28"
+            [(ngModel)]="draftNewItemType"
+            aria-label="New item type"
+          >
+            <option value="equipment">Equipment</option>
+            <option value="weapon">Weapon</option>
+          </select>
+          @if (draftNewItemType === 'weapon') {
+            <input
+              forgeInput
+              dense
+              type="text"
+              class="w-28"
+              [(ngModel)]="draftNewWeaponDice"
+              aria-label="Weapon damage dice"
+              placeholder="Auto / 1d8"
+            />
+          }
+          <input
+            forgeInput
+            dense
+            type="number"
+            min="1"
+            [max]="draftNewItemType === 'weapon' ? 20 : 999"
+            class="w-16"
+            [(ngModel)]="draftNewItemQty"
+            aria-label="New item quantity"
+          />
+          <button forgeButton variant="secondary" size="sm" type="button" (click)="addDraftItem()">
+            + Add
+          </button>
+        </div>
+        <input
+          forgeInput
+          dense
+          type="text"
+          [(ngModel)]="draftNewItemDesc"
+          placeholder="Optional description or magic properties..."
+        />
+        @if (draftItems.length > 0) {
+          <div class="flex flex-wrap gap-2 pt-1">
+            @for (it of draftItems; track $index) {
+              <span class="inline-flex items-center gap-1 rounded-md bg-panel pl-2 pr-0.5 py-0.5 text-label text-ink">
+                {{ (it.quantity || 1) > 1 ? it.quantity + '× ' : '' }}{{ it.name }}
+                <button
+                  forgeButton
+                  variant="ghost"
+                  iconOnly
+                  size="sm"
+                  type="button"
+                  (click)="removeDraftItem($index)"
+                  aria-label="Remove item"
+                >
+                  <forge-icon name="close" size="xs" />
+                </button>
+              </span>
+            }
+          </div>
+        }
+      </div>
+
+      <label class="flex flex-col gap-1">
+        <span class="text-label font-semibold text-muted">Private DM Notes (never sent to players)</span>
+        <textarea
+          forgeTextarea
+          rows="2"
+          [(ngModel)]="draftDmNotes"
+          placeholder="Traps, Investigation DC, hidden compartment..."
+        ></textarea>
+      </label>
+
+      <div class="flex justify-end gap-2">
+        <button forgeButton variant="ghost" size="sm" type="button" (click)="closeContainerModal()">
+          Cancel
+        </button>
+        <button
+          forgeButton
+          variant="primary"
+          size="sm"
+          type="button"
+          [disabled]="!draftName.trim() || busyKey === 'container-save'"
+          [loading]="busyKey === 'container-save'"
+          (click)="submitContainer()"
+        >
+          {{ editingContainerId ? 'Save Container' : 'Create Container' }}
+        </button>
+      </div>
+    </div>
+  </forge-modal>
+
+  <!-- FULL TREASURY LEDGER MODAL -->
+  <forge-modal
+    [open]="showLedgerModal"
+    title="Party Treasury Ledger"
+    (closed)="showLedgerModal = false"
+  >
+    <div class="flex max-h-80 flex-col divide-y divide-hairline overflow-y-auto pr-1">
+      @for (entry of fullLedger; track entry.id) {
+        <div class="flex items-center justify-between gap-2 py-2 text-label">
+          <div class="min-w-0">
+            <strong class="text-ink">{{ entry.actor }}</strong>
+            <span class="ml-1.5 text-muted">{{ entry.summary }}</span>
+          </div>
+          <forge-badge tone="muted" size="sm">{{ entry.action }}</forge-badge>
+        </div>
+      }
+    </div>
+  </forge-modal>
+</div>

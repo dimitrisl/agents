@@ -345,6 +345,29 @@
         "equipment": "Thieves' Tools, Bedroll, Dagger (2), Pouch, 16 GP"
     },
     {
+        "name": "Merchant",
+        "description": "You were apprenticed to a trader, caravan master, or shopkeeper, learning the fundamentals of commerce.",
+        "ability_scores": {
+            "options": [
+                [
+                    "CON",
+                    "INT",
+                    "CHA"
+                ]
+            ],
+            "description": "Increase three of these scores by 1, or one by 2 and another by 1."
+        },
+        "feat": "Lucky",
+        "skills": [
+            "Animal Handling",
+            "Persuasion"
+        ],
+        "tools": [
+            "Navigator's Tools"
+        ],
+        "equipment": "Navigator's Tools, 2 Pouches, Traveler's Clothes, 22 GP"
+    },
+    {
         "name": "Custom Background",
         "description": "A custom background with tailored proficiencies and origin feat.",
         "ability_scores": {

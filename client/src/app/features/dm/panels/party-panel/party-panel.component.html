@@ -12,8 +12,87 @@
         <button forgeButton variant="secondary" size="sm" type="button" (click)="addMember.emit()">
           ➕ Add Member
         </button>
+        <button
+          forgeButton
+          variant="secondary"
+          size="sm"
+          type="button"
+          [disabled]="partyMembers.length === 0"
+          data-testid="party-request-roll-btn"
+          (click)="requestRoll.emit()"
+        >
+          🎲 Request Roll
+        </button>
+        <button
+          *ngIf="partyMembers.length > 0"
+          forgeButton
+          variant="secondary"
+          size="sm"
+          type="button"
+          (click)="distributeLoot.emit()"
+        >
+          💰 Distribute Loot
+        </button>
+        <button
+          *ngIf="partyMembers.length > 0"
+          forgeButton
+          variant="secondary"
+          tone="accent"
+          size="sm"
+          type="button"
+          title="Instant Party Long Rest (restores HP, slots, resources, and reduces Exhaustion by 1)"
+          (click)="longRest.emit()"
+        >
+          ⛺ Instant Long Rest
+        </button>
       </div>
     </div>
+
+    @if (partyMembers.length > 0) {
+      <div class="flex flex-wrap items-center gap-2 rounded-xl border border-hairline bg-tile px-3 py-2">
+        <span class="mr-1 text-micro font-semibold uppercase text-muted">DM Party Unlocks & World:</span>
+        <button
+          forgeButton
+          variant="ghost"
+          size="sm"
+          type="button"
+          [title]="anyShortRestUnlocked ? 'Re-lock Short Rest for party' : 'Allow party players 1 Short Rest'"
+          (click)="partyActionUnlock.emit({ actionType: 'short_rest', unlocked: !anyShortRestUnlocked })"
+        >
+          {{ anyShortRestUnlocked ? '🔒 Lock Short Rest' : '🔓 Unlock Short Rest' }}
+        </button>
+        <button
+          forgeButton
+          variant="ghost"
+          size="sm"
+          type="button"
+          [title]="anyLongRestUnlocked ? 'Re-lock Long Rest for party' : 'Allow party players 1 Long Rest'"
+          (click)="partyActionUnlock.emit({ actionType: 'long_rest', unlocked: !anyLongRestUnlocked })"
+        >
+          {{ anyLongRestUnlocked ? '🔒 Lock Long Rest' : '🔓 Unlock Long Rest' }}
+        </button>
+        <button
+          forgeButton
+          variant="ghost"
+          size="sm"
+          type="button"
+          [title]="anyLevelUpUnlocked ? 'Re-lock Level Up for party' : 'Allow party players 1 Level Up'"
+          (click)="partyActionUnlock.emit({ actionType: 'level_up', unlocked: !anyLevelUpUnlocked })"
+        >
+          {{ anyLevelUpUnlocked ? '🔒 Lock Level Up' : '🔓 Unlock Level Up' }}
+        </button>
+        <button
+          forgeButton
+          [variant]="allMagicSuppressed ? 'secondary' : 'ghost'"
+          size="sm"
+          type="button"
+          [title]="allMagicSuppressed ? 'Restore magic item bonuses for entire party' : 'Athas / Antimagic: suppress all magic item bonuses for entire party'"
+          (click)="partyActionUnlock.emit({ actionType: 'suppress_magic_items', unlocked: !allMagicSuppressed })"
+        >
+          {{ allMagicSuppressed ? '✨ Restore Party Magic' : '🏜️ Suppress Magic (Athas)' }}
+        </button>
+      </div>
+    }
 
     <forge-empty-state
       *ngIf="partyMembers.length === 0"
@@ -31,12 +110,12 @@
         *ngFor="let member of partyMembers; trackBy: trackMember"
         class="flex min-w-0 flex-col overflow-hidden rounded-xl bg-panel"
       >
-        <header class="flex flex-wrap sm:flex-nowrap items-center justify-between gap-3 bg-tile px-4 py-3">
-          <div class="flex items-center gap-3 min-w-0 flex-1">
-            @if (member.portrait) {
+        <header class="flex flex-wrap items-center justify-between gap-3 bg-tile px-4 py-3">
+          <div class="flex items-center gap-3 min-w-44 flex-1">
+            @if (portraits.has(member.portrait)) {
               <img
                 [src]="member.portrait"
-                (error)="member.portrait = ''"
+                (error)="portraits.mark(member.portrait)"
                 alt=""
                 class="h-10 w-10 shrink-0 rounded-full border border-hairline object-cover"
               />
@@ -49,13 +128,15 @@
               </div>
             }
             <div class="min-w-0 flex-1">
-              <h3 class="font-display text-title text-ink flex items-center gap-1.5 truncate">
-                <span class="text-xs" [attr.aria-label]="member.isOnline ? 'Online' : 'Offline'">{{ member.isOnline ? '🟢' : '⚪' }}</span>
+              <h3
+                class="font-display text-title text-ink flex items-center gap-1.5 min-w-0"
+                [title]="member.name + (member.owner_username ? ' (' + member.owner_username + ')' : '')"
+              >
+                <span class="text-xs shrink-0" [attr.aria-label]="member.isOnline ? 'Online' : 'Offline'">{{ member.isOnline ? '🟢' : '⚪' }}</span>
                 <span class="font-bold truncate">{{ member.name }}</span>
-                <span *ngIf="member.owner_username" class="text-muted text-xs font-normal truncate">({{ member.owner_username }})</span>
               </h3>
               <p class="truncate text-micro font-semibold uppercase text-muted">
-                Level {{ member.level }} {{ member.char_class }}
+                Level {{ member.level }} {{ member.char_class }}@if (member.owner_username) { · ({{ member.owner_username }})}
               </p>
             </div>
           </div>
@@ -89,8 +170,60 @@
           <div class="min-w-0">
             <div class="flex items-center justify-between gap-2">
               <span class="text-micro font-semibold uppercase text-muted">Hit Points</span>
-              <span class="text-label text-muted">{{ member.hp_current }} / {{ member.hp_max }}</span>
+              <span class="text-label text-muted">
+                {{ member.hp_current }} / {{ member.hp_max }}
+                @if ((member.hp_temp ?? 0) > 0) {
+                  <span class="text-accent font-semibold"> (+{{ member.hp_temp }} Temp)</span>
+                }
+              </span>
             </div>
+            @if (hasStatusBadges(member)) {
+              <div class="mt-1.5 flex flex-wrap gap-1.5">
+                @if (member.inspiration) {
+                  <forge-badge tone="accent" size="sm">✨ Inspired</forge-badge>
+                }
+                @if (isDeceasedByExhaustion(member)) {
+                  <forge-badge tone="danger" size="sm">💀 DEAD (EXH 6)</forge-badge>
+                } @else if ((member.exhaustion_level ?? 0) > 0) {
+                  <forge-badge [tone]="member.exhaustion_bypass ? 'muted' : 'danger'" size="sm">
+                    🥱 Exhaustion {{ member.exhaustion_level }}{{ member.exhaustion_bypass ? ' (Waived)' : '' }}
+                  </forge-badge>
+                }
+                @if (member.magic_items_suppressed) {
+                  <forge-badge tone="accent" size="sm">🏜️ No Magic</forge-badge>
+                }
+                @if (dmModifierSummary(member).length > 0) {
+                  <forge-badge tone="accent" size="sm" [title]="member.dm_modifiers?.note || 'DM custom modifiers'">
+                    ⚖️ {{ dmModifierSummary(member).join(' · ') }}
+                  </forge-badge>
+                }
+                @if (member.dm_short_rest_unlocked) {
+                  <forge-badge tone="accent" size="sm">🔓 SR</forge-badge>
+                }
+                @if (member.dm_long_rest_unlocked) {
+                  <forge-badge tone="accent" size="sm">🔓 LR</forge-badge>
+                }
+                @if (member.dm_level_up_unlocked) {
+                  <forge-badge tone="accent" size="sm">🔓 LU</forge-badge>
+                }
+                @if (member.concentrating_on) {
+                  <forge-badge tone="accent" size="sm">🧠 {{ member.concentrating_on }}</forge-badge>
+                }
+                @if (speedLock(member); as sLock) {
+                  <forge-badge tone="danger" size="sm" [title]="'Walking speed reduced to 0 ft while ' + sLock">🦶 0 ft ({{ sLock }})</forge-badge>
+                }
+                @for (anti of conditionAntidotes(member); track anti.condition + anti.source) {
+                  <forge-badge tone="accent" size="sm" [title]="anti.source + ': ' + anti.detail">
+                    🛡️ {{ anti.condition }} Antidote ({{ anti.source }})
+                  </forge-badge>
+                }
+                @if (member.hp_current <= 0 && member.death_saves && !isDeceasedByExhaustion(member)) {
+                  <forge-badge tone="danger" size="sm">
+                    💀 Saves: {{ member.death_saves.successes }}✓ / {{ member.death_saves.failures }}✗
+                  </forge-badge>
+                }
+              </div>
+            }
 
             <div class="mt-2 flex min-w-0 items-center gap-2">
               <button
@@ -111,9 +244,11 @@
                 inputmode="numeric"
                 class="max-w-20 text-center"
                 [attr.aria-label]="member.name + ' current hit points'"
+                title="Type HP, -12, +8, or 45-12"
                 [value]="member.hp_current"
+                (focus)="memberHp.select()"
                 (change)="onHpInput(member, memberHp)"
-                (keydown.enter)="onHpInput(member, memberHp); memberHp.blur()"
+                (keydown.enter)="memberHp.blur()"
               />
               <button
                 forgeButton
@@ -163,6 +298,131 @@
               </p>
             </div>
           </div>
+
+          <!-- DM Controls: Exhaustion Stepper, Waive/No-Magic/Insp, 1-Shot Unlocks & Custom Modifiers -->
+          @if (member.char_id) {
+            <div class="flex flex-wrap items-center gap-2 rounded-xl bg-tile px-3 py-2">
+              <div class="flex items-center gap-1">
+                <span class="mr-1 text-micro font-semibold uppercase text-muted">Exh</span>
+                <button
+                  forgeButton
+                  variant="ghost"
+                  size="sm"
+                  iconOnly
+                  type="button"
+                  [disabled]="(member.exhaustion_level ?? 0) <= 0"
+                  [attr.aria-label]="'Decrease exhaustion for ' + member.name"
+                  (click)="adjustExhaustion.emit({ member, delta: -1 })"
+                >
+                  −
+                </button>
+                <span
+                  class="min-w-6 text-center text-label font-bold tabular-nums"
+                  [ngClass]="isDeceasedByExhaustion(member) ? 'text-red' : ((member.exhaustion_level ?? 0) > 0 ? 'text-accent' : 'text-ink')"
+                >
+                  {{ member.exhaustion_level ?? 0 }}
+                </span>
+                <button
+                  forgeButton
+                  variant="ghost"
+                  size="sm"
+                  iconOnly
+                  type="button"
+                  [disabled]="(member.exhaustion_level ?? 0) >= 6"
+                  [attr.aria-label]="'Increase exhaustion for ' + member.name"
+                  (click)="adjustExhaustion.emit({ member, delta: 1 })"
+                >
+                  +
+                </button>
+              </div>
+
+              @if ((member.exhaustion_level ?? 0) > 0) {
+                <button
+                  forgeButton
+                  [variant]="member.exhaustion_bypass ? 'secondary' : 'ghost'"
+                  size="sm"
+                  type="button"
+                  title="Waive exhaustion penalties and L6 death while keeping visible level"
+                  (click)="memberActionToggle.emit({ member, field: 'exhaustion_bypass', value: !member.exhaustion_bypass })"
+                >
+                  {{ member.exhaustion_bypass ? '🛡️ Waived' : 'Waive Exh' }}
+                </button>
+              }
+
+              <button
+                forgeButton
+                [variant]="member.inspiration ? 'secondary' : 'ghost'"
+                size="sm"
+                type="button"
+                title="Grant or revoke Heroic Inspiration"
+                [attr.aria-pressed]="!!member.inspiration"
+                (click)="memberActionToggle.emit({ member, field: 'inspiration', value: !member.inspiration })"
+              >
+                {{ member.inspiration ? '✨ Insp ON' : '☆ Insp' }}
+              </button>
+
+              <button
+                forgeButton
+                [variant]="member.magic_items_suppressed ? 'secondary' : 'ghost'"
+                size="sm"
+                iconOnly
+                type="button"
+                title="Athas / Antimagic: suppress magic item bonuses for this hero"
+                [attr.aria-label]="'Toggle Athas magic suppression for ' + member.name"
+                [attr.aria-pressed]="!!member.magic_items_suppressed"
+                (click)="memberActionToggle.emit({ member, field: 'magic_items_suppressed', value: !member.magic_items_suppressed })"
+              >
+                🏜️
+              </button>
+
+              <button
+                forgeButton
+                [variant]="member.dm_short_rest_unlocked ? 'secondary' : 'ghost'"
+                size="sm"
+                type="button"
+                title="Unlock 1 Short Rest for this hero"
+                (click)="memberActionToggle.emit({ member, field: 'dm_short_rest_unlocked', value: !member.dm_short_rest_unlocked })"
+              >
+                {{ member.dm_short_rest_unlocked ? '🔓 SR' : '🔒 SR' }}
+              </button>
+
+              <button
+                forgeButton
+                [variant]="member.dm_long_rest_unlocked ? 'secondary' : 'ghost'"
+                size="sm"
+                type="button"
+                title="Unlock 1 Long Rest for this hero"
+                (click)="memberActionToggle.emit({ member, field: 'dm_long_rest_unlocked', value: !member.dm_long_rest_unlocked })"
+              >
+                {{ member.dm_long_rest_unlocked ? '🔓 LR' : '🔒 LR' }}
+              </button>
+
+              @if (member.level < 20) {
+                <button
+                  forgeButton
+                  [variant]="member.dm_level_up_unlocked ? 'secondary' : 'ghost'"
+                  size="sm"
+                  type="button"
+                  title="Unlock 1 Level Up for this hero"
+                  (click)="memberActionToggle.emit({ member, field: 'dm_level_up_unlocked', value: !member.dm_level_up_unlocked })"
+                >
+                  {{ member.dm_level_up_unlocked ? '🔓 LU' : '🔒 LU' }}
+                </button>
+              }
+
+              <button
+                forgeButton
+                variant="secondary"
+                size="sm"
+                type="button"
+                class="ml-auto"
+                [attr.aria-label]="'Custom modifiers for ' + member.name"
+                (click)="openModifiers.emit(member)"
+              >
+                ⚙️ Modifiers
+              </button>
+            </div>
+          }
 
           <div class="min-w-0">
             <p class="mb-2 text-micro font-semibold uppercase text-muted">DM Quick Check</p>
@@ -223,12 +483,12 @@
                   [interactive]="true"
                   role="switch"
                   tabindex="0"
-                  [attr.aria-checked]="member.conditions.includes(condition)"
+                  [attr.aria-checked]="hasCondition(member, condition)"
                   (click)="toggleCondition.emit({ member, condition })"
                   (keydown.enter)="toggleCondition.emit({ member, condition })"
                   (keydown.space)="$event.preventDefault(); toggleCondition.emit({ member, condition })"
                 >
-                  {{ member.conditions.includes(condition) ? '● ' : '' }}{{ condition }}
+                  {{ hasCondition(member, condition) ? '● ' : '' }}{{ condition }}
                 </forge-badge>
               } @else {
                 <forge-badge

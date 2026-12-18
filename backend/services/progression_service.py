@@ -38,9 +38,10 @@ def get_level_up_vitals(
     con_score: int,
     edition: str = "2014 Edition",
     features: List[dict] = None,
+    subclass: str = None,
 ) -> dict:
     """
-    Returns standard level-up vitals (hit die, average HP gain).
+    Returns deterministic level-up vitals (hit die, average HP gain, max legal HP gain).
     """
     hit_die_str = get_hit_die_for_class(char_class, edition)
     if not hit_die_str.startswith("1"):
@@ -53,42 +54,25 @@ def get_level_up_vitals(
 
     con_mod = get_modifier(con_score)
 
-    hp_bonus_per_level = 0
-    if features:
-        from backend.repositories.rules_repository import RulesRepository
+    is_sorcerer_level = (char_class or "").strip().lower() == "sorcerer"
+    from backend.services.validation_service import calculate_feature_hp_bonus_per_level
 
-        repo = RulesRepository()
-        feat_library = repo.get_all_feats(edition)
-        feat_lookup = {f["name"].lower(): f for f in feat_library} if feat_library else {}
-        import re
+    hp_bonus_per_level, has_draconic_hp = calculate_feature_hp_bonus_per_level(
+        features,
+        edition=edition,
+        is_sorcerer_level=is_sorcerer_level,
+        count_draconic=True,
+    )
 
-        for f in features:
-            if isinstance(f, dict):
-                f_name = f.get("name", "")
-                f_desc = f.get("description", "")
-                full_text = f"{f_name} {f_desc}".lower()
-
-                if "dwarven toughness" in full_text:
-                    hp_bonus_per_level += 1
-                    continue
-
-                feat_name = (
-                    f_name.lower().replace("origin feat: ", "").replace("feat: ", "").strip()
-                )
-                if not feat_name:
-                    continue
-
-                feat_data = feat_lookup.get(feat_name)
-                if not feat_data:
-                    for k, v in feat_lookup.items():
-                        if k and re.search(rf"\b{re.escape(k)}\b", feat_name):
-                            feat_data = v
-                            break
-
-                if feat_data and feat_data.get("hp_bonus_per_level", 0) > 0:
-                    hp_bonus_per_level += feat_data["hp_bonus_per_level"]
+    if (
+        not has_draconic_hp
+        and (char_class or "").strip().lower() == "sorcerer"
+        and "draconic" in (subclass or "").lower()
+    ):
+        hp_bonus_per_level += 1
 
     avg_gain = (die_size // 2) + 1 + con_mod + hp_bonus_per_level
+    max_gain = die_size + con_mod + hp_bonus_per_level
 
     return {
         "hit_die": hit_die_str,
@@ -96,7 +80,13 @@ def get_level_up_vitals(
         "con_mod": con_mod,
         "hp_bonus_per_level": hp_bonus_per_level,
         "average_hp_gain": max(1, avg_gain),
+        "max_hp_gain": max(1, max_gain),
     }
+
+
+def is_asi_or_epic_boon_feature(name: str) -> bool:
+    lower = (name or "").lower()
+    return "ability score improvement" in lower or "epic boon" in lower
 
 
 def check_progression_features(
@@ -116,7 +106,7 @@ def check_progression_features(
     if progression:
         level_data = progression.get("progression", {}).get(str(target_level), {})
         level_features = level_data.get("features", [])
-        is_asi_level = any("Ability Score Improvement" in f.get("name", "") for f in level_features)
+        is_asi_level = any(is_asi_or_epic_boon_feature(f.get("name", "")) for f in level_features)
 
     return {
         "is_asi_level": is_asi_level,

@@ -5,6 +5,11 @@ import {
   EncounterState,
   InitiativeCombatant,
 } from '../models/initiative.model';
+import type {
+  MonsterAction,
+  MonsterStats,
+  MonsterTrait,
+} from '../models/bestiary.model';
 
 /**
  * Bumped whenever the stored shape changes. An entry written by an older
@@ -71,7 +76,7 @@ export class EncounterStorageService {
     }
   }
 
-  private keyFor(campaignName: string): string {
+  keyFor(campaignName: string): string {
     return `${KEY_PREFIX}${campaignName}`;
   }
 
@@ -132,6 +137,15 @@ export class EncounterStorageService {
     const deathSaves = this.parseDeathSaves(input['deathSaves']);
     if (deathSaves === false) return null;
 
+    const stats = this.parseStats(input['stats']);
+    if (stats === false) return null;
+
+    const traits = this.parseTraits(input['traits']);
+    if (traits === false) return null;
+
+    const actions = this.parseActions(input['actions']);
+    if (actions === false) return null;
+
     const combatant: InitiativeCombatant = {
       id,
       name,
@@ -144,9 +158,26 @@ export class EncounterStorageService {
       conditions,
     };
 
+    if (typeof input['char_id'] === 'string' && input['char_id']) {
+      combatant.char_id = input['char_id'];
+    }
     if (typeof input['portrait'] === 'string') combatant.portrait = input['portrait'];
     if (typeof input['statblock'] === 'string') combatant.statblock = input['statblock'];
     if (deathSaves) combatant.deathSaves = deathSaves;
+
+    if (typeof input['cr'] === 'string' || typeof input['cr'] === 'number') {
+      combatant.cr = input['cr'];
+    }
+    if (typeof input['size'] === 'string' || typeof input['size'] === 'number') {
+      combatant.size = input['size'];
+    }
+    if (this.isFiniteNumber(input['xp'])) {
+      combatant.xp = input['xp'] as number;
+    }
+
+    if (stats) combatant.stats = stats;
+    if (traits) combatant.traits = traits;
+    if (actions) combatant.actions = actions;
 
     return combatant;
   }
@@ -181,6 +212,54 @@ export class EncounterStorageService {
     return { successes, failures };
   }
 
+  private parseStats(input: unknown): MonsterStats | null | false {
+    if (input === undefined || input === null) return null;
+    if (!this.isRecord(input)) return false;
+    const keys = ['str', 'dex', 'con', 'int', 'wis', 'cha'] as const;
+    const parsed: Partial<MonsterStats> = {};
+    for (const k of keys) {
+      const val = input[k];
+      if (!this.isFiniteNumber(val)) return false;
+      parsed[k] = val;
+    }
+    return parsed as MonsterStats;
+  }
+
+  private parseTraits(input: unknown): MonsterTrait[] | null | false {
+    if (input === undefined || input === null) return null;
+    if (!Array.isArray(input)) return false;
+    const traits: MonsterTrait[] = [];
+    for (const entry of input) {
+      if (!this.isRecord(entry)) return false;
+      const name = entry['name'];
+      if (typeof name !== 'string' || !name) return false;
+      const trait: MonsterTrait = { name };
+      if (typeof entry['description'] === 'string') trait.description = entry['description'];
+      if (typeof entry['desc'] === 'string') trait.desc = entry['desc'];
+      traits.push(trait);
+    }
+    return traits;
+  }
+
+  private parseActions(input: unknown): MonsterAction[] | null | false {
+    if (input === undefined || input === null) return null;
+    if (!Array.isArray(input)) return false;
+    const actions: MonsterAction[] = [];
+    for (const entry of input) {
+      if (!this.isRecord(entry)) return false;
+      const name = entry['name'];
+      if (typeof name !== 'string' || !name) return false;
+      const action: MonsterAction = { name };
+      if (this.isFiniteNumber(entry['attack_bonus'])) action.attack_bonus = entry['attack_bonus'];
+      if (typeof entry['damage_dice'] === 'string') action.damage_dice = entry['damage_dice'];
+      if (typeof entry['damage_type'] === 'string') action.damage_type = entry['damage_type'];
+      if (typeof entry['description'] === 'string') action.description = entry['description'];
+      if (typeof entry['desc'] === 'string') action.desc = entry['desc'];
+      actions.push(action);
+    }
+    return actions;
+  }
+
   private isRecord(value: unknown): value is Record<string, unknown> {
     return typeof value === 'object' && value !== null && !Array.isArray(value);
   }
@@ -193,4 +272,48 @@ export class EncounterStorageService {
   private isCount(value: unknown): value is number {
     return this.isFiniteNumber(value) && Number.isInteger(value) && value >= 0;
   }
+}
+
+/** Pure encounter turn-stepping shared between DM Tracker and Popout VTT. */
+export function stepEncounterTurn(
+  combatants: InitiativeCombatant[],
+  activeCombatantId: string | null,
+  round: number,
+  direction: 'next' | 'prev'
+): { activeCombatantId: string | null; round: number } {
+  if (combatants.length === 0) {
+    return { activeCombatantId: null, round: 0 };
+  }
+
+  if (direction === 'next') {
+    if (round === 0) {
+      return { activeCombatantId: combatants[0].id, round: 1 };
+    }
+    const current = combatants.findIndex((c) => c.id === activeCombatantId);
+    const next = (current + 1) % combatants.length;
+    return {
+      activeCombatantId: combatants[next].id,
+      round: next === 0 ? round + 1 : round,
+    };
+  }
+
+  if (round === 0) {
+    return { activeCombatantId, round };
+  }
+  const current = combatants.findIndex((c) => c.id === activeCombatantId);
+  if (current < 0) {
+    return { activeCombatantId, round };
+  }
+  let nextRound = round;
+  if (current === 0) {
+    if (round <= 1) {
+      return { activeCombatantId: null, round: 0 };
+    }
+    nextRound = round - 1;
+  }
+  const previous = (current - 1 + combatants.length) % combatants.length;
+  return {
+    activeCombatantId: combatants[previous].id,
+    round: nextRound,
+  };
 }

@@ -7,8 +7,15 @@
  * this barrel, never from the individual files.
  */
 export * from './ability';
+export * from './class-resources';
+export * from './companions';
+export * from './conditions';
+export * from './encumbrance';
 export * from './hit-points';
 export * from './level-up';
 export * from './rest';
 export * from './skills';
 export * from './spell-slots';
+export * from './spell-casting';
+export * from './flexible-casting';
+export * from './metamagic';

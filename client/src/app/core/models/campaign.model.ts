@@ -42,6 +42,8 @@ export interface RollRequest {
   id?: string;
   char_filename: string;
   char_name: string;
+  target_char_id?: string | null;
+  target_owner_id?: string | null;
   roll_type: string;
   stat: string;
   reason?: string;
@@ -63,6 +65,41 @@ export interface Whisper {
   recipient: string;
   message: string;
   timestamp?: string;
+  sender_user_id?: string;
+  sender_username?: string;
+  sender_character_id?: string | null;
+  sender_character_name?: string | null;
+  recipient_user_id?: string;
+  recipient_username?: string;
+  recipient_character_id?: string | null;
+  recipient_character_name?: string | null;
+  sender_deleted?: boolean;
+  recipient_deleted?: boolean;
+  has_open_report?: boolean;
+}
+
+export type SheetRollVisibility = 'public' | 'dm';
+
+export interface CampaignRollLog {
+  id: string;
+  campaign_name: string;
+  sender_user_id: string;
+  sender_username?: string | null;
+  char_id?: string | null;
+  char_name: string;
+  roll_label: string;
+  roll_type: string;
+  formula: string;
+  natural_roll?: number | null;
+  rolls: number[];
+  modifier: number;
+  total: number;
+  mode: RollMode | string;
+  is_crit: boolean;
+  is_fumble: boolean;
+  visibility: SheetRollVisibility;
+  dnd_edition?: string | null;
+  created_at: string;
 }
 
 /** Replayed history for one campaign channel — `GET /campaigns/{name}/messages`. */
@@ -71,6 +108,7 @@ export interface CampaignMessages {
   role?: string;
   whispers: Whisper[];
   roll_requests: RollRequest[];
+  roll_logs?: CampaignRollLog[];
 }
 
 export interface Campaign {
@@ -83,4 +121,5 @@ export interface Campaign {
   invite_code?: string;
   roll_requests?: RollRequest[];
   whispers?: Whisper[];
+  member_count?: number;
 }

@@ -176,6 +176,20 @@ describe('DiceService', () => {
   });
 
   describe('rollDamage', () => {
+    it('carries saveHalf through to the part result, with the crit doubling its dice', () => {
+      const result = service.rollDamage(
+        [
+          { label: 'Shortsword', notation: '1d6+7' },
+          { label: 'Love Poison', notation: '3d8', saveHalf: { dc: 'DC 16 CON' } },
+        ],
+        { crit: true }
+      );
+      expect(result.parts[0].saveHalf).toBeUndefined();
+      expect(result.parts[1].saveHalf).toEqual({ dc: 'DC 16 CON' });
+      expect(result.parts[1].rolls.length).toBe(6);
+      expect(service.describePartDice(result.parts[1])).toMatch(/^6d8 \(\d(\+\d){5}\)$/);
+    });
+
     it('rolls multiple damage parts', () => {
       jest.spyOn(service, 'rollDie').mockImplementation(sides => sides === 8 ? 5 : 3);
 
@@ -284,6 +298,48 @@ describe('DiceService', () => {
 
     it('keeps minus for negative numbers', () => {
       expect(service.signed(-2)).toBe('-2');
+    });
+  });
+
+  describe('rollD20 minD20 floor (Reliable Talent)', () => {
+    it('floors d20 rolls below minD20 up to minD20 and clears isNat1', () => {
+      jest.spyOn(service, 'rollDie').mockReturnValue(1);
+      const res = service.rollD20(7, 'normal', 10);
+      expect(res.rolls).toEqual([1]);
+      expect(res.raw).toBe(10);
+      expect(res.total).toBe(17);
+      expect(res.isNat1).toBe(false);
+    });
+  });
+
+  describe('compound rollNotation', () => {
+    it('evaluates compound dice formulas like 2d6 + 1d4 + 3', () => {
+      jest
+        .spyOn(service, 'rollDie')
+        .mockReturnValueOnce(4)
+        .mockReturnValueOnce(5)
+        .mockReturnValueOnce(3);
+      const res = service.rollNotation('2d6 + 1d4 + 3');
+      expect(res.rolls).toEqual([4, 5, 3]);
+      expect(res.raw).toBe(12);
+      expect(res.modifier).toBe(3);
+      expect(res.total).toBe(15);
+      expect(res.isNat20).toBe(false);
+    });
+
+    it('applies advantage and detects Nat 20 on compound d20 formulas (e.g. Bless 1d20 + 1d4 + 5)', () => {
+      jest
+        .spyOn(service, 'rollDie')
+        .mockReturnValueOnce(7)
+        .mockReturnValueOnce(20)
+        .mockReturnValueOnce(4);
+      const res = service.rollNotation('1d20 + 1d4 + 5', 'advantage');
+      expect(res.rolls).toEqual([7, 20, 4]);
+      expect(res.raw).toBe(24);
+      expect(res.total).toBe(29);
+      expect(res.mode).toBe('advantage');
+      expect(res.isNat20).toBe(true);
+      expect(res.isNat1).toBe(false);
     });
   });
 });

@@ -4,18 +4,22 @@
   (openChange)="openChange.emit($event)"
   (closed)="closed.emit()"
 >
-  <div class="flex flex-col gap-4">
+  <form class="flex flex-col gap-4" (ngSubmit)="requestRoll.emit()">
     <label
       class="flex flex-col gap-2 text-label font-semibold uppercase tracking-wide text-muted"
     >
       Target Member:
       <select
         forgeSelect
+        name="rollTargetMember"
         [ngModel]="rollTargetMember"
         (ngModelChange)="rollTargetMemberChange.emit($event)"
       >
-        <option *ngFor="let member of partyMembers" [value]="member.name">
-          {{ member.name }}
+        @if (partyMembers.length > 1) {
+          <option value="ALL">👥 All Party Members ({{ partyMembers.length }})</option>
+        }
+        <option *ngFor="let member of partyMembers" [value]="member.char_id || member.name">
+          {{ member.name }}@if (member.owner_username) { (&#64;{{ member.owner_username }}) }
         </option>
       </select>
     </label>
@@ -23,10 +27,12 @@
     <div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
       <label
         class="flex flex-col gap-2 text-label font-semibold uppercase tracking-wide text-muted"
+        [class.sm:col-span-2]="rollType === 'initiative'"
       >
         Roll Type:
         <select
           forgeSelect
+          name="rollType"
           [ngModel]="rollType"
           (ngModelChange)="rollTypeChange.emit($event)"
         >
@@ -37,24 +43,27 @@
           <option value="initiative">Initiative</option>
         </select>
       </label>
-      <label
-        class="flex flex-col gap-2 text-label font-semibold uppercase tracking-wide text-muted"
-      >
-        <ng-container *ngIf="rollType === 'skill_check'; else statLabel">Skill:</ng-container>
-        <ng-template #statLabel>Stat:</ng-template>
-        <select
-          forgeSelect
-          [ngModel]="rollStat"
-          (ngModelChange)="rollStatChange.emit($event)"
+      @if (rollType !== 'initiative') {
+        <label
+          class="flex flex-col gap-2 text-label font-semibold uppercase tracking-wide text-muted"
         >
-          <ng-container *ngIf="rollType === 'skill_check'; else statOptions">
-            <option *ngFor="let skill of skills" [value]="skill">{{ skill }}</option>
-          </ng-container>
-          <ng-template #statOptions>
-            <option *ngFor="let stat of stats" [value]="stat">{{ stat }}</option>
-          </ng-template>
-        </select>
-      </label>
+          <ng-container *ngIf="rollType === 'skill_check'; else statLabel">Skill:</ng-container>
+          <ng-template #statLabel>Stat:</ng-template>
+          <select
+            forgeSelect
+            name="rollStat"
+            [ngModel]="rollStat"
+            (ngModelChange)="rollStatChange.emit($event)"
+          >
+            <ng-container *ngIf="rollType === 'skill_check'; else statOptions">
+              <option *ngFor="let skill of skills" [value]="skill">{{ skill }}</option>
+            </ng-container>
+            <ng-template #statOptions>
+              <option *ngFor="let stat of stats" [value]="stat">{{ stat }}</option>
+            </ng-template>
+          </select>
+        </label>
+      }
     </div>
 
     <label
@@ -64,9 +73,26 @@
       <input
         forgeInput
         type="text"
+        name="rollReason"
         [ngModel]="rollReason"
         (ngModelChange)="rollReasonChange.emit($event)"
-        placeholder="e.g. Dragon Breath Fire Save"
+        [placeholder]="rollType === 'initiative' ? 'e.g. Combat begins — roll Initiative!' : 'e.g. Dragon Breath Fire Save'"
+      />
+    </label>
+
+    <label
+      class="flex flex-col gap-2 text-label font-semibold uppercase tracking-wide text-muted"
+    >
+      Manual / Physical Dice Roll (1–20, optional):
+      <input
+        forgeInput
+        type="number"
+        min="1"
+        max="20"
+        name="manualRoll"
+        [ngModel]="manualRoll"
+        (ngModelChange)="manualRollChange.emit($event)"
+        placeholder="e.g. 17 (leave blank for player digital roll)"
       />
     </label>
 
@@ -78,6 +104,7 @@
         <input
           id="dm-secret-roll"
           type="checkbox"
+          name="isSecretRoll"
           class="h-4 w-4 accent-(--color-accent) focus-visible:outline-none"
           [ngModel]="isSecretRoll"
           (ngModelChange)="isSecretRollChange.emit($event)"
@@ -85,8 +112,8 @@
         🔒 Mark as a secret roll
       </label>
       <p class="text-micro text-muted">
-        Flags the request as secret at both ends. The player still rolls it and sees the
-        result — nothing is hidden from them.
+        Rolled silently by the server against the hero's sheet — only the DM sees the request and
+        result.
       </p>
     </div>
 
@@ -99,9 +126,9 @@
       >
         Cancel
       </button>
-      <button forgeButton type="button" (click)="requestRoll.emit()">
+      <button forgeButton type="submit">
         Request Roll
       </button>
     </div>
-  </div>
+  </form>
 </forge-modal>
