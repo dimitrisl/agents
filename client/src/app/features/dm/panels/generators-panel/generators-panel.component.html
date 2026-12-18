@@ -104,9 +104,10 @@
           <div class="flex min-w-0 flex-col gap-3 rounded-xl bg-tile p-4">
             <div class="min-w-0">
               <p class="text-micro font-semibold uppercase text-muted">Encounter</p>
-              <p class="mt-1 whitespace-pre-wrap text-body text-ink">
-                {{ encounterResult.encounter_text }}
-              </p>
+              <forge-markdown
+                class="mt-1 block"
+                [content]="encounterResult.encounter_text"
+              ></forge-markdown>
             </div>
 
             @if (encounterResult.monsters.length) {

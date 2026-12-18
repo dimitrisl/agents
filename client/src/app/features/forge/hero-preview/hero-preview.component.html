@@ -132,7 +132,7 @@
 
       <div class="flex min-w-0 flex-wrap items-center gap-2">
         <button forgeButton variant="secondary" type="button" [disabled]="saving" (click)="discard.emit()">
-          ✕ Discard
+          <forge-icon name="close" size="xs" /> Discard
         </button>
         <button forgeButton variant="primary" type="button" [loading]="saving" (click)="accept.emit()">
           ✅ Accept &amp; Equip Hero

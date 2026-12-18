@@ -40,6 +40,8 @@ export interface Weapon {
   exhaustion_attack_penalty_applied?: number;
   dm_attack_bonus_applied?: number;
   dm_damage_bonus_applied?: number;
+  global_attack_bonus_applied?: number;
+  global_damage_bonus_applied?: number;
   magic_bonus_suppressed_applied?: number;
   ammo_count?: number | null;
   ammo_max?: number | null;
@@ -308,6 +310,7 @@ export interface CharacterSchema {
   hp_temp?: number;
   death_saves?: { successes: number; failures: number };
   hit_dice_used?: number;
+  hit_dice_used_by_size?: Record<string, number>;
   speed: number;
   proficiency_bonus: number;
   stats: StatBlock;

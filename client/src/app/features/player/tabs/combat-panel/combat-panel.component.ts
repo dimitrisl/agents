@@ -654,6 +654,12 @@ export class CombatPanelComponent implements OnInit, OnChanges, OnDestroy {
     weapon.exhaustion_attack_penalty_applied = exhaustionD20Penalty(this.char);
     weapon.dm_attack_bonus_applied = this.char?.dm_modifiers?.attack_bonus ?? 0;
     weapon.dm_damage_bonus_applied = this.char?.dm_modifiers?.damage_bonus ?? 0;
+    weapon.global_attack_bonus_applied = this.char?.magic_items_suppressed
+      ? 0
+      : (this.char?.global_attack_bonus ?? 0);
+    weapon.global_damage_bonus_applied = this.char?.magic_items_suppressed
+      ? 0
+      : (this.char?.global_damage_bonus ?? 0);
     weapon.magic_bonus_suppressed_applied = this.char?.magic_items_suppressed
       ? extractMagicBonus(weapon)
       : 0;
@@ -663,11 +669,13 @@ export class CombatPanelComponent implements OnInit, OnChanges, OnDestroy {
     const baseAtk = parseInt(String(weapon.attack_bonus ?? '0').replace(/\s+/g, ''), 10) || 0;
     const dmAtk = this.char?.dm_modifiers?.attack_bonus ?? 0;
     const prevDmAtk = weapon.dm_attack_bonus_applied ?? 0;
+    const globalAtk = this.char?.magic_items_suppressed ? 0 : (this.char?.global_attack_bonus ?? 0);
+    const prevGlobalAtk = weapon.global_attack_bonus_applied ?? 0;
     const exh = exhaustionD20Penalty(this.char);
     const prevExh = weapon.exhaustion_attack_penalty_applied ?? 0;
     const targetSupMagic = this.char?.magic_items_suppressed ? extractMagicBonus(weapon) : 0;
     const prevSupMagic = weapon.magic_bonus_suppressed_applied ?? 0;
-    return baseAtk + (dmAtk - prevDmAtk) - (exh - prevExh) - (targetSupMagic - prevSupMagic);
+    return baseAtk + (dmAtk - prevDmAtk) + (globalAtk - prevGlobalAtk) - (exh - prevExh) - (targetSupMagic - prevSupMagic);
   }
 
   private customDamageBonus(weapon: Weapon): number {
@@ -681,9 +689,11 @@ export class CombatPanelComponent implements OnInit, OnChanges, OnDestroy {
         : (parsed?.modifier ?? 0);
     const dmDmg = this.char?.dm_modifiers?.damage_bonus ?? 0;
     const prevDmDmg = weapon.dm_damage_bonus_applied ?? 0;
+    const globalDmg = this.char?.magic_items_suppressed ? 0 : (this.char?.global_damage_bonus ?? 0);
+    const prevGlobalDmg = weapon.global_damage_bonus_applied ?? 0;
     const targetSupMagic = this.char?.magic_items_suppressed ? extractMagicBonus(weapon) : 0;
     const prevSupMagic = weapon.magic_bonus_suppressed_applied ?? 0;
-    return baseBonus + (dmDmg - prevDmDmg) - (targetSupMagic - prevSupMagic);
+    return baseBonus + (dmDmg - prevDmDmg) + (globalDmg - prevGlobalDmg) - (targetSupMagic - prevSupMagic);
   }
 
   syncWeaponCalculations(weapon: Weapon, showToast = true): void {

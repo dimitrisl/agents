@@ -226,8 +226,9 @@ export class PlayerRestLevelService implements OnDestroy {
       return;
     }
     const hitDieOpts: HitDieOption[] = availableHitDieOptions(char);
+    const firstWithRemaining = hitDieOpts.find((o) => (o.remaining ?? o.level) > 0) ?? hitDieOpts[0];
     this.shortRestDiceToSpend = availableHitDice(char) > 0 ? 1 : 0;
-    this.shortRestDieSize = hitDieOpts[0]?.dieSize ?? hitDieSize(char);
+    this.shortRestDieSize = firstWithRemaining?.dieSize ?? hitDieSize(char);
     this.shortRestManualHp = null;
     this.shortRestArcaneRecovery = {};
     this.shortRestNaturalRecovery = {};
@@ -270,7 +271,19 @@ export class PlayerRestLevelService implements OnDestroy {
           ? this.dice.roll({ numDice: diceSpent, sides: dieSize, modifier: conBonus })
           : null;
       songRoll = diceSpent > 0 && songDie ? this.dice.rollNotation(songDie) : null;
-      healedAmount = (roll ? roll.total : 0) + (songRoll ? songRoll.total : 0);
+      // Floor each individual Hit Die (min 1 in 2024 per PHB p. 373; min 0 in 2014 errata)
+      const is2024Sheet = String(char.dnd_edition || this.charState.dndEdition() || '').includes('2024');
+      const perDieFloor = is2024Sheet ? 1 : 0;
+      const rolledDiceHp =
+        roll && Array.isArray(roll.rolls) && roll.rolls.length > 0
+          ? roll.rolls.reduce(
+              (sum: number, dieVal: number) => sum + Math.max(perDieFloor, dieVal + plan.conModifier),
+              0
+            )
+          : roll
+            ? Math.max(0, roll.total)
+            : 0;
+      healedAmount = rolledDiceHp + (songRoll ? songRoll.total : 0);
     }
     const rest = resolveShortRest(char, plan, healedAmount);
 
@@ -390,6 +403,7 @@ export class PlayerRestLevelService implements OnDestroy {
       ...char,
       hp_current: rest.hpAfter,
       hit_dice_used: rest.hitDiceUsed,
+      hit_dice_used_by_size: rest.hitDiceUsedBySize,
       spell_slots: nextSlots,
       class_resources: nextResources,
     };
@@ -473,6 +487,7 @@ export class PlayerRestLevelService implements OnDestroy {
       hp_current: rest.hpCurrent,
       hp_temp: 0,
       hit_dice_used: rest.hitDiceUsed,
+      hit_dice_used_by_size: rest.hitDiceUsedBySize,
       concentrating_on: undefined,
       death_saves: { successes: 0, failures: 0 },
       spell_slots: updated.spell_slots ? restoreAllSpellSlots(updated.spell_slots) : updated.spell_slots,

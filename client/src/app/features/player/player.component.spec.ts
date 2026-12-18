@@ -1145,19 +1145,14 @@ describe('PlayerComponent — DM roll requests', () => {
       expect(component.whisperReply).toBe('Secret message');
     });
 
-    it('rolls initiative and broadcasts result via WebSocket', () => {
-      let sentWsMessage: any = null;
-      jest.spyOn((component as any).wsService, 'sendMessage').mockImplementation((msg: any) => {
-        sentWsMessage = msg;
-      });
-
+    it('rolls initiative and publishes roll_type="initiative" via campaign rolls API', () => {
       const roll = component.rollInitiative();
       expect(roll).toBeDefined();
       expect(roll?.modifier).toBe(4); // DEX 18 (+4)
-      expect(sentWsMessage).not.toBeNull();
-      expect(sentWsMessage.type).toBe('roll_result');
-      expect(sentWsMessage.payload.roll_type).toBe('initiative');
-      expect(sentWsMessage.payload.result.total).toBe(roll!.total);
+      const req = http.expectOne((r) => r.method === 'POST' && r.url.includes('/campaigns/Curse%20of%20Strahd/rolls'));
+      expect(req.request.body.roll_type).toBe('initiative');
+      expect(req.request.body.total).toBe(roll!.total);
+      req.flush({ success: true, roll: { id: 'r-init-1', ...req.request.body } });
     });
 
     it('allows combat action for healthy hero even if hp_current is undefined (DEF-CR-01)', () => {

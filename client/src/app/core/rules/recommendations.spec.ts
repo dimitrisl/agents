@@ -177,7 +177,7 @@ describe('Manual Build Recommendations Rules', () => {
     expect(getRacialSkills('Lightfoot Halfling', false)).toEqual([]);
     expect(getRacialSkills('Half-Orc', false)).toEqual(['Intimidation']);
 
-    expect(getRacialSkills('Halfling', true)).toEqual(['Stealth']);
+    expect(getRacialSkills('Halfling', true)).toEqual([]);
     expect(getRacialSkills('Elf', true)).toEqual(['Perception']);
   });
 

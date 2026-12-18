@@ -65,4 +65,16 @@ describe('portrait utils', () => {
       })
     ).toBe('/api/v1/portraits/aria.png');
   });
+
+  it('recolors default SVG portrait ring for 2014 crimson vs 2024 violet', () => {
+    const svg2014 = decodeURIComponent(
+      buildDefaultPortraitSvg('Thorin', 'Fighter', '2014 Edition').replace('data:image/svg+xml;utf8,', '')
+    );
+    const svg2024 = decodeURIComponent(
+      buildDefaultPortraitSvg('Kaelen', 'Paladin', '2024 Revision').replace('data:image/svg+xml;utf8,', '')
+    );
+    expect(svg2014).toContain('#d93b48');
+    expect(svg2024).toContain('#a855f7');
+    expect(svg2024).not.toContain('#d93b48');
+  });
 });

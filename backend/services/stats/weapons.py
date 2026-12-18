@@ -31,10 +31,10 @@ def apply_character_weapon_modifiers(
     char_data: Dict[str, Any],
 ) -> Dict[str, Any]:
     """
-    Apply character DM attack/damage modifiers and 2024 Exhaustion penalty onto a weapon
-    idempotently, tracking differential deltas on `is_custom` weapons.
+    Apply character DM attack/damage modifiers, equipped global gear bonuses, and 2024 Exhaustion
+    penalty onto a weapon idempotently, tracking differential deltas on `is_custom` weapons.
     """
-    exhaustion_bypass, _, dm_mods = _parse_dm_controls(char_data)
+    exhaustion_bypass, magic_items_suppressed, dm_mods = _parse_dm_controls(char_data)
     edition = char_data.get("dnd_edition") or char_data.get("ruleset_version") or ""
     is_2024_sheet = "2024" in str(edition or "")
     exhaustion_level = max(0, min(6, int(char_data.get("exhaustion_level", 0) or 0)))
@@ -42,16 +42,30 @@ def apply_character_weapon_modifiers(
     exhaustion_penalty = (2 * effective_exh) if is_2024_sheet else 0
     dm_atk_bonus = int(dm_mods.get("attack_bonus", 0) or 0)
     dm_dmg_bonus = int(dm_mods.get("damage_bonus", 0) or 0)
+    global_atk_bonus = (
+        0 if magic_items_suppressed else int(char_data.get("global_attack_bonus", 0) or 0)
+    )
+    global_dmg_bonus = (
+        0 if magic_items_suppressed else int(char_data.get("global_damage_bonus", 0) or 0)
+    )
 
     prev_exh = int(weapon.get("exhaustion_attack_penalty_applied") or 0)
     prev_dm_atk = int(weapon.get("dm_attack_bonus_applied") or 0)
     prev_dm_dmg = int(weapon.get("dm_damage_bonus_applied") or 0)
+    prev_global_atk = int(weapon.get("global_attack_bonus_applied") or 0)
+    prev_global_dmg = int(weapon.get("global_damage_bonus_applied") or 0)
     is_custom_weapon = bool(weapon.get("is_custom", False))
     effective_penalty = (exhaustion_penalty - prev_exh) if is_custom_weapon else exhaustion_penalty
     effective_dm_atk = (dm_atk_bonus - prev_dm_atk) if is_custom_weapon else dm_atk_bonus
     effective_dm_dmg = (dm_dmg_bonus - prev_dm_dmg) if is_custom_weapon else dm_dmg_bonus
+    effective_global_atk = (
+        (global_atk_bonus - prev_global_atk) if is_custom_weapon else global_atk_bonus
+    )
+    effective_global_dmg = (
+        (global_dmg_bonus - prev_global_dmg) if is_custom_weapon else global_dmg_bonus
+    )
 
-    net_atk_delta = effective_dm_atk - effective_penalty
+    net_atk_delta = effective_dm_atk + effective_global_atk - effective_penalty
     if net_atk_delta != 0:
         try:
             atk_val = int(str(weapon.get("attack_bonus", "+0")).replace("+", "").strip())
@@ -59,10 +73,11 @@ def apply_character_weapon_modifiers(
             weapon["attack_bonus"] = f"+{atk_val}" if atk_val >= 0 else str(atk_val)
         except (ValueError, TypeError):
             pass
-    if effective_dm_dmg != 0:
+    net_dmg_delta = effective_dm_dmg + effective_global_dmg
+    if net_dmg_delta != 0:
         try:
             dmg_b = int(str(weapon.get("damage_bonus", "+0")).replace("+", "").strip())
-            dmg_b += effective_dm_dmg
+            dmg_b += net_dmg_delta
             weapon["damage_bonus"] = f"+{dmg_b}" if dmg_b >= 0 else str(dmg_b)
             weapon["damage"] = rebuild_damage_formula(
                 weapon.get("damage_dice"), weapon.get("damage_bonus")
@@ -72,6 +87,8 @@ def apply_character_weapon_modifiers(
     weapon["exhaustion_attack_penalty_applied"] = exhaustion_penalty
     weapon["dm_attack_bonus_applied"] = dm_atk_bonus
     weapon["dm_damage_bonus_applied"] = dm_dmg_bonus
+    weapon["global_attack_bonus_applied"] = global_atk_bonus
+    weapon["global_damage_bonus_applied"] = global_dmg_bonus
     return weapon
 
 
@@ -86,6 +103,7 @@ def calculate_weapon_stats(
     use_martial_arts: bool = False,
     weapon_proficiencies: Optional[set[str] | list[str]] = None,
     bow_damage_bonus: int = 0,
+    is_2024: bool = False,
 ) -> Dict[str, Any]:
     """Calculates attack bonus and damage modifier for a weapon."""
     weapon = copy.copy(weapon)
@@ -164,6 +182,7 @@ def calculate_weapon_stats(
     name = weapon.get("name", "").lower()
     weapon_data = get_base_weapon(name, all_weapons)
 
+    is_unarmed = "unarmed" in name
     if weapon_data:
         category = (weapon_data.get("category") or "").lower()
         props = [p.lower() for p in weapon_data.get("properties", [])]
@@ -171,10 +190,12 @@ def calculate_weapon_stats(
         is_finesse = any("finesse" in p for p in props)
         is_two_handed = any("two-handed" in p for p in props)
         is_heavy = any("heavy" in p for p in props)
+        is_light = any("light" in p for p in props)
         is_monk_weapon = (
-            ("unarmed" in name)
+            is_unarmed
             or ("shortsword" in name)
             or ("simple" in category and "melee" in category and not is_heavy and not is_two_handed)
+            or (is_2024 and "martial" in category and "melee" in category and is_light)
         )
     else:
         raw_props = str(weapon.get("properties") or "").lower()
@@ -184,9 +205,11 @@ def calculate_weapon_stats(
         )
         is_two_handed = "two-handed" in raw_props
         is_heavy = "heavy" in raw_props
+        is_light = "light" in raw_props
         is_monk_weapon = (
             (
-                "unarmed" in name
+                is_unarmed
+                or (is_2024 and not is_ranged and (is_light or "scimitar" in name))
                 or any(
                     mw in name
                     for mw in (
@@ -245,7 +268,10 @@ def calculate_weapon_stats(
                 has_agonizing_blast = True
 
     archery_bonus = 2 if (has_archery and is_ranged) else 0
-    dueling_bonus = 2 if (has_dueling and not is_ranged and not is_two_handed) else 0
+    # RAW: Dueling requires wielding a melee weapon in one hand (not unarmed strikes).
+    dueling_bonus = (
+        2 if (has_dueling and not is_ranged and not is_two_handed and not is_unarmed) else 0
+    )
 
     if weapon_proficiencies is not None:
         is_proficient = is_weapon_proficient(

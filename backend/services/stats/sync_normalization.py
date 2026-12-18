@@ -374,7 +374,7 @@ def run_normalization_phase(ctx: SyncContext) -> None:
         origin_feat_map = {
             "guard": {
                 "name": "Origin Feat: Alert",
-                "description": "2024 Origin Feat: Add Proficiency Bonus (+3) to Initiative rolls and swap initiative with a willing ally.",
+                "description": "2024 Origin Feat: Add Proficiency Bonus to Initiative rolls and swap initiative with a willing ally.",
             },
             "soldier": {
                 "name": "Origin Feat: Savage Attacker",
@@ -411,6 +411,10 @@ def run_normalization_phase(ctx: SyncContext) -> None:
             "hermit": {
                 "name": "Origin Feat: Healer",
                 "description": "2024 Origin Feat: Use a Healer's Kit as a Utilize action to expend a Hit Die + PB and reroll 1s on healing dice.",
+            },
+            "merchant": {
+                "name": "Origin Feat: Lucky",
+                "description": "2024 Origin Feat: Gain Luck Points equal to Proficiency Bonus to grant Advantage on d20 Tests or impose Disadvantage on enemy attacks.",
             },
             "sage": {
                 "name": "Origin Feat: Magic Initiate (Wizard)",

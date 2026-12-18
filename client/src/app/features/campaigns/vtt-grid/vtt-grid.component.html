@@ -465,14 +465,19 @@
                 [style.opacity]="token.is_hidden ? 0.5 : 1"
                 [style.width.px]="getTokenDimension(token)"
                 [style.height.px]="getTokenDimension(token)"
+                role="button"
+                tabindex="0"
+                [attr.aria-label]="token.name + ' token'"
                 (click)="selectToken(token.id)"
+                (keydown.enter)="selectToken(token.id)"
+                (keydown.space)="$event.preventDefault(); selectToken(token.id)"
                 cdkDrag
                 [cdkDragFreeDragPosition]="{x: token.x, y: token.y}"
                 (cdkDragEnded)="onDragEnded($event, token)"
                 [cdkDragDisabled]="!canMoveToken(token) || rulerMode || tactical.tacticalTool !== 'none' || tactical.lightingTool !== 'none'">
 
                 @if (token.image_url) {
-                  <img [src]="token.image_url" class="token-img"
+                  <img [src]="token.image_url" [alt]="token.name" class="token-img"
                        [style.width.px]="getTokenInnerDimension(token)"
                        [style.height.px]="getTokenInnerDimension(token)"
                        [class.enemy-border]="token.is_enemy" [class.player-border]="!token.is_enemy">

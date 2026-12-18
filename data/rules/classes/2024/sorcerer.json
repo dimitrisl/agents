@@ -38,7 +38,7 @@
                 },
                 {
                     "name": "Spellcasting",
-                    "description": "You prepare a fixed number of spells from the Sorcerer spell list (starting with 4 at level 1). Charisma is your spellcasting ability."
+                    "description": "You prepare a fixed number of spells from the Sorcerer spell list (starting with 2 at level 1). Charisma is your spellcasting ability."
                 }
             ]
         },

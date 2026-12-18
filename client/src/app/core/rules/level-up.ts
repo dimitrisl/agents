@@ -75,6 +75,7 @@ const MC_ARMOR_2014: Record<string, string[]> = {
 
 const MC_ARMOR_2024: Record<string, string[]> = {
   ...MC_ARMOR_2014,
+  barbarian: [],
   druid: ['Light Armor', 'Shields'],
 };
 

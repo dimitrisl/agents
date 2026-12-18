@@ -277,7 +277,7 @@ describe('rest rules', () => {
       expect(recharged.find((r) => r.name === 'Action Surge')?.current).toBe(1); // regular short rest recharge
     });
 
-    it('restores +4 Sorcery Points for 2014 Sorcerer level 20 on short rest (and excludes 2024)', () => {
+    it('restores +4 Sorcery Points for 2014 Sorcerer level 20 on short rest (and keeps 2024 Sorcerous Restoration manual)', () => {
       const resources = [
         { name: 'Sorcery Points', current: 3, max: 20, recharge: 'long' as const },
       ];
@@ -323,8 +323,8 @@ describe('rest rules', () => {
 
       expect(hitDieSize(sorclock)).toBe(6);
       expect(availableHitDieOptions(sorclock)).toEqual([
-        { className: 'Sorcerer', level: 5, dieSize: 6 },
-        { className: 'Warlock', level: 3, dieSize: 8 },
+        { className: 'Sorcerer', level: 5, dieSize: 6, used: 0, remaining: 5 },
+        { className: 'Warlock', level: 3, dieSize: 8, used: 0, remaining: 3 },
       ]);
     });
 
@@ -341,9 +341,27 @@ describe('rest rules', () => {
 
       expect(hitDieSize(palasorc)).toBe(10);
       expect(availableHitDieOptions(palasorc)).toEqual([
-        { className: 'Paladin', level: 5, dieSize: 10 },
-        { className: 'Sorcerer', level: 3, dieSize: 6 },
+        { className: 'Paladin', level: 5, dieSize: 10, used: 0, remaining: 5 },
+        { className: 'Sorcerer', level: 3, dieSize: 6, used: 0, remaining: 3 },
       ]);
+    });
+
+    it('prevents overspending a depleted multiclass Hit Die pool across sequential Short Rests', () => {
+      const barbWiz = hero({
+        char_class: 'Barbarian',
+        char_level: 5,
+        hit_dice_used: 3,
+        hit_dice_used_by_size: { d12: 3 },
+        classes: [
+          { class_name: 'Barbarian', level: 3 },
+          { class_name: 'Wizard', level: 2 },
+        ],
+      });
+
+      expect(planShortRest(barbWiz, 2, 12)).toBeNull();
+      const wizPlan = planShortRest(barbWiz, 2, 6);
+      expect(wizPlan?.diceSpent).toBe(2);
+      expect(wizPlan?.dieSize).toBe(6);
     });
   });
 

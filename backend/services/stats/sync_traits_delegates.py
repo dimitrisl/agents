@@ -37,6 +37,15 @@ def run_traits_delegates_phase(ctx: SyncContext) -> None:
             elif c_low in ("paladin", "ranger", "rogue"):
                 target_masteries_count += 2
 
+        # PHB 2024 p. 208: Weapon Master General Feat grants +1 Weapon Mastery
+        if any(
+            "weapon master" in (f if isinstance(f, str) else str(f.get("name") or "")).lower()
+            and "weapon mastery"
+            not in (f if isinstance(f, str) else str(f.get("name") or "")).lower()
+            for f in (char_data.get("features_traits") or [])
+        ):
+            target_masteries_count += 1
+
         if target_masteries_count > 0:
             existing_masteries = list(char_data.get("weapon_masteries") or [])
             all_weapons = _merge_homebrew_weapons(repo.get_all_weapons(), homebrew_content)

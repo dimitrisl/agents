@@ -12,8 +12,8 @@
         {{ role === 'player' ? '🗡️ Player Guide' : '🏰 Dungeon Master Guide' }}: Step {{ step + 1 }} of 5
       }
     </h2>
-    <button forgeButton variant="ghost" size="sm" (click)="finish.emit()" title="Skip guide">
-      Skip ✕
+    <button forgeButton variant="ghost" size="sm" type="button" (click)="finish.emit()" title="Skip guide">
+      Skip <forge-icon name="close" size="xs" />
     </button>
   </div>
 
@@ -771,8 +771,8 @@
       @if (step === 1) {
         <div class="flex flex-col gap-4">
           <div class="mb-2 rounded-md bg-deep/60 p-4 border border-hairline grid grid-cols-2 gap-3">
-            <div class="border border-success/30 bg-success/10 rounded p-2 text-center">
-              <div class="text-success font-display">Elara</div>
+            <div class="border border-emerald/30 bg-emerald/10 rounded p-2 text-center">
+              <div class="text-emerald font-display">Elara</div>
               <div class="text-xl font-bold">72 / 85</div>
             </div>
             <div class="border border-crimson/30 bg-crimson/10 rounded p-2 text-center">
