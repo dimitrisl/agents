@@ -473,6 +473,7 @@ export class ForgeComponent implements OnInit, OnDestroy {
     Guard: ['STR', 'WIS'],
     Guide: ['WIS', 'DEX'],
     Hermit: ['WIS', 'CON'],
+    Merchant: ['CHA', 'CON'],
     Noble: ['CHA', 'INT'],
     Sage: ['INT', 'CON'],
     Sailor: ['DEX', 'WIS'],

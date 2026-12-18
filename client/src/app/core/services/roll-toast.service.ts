@@ -7,6 +7,7 @@ export type SheetRollCategory =
   | 'skill'
   | 'save'
   | 'ability'
+  | 'initiative'
   | 'death_save'
   | 'concentration'
   | 'spell'

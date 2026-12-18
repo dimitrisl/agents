@@ -123,6 +123,8 @@ class Weapon(BaseModel):
     exhaustion_attack_penalty_applied: int = 0
     dm_attack_bonus_applied: int = 0
     dm_damage_bonus_applied: int = 0
+    global_attack_bonus_applied: int = 0
+    global_damage_bonus_applied: int = 0
     magic_bonus_suppressed_applied: int = 0
     ammo_count: Optional[int] = None
     ammo_max: Optional[int] = None
@@ -578,6 +580,7 @@ class CharacterSchema(BaseModel):
     hp_temp: int = 0
     death_saves: DeathSavesSchema = Field(default_factory=DeathSavesSchema)
     hit_dice_used: int = 0
+    hit_dice_used_by_size: Dict[str, int] = Field(default_factory=dict)
     speed: int = 30
     base_speed: Optional[int] = None
     heavy_armor_speed_penalty: Optional[int] = 0
@@ -1789,6 +1792,7 @@ class SheetRollCreateRequest(BaseModel):
         "skill",
         "save",
         "ability",
+        "initiative",
         "death_save",
         "concentration",
         "spell",

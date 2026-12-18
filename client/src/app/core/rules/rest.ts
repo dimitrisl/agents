@@ -39,7 +39,9 @@ export function conModifier(char: CharacterSchema | null | undefined): number {
 }
 
 /** Hit dice left to spend. A sheet that over-reports its spent dice still has 0, never fewer. */
-export function availableHitDice(char: CharacterSchema | null | undefined): number {
+export function availableHitDice(
+  char: Pick<CharacterSchema, 'char_level' | 'hit_dice_used'> | null | undefined
+): number {
   if (!char) return 0;
   return Math.max(0, (char.char_level || 1) - (char.hit_dice_used || 0));
 }
@@ -48,6 +50,8 @@ export interface HitDieOption {
   dieSize: number;
   className: string;
   level: number;
+  used?: number;
+  remaining?: number;
 }
 
 /**
@@ -56,13 +60,23 @@ export interface HitDieOption {
  * Single class characters return a single option.
  */
 export function availableHitDieOptions(
-  char: Pick<CharacterSchema, 'classes' | 'char_class' | 'char_level' | 'hit_dice'> | null | undefined
+  char:
+    | Pick<CharacterSchema, 'classes' | 'char_class' | 'char_level' | 'hit_dice' | 'hit_dice_used' | 'hit_dice_used_by_size'>
+    | null
+    | undefined
 ): HitDieOption[] {
   if (!char) return [];
 
+  const usedBySize = char.hit_dice_used_by_size || {};
+  const totalAvail = availableHitDice(char);
+  const readUsed = (sides: number): number => {
+    const raw = usedBySize[`d${sides}`] ?? usedBySize[String(sides)] ?? 0;
+    return Math.max(0, Math.floor(Number(raw) || 0));
+  };
+
   if (char.classes && char.classes.length > 0) {
     const isMulticlass = char.classes.length > 1;
-    return char.classes.map((cls) => {
+    const rawOpts = char.classes.map((cls) => {
       const isMain = (cls.class_name || '').toLowerCase() === (char.char_class || '').toLowerCase();
       return {
         className: cls.class_name || 'Class',
@@ -70,13 +84,35 @@ export function availableHitDieOptions(
         dieSize: !isMulticlass && isMain ? hitDieSize(char) : hitDieSidesFor(cls.class_name),
       };
     });
+
+    // Compute per-die-size totals so duplicate die sizes across classes share their spent counter
+    const totalByDie = new Map<number, number>();
+    for (const opt of rawOpts) {
+      totalByDie.set(opt.dieSize, (totalByDie.get(opt.dieSize) || 0) + opt.level);
+    }
+
+    return rawOpts.map((opt) => {
+      const poolCap = totalByDie.get(opt.dieSize) || opt.level;
+      const usedForSize = isMulticlass ? readUsed(opt.dieSize) : (char.hit_dice_used || 0);
+      const poolRem = Math.min(totalAvail, Math.max(0, poolCap - usedForSize));
+      return {
+        ...opt,
+        used: usedForSize,
+        remaining: Math.min(opt.level, poolRem),
+      };
+    });
   }
 
+  const sides = hitDieSize(char);
+  const lvl = char.char_level || 1;
+  const used = char.hit_dice_used || 0;
   return [
     {
       className: char.char_class || 'Class',
-      level: char.char_level || 1,
-      dieSize: hitDieSize(char),
+      level: lvl,
+      dieSize: sides,
+      used,
+      remaining: Math.max(0, lvl - used),
     },
   ];
 }
@@ -127,12 +163,31 @@ export function planShortRest(
 
   let maxForDie = available;
   if (overrideDieSize && overrideDieSize > 0 && char.classes && char.classes.length > 0) {
-    const matchingLevels = availableHitDieOptions(char)
+    const opts = availableHitDieOptions(char);
+    const matchingLevels = opts
       .filter((opt) => opt.dieSize === overrideDieSize)
       .reduce((sum, opt) => sum + (opt.level || 0), 0);
     if (matchingLevels > 0) {
-      maxForDie = Math.min(available, matchingLevels);
+      const usedBySize = char.hit_dice_used_by_size || {};
+      const usedForSize = Math.max(
+        0,
+        Math.floor(Number(usedBySize[`d${overrideDieSize}`] ?? usedBySize[String(overrideDieSize)] ?? 0) || 0)
+      );
+      const poolRemaining = Math.max(0, matchingLevels - usedForSize);
+      maxForDie = Math.min(available, poolRemaining);
     }
+  }
+
+  if (maxForDie <= 0) {
+    if (options.allowZeroDice || canRecoverSlots) {
+      return {
+        diceSpent: 0,
+        dieSize: resolvedDieSize,
+        conModifier: conMod,
+        conBonus: 0,
+      };
+    }
+    return null;
   }
 
   const diceSpent = Math.min(maxForDie, Math.max(1, normalizedRequested));
@@ -153,6 +208,7 @@ export interface ShortRestOutcome {
   hpBefore: number;
   hpAfter: number;
   hitDiceUsed: number;
+  hitDiceUsedBySize: Record<string, number>;
   /** Warlocks recharge their pact slots on a short rest, not a long one. */
   restoresPactSlots: boolean;
   pactDetails?: WarlockPactDetails | null;
@@ -230,6 +286,11 @@ export function resolveShortRest(
   const hpAfter = Math.min(char.hp_max, hpBefore + rolled);
 
   const pact = warlockPactDetails(char);
+  const nextBySize: Record<string, number> = { ...(char.hit_dice_used_by_size || {}) };
+  if (plan.diceSpent > 0 && plan.dieSize > 0) {
+    const key = `d${plan.dieSize}`;
+    nextBySize[key] = (Number(nextBySize[key]) || 0) + plan.diceSpent;
+  }
 
   const outcome: ShortRestOutcome = {
     rolled,
@@ -237,6 +298,7 @@ export function resolveShortRest(
     hpBefore,
     hpAfter,
     hitDiceUsed: (char.hit_dice_used || 0) + plan.diceSpent,
+    hitDiceUsedBySize: nextBySize,
     restoresPactSlots: !!pact,
   };
   if (pact) {
@@ -254,6 +316,7 @@ export interface LongRestOutcome {
    */
   hitDiceRecovered: number;
   hitDiceUsed: number;
+  hitDiceUsedBySize: Record<string, number>;
   exhaustionLevel: number;
 }
 
@@ -272,6 +335,25 @@ export function resolveLongRest(char: CharacterSchema): LongRestOutcome {
   const totalHitDice = char.char_level || 1;
   const hitDiceRecovered = is2024 ? totalHitDice : (Math.floor(totalHitDice / 2) || 1);
   const hitDiceUsed = is2024 ? 0 : Math.max(0, (char.hit_dice_used || 0) - hitDiceRecovered);
+  const nextUsedBySize: Record<string, number> = {};
+  if (!is2024 && char.hit_dice_used_by_size) {
+    const entries = Object.entries(char.hit_dice_used_by_size)
+      .map(([k, v]) => [k, Math.max(0, Math.floor(Number(v) || 0))] as [string, number])
+      .filter(([, v]) => v > 0)
+      .sort(([a], [b]) => {
+        const na = parseInt(a.replace(/[^0-9]/g, ''), 10) || 0;
+        const nb = parseInt(b.replace(/[^0-9]/g, ''), 10) || 0;
+        return nb - na;
+      });
+    let rem = hitDiceRecovered;
+    for (const [k, v] of entries) {
+      const giveBack = Math.min(v, rem);
+      rem -= giveBack;
+      if (v - giveBack > 0) {
+        nextUsedBySize[k] = v - giveBack;
+      }
+    }
+  }
   const exhaustionLevel = Math.max(0, Math.floor(Number(char.exhaustion_level) || 0) - 1);
   const hpMax = !is2024 && exhaustionLevel < 4 && (char.exhaustion_level ?? 0) >= 4 && char.base_hp_max
     ? char.base_hp_max
@@ -282,6 +364,7 @@ export function resolveLongRest(char: CharacterSchema): LongRestOutcome {
     hpMax,
     hitDiceRecovered,
     hitDiceUsed,
+    hitDiceUsedBySize: nextUsedBySize,
     exhaustionLevel,
   };
 }

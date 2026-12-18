@@ -17,7 +17,7 @@
       class="w-full"
     >
       <option *ngFor="let opt of hitDieOptions" [ngValue]="opt.dieSize">
-        d{{ opt.dieSize }} — {{ opt.className }} (Level {{ opt.level }})
+        d{{ opt.dieSize }} — {{ opt.className }} ({{ opt.remaining !== undefined ? opt.remaining + '/' + opt.level + ' left' : 'Level ' + opt.level }})
       </option>
     </select>
   </div>

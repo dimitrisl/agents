@@ -1,27 +1,13 @@
 <forge-modal [open]="open" (openChange)="openChange.emit($event)" title="🖼️ Character Portrait">
   <!-- Tabs Navigation -->
-  <div class="mb-4 flex border-b border-hairline/80">
-    <button
-      type="button"
-      class="flex-1 pb-2.5 pt-1 text-center text-xs font-semibold transition-all border-b-2"
-      [ngClass]="activeTab === 'url' ? 'border-gold text-gold font-bold' : 'border-transparent text-muted hover:text-ink'"
-      (click)="selectTab('url')">
-      🌐 Image URL
-    </button>
-    <button
-      type="button"
-      class="flex-1 pb-2.5 pt-1 text-center text-xs font-semibold transition-all border-b-2"
-      [ngClass]="activeTab === 'upload' ? 'border-gold text-gold font-bold' : 'border-transparent text-muted hover:text-ink'"
-      (click)="selectTab('upload')">
-      📁 Upload File
-    </button>
-    <button
-      type="button"
-      class="flex-1 pb-2.5 pt-1 text-center text-xs font-semibold transition-all border-b-2"
-      [ngClass]="activeTab === 'ai' ? 'border-gold text-gold font-bold' : 'border-transparent text-muted hover:text-ink'"
-      (click)="selectTab('ai')">
-      🎨 AI Generator
-    </button>
+  <div class="mb-4 border-b border-hairline">
+    <forge-tabs
+      variant="underline"
+      instanceId="portrait-modal"
+      [tabs]="tabs"
+      [activeId]="activeTab"
+      (activeIdChange)="selectTab($event)"
+    ></forge-tabs>
   </div>
 
   <!-- TAB 1: IMAGE URL -->
@@ -47,7 +33,7 @@
 
     <!-- Live Preview -->
     <div class="flex items-center gap-3.5 rounded-lg border border-hairline bg-surface/70 p-3">
-      <div class="relative h-16 w-16 shrink-0 overflow-hidden rounded-xl border border-gold/50 bg-tile flex items-center justify-center">
+      <div class="relative h-16 w-16 shrink-0 overflow-hidden rounded-xl border border-accent/40 bg-tile flex items-center justify-center">
         <img
           *ngIf="urlInput && !urlPreviewFailed"
           [src]="urlInput"
@@ -60,9 +46,9 @@
         </div>
       </div>
       <div class="min-w-0 flex-1">
-        <span class="block text-micro font-semibold uppercase text-gold">Live Preview</span>
+        <span class="block text-micro font-semibold uppercase text-accent">Live Preview</span>
         <span class="block truncate text-xs text-muted">{{ urlInput || 'Enter a valid image URL above' }}</span>
-        <span *ngIf="urlPreviewFailed" class="block text-micro text-gold mt-0.5">Preview couldn't be loaded (host may block direct embeds). You can still save this link!</span>
+        <span *ngIf="urlPreviewFailed" class="block text-micro text-muted mt-0.5">Preview couldn't be loaded (host may block direct embeds). You can still save this link!</span>
       </div>
     </div>
 
@@ -83,9 +69,10 @@
           forgeButton
           variant="primary"
           type="button"
-          [disabled]="!urlInput.trim() || isSubmitting"
+          [loading]="isSubmitting"
+          [disabled]="!urlInput.trim()"
           (click)="applyUrl()">
-          {{ isSubmitting ? '⏳ Saving...' : '💾 Save Image URL' }}
+          {{ isSubmitting ? 'Saving...' : '💾 Save Image URL' }}
         </button>
       </div>
     </div>
@@ -101,7 +88,7 @@
     <label
       for="portrait-file-upload-input"
       class="flex flex-col items-center justify-center rounded-xl border-2 border-dashed p-6 text-center transition-all cursor-pointer block select-none"
-      [ngClass]="isDragging ? 'border-gold bg-gold/10' : 'border-hairline hover:border-gold/50 bg-tile/40'"
+      [ngClass]="isDragging ? 'border-accent bg-accent/10' : 'border-hairline hover:border-accent/50 bg-tile/40'"
       (dragover)="onDragOver($event)"
       (dragleave)="onDragLeave($event)"
       (drop)="onDrop($event)">
@@ -126,11 +113,11 @@
 
     <!-- Upload Preview -->
     <div *ngIf="filePreviewUrl" class="flex items-center gap-3.5 rounded-lg border border-hairline bg-surface/70 p-3">
-      <div class="h-16 w-16 shrink-0 overflow-hidden rounded-xl border border-gold/50 bg-tile">
+      <div class="h-16 w-16 shrink-0 overflow-hidden rounded-xl border border-accent/40 bg-tile">
         <img [src]="filePreviewUrl" alt="Selected Preview" class="h-full w-full object-cover" />
       </div>
       <div class="min-w-0 flex-1">
-        <span class="block text-micro font-semibold uppercase text-gold">Ready to Upload</span>
+        <span class="block text-micro font-semibold uppercase text-accent">Ready to Upload</span>
         <span class="block truncate text-xs text-ink font-medium">{{ selectedFile?.name }}</span>
         <span class="block text-micro text-muted">{{ ((selectedFile?.size || 0) / 1024) | number:'1.0-0' }} KB</span>
       </div>
@@ -158,9 +145,10 @@
         forgeButton
         variant="primary"
         type="button"
-        [disabled]="!selectedFile || isSubmitting"
+        [loading]="isSubmitting"
+        [disabled]="!selectedFile"
         (click)="applyUpload()">
-        {{ isSubmitting ? '⏳ Uploading...' : '📤 Upload & Save' }}
+        {{ isSubmitting ? 'Uploading...' : '📤 Upload & Save' }}
       </button>
     </div>
   </div>
@@ -187,9 +175,9 @@
         forgeButton
         variant="primary"
         type="button"
-        [disabled]="isSubmitting"
+        [loading]="isSubmitting"
         (click)="applyAi()">
-        {{ isSubmitting ? '⏳ Generating...' : '🎨 Generate Art' }}
+        {{ isSubmitting ? 'Generating...' : '🎨 Generate Art' }}
       </button>
     </div>
   </div>

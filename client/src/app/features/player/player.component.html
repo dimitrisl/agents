@@ -1191,9 +1191,12 @@
     <!-- 2. DESKTOP MODE (Default Two-Column Layout) -->
     <div *ngIf="!isCompanionMode()" class="grid grid-cols-1 gap-6 xl:grid-cols-[340px_minmax(0,1fr)]">
       <aside class="flex min-w-0 flex-col gap-4 xl:sticky xl:top-6 xl:max-h-[calc(100vh-6rem)] xl:self-start xl:overflow-y-auto">
-        <div *ngIf="char.active_campaign" class="flex items-center gap-2 rounded-lg border border-gold/30 bg-gold/10 px-4 py-2 text-body text-gold">
-          <span>Member of Campaign: <strong>{{ char.active_campaign }}</strong></span>
-          <button (click)="showHomebrewModal.set(true)" class="ml-auto bg-gold text-surface px-3 py-1 rounded text-xs font-bold hover:bg-gold/90 transition-colors">Browse Homebrew</button>
+        <div *ngIf="char.active_campaign" class="flex items-center gap-3 rounded-xl border border-accent/30 bg-accent/10 px-4 py-2.5 text-ink">
+          <div class="min-w-0 flex-1">
+            <span class="block text-micro font-semibold uppercase text-muted">Campaign</span>
+            <strong class="block truncate text-body text-accent" [title]="char.active_campaign">{{ char.active_campaign }}</strong>
+          </div>
+          <button forgeButton variant="secondary" tone="accent" size="sm" type="button" class="shrink-0" (click)="showHomebrewModal.set(true)">Browse Homebrew</button>
         </div>
 
         <app-character-overview-card

@@ -48,6 +48,65 @@ def available_hit_dice(char_doc: Dict[str, Any]) -> int:
     return max(0, level - used)
 
 
+_CLASS_HIT_DIE_SIZES = {
+    "barbarian": 12,
+    "fighter": 10,
+    "paladin": 10,
+    "ranger": 10,
+    "artificer": 8,
+    "bard": 8,
+    "cleric": 8,
+    "druid": 8,
+    "monk": 8,
+    "rogue": 8,
+    "warlock": 8,
+    "sorcerer": 6,
+    "wizard": 6,
+}
+
+
+def _hit_die_pool_capacities(char_doc: Dict[str, Any]) -> Dict[str, int]:
+    """Returns per-die-size Hit Dice capacities (e.g. {'d12': 3, 'd6': 2}) from class levels."""
+    pools: Dict[str, int] = {}
+    classes = char_doc.get("classes") or []
+    if isinstance(classes, list) and len(classes) > 0:
+        for entry in classes:
+            if not isinstance(entry, dict):
+                continue
+            cname = str(entry.get("class_name") or "").strip().lower()
+            lvl = max(0, int(entry.get("level") or 0))
+            if lvl <= 0:
+                continue
+            sides = _CLASS_HIT_DIE_SIZES.get(cname, 8)
+            key = f"d{sides}"
+            pools[key] = pools.get(key, 0) + lvl
+        if pools:
+            return pools
+    primary = str(char_doc.get("char_class") or "").strip().lower()
+    raw_hd = str(char_doc.get("hit_dice") or "")
+    m = re.search(r"d(\d+)", raw_hd, re.IGNORECASE)
+    sides = int(m.group(1)) if m else _CLASS_HIT_DIE_SIZES.get(primary, 8)
+    return {f"d{sides}": max(1, int(char_doc.get("char_level") or 1))}
+
+
+def _normalize_hit_dice_used_by_size(char_doc: Dict[str, Any]) -> Dict[str, int]:
+    raw = char_doc.get("hit_dice_used_by_size")
+    if not isinstance(raw, dict):
+        return {}
+    normalized: Dict[str, int] = {}
+    for k, v in raw.items():
+        key = str(k).strip().lower()
+        if not key.startswith("d"):
+            key = f"d{key}"
+        try:
+            cnt = max(0, int(v or 0))
+        except (ValueError, TypeError):
+            cnt = 0
+        if cnt > 0:
+            normalized[key] = cnt
+    return normalized
+
+
 def _restore_all_spell_slots(spell_slots: Optional[Dict[str, Any]]) -> Dict[str, Any]:
     restored: Dict[str, Any] = {}
     for k, v in (spell_slots or {}).items():
@@ -268,6 +327,7 @@ def apply_short_rest(
     arcane_recovery_slots: Optional[Dict[str, int]] = None,
     natural_recovery_slots: Optional[Dict[str, int]] = None,
     harness_divine_power_slot: Optional[int] = None,
+    die_size: Optional[int] = None,
 ) -> Dict[str, Any]:
     """Applies a deterministic Short Rest, clearing the 1-shot DM unlock."""
     if is_deceased_by_exhaustion(char_doc):
@@ -279,6 +339,17 @@ def apply_short_rest(
         raise ValueError("Cannot spend negative Hit Dice.")
     if spent > avail:
         raise ValueError(f"Only {avail} Hit Dice remaining.")
+
+    pools = _hit_die_pool_capacities(char_doc)
+    used_by_size = _normalize_hit_dice_used_by_size(char_doc)
+    die_key: Optional[str] = f"d{int(die_size)}" if die_size else None
+    if spent > 0 and die_key:
+        if len(pools) > 1 and die_key not in pools:
+            raise ValueError(f"Character does not have any {die_key} Hit Dice.")
+        if die_key in pools:
+            pool_avail = max(0, pools[die_key] - used_by_size.get(die_key, 0))
+            if spent > pool_avail:
+                raise ValueError(f"Only {pool_avail} {die_key} Hit Dice remaining.")
 
     updated = copy.deepcopy(char_doc)
     is_2024 = is_2024_edition(updated)
@@ -302,6 +373,13 @@ def apply_short_rest(
             raise ValueError("No Channel Divinity uses remaining for Harness Divine Power.")
 
     updated["hit_dice_used"] = max(0, int(updated.get("hit_dice_used") or 0)) + spent
+    if spent > 0:
+        resolved_die_key = (
+            die_key if (die_key and die_key in pools) else next(iter(pools.keys()), None)
+        )
+        if resolved_die_key:
+            used_by_size[resolved_die_key] = used_by_size.get(resolved_die_key, 0) + spent
+    updated["hit_dice_used_by_size"] = used_by_size
     updated["spell_slots"] = _restore_pact_magic_slots(updated, updated.get("spell_slots"))
     sorc_lvl = _class_level_for(updated, "sorcerer")
     has_sorc_restoration = any(
@@ -425,11 +503,25 @@ def apply_long_rest(
     total_level = max(1, int(updated.get("char_level") or 1))
     current_hd_used = max(0, int(updated.get("hit_dice_used") or 0))
 
+    used_by_size = _normalize_hit_dice_used_by_size(updated)
     if is_2024:
         updated["hit_dice_used"] = 0
+        updated["hit_dice_used_by_size"] = {}
     else:
         recovered = max(1, total_level // 2)
         updated["hit_dice_used"] = max(0, current_hd_used - recovered)
+        rem_recover = recovered
+        for d_key in sorted(
+            used_by_size.keys(),
+            key=lambda k: int(re.sub(r"[^0-9]", "", k) or 0),
+            reverse=True,
+        ):
+            if rem_recover <= 0:
+                break
+            give_back = min(used_by_size[d_key], rem_recover)
+            used_by_size[d_key] -= give_back
+            rem_recover -= give_back
+        updated["hit_dice_used_by_size"] = {k: v for k, v in used_by_size.items() if v > 0}
 
     updated["exhaustion_level"] = max(0, int(updated.get("exhaustion_level") or 0) - 1)
     updated["hp_temp"] = 0

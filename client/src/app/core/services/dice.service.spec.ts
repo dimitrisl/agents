@@ -311,4 +311,35 @@ describe('DiceService', () => {
       expect(res.isNat1).toBe(false);
     });
   });
+
+  describe('compound rollNotation', () => {
+    it('evaluates compound dice formulas like 2d6 + 1d4 + 3', () => {
+      jest
+        .spyOn(service, 'rollDie')
+        .mockReturnValueOnce(4)
+        .mockReturnValueOnce(5)
+        .mockReturnValueOnce(3);
+      const res = service.rollNotation('2d6 + 1d4 + 3');
+      expect(res.rolls).toEqual([4, 5, 3]);
+      expect(res.raw).toBe(12);
+      expect(res.modifier).toBe(3);
+      expect(res.total).toBe(15);
+      expect(res.isNat20).toBe(false);
+    });
+
+    it('applies advantage and detects Nat 20 on compound d20 formulas (e.g. Bless 1d20 + 1d4 + 5)', () => {
+      jest
+        .spyOn(service, 'rollDie')
+        .mockReturnValueOnce(7)
+        .mockReturnValueOnce(20)
+        .mockReturnValueOnce(4);
+      const res = service.rollNotation('1d20 + 1d4 + 5', 'advantage');
+      expect(res.rolls).toEqual([7, 20, 4]);
+      expect(res.raw).toBe(24);
+      expect(res.total).toBe(29);
+      expect(res.mode).toBe('advantage');
+      expect(res.isNat20).toBe(true);
+      expect(res.isNat1).toBe(false);
+    });
+  });
 });

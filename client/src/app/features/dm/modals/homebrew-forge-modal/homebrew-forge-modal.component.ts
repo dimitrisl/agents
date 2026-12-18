@@ -1,26 +1,55 @@
-import { Component, DestroyRef, Input, Output, EventEmitter, inject } from '@angular/core';
+import {
+  ChangeDetectionStrategy,
+  ChangeDetectorRef,
+  Component,
+  DestroyRef,
+  EventEmitter,
+  Input,
+  Output,
+  inject,
+} from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
-import { Observable } from 'rxjs';
 import { HomebrewService, HomebrewItem } from '../../../../core/services/homebrew.service';
 import { RollToastService } from '../../../../core/services/roll-toast.service';
-import { ForgeButtonDirective, ForgeIconComponent } from '../../../../shared/ui';
+import {
+  ForgeButtonDirective,
+  ForgeInputDirective,
+  ForgeModalComponent,
+  ForgeTextareaDirective,
+} from '../../../../shared/ui';
 
 @Component({
   selector: 'app-homebrew-forge-modal',
   standalone: true,
-  imports: [CommonModule, FormsModule, ForgeButtonDirective, ForgeIconComponent],
+  changeDetection: ChangeDetectionStrategy.OnPush,
+  imports: [
+    CommonModule,
+    FormsModule,
+    ForgeButtonDirective,
+    ForgeInputDirective,
+    ForgeModalComponent,
+    ForgeTextareaDirective,
+  ],
   templateUrl: './homebrew-forge-modal.component.html',
-  styleUrl: './homebrew-forge-modal.component.css'
+  styleUrl: './homebrew-forge-modal.component.css',
 })
 export class HomebrewForgeModalComponent {
   @Input() campaignName: string | null = null;
   @Output() closeModal = new EventEmitter<void>();
 
   private readonly destroyRef = inject(DestroyRef);
+  private readonly cdr = inject(ChangeDetectorRef);
   homebrewService = inject(HomebrewService);
   rollToast = inject(RollToastService);
+
+  readonly typeChoices: ReadonlyArray<{ value: 'weapon' | 'spell' | 'feat' | 'monster'; label: string }> = [
+    { value: 'weapon', label: 'Weapon' },
+    { value: 'spell', label: 'Spell' },
+    { value: 'feat', label: 'Feat' },
+    { value: 'monster', label: 'Monster' },
+  ];
 
   step = 1;
   selectedType: 'weapon' | 'spell' | 'feat' | 'monster' = 'weapon';
@@ -81,10 +110,12 @@ export class HomebrewForgeModalComponent {
             .map((t: any) => typeof t === 'string' ? t : `${t.name}: ${t.description ?? t.desc ?? ''}`)
             .join('\n');
         }
+        this.cdr.markForCheck();
       },
       error: () => {
         this.isForging = false;
         this.rollToast.showMessage('❌ FORGE FAILED', 'Failed to forge item. Check prompt or try again.');
+        this.cdr.markForCheck();
       }
     });
   }
@@ -156,11 +187,13 @@ export class HomebrewForgeModalComponent {
         next: () => {
           this.isSaving = false;
           this.rollToast.showMessage('✅ ITEM SAVED', 'Homebrew item saved successfully.');
+          this.cdr.markForCheck();
           this.closeModal.emit();
         },
         error: () => {
           this.isSaving = false;
           this.rollToast.showMessage('❌ SAVE FAILED', 'Failed to save homebrew item.');
+          this.cdr.markForCheck();
         },
       });
   }

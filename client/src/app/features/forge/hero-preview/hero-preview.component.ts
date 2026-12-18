@@ -7,6 +7,7 @@ import {
   ForgeBadgeComponent,
   ForgeButtonDirective,
   ForgeCardComponent,
+  ForgeIconComponent,
   ForgeInputDirective,
   ForgeMetricComponent,
   ForgeMetricStripComponent,
@@ -21,6 +22,7 @@ import {
     ForgeBadgeComponent,
     ForgeButtonDirective,
     ForgeCardComponent,
+    ForgeIconComponent,
     ForgeInputDirective,
     ForgeMetricComponent,
     ForgeMetricStripComponent,
@@ -48,6 +50,6 @@ export class HeroPreviewComponent {
     const url = this.hero?.char_portrait;
     return this.portraits.has(url)
       ? url
-      : buildDefaultPortraitSvg(this.hero?.char_name, this.hero?.char_class);
+      : buildDefaultPortraitSvg(this.hero?.char_name, this.hero?.char_class, this.edition || this.hero?.dnd_edition);
   }
 }

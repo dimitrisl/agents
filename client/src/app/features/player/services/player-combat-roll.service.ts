@@ -337,27 +337,9 @@ export class PlayerCombatRollService {
       'Initiative',
       hasInitiativeAdvantage(char)
     );
-    const roll = this.showD20Roll(`⚔️ INITIATIVE ROLL${noteSuffix}`, mod, resolved.mode, { skipBroadcast: true });
-    if (char.active_campaign) {
-      this.wsService.sendMessage({
-        type: 'roll_result',
-        payload: {
-          char_name: char.char_name,
-          roll_type: 'initiative',
-          stat: 'DEX',
-          result: {
-            total: roll.total,
-            expression: roll.expression,
-            raw: roll.raw,
-            rolls: roll.rolls,
-            modifier: roll.modifier,
-            mode: roll.mode,
-            situational_bonus: 0,
-          },
-        },
-      });
-    }
-    return roll;
+    return this.showD20Roll(`⚔️ INITIATIVE ROLL${noteSuffix}`, mod, resolved.mode, {
+      rollType: 'initiative',
+    });
   }
 
   executeRollRequest(
@@ -813,7 +795,19 @@ export class PlayerCombatRollService {
     const char = this.charState.activeCharacter();
     if (!char) return;
     const saveMod = char.stats ? savingThrowModifier(char, 'CON') : conModifier(char);
-    const { resolved, noteSuffix: cancelNote } = resolveEffectiveRoll(char, 'save', this.rollMode, 'CON');
+    const hasConcAdv =
+      (char.save_advantages || []).some((s) => /concentration/i.test(String(s || ''))) ||
+      (char.features_traits || []).some((f) => {
+        const name = typeof f === 'string' ? f : f?.name || '';
+        return /\b(war caster|eldritch mind)\b/i.test(name);
+      });
+    const { resolved, noteSuffix: cancelNote } = resolveEffectiveRoll(
+      char,
+      'save',
+      this.rollMode,
+      'CON',
+      hasConcAdv
+    );
     const roll = this.dice.rollD20(saveMod, resolved.mode);
     const dc = this.concentrationDc();
 

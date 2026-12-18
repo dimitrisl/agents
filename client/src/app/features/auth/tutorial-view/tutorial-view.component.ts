@@ -4,6 +4,7 @@ import {
   ForgeBadgeComponent,
   ForgeButtonDirective,
   ForgeCardComponent,
+  ForgeIconComponent,
   ForgeListRowComponent,
 } from '../../../shared/ui';
 
@@ -21,6 +22,7 @@ const INACTIVE_DOT_CLASSES = 'h-3 w-3 rounded-full bg-tile transition-all';
     ForgeBadgeComponent,
     ForgeButtonDirective,
     ForgeCardComponent,
+    ForgeIconComponent,
     ForgeListRowComponent,
   ],
   templateUrl: './tutorial-view.component.html',

@@ -129,21 +129,99 @@ export class DiceService {
     return this.roll({ sides: 20, numDice: 1, modifier, mode, minD20 });
   }
 
-  /** Rolls dice notation (`2d6+1`, `d8`). Falls back to 1d20 like the backend. */
+  /** Rolls single or compound dice notation (`2d6+1`, `d8`, `2d6 + 1d4 + 3`, `1d20 + 1d4 + 5`). Falls back to 1d20 like the backend. */
   rollNotation(notation: string, mode: RollMode = 'normal'): DiceRoll {
     const clean = (notation || '1d20').toLowerCase().trim().replace(/\s+/g, '');
     const match = NOTATION.exec(clean);
 
-    if (!match) {
+    if (match) {
+      return this.roll({
+        numDice: match[1] ? parseInt(match[1], 10) : 1,
+        sides: parseInt(match[2], 10),
+        modifier: match[3] ? parseInt(match[3], 10) : 0,
+        mode,
+      });
+    }
+
+    // Compound notation parser (e.g. `2d6+1d4+3` or `1d20+1d4+5`)
+    const termRegex = /([+-]?)(\d*)d(\d+)/g;
+    const terms: { sign: 1 | -1; numDice: number; sides: number }[] = [];
+    let m: RegExpExecArray | null;
+    while ((m = termRegex.exec(clean)) !== null) {
+      const sign: 1 | -1 = m[1] === '-' ? -1 : 1;
+      const numDice = Math.max(1, Math.min(100, m[2] ? parseInt(m[2], 10) : 1));
+      const sides = Math.max(1, Math.min(1000, parseInt(m[3], 10)));
+      terms.push({ sign, numDice, sides });
+    }
+
+    if (terms.length === 0) {
       return this.roll({ sides: 20, numDice: 1, modifier: 0, mode });
     }
 
-    return this.roll({
-      numDice: match[1] ? parseInt(match[1], 10) : 1,
-      sides: parseInt(match[2], 10),
-      modifier: match[3] ? parseInt(match[3], 10) : 0,
-      mode,
+    const stripped = clean.replace(/([+-]?)(\d*)d(\d+)/g, '');
+    let modifier = 0;
+    const modRegex = /[+-]?\d+/g;
+    let mm: RegExpExecArray | null;
+    while ((mm = modRegex.exec(stripped)) !== null) {
+      modifier += parseInt(mm[0], 10) || 0;
+    }
+
+    // Identify if there is exactly one positive 1d20 term (for Adv/Dis & Nat 20/1 detection)
+    const d20Indices = terms
+      .map((t, idx) => (t.sides === 20 ? idx : -1))
+      .filter((idx) => idx >= 0);
+    const singlePositiveD20Idx =
+      d20Indices.length === 1 && terms[d20Indices[0]].sign === 1 && terms[d20Indices[0]].numDice === 1
+        ? d20Indices[0]
+        : -1;
+
+    const allRolls: number[] = [];
+    let raw = 0;
+    let totalNumDice = 0;
+    let d20Kept: number | null = null;
+    let effectiveMode: RollMode = 'normal';
+    const exprParts: string[] = [];
+
+    terms.forEach((t, idx) => {
+      totalNumDice += t.numDice;
+      const signPrefix = idx === 0 ? (t.sign < 0 ? '-' : '') : t.sign < 0 ? ' - ' : ' + ';
+      if (idx === singlePositiveD20Idx && mode !== 'normal') {
+        effectiveMode = mode;
+        const r1 = this.rollDie(20);
+        const r2 = this.rollDie(20);
+        const kept = mode === 'advantage' ? Math.max(r1, r2) : Math.min(r1, r2);
+        allRolls.push(r1, r2);
+        raw += kept;
+        d20Kept = kept;
+        exprParts.push(`${signPrefix}1d20 (${kept})`);
+      } else {
+        let termSum = 0;
+        for (let i = 0; i < t.numDice; i++) {
+          const r = this.rollDie(t.sides);
+          allRolls.push(r);
+          termSum += r;
+        }
+        if (idx === singlePositiveD20Idx) {
+          d20Kept = termSum;
+        }
+        raw += t.sign * termSum;
+        exprParts.push(`${signPrefix}${t.numDice}d${t.sides} (${termSum})`);
+      }
     });
+
+    const modText = modifier === 0 ? '' : modifier > 0 ? ` +${modifier}` : ` ${modifier}`;
+    return {
+      expression: `${exprParts.join('')}${modText}`,
+      numDice: totalNumDice,
+      sides: terms[0].sides,
+      modifier,
+      rolls: allRolls,
+      raw,
+      total: raw + modifier,
+      mode: effectiveMode,
+      isNat20: d20Kept === 20,
+      isNat1: d20Kept === 1,
+    };
   }
 
   /**

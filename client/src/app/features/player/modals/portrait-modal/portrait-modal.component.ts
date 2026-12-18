@@ -17,6 +17,8 @@ import {
   ForgeIconComponent,
   ForgeInputDirective,
   ForgeModalComponent,
+  ForgeTab,
+  ForgeTabsComponent,
   ForgeTextareaDirective,
 } from '../../../../shared/ui';
 
@@ -27,9 +29,10 @@ import {
     CommonModule,
     FormsModule,
     ForgeButtonDirective,
-  ForgeIconComponent,
+    ForgeIconComponent,
     ForgeInputDirective,
     ForgeModalComponent,
+    ForgeTabsComponent,
     ForgeTextareaDirective,
   ],
   templateUrl: './portrait-modal.component.html',
@@ -55,6 +58,12 @@ export class PortraitModalComponent implements OnChanges, OnDestroy {
   @Output() generateAiPortrait = new EventEmitter<void>();
   @Output() savePortraitUrl = new EventEmitter<string>();
   @Output() uploadPortraitFile = new EventEmitter<File>();
+
+  readonly tabs: ForgeTab[] = [
+    { id: 'url', label: '🌐 Image URL' },
+    { id: 'upload', label: '📁 Upload File' },
+    { id: 'ai', label: '🎨 AI Generator' },
+  ];
 
   activeTab: 'url' | 'upload' | 'ai' = 'url';
 
@@ -92,9 +101,11 @@ export class PortraitModalComponent implements OnChanges, OnDestroy {
     }
   }
 
-  selectTab(tab: 'url' | 'upload' | 'ai'): void {
-    this.activeTab = tab;
-    this.cdr.markForCheck();
+  selectTab(tab: string): void {
+    if (tab === 'url' || tab === 'upload' || tab === 'ai') {
+      this.activeTab = tab;
+      this.cdr.markForCheck();
+    }
   }
 
   onUrlChange(newVal: string): void {

@@ -223,4 +223,51 @@ describe('Weapon Bonus Calculations and Breakdown', () => {
     };
     expect(calculateWeaponBreakdown(longbow, cappedArcher).damage.totalBonus).toBe(5);
   });
+
+  it('does not double-count DM modifiers or 2024 Exhaustion on custom weapons with applied watermarks', () => {
+    const customChar: CharacterSchema = {
+      ...uladBhor,
+      dnd_edition: '2024 Revision',
+      exhaustion_level: 1,
+      global_attack_bonus: 1,
+      global_damage_bonus: 1,
+      dm_modifiers: { attack_bonus: 2, damage_bonus: 3, ac_bonus: 0, save_dc_bonus: 0, speed_bonus: 0, initiative_bonus: 0 },
+    };
+    // Base custom was +5 atk / +3 dmg; backend already baked +2 DM atk, +1 global atk, -2 Exh (= +6), and +3 DM dmg, +1 global dmg (= +7)
+    const customWeapon: Weapon = {
+      name: 'Relic Blade',
+      is_custom: true,
+      attack_bonus: '+6',
+      damage_dice: '1d8 slashing',
+      damage_bonus: '+7',
+      dm_attack_bonus_applied: 2,
+      dm_damage_bonus_applied: 3,
+      global_attack_bonus_applied: 1,
+      global_damage_bonus_applied: 1,
+      exhaustion_attack_penalty_applied: 2,
+    };
+    const breakdown = calculateWeaponBreakdown(customWeapon, customChar);
+    expect(breakdown.attack.total).toBe(6);
+    expect(breakdown.damage.totalBonus).toBe(7);
+  });
+
+  it('does not apply Dueling to Unarmed Strikes and supports 2024 Light Martial Monk weapons', () => {
+    const duelistMonk2024: CharacterSchema = {
+      ...uladBhor,
+      char_class: 'Monk',
+      char_level: 5,
+      classes: [{ class_name: 'Monk', level: 5 }],
+      dnd_edition: '2024 Revision',
+      stats: { STR: 10, DEX: 18, CON: 14, INT: 10, WIS: 16, CHA: 8 },
+      equipment: [],
+      features_traits: [{ name: 'Fighting Style: Dueling', description: '+2 damage with 1-handed melee weapon' }],
+    };
+    const unarmed: Weapon = { name: 'Unarmed Strike', attack_bonus: '+0', damage_dice: '1d4 bludgeoning' };
+    expect(calculateWeaponBreakdown(unarmed, duelistMonk2024).damage.fightingStyleBonus).toBe(0);
+
+    const scimitar: Weapon = { name: 'Scimitar', attack_bonus: '+0', damage_dice: '1d6 slashing', properties: 'Light, Finesse' };
+    const scimBreakdown = calculateWeaponBreakdown(scimitar, duelistMonk2024);
+    expect(scimBreakdown.damage.dice).toBe('1d8'); // 2024 L5 Monk Martial Arts die scales Light Martial weapon
+    expect(scimBreakdown.damage.fightingStyleBonus).toBe(2);
+  });
 });

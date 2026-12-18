@@ -70,11 +70,13 @@ export class ShortRestModalComponent {
 
   get selectedClassMaxDice(): number {
     if (this.hitDieOptions && this.hitDieOptions.length > 1) {
-      const matchingLevels = this.hitDieOptions
-        .filter((opt) => opt.dieSize === this.selectedDieSize)
-        .reduce((sum, opt) => sum + (opt.level || 0), 0);
-      if (matchingLevels > 0) {
-        return Math.min(this.availableHitDice, matchingLevels);
+      const matching = this.hitDieOptions.filter((opt) => opt.dieSize === this.selectedDieSize);
+      if (matching.length > 0) {
+        const hasRemaining = matching.every((opt) => typeof opt.remaining === 'number');
+        const cap = hasRemaining
+          ? matching.reduce((sum, opt) => sum + Math.max(0, opt.remaining ?? 0), 0)
+          : matching.reduce((sum, opt) => sum + (opt.level || 0), 0);
+        return Math.min(this.availableHitDice, cap);
       }
     }
     return this.availableHitDice;

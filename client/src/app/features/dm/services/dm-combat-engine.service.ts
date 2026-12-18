@@ -661,11 +661,12 @@ export class DmCombatEngineService implements OnDestroy {
   }
 
   applyInitiativeRollResult(payload: any, total: number): void {
-    const match = this.combatants.find((c) =>
-      payload.target_char_id
-        ? c.char_id === payload.target_char_id
-        : c.name.toLowerCase() === (payload.char_name || '').toLowerCase()
-    );
+    const targetName = (payload.char_name || '').trim().toLowerCase();
+    const match =
+      (payload.target_char_id
+        ? this.combatants.find((c) => c.char_id === payload.target_char_id)
+        : undefined) ??
+      this.combatants.find((c) => c.name.trim().toLowerCase() === targetName);
     if (match) {
       this.combatants = sortCombatants(
         this.combatants.map((c) => (c.id === match.id ? { ...c, initiative: total } : c))

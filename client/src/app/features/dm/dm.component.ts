@@ -517,6 +517,12 @@ export class DmComponent implements OnInit, OnDestroy {
       const rollLog = payload as CampaignRollLog | undefined;
       if (!rollLog) return;
       this.partyComms.addInboxRollLog(rollLog, true);
+      if (rollLog.roll_type === 'initiative') {
+        this.combatEngine.applyInitiativeRollResult(
+          { target_char_id: rollLog.char_id, char_name: rollLog.char_name },
+          rollLog.total
+        );
+      }
       const prefix = rollLog.visibility === 'dm' ? '🔒 WHISPER ROLL' : '🎲 SHEET ROLL';
       this.rollToast.showMessage(
         `${prefix}: ${rollLog.char_name}`,

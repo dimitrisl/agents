@@ -406,6 +406,7 @@ async def player_short_rest(
                 apply_short_rest,
                 existing,
                 dice_to_spend=payload.dice_to_spend,
+                die_size=payload.die_size,
                 hp_healed=payload.hp_healed,
                 arcane_recovery_slots=payload.arcane_recovery_slots,
                 natural_recovery_slots=payload.natural_recovery_slots,

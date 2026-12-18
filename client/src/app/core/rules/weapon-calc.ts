@@ -80,7 +80,7 @@ function activeMartialArtsDie(char?: CharacterSchema | null): string | null {
   return monkLvl >= 17 ? '1d10' : monkLvl >= 11 ? '1d8' : monkLvl >= 5 ? '1d6' : '1d4';
 }
 
-function isMonkWeapon(weapon: Weapon): boolean {
+function isMonkWeapon(weapon: Weapon, char?: CharacterSchema | null): boolean {
   const props = weaponPropertiesText(weapon);
   const name = (weapon.name || '').toLowerCase();
   if (props.includes('heavy') || props.includes('two-handed')) return false;
@@ -88,6 +88,10 @@ function isMonkWeapon(weapon: Weapon): boolean {
     return false;
   }
   if (props.includes('simple') && !props.includes('ranged')) return true;
+  const is2024 = String(char?.dnd_edition || '').includes('2024');
+  if (is2024 && (props.includes('light') || /\bscimitar\b/.test(name)) && !props.includes('ranged')) {
+    return true;
+  }
   return /unarmed|quarterstaff|shortsword|spear|dagger|club|mace|sickle|handaxe|light hammer|greatclub/.test(name);
 }
 
@@ -113,7 +117,7 @@ export function resolveWeaponStat(weapon: Weapon, char?: CharacterSchema | null)
     return 'DEX';
   }
 
-  if ((isFinesse || (activeMartialArtsDie(char) !== null && isMonkWeapon(weapon))) && char?.stats) {
+  if ((isFinesse || (activeMartialArtsDie(char) !== null && isMonkWeapon(weapon, char))) && char?.stats) {
     const str = char.stats.STR ?? 10;
     const dex = char.stats.DEX ?? 10;
     return dex >= str ? 'DEX' : 'STR';
@@ -155,11 +159,13 @@ export function getDuelingBonus(weapon: Weapon, char?: CharacterSchema | null): 
   if (!hasDueling) return 0;
 
   const props = weaponPropertiesText(weapon);
+  const name = (weapon.name || '').toLowerCase();
+  const isUnarmed = name.includes('unarmed');
   const isTwoHanded = props.includes('two-handed');
   const range = (weapon.range || '').toLowerCase();
   const isRanged = range.includes('/') && !props.includes('thrown');
 
-  return !isTwoHanded && !isRanged ? 2 : 0;
+  return !isTwoHanded && !isRanged && !isUnarmed ? 2 : 0;
 }
 
 /** Checks for Agonizing Blast (+CHA damage on Eldritch Blast when CHA isn't already the weapon stat). */
@@ -225,11 +231,30 @@ export function calculateWeaponBreakdown(weapon: Weapon, char?: CharacterSchema 
     const baseDice = diceMatch ? diceMatch[1] : '1d4';
     const typeMatch = /\d\s*([a-zA-Z][a-zA-Z ]*)$/.exec(rawDice);
     const damageType = weapon.damage_type || (typeMatch ? typeMatch[1].trim() : '');
-    const customAtk = Number.parseInt(String(weapon.attack_bonus || '0').replace(/\+/g, '').trim(), 10) || 0;
-    const customDmg = Number.parseInt(String(weapon.damage_bonus || '0').replace(/\+/g, '').trim(), 10) || 0;
-    const totalAttack = customAtk + dmAttack - exhPenalty;
-    const totalDamageBonus = customDmg + dmDamage;
+    const storedAtk = Number.parseInt(String(weapon.attack_bonus || '0').replace(/\+/g, '').trim(), 10) || 0;
+    const storedDmg = Number.parseInt(String(weapon.damage_bonus || '0').replace(/\+/g, '').trim(), 10) || 0;
+    const globalAttack = char?.magic_items_suppressed ? 0 : (char?.global_attack_bonus ?? 0);
+    const globalDamage = char?.magic_items_suppressed ? 0 : (char?.global_damage_bonus ?? 0);
+    const prevDmAtk = weapon.dm_attack_bonus_applied ?? 0;
+    const prevDmDmg = weapon.dm_damage_bonus_applied ?? 0;
+    const prevGlobalAtk = weapon.global_attack_bonus_applied ?? 0;
+    const prevGlobalDmg = weapon.global_damage_bonus_applied ?? 0;
+    const prevExh = weapon.exhaustion_attack_penalty_applied ?? 0;
+    const targetSupMagic = char?.magic_items_suppressed ? extractMagicBonus(weapon) : 0;
+    const prevSupMagic = weapon.magic_bonus_suppressed_applied ?? 0;
+
+    // Recover unadjusted base custom value so already-baked backend deltas are never double-counted
+    const baseCustomAtk = storedAtk - prevDmAtk - prevGlobalAtk + prevExh;
+    const baseCustomDmg = storedDmg - prevDmDmg - prevGlobalDmg;
+    const totalAttack = storedAtk + (dmAttack - prevDmAtk) + (globalAttack - prevGlobalAtk) - (exhPenalty - prevExh) - (targetSupMagic - prevSupMagic);
+    const totalDamageBonus = storedDmg + (dmDamage - prevDmDmg) + (globalDamage - prevGlobalDmg) - (targetSupMagic - prevSupMagic);
     const bonusString = totalDamageBonus !== 0 ? (totalDamageBonus > 0 ? `+${totalDamageBonus}` : `${totalDamageBonus}`) : '';
+
+    const customAtkParts = [`Custom (${baseCustomAtk >= 0 ? '+' + baseCustomAtk : baseCustomAtk})`];
+    if (globalAttack !== 0) customAtkParts.push(`Gear (${globalAttack > 0 ? '+' + globalAttack : globalAttack})`);
+    if (dmAttack !== 0) customAtkParts.push(`DM (${dmAttack > 0 ? '+' + dmAttack : dmAttack})`);
+    if (exhPenalty > 0) customAtkParts.push(`Exh (-${exhPenalty})`);
+
     return {
       attack: {
         statName: 'NONE',
@@ -238,9 +263,9 @@ export function calculateWeaponBreakdown(weapon: Weapon, char?: CharacterSchema 
         profBonus: 0,
         magicBonus: 0,
         fightingStyleBonus: 0,
-        miscBonus: customAtk,
+        miscBonus: baseCustomAtk,
         total: totalAttack,
-        formulaText: `Custom (${customAtk >= 0 ? '+' + customAtk : customAtk}) = ${totalAttack >= 0 ? '+' + totalAttack : totalAttack}`,
+        formulaText: `${customAtkParts.join(' + ')} = ${totalAttack >= 0 ? '+' + totalAttack : totalAttack}`,
       },
       damage: {
         dice: baseDice,
@@ -248,7 +273,7 @@ export function calculateWeaponBreakdown(weapon: Weapon, char?: CharacterSchema 
         statMod: 0,
         magicBonus: 0,
         fightingStyleBonus: 0,
-        miscBonus: customDmg,
+        miscBonus: baseCustomDmg,
         totalBonus: totalDamageBonus,
         damageType,
         formulaText: `${baseDice}${bonusString} ${damageType}`.trim(),
@@ -304,7 +329,7 @@ export function calculateWeaponBreakdown(weapon: Weapon, char?: CharacterSchema 
   const diceMatch = /(\d+d\d+)/.exec(rawDice);
   let baseDice = diceMatch ? diceMatch[1] : '1d4';
   const maDie = activeMartialArtsDie(char);
-  if (maDie && isMonkWeapon(weapon)) {
+  if (maDie && isMonkWeapon(weapon, char)) {
     const maM = /^1d(\d+)/.exec(maDie);
     const curM = /^1d(\d+)/.exec(baseDice);
     if (maM && curM && Number(maM[1]) > Number(curM[1])) {

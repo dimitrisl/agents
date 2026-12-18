@@ -580,7 +580,7 @@ describe('short rest', () => {
       const single = hero({ char_class: 'Paladin', char_level: 4 });
       const options = availableHitDieOptions(single);
       expect(options).toEqual([
-        { className: 'Paladin', level: 4, dieSize: 10 },
+        { className: 'Paladin', level: 4, dieSize: 10, used: 0, remaining: 4 },
       ]);
     });
 
@@ -595,8 +595,8 @@ describe('short rest', () => {
       });
       const options = availableHitDieOptions(multi);
       expect(options).toEqual([
-        { className: 'Barbarian', level: 5, dieSize: 12 },
-        { className: 'Wizard', level: 3, dieSize: 6 },
+        { className: 'Barbarian', level: 5, dieSize: 12, used: 0, remaining: 5 },
+        { className: 'Wizard', level: 3, dieSize: 6, used: 0, remaining: 3 },
       ]);
     });
   });
@@ -614,6 +614,7 @@ describe('short rest', () => {
         hpBefore: 20,
         hpAfter: 35,
         hitDiceUsed: 3,
+        hitDiceUsedBySize: { d10: 2 },
         restoresPactSlots: false,
       });
     });

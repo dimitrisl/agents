@@ -649,7 +649,10 @@ class VTTService:
         for token in state.tokens:
             if token.id == token_id:
                 can_move = role == "dm" or bool(
-                    character_name and token.name.lower() == character_name.lower()
+                    character_name
+                    and not token.is_enemy
+                    and not token.is_hidden
+                    and token.name.lower() == character_name.lower()
                 )
                 break
 
