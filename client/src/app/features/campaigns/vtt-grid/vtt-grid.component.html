@@ -58,6 +58,42 @@
       </div>
     }
 
+    <!-- Fog + Dynamic Lighting Conflict Warning Banner -->
+    @if (showFogLightingConflictWarning) {
+      <div
+        class="flex flex-wrap items-center justify-between gap-2 border-b border-gold/40 bg-gold/10 px-3 py-1.5 text-micro"
+        data-testid="vtt-fog-lighting-warning"
+        role="status"
+      >
+        <span class="text-ink">
+          <strong class="text-gold">⚠️ Fog of War is hiding the map:</strong>
+          Manual Fog is ON with 0 revealed cells, so players see a black map even with Dynamic Lighting / Daylight.
+        </span>
+        <div class="flex items-center gap-1.5">
+          <button
+            forgeButton
+            variant="secondary"
+            size="sm"
+            type="button"
+            data-testid="vtt-fog-warning-disable-btn"
+            (click)="toggleFog()"
+          >
+            Turn Off Fog
+          </button>
+          <button
+            forgeButton
+            variant="ghost"
+            size="sm"
+            type="button"
+            data-testid="vtt-fog-warning-reveal-btn"
+            (click)="revealAllFog()"
+          >
+            Reveal All
+          </button>
+        </div>
+      </div>
+    }
+
     <!-- Controls Row 1: Primary Bar (Title, Spawner, Map/Scenes, Zoom, Window Controls) -->
     <div class="vtt-controls bg-panel border-b border-hairline px-3 py-2 flex flex-col gap-2 z-10 relative">
       <div class="flex w-full flex-wrap items-center justify-between gap-2">
@@ -99,6 +135,30 @@
                   (click)="placeAllUnplacedCombatants()"
                 >
                   📍 Place Unplaced ({{ unplacedCombatants.length }})
+                </button>
+              }
+              @if (partyTokens.length > 0) {
+                <button
+                  forgeButton
+                  [variant]="areAllPartyTokensSelected ? 'primary' : 'secondary'"
+                  size="sm"
+                  type="button"
+                  data-testid="vtt-select-party-btn"
+                  title="Select all party tokens to drag together as a group (or Shift+Click any tokens)"
+                  (click)="toggleSelectParty()"
+                >
+                  👥 Select Party ({{ partyTokens.length }})
+                </button>
+                <button
+                  forgeButton
+                  [variant]="gatherPartyMode ? 'primary' : 'secondary'"
+                  size="sm"
+                  type="button"
+                  data-testid="vtt-gather-party-btn"
+                  title="Click any spot on the map to gather the party (or selected tokens) in formation"
+                  (click)="toggleGatherPartyMode()"
+                >
+                  📍 Place Party
                 </button>
               }
             </div>
@@ -295,44 +355,101 @@
             (darkvisionSelected)="applyDarkvisionPreset($event)"
           />
 
-          @if (role === 'dm' && selectedToken; as selTok) {
+          @if (role === 'dm' && selectedTokens.length > 1) {
             <div
-              class="ml-auto flex items-center gap-1.5 rounded-lg border border-accent/40 bg-surface px-2 py-1"
-              data-testid="vtt-selected-token-bar"
+              class="ml-auto flex flex-wrap items-center gap-1.5 rounded-lg border border-accent/40 bg-surface px-2 py-1"
+              data-testid="vtt-multi-selected-bar"
             >
-              <span class="text-micro font-semibold text-ink truncate max-w-28">{{ selTok.name }}</span>
+              <span class="text-micro font-semibold text-accent">
+                👥 {{ selectedTokens.length }} selected
+              </span>
+              <span class="text-micro text-muted hidden sm:inline">· Drag any to move together</span>
               <button
                 forgeButton
-                variant="ghost"
+                [variant]="gatherPartyMode ? 'primary' : 'ghost'"
                 size="sm"
                 type="button"
-                (click)="toggleTokenHidden(selTok, $event)"
-                [title]="selTok.is_hidden ? 'Reveal token' : 'Hide token'"
+                data-testid="vtt-multi-place-here-btn"
+                title="Click on the map to place selected tokens in formation"
+                (click)="toggleGatherPartyMode()"
               >
-                {{ selTok.is_hidden ? '👁️ Show' : '🙈 Hide' }}
+                📍 Place Here
               </button>
               <button
                 forgeButton
                 variant="ghost"
                 size="sm"
                 type="button"
-                (click)="cycleTokenSize(selTok, $event)"
-                title="Cycle token grid size"
+                data-testid="vtt-multi-clear-btn"
+                aria-label="Clear selection"
+                (click)="clearTokenSelection()"
               >
-                {{ getTokenScale(selTok) }}x
-              </button>
-              <button
-                forgeButton
-                variant="danger"
-                size="sm"
-                type="button"
-                data-testid="vtt-selected-token-delete-btn"
-                (click)="removeToken(selTok.id)"
-              >
-                🗑️ Remove
+                <forge-icon name="close" size="xs" />
               </button>
             </div>
+          } @else {
+            @if (role === 'dm' && selectedToken; as selTok) {
+              <div
+                class="ml-auto flex items-center gap-1.5 rounded-lg border border-accent/40 bg-surface px-2 py-1"
+                data-testid="vtt-selected-token-bar"
+              >
+                <span class="text-micro font-semibold text-ink truncate max-w-28">{{ selTok.name }}</span>
+                <button
+                  forgeButton
+                  variant="ghost"
+                  size="sm"
+                  type="button"
+                  (click)="toggleTokenHidden(selTok, $event)"
+                  [title]="selTok.is_hidden ? 'Reveal token' : 'Hide token'"
+                >
+                  {{ selTok.is_hidden ? '👁️ Show' : '🙈 Hide' }}
+                </button>
+                <button
+                  forgeButton
+                  variant="ghost"
+                  size="sm"
+                  type="button"
+                  (click)="cycleTokenSize(selTok, $event)"
+                  title="Cycle token grid size"
+                >
+                  {{ getTokenScale(selTok) }}x
+                </button>
+                <button
+                  forgeButton
+                  variant="danger"
+                  size="sm"
+                  type="button"
+                  data-testid="vtt-selected-token-delete-btn"
+                  (click)="removeToken(selTok.id)"
+                >
+                  🗑️ Remove
+                </button>
+              </div>
+            }
           }
+        </div>
+      }
+
+      @if (role === 'dm' && gatherPartyMode) {
+        <div
+          class="flex flex-wrap items-center justify-between gap-2 border-t border-accent/30 bg-accent/10 px-2.5 py-1.5 rounded text-micro"
+          data-testid="vtt-gather-party-banner"
+          role="status"
+        >
+          <span class="text-ink">
+            📍 <strong class="text-accent">Click anywhere on the map</strong> to place
+            {{ selectedTokens.length > 1 ? selectedTokens.length + ' selected tokens' : 'all ' + partyTokens.length + ' party members' }}
+            in formation (Esc to cancel).
+          </span>
+          <button
+            forgeButton
+            variant="ghost"
+            size="sm"
+            type="button"
+            (click)="toggleGatherPartyMode()"
+          >
+            Cancel
+          </button>
         </div>
       }
     </div>
@@ -348,8 +465,8 @@
           <div
             #vttStage
             class="vtt-stage"
-            [class.touch-none]="tactical.tacticalTool === 'aoe' || tactical.tacticalTool === 'draw' || tactical.tacticalTool === 'erase' || tactical.lightingTool !== 'none'"
-            [class.cursor-crosshair]="tactical.tacticalTool !== 'none' || tactical.lightingTool !== 'none'"
+            [class.touch-none]="gatherPartyMode || tactical.tacticalTool === 'aoe' || tactical.tacticalTool === 'draw' || tactical.tacticalTool === 'erase' || tactical.lightingTool !== 'none'"
+            [class.cursor-crosshair]="gatherPartyMode || tactical.tacticalTool !== 'none' || tactical.lightingTool !== 'none'"
             [style.width.px]="getCanvasWidth()"
             [style.height.px]="getCanvasHeight()"
             [style.transform]="'scale(' + zoomLevel + ')'"
@@ -460,21 +577,21 @@
                 [class.hidden-token]="(token.is_hidden && role !== 'dm') || !isTokenVisibleByLighting(token)"
                 [class.active-turn-token]="isTokenActiveTurn(token)"
                 [class.aoe-affected-token]="isTokenAffectedByAoe(token)"
-                [class.ring-2]="role === 'dm' && scenePrep.selectedTokenId === token.id"
-                [class.ring-accent]="role === 'dm' && scenePrep.selectedTokenId === token.id"
+                [class.ring-2]="role === 'dm' && isTokenSelected(token.id)"
+                [class.ring-accent]="role === 'dm' && isTokenSelected(token.id)"
                 [style.opacity]="token.is_hidden ? 0.5 : 1"
                 [style.width.px]="getTokenDimension(token)"
                 [style.height.px]="getTokenDimension(token)"
                 role="button"
                 tabindex="0"
                 [attr.aria-label]="token.name + ' token'"
-                (click)="selectToken(token.id)"
+                (click)="onTokenClick(token.id, $event)"
                 (keydown.enter)="selectToken(token.id)"
                 (keydown.space)="$event.preventDefault(); selectToken(token.id)"
                 cdkDrag
                 [cdkDragFreeDragPosition]="{x: token.x, y: token.y}"
                 (cdkDragEnded)="onDragEnded($event, token)"
-                [cdkDragDisabled]="!canMoveToken(token) || rulerMode || tactical.tacticalTool !== 'none' || tactical.lightingTool !== 'none'">
+                [cdkDragDisabled]="!canMoveToken(token) || gatherPartyMode || rulerMode || tactical.tacticalTool !== 'none' || tactical.lightingTool !== 'none'">
 
                 @if (token.image_url) {
                   <img [src]="token.image_url" [alt]="token.name" class="token-img"

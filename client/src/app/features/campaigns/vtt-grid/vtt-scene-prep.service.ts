@@ -54,6 +54,7 @@ export class VttScenePrepService {
   importingUvtt = false;
   spawnEnemiesHidden = true;
   selectedTokenId: string | null = null;
+  selectedTokenIds: string[] = [];
 
   /** Unified VTT state reflecting either the offline prep buffer or the live WebSocket stage. */
   readonly displayState = computed<VTTState | null>(() => {
@@ -383,6 +384,7 @@ export class VttScenePrepService {
     this.sceneError = null;
     this.expandedSceneNotesId = null;
     this.selectedTokenId = null;
+    this.selectedTokenIds = [];
     this.newSceneName = '';
     this.newSceneMapUrl = '';
     this.newSceneCellSize = 50;
@@ -400,6 +402,8 @@ export class VttScenePrepService {
   exitPrepMode(): void {
     this.prepScene.set(null);
     this.sceneError = null;
+    this.selectedTokenId = null;
+    this.selectedTokenIds = [];
   }
 
   savePrepScene(
@@ -559,9 +563,76 @@ export class VttScenePrepService {
     }
   }
 
-  selectToken(tokenId: string, role: 'dm' | 'player'): void {
+  selectToken(tokenId: string, role: 'dm' | 'player', additive = false): void {
     if (role !== 'dm') return;
-    this.selectedTokenId = tokenId || null;
+    if (!tokenId) {
+      this.clearSelection();
+      return;
+    }
+    if (additive) {
+      const current = this.getEffectiveSelectedIds();
+      if (current.includes(tokenId)) {
+        const remaining = current.filter((id) => id !== tokenId);
+        this.selectedTokenIds = remaining;
+        this.selectedTokenId = remaining.length > 0 ? remaining[remaining.length - 1] : null;
+      } else {
+        this.selectedTokenIds = [...current, tokenId];
+        this.selectedTokenId = tokenId;
+      }
+      return;
+    }
+    this.selectedTokenId = tokenId;
+    this.selectedTokenIds = [tokenId];
+  }
+
+  selectAllPartyTokens(role: 'dm' | 'player'): string[] {
+    if (role !== 'dm') return [];
+    const partyIds = (this.displayState()?.tokens || [])
+      .filter((t) => !t.is_enemy)
+      .map((t) => t.id);
+    if (partyIds.length === 0) {
+      this.clearSelection();
+      return [];
+    }
+    const current = this.getEffectiveSelectedIds();
+    const alreadyAllParty =
+      current.length === partyIds.length && partyIds.every((id) => current.includes(id));
+    if (alreadyAllParty) {
+      this.clearSelection();
+      return [];
+    }
+    this.selectedTokenIds = partyIds;
+    this.selectedTokenId = partyIds[0];
+    return partyIds;
+  }
+
+  clearSelection(): void {
+    this.selectedTokenId = null;
+    this.selectedTokenIds = [];
+  }
+
+  removeFromSelection(tokenId: string): void {
+    const next = this.getEffectiveSelectedIds().filter((id) => id !== tokenId);
+    this.selectedTokenIds = next;
+    this.selectedTokenId =
+      this.selectedTokenId === tokenId ? (next[0] ?? null) : this.selectedTokenId;
+  }
+
+  private getEffectiveSelectedIds(): string[] {
+    if (this.selectedTokenIds.length > 0) return this.selectedTokenIds;
+    return this.selectedTokenId ? [this.selectedTokenId] : [];
+  }
+
+  isTokenSelected(tokenId: string): boolean {
+    if (!tokenId) return false;
+    return this.selectedTokenIds.includes(tokenId) || this.selectedTokenId === tokenId;
+  }
+
+  getSelectedTokens(): VTTToken[] {
+    const tokens = this.displayState()?.tokens || [];
+    const ids = new Set(this.getEffectiveSelectedIds());
+    if (ids.size === 0) return [];
+    return tokens.filter((t) => ids.has(t.id));
   }
 
   getControlledLightToken(role: 'dm' | 'player', characterName?: string): VTTToken | null {

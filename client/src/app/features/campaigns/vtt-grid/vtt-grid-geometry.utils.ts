@@ -203,6 +203,62 @@ export function snapTokenPosition(
   };
 }
 
+/** Computes snapped, grid-clamped positions when shifting a selected group of tokens by (deltaX, deltaY). */
+export function computeGroupDeltaMoves(
+  tokens: ReadonlyArray<VTTToken>,
+  deltaX: number,
+  deltaY: number,
+  grid: { width?: number; height?: number; cell_size?: number } | undefined
+): Array<{ token_id: string; x: number; y: number }> {
+  const cellSize = grid?.cell_size || 50;
+  const gridCols = grid?.width || 30;
+  const gridRows = grid?.height || 30;
+  return tokens.map((tok) => {
+    const snapped = snapTokenPosition(
+      tok.x + deltaX,
+      tok.y + deltaY,
+      getTokenScale(tok),
+      cellSize,
+      gridCols,
+      gridRows
+    );
+    return { token_id: tok.id, x: snapped.x, y: snapped.y };
+  });
+}
+
+/** Arranges a group of tokens in a compact grid formation centered on `anchorCell` within board bounds. */
+export function computeFormationMoves(
+  tokens: ReadonlyArray<VTTToken>,
+  anchorCell: { col: number; row: number },
+  grid: { width?: number; height?: number; cell_size?: number } | undefined
+): Array<{ token_id: string; x: number; y: number }> {
+  if (!tokens.length) return [];
+  const cellSize = grid?.cell_size || 50;
+  const gridCols = grid?.width || 30;
+  const gridRows = grid?.height || 30;
+  const cols = Math.max(1, Math.ceil(Math.sqrt(tokens.length)));
+  const rows = Math.max(1, Math.ceil(tokens.length / cols));
+  const stepCells = Math.max(1, ...tokens.map((t) => Math.min(2, getTokenScale(t))));
+  const startCol = anchorCell.col - Math.floor(((cols - 1) * stepCells) / 2);
+  const startRow = anchorCell.row - Math.floor(((rows - 1) * stepCells) / 2);
+
+  return tokens.map((tok, index) => {
+    const c = index % cols;
+    const r = Math.floor(index / cols);
+    const targetCol = startCol + c * stepCells;
+    const targetRow = startRow + r * stepCells;
+    const snapped = snapTokenPosition(
+      targetCol * cellSize,
+      targetRow * cellSize,
+      getTokenScale(tok),
+      cellSize,
+      gridCols,
+      gridRows
+    );
+    return { token_id: tok.id, x: snapped.x, y: snapped.y };
+  });
+}
+
 /** Converts client pointer coordinates to clamped grid cell indices [0..gridW-1, 0..gridH-1]. */
 export function getClampedCellCoordsFromClient(
   clientX: number,

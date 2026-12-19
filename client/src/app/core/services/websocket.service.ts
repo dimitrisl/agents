@@ -345,6 +345,11 @@ export class WebSocketService {
     return this.sendMessage({ type: 'vtt_token_move', payload: { token_id: tokenId, x, y } });
   }
 
+  public sendVttMoveBatch(moves: Array<{ token_id: string; x: number; y: number }>): boolean {
+    if (!moves || moves.length === 0) return false;
+    return this.sendMessage({ type: 'vtt_tokens_move_batch', payload: { moves } });
+  }
+
   public sendVttAddToken(token: VTTToken): boolean {
     return this.sendMessage({ type: 'vtt_add_token', payload: { token } });
   }

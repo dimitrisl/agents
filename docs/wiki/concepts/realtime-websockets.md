@@ -47,9 +47,10 @@ Polling HTTP endpoints for live campaign state is strictly prohibited. All live 
 3. **Audience-Targeted Whispers & Roll Requests (`user_ids` + `char_id`):**
    - Whispers and roll requests route by verified `user_ids` alongside `characters` (`recipient_character_id` / `target_char_id`) when targeting specific characters. This prevents homonym character collisions across different players while still reaching a multi-character player regardless of which sheet is currently active on their WebSocket connection. Other players connected to the channel receive zero network packets containing the private whisper content.
 
-4. **VTT Redaction & Token Ownership RBAC (`VTTService.redact_for_player` / `move_token`):**
+4. **VTT Redaction & Token Ownership RBAC (`VTTService.redact_for_player` / `move_token` / `move_tokens_batch`):**
    - Tokens marked with `is_hidden = True` are filtered out before sending state frames to player connections. They exist neither in the UI nor in browser network payloads.
    - `VTTService.move_token` enforces `not token.is_enemy and not token.is_hidden` alongside `token.name.lower() == character_name.lower()` for non-DM callers so a player can never move enemy or hidden tokens even if an enemy shares their character's name.
+   - `vtt_tokens_move_batch` (`VTTService.move_tokens_batch`) is strictly DM-only (enforced in both `websocket_router.py` and `VTTService`), clamping coordinates to grid bounds, applying atomic per-token positional `$set` updates, and broadcasting a single `vtt_sync` frame for group drags and `Place Party` formation moves.
 
 5. **Secret Rolls:**
    - When the DM requests a secret roll (e.g. Stealth or Insight), the prompt is sent to the player (`user_ids` + `target_char_id`), but the numerical result and dice breakdown are broadcast solely to the DM connection (`dm_only=True`).

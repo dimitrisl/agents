@@ -4,6 +4,7 @@ import {
   ChangeDetectorRef,
   Component,
   ElementRef,
+  HostListener,
   Input,
   OnChanges,
   OnDestroy,
@@ -49,6 +50,8 @@ import {
   buildCombatantToken,
   calculateGridDistanceFeet,
   clampZoomLevel,
+  computeFormationMoves,
+  computeGroupDeltaMoves,
   getClampedCellCoordsFromClient,
   getHpPercent,
   getTokenDimension,
@@ -132,6 +135,7 @@ export class VttGridComponent implements AfterViewInit, OnChanges, OnDestroy {
   }
   zoomLevel = 1;
   rulerMode = false;
+  gatherPartyMode = false;
   rulerResult: {
     startPx: { x: number; y: number };
     endPx: { x: number; y: number };
@@ -243,6 +247,7 @@ export class VttGridComponent implements AfterViewInit, OnChanges, OnDestroy {
     this.mapAssets.resetContext();
     this.tactical.resetContext();
     this.rulerMode = false;
+    this.gatherPartyMode = false;
     this.rulerResult = null;
     this.isMeasuringRuler = false;
     this.rulerStartCell = null;
@@ -294,6 +299,35 @@ export class VttGridComponent implements AfterViewInit, OnChanges, OnDestroy {
       grid?.width || 30,
       grid?.height || 30
     );
+
+    const prevX = token.x;
+    const prevY = token.y;
+    const selectedGroup = this.selectedTokens;
+    if (
+      this.role === 'dm' &&
+      selectedGroup.length > 1 &&
+      this.scenePrep.isTokenSelected(token.id)
+    ) {
+      const deltaX = snappedX - prevX;
+      const deltaY = snappedY - prevY;
+      const moves = computeGroupDeltaMoves(selectedGroup, deltaX, deltaY, grid);
+      const moveMap = new Map(moves.map((m) => [m.token_id, m]));
+      const selfMove = moveMap.get(token.id) ?? { x: snappedX, y: snappedY };
+      event.source.setFreeDragPosition({ x: selfMove.x, y: selfMove.y });
+      token.x = selfMove.x;
+      token.y = selfMove.y;
+      const isPrep = this.scenePrep.updateActiveTokens((tokens) =>
+        tokens.map((t) => {
+          const moved = moveMap.get(t.id);
+          return moved ? { ...t, x: moved.x, y: moved.y } : t;
+        })
+      );
+      if (!isPrep) {
+        this.wsService.sendVttMoveBatch(moves);
+      }
+      this.cdr.markForCheck();
+      return;
+    }
 
     event.source.setFreeDragPosition({ x: snappedX, y: snappedY });
     token.x = snappedX;
@@ -348,6 +382,7 @@ export class VttGridComponent implements AfterViewInit, OnChanges, OnDestroy {
       this.rulerResult = null;
       this.cachedStageRect = null;
     } else {
+      this.gatherPartyMode = false;
       this.fog.fogBrushMode = null;
       this.tactical.clearActiveToolsAndDrafts();
     }
@@ -485,6 +520,110 @@ export class VttGridComponent implements AfterViewInit, OnChanges, OnDestroy {
     return (this.displayState()?.tokens || []).find((t) => t.id === id) || null;
   }
 
+  get selectedTokens(): VTTToken[] {
+    return this.scenePrep.getSelectedTokens();
+  }
+
+  get partyTokens(): VTTToken[] {
+    return (this.displayState()?.tokens || []).filter((t) => !t.is_enemy);
+  }
+
+  get areAllPartyTokensSelected(): boolean {
+    const party = this.partyTokens;
+    if (party.length === 0) return false;
+    const sel = this.selectedTokens;
+    return sel.length === party.length && party.every((p) => this.scenePrep.isTokenSelected(p.id));
+  }
+
+  get showFogLightingConflictWarning(): boolean {
+    if (this.role !== 'dm') return false;
+    const state = this.displayState();
+    return !!(
+      state?.dynamic_lighting_enabled &&
+      state?.fog?.enabled &&
+      (state.fog.revealed?.length || 0) === 0
+    );
+  }
+
+  @HostListener('document:keydown.escape')
+  onEscapeKey(): void {
+    if (this.gatherPartyMode) {
+      this.gatherPartyMode = false;
+      this.cdr.markForCheck();
+      return;
+    }
+    if (this.role === 'dm' && this.selectedTokens.length > 1) {
+      this.scenePrep.clearSelection();
+      this.cdr.markForCheck();
+    }
+  }
+
+  isTokenSelected(tokenId: string): boolean {
+    return this.scenePrep.isTokenSelected(tokenId);
+  }
+
+  onTokenClick(tokenId: string, event: MouseEvent): void {
+    if (this.gatherPartyMode) return;
+    event.stopPropagation();
+    const additive = event.shiftKey || event.ctrlKey || event.metaKey;
+    this.scenePrep.selectToken(tokenId, this.role, additive);
+    this.cdr.markForCheck();
+  }
+
+  toggleSelectParty(): void {
+    if (this.role !== 'dm') return;
+    this.scenePrep.selectAllPartyTokens(this.role);
+    this.cdr.markForCheck();
+  }
+
+  clearTokenSelection(): void {
+    this.scenePrep.clearSelection();
+    this.gatherPartyMode = false;
+    this.cdr.markForCheck();
+  }
+
+  toggleGatherPartyMode(): void {
+    if (this.role !== 'dm') return;
+    this.gatherPartyMode = !this.gatherPartyMode;
+    if (this.gatherPartyMode) {
+      this.fog.fogBrushMode = null;
+      this.rulerMode = false;
+      this.isMeasuringRuler = false;
+      this.tactical.clearActiveToolsAndDrafts();
+    }
+    this.cdr.markForCheck();
+  }
+
+  gatherTokensAtCell(col: number, row: number): void {
+    if (this.role !== 'dm') return;
+    const state = this.displayState();
+    if (!state) return;
+    const targets = this.selectedTokens.length > 1 ? this.selectedTokens : this.partyTokens;
+    if (targets.length === 0) {
+      this.gatherPartyMode = false;
+      return;
+    }
+    const moves = computeFormationMoves(targets, { col, row }, state.grid);
+    if (moves.length === 0) {
+      this.gatherPartyMode = false;
+      return;
+    }
+    const moveMap = new Map(moves.map((m) => [m.token_id, m]));
+    const isPrep = this.scenePrep.updateActiveTokens((tokens) =>
+      tokens.map((t) => {
+        const moved = moveMap.get(t.id);
+        return moved ? { ...t, x: moved.x, y: moved.y } : t;
+      })
+    );
+    if (!isPrep) {
+      this.wsService.sendVttMoveBatch(moves);
+    }
+    this.scenePrep.selectedTokenIds = targets.map((t) => t.id);
+    this.scenePrep.selectedTokenId = targets[0]?.id ?? null;
+    this.gatherPartyMode = false;
+    this.cdr.markForCheck();
+  }
+
   private getViewportCenterCell(): { col: number; row: number } | undefined {
     const canvas = this.vttCanvasRef?.nativeElement;
     if (!canvas || !canvas.clientWidth || !canvas.clientHeight) return undefined;
@@ -567,9 +706,7 @@ export class VttGridComponent implements AfterViewInit, OnChanges, OnDestroy {
       clearTimeout(this.armRemoveTimer);
       this.armRemoveTimer = null;
     }
-    if (this.scenePrep.selectedTokenId === tokenId) {
-      this.scenePrep.selectedTokenId = null;
-    }
+    this.scenePrep.removeFromSelection(tokenId);
     if (!this.scenePrep.updateActiveTokens((tokens) => tokens.filter((t) => t.id !== tokenId))) {
       this.wsService.sendVttRemoveToken(tokenId);
     }
@@ -585,6 +722,7 @@ export class VttGridComponent implements AfterViewInit, OnChanges, OnDestroy {
 
   setFogBrush(mode: VttFogBrushMode): void {
     if (this.fog.setFogBrush(mode)) {
+      this.gatherPartyMode = false;
       this.rulerMode = false;
       this.isMeasuringRuler = false;
       this.rulerStartCell = null;
@@ -625,6 +763,7 @@ export class VttGridComponent implements AfterViewInit, OnChanges, OnDestroy {
   }
 
   exitPrepMode(): void {
+    this.gatherPartyMode = false;
     this.scenePrep.exitPrepMode();
     this.tactical.clearActiveToolsAndDrafts();
     this.cdr.markForCheck();
@@ -650,6 +789,7 @@ export class VttGridComponent implements AfterViewInit, OnChanges, OnDestroy {
   // --- Tactical & Lighting Tool Delegation (#265 / #279) ---
   setTacticalTool(tool: VttTacticalTool): void {
     if (this.tactical.setTacticalTool(tool)) {
+      this.gatherPartyMode = false;
       this.fog.fogBrushMode = null;
       this.rulerMode = false;
       this.isMeasuringRuler = false;
@@ -658,6 +798,7 @@ export class VttGridComponent implements AfterViewInit, OnChanges, OnDestroy {
 
   setLightingTool(tool: VttLightingTool): void {
     if (this.tactical.setLightingTool(tool)) {
+      this.gatherPartyMode = false;
       this.fog.fogBrushMode = null;
       this.rulerMode = false;
       this.isMeasuringRuler = false;
@@ -665,6 +806,15 @@ export class VttGridComponent implements AfterViewInit, OnChanges, OnDestroy {
   }
 
   onStagePointerDown(event: PointerEvent): void {
+    if (this.role === 'dm' && this.gatherPartyMode) {
+      event.preventDefault();
+      event.stopPropagation();
+      const pt = this.getStageCoordsAtMouse(event);
+      if (pt) {
+        this.gatherTokensAtCell(pt.cx, pt.cy);
+      }
+      return;
+    }
     this.tactical.onStagePointerDown(event, {
       role: this.role,
       currentUserId: this.currentUserId,

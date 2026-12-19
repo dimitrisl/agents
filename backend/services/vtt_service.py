@@ -675,6 +675,69 @@ class VTTService:
 
         return await self.get_vtt_state(db, campaign_name)
 
+    async def move_tokens_batch(
+        self,
+        db: Any,
+        campaign_name: str,
+        moves: Any,
+        role: str,
+    ) -> VTTStateSchema:
+        """DM-only batch token move with atomic per-token positional $set updates."""
+        state = await self.get_vtt_state(db, campaign_name)
+        if role != "dm" or not isinstance(moves, list) or not moves:
+            return state
+
+        cell_size = max(1, int(state.grid.cell_size or 50))
+        max_w = max(1, int(state.grid.width or 30)) * cell_size
+        max_h = max(1, int(state.grid.height or 30)) * cell_size
+        tokens_by_id = {t.id: t for t in state.tokens}
+
+        validated_moves: dict[str, tuple[int, int]] = {}
+        for item in moves[:100]:
+            if not isinstance(item, dict):
+                continue
+            token_id = item.get("token_id")
+            raw_x = item.get("x")
+            raw_y = item.get("y")
+            if not isinstance(token_id, str) or token_id not in tokens_by_id:
+                continue
+            if isinstance(raw_x, bool) or isinstance(raw_y, bool):
+                continue
+            if not isinstance(raw_x, (int, float)) or not isinstance(raw_y, (int, float)):
+                continue
+            if not (math.isfinite(raw_x) and math.isfinite(raw_y)):
+                continue
+            tok = tokens_by_id[token_id]
+            try:
+                span = max(1, int(round(float(tok.size or 1)))) * cell_size
+            except (TypeError, ValueError):
+                span = cell_size
+            clamped_x = max(0, min(max(0, max_w - span), int(round(raw_x))))
+            clamped_y = max(0, min(max(0, max_h - span), int(round(raw_y))))
+            validated_moves[token_id] = (clamped_x, clamped_y)
+
+        if not validated_moves:
+            return state
+
+        active_scene_id = state.active_scene_id
+        for token_id, (x, y) in validated_moves.items():
+            if active_scene_id:
+                await _maybe_await(
+                    _col(db, "campaign_scenes").update_one(
+                        {"scene_id": active_scene_id, "tokens.id": token_id},
+                        {"$set": {"tokens.$.x": x, "tokens.$.y": y}},
+                    )
+                )
+            else:
+                await _maybe_await(
+                    _col(db, "campaigns").update_one(
+                        {"campaign_name": campaign_name, "vtt_state.tokens.id": token_id},
+                        {"$set": {"vtt_state.tokens.$.x": x, "vtt_state.tokens.$.y": y}},
+                    )
+                )
+
+        return await self.get_vtt_state(db, campaign_name)
+
     async def update_grid(self, db: Any, campaign_name: str, grid_data: dict) -> VTTStateSchema:
         allowed = VTTGridSchema.model_fields.keys()
         provided = {k: v for k, v in grid_data.items() if k in allowed}
