@@ -47,6 +47,7 @@ export class CommandPaletteComponent {
 
   commands: CommandItem[] = [
     { icon: '\u2728', title: 'Open Character Forge', category: 'Navigation', route: '/forge' },
+    { icon: '\u{1F5FA}\uFE0F', title: 'Open Map Studio', category: 'Navigation', route: '/maps' },
     { icon: '\u{1F4DC}', title: 'Player Dashboard Sheet', category: 'Navigation', route: '/player' },
     { icon: '\u{1F4E4}', title: 'Import Character (PDF, D&D Beyond, Foundry)', category: 'Action', route: '/player', queryParams: { import: '1' } },
     { icon: '\u{1F3F0}', title: 'Dungeon Master Workspace', category: 'Navigation', route: '/dm' },

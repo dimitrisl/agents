@@ -996,6 +996,8 @@ class UserDeletionPreview(BaseModel):
     username: str
     characters_to_delete: int = 0
     portraits_to_delete: int = 0
+    user_maps_to_delete: int = 0
+    map_images_to_delete: int = 0
     dm_campaigns_to_delete: int = 0
     dm_campaign_names: List[str] = Field(default_factory=list)
     player_characters_to_detach: int = 0

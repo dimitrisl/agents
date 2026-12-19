@@ -69,6 +69,17 @@
         <span>DM Workspace</span>
       </a>
       <a
+        routerLink="/maps"
+        routerLinkActive="active"
+        [routerLinkActiveOptions]="{ exact: true }"
+        #mapsLink="routerLinkActive"
+        class="nav-link desktop-only"
+        [attr.aria-current]="mapsLink.isActive ? 'page' : null"
+      >
+        <span class="nav-icon" aria-hidden="true">🗺️</span>
+        <span>Map Studio</span>
+      </a>
+      <a
         routerLink="/rules"
         routerLinkActive="active"
         [routerLinkActiveOptions]="{ exact: true }"

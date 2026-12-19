@@ -1,6 +1,6 @@
 .vtt-container {
   width: 100%;
-  height: clamp(440px, 68vh, 840px);
+  min-height: clamp(480px, 70vh, 840px);
   background: var(--color-deep);
   border: 1px solid var(--color-hairline);
   border-radius: 8px;
@@ -31,10 +31,16 @@
   flex-wrap: wrap;
 }
 .vtt-canvas {
-  flex: 1;
+  flex: 1 1 auto;
+  min-height: 360px;
+  height: clamp(360px, 56vh, 680px);
   position: relative;
   overflow: auto;
   background-color: var(--color-deep);
+}
+.vtt-container.vtt-fullscreen .vtt-canvas {
+  height: auto;
+  min-height: 0;
 }
 .vtt-stage-wrapper {
   position: relative;

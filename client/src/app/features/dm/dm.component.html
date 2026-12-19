@@ -474,6 +474,8 @@
               [combatants]="combatants"
               [activeCombatantId]="activeCombatantId"
               [campaignName]="campaignName"
+              [edition]="activeEdition"
+              [encounterPresets]="campaignLootService.presets()"
             ></app-vtt-grid>
           </div>
 
@@ -588,6 +590,20 @@
           }
 
           <!-- DM Preparation Tab Panels -->
+          @if (dmMode === 'prep' && activeTab === 'vtt-prep' && campaignName) {
+            <app-dm-vtt-prep-panel
+              class="block min-w-0"
+              role="tabpanel"
+              aria-labelledby="dm-tabs-prep-tab-vtt-prep"
+              [campaignName]="campaignName"
+              [edition]="activeEdition"
+              [combatants]="combatants"
+              [partyMembers]="partyMembers"
+              [encounterPresets]="campaignLootService.presets()"
+              (launchLiveScene)="openVTT()"
+            ></app-dm-vtt-prep-panel>
+          }
+
           <app-homebrew-panel
             *ngIf="dmMode === 'prep' && activeTab === 'homebrew'"
             class="block min-w-0"

@@ -833,6 +833,10 @@ describe('VttGridComponent', () => {
     component.role = 'dm';
     component.changeBackground();
     expect(component.showMapModal).toBe(true);
+    const mapLibReq = http.expectOne(
+      `${environment.apiBaseUrl}/campaigns/TestCampaign/assets?kind=map`
+    );
+    mapLibReq.flush([]);
   });
 
   it('opens the battlemap in a dedicated fullscreen browser tab with encoded campaign & player character', () => {
@@ -1350,5 +1354,101 @@ describe('VttGridComponent', () => {
     // Hidden for DM once manual fog is disabled
     wsService.vttState.update((s) => (s ? { ...s, fog: { enabled: false, revealed: [] } } : s));
     expect(component.showFogLightingConflictWarning).toBe(false);
+  });
+
+  it('spawns Bestiary monsters (with 2024 edition parity) and Encounter Presets onto Offline Prep without live WS broadcasts', () => {
+    const addTokenSpy = jest.spyOn(wsService, 'sendVttAddToken');
+    component.role = 'dm';
+    component.edition = '2024 Revision (5.5e)';
+    component.scenePrep.prepScene.set({
+      ...MOCK_SCENE,
+      tokens: [],
+    });
+
+    component.openMonsterSpawnerModal();
+    const searchReq = http.expectOne(
+      (r) => r.url === `${environment.apiBaseUrl}/bestiary` && r.params.get('edition') === '2024'
+    );
+    searchReq.flush([
+      {
+        id: 'mon-gob',
+        name: 'Goblin Boss',
+        edition: '2024',
+        origin: 'official',
+        is_public: true,
+        size: 'Small',
+        type: 'humanoid',
+        alignment: 'NE',
+        cr: '1',
+        cr_numeric: 1,
+        ac: 17,
+        hp: 21,
+        max_hp: 21,
+        speed: '30 ft.',
+        senses: 'Darkvision 60 ft.',
+        stats: { str: 10, dex: 14, con: 10, int: 10, wis: 8, cha: 10 },
+        traits: [],
+        actions: [],
+      },
+    ]);
+
+    component.monsterSpawnQty = 2;
+    component.monsterSpawnHidden = true;
+    component.spawnBestiaryMonster(component.monsterResults[0]);
+
+    expect(addTokenSpy).not.toHaveBeenCalled();
+    const prepTokens = component.scenePrep.prepScene()?.tokens || [];
+    expect(prepTokens.length).toBe(2);
+    expect(prepTokens[0]).toMatchObject({
+      name: 'Goblin Boss',
+      is_enemy: true,
+      is_hidden: true,
+      darkvision_ft: 60,
+    });
+    expect(prepTokens[1].name).toBe('Goblin Boss #2');
+
+    // Dropping an Encounter Preset spawns its monsters offline too
+    component.spawnEncounterPresetTokens({
+      preset_id: 'pr-1',
+      campaign_name: 'TestCamp',
+      name: 'Ambush',
+      description: '',
+      combatants: [
+        { name: 'Dire Wolf', hp: 37, max_hp: 37, ac: 14, dex: 15, initiative: 0, size: 'Large' },
+      ],
+    });
+
+    expect(addTokenSpy).not.toHaveBeenCalled();
+    const afterPreset = component.scenePrep.prepScene()?.tokens || [];
+    expect(afterPreset.length).toBe(3);
+    expect(afterPreset[2]).toMatchObject({ name: 'Dire Wolf', size: 2, is_enemy: true, is_hidden: true });
+    expect(component.showMonsterSpawnerModal).toBe(false);
+  });
+
+  it('re-queries Bestiary with 2014 edition parity when switching campaign edition', () => {
+    component.role = 'dm';
+    component.edition = '2014 Edition (5e)';
+    component.scenePrep.prepScene.set({ ...MOCK_SCENE, tokens: [] });
+
+    component.openMonsterSpawnerModal();
+    const req2014 = http.expectOne(
+      (r) => r.url === `${environment.apiBaseUrl}/bestiary` && r.params.get('edition') === '2014'
+    );
+    req2014.flush([]);
+
+    component.edition = '2024 Revision (5.5e)';
+    component.ngOnChanges({
+      edition: {
+        currentValue: '2024 Revision (5.5e)',
+        previousValue: '2014 Edition (5e)',
+        firstChange: false,
+        isFirstChange: () => false,
+      },
+    });
+    const req2024 = http.expectOne(
+      (r) => r.url === `${environment.apiBaseUrl}/bestiary` && r.params.get('edition') === '2024'
+    );
+    req2024.flush([]);
+    expect(component.showMonsterSpawnerModal).toBe(true);
   });
 });

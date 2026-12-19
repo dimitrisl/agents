@@ -35,6 +35,22 @@ _TINY_PNG = (
 )
 
 
+class _AsyncCursor:
+    def __init__(self, cursor):
+        self._cursor = cursor
+
+    def sort(self, *args, **kwargs):
+        self._cursor = self._cursor.sort(*args, **kwargs)
+        return self
+
+    async def to_list(self, length=None):
+        docs = list(self._cursor)
+        return docs[:length] if length is not None else docs
+
+    def __iter__(self):
+        return iter(self._cursor)
+
+
 class _AsyncCol:
     def __init__(self, col):
         self._col = col
@@ -45,17 +61,23 @@ class _AsyncCol:
     async def find_one_and_update(self, *args, **kwargs):
         return self._col.find_one_and_update(*args, **kwargs)
 
+    async def find_one_and_delete(self, *args, **kwargs):
+        return self._col.find_one_and_delete(*args, **kwargs)
+
     async def update_one(self, *args, **kwargs):
         return self._col.update_one(*args, **kwargs)
 
     async def insert_one(self, *args, **kwargs):
         return self._col.insert_one(*args, **kwargs)
 
+    async def delete_one(self, *args, **kwargs):
+        return self._col.delete_one(*args, **kwargs)
+
     async def count_documents(self, *args, **kwargs):
         return self._col.count_documents(*args, **kwargs)
 
     def find(self, *args, **kwargs):
-        return self._col.find(*args, **kwargs)
+        return _AsyncCursor(self._col.find(*args, **kwargs))
 
 
 class _AsyncDB:
@@ -690,3 +712,81 @@ def test_websocket_router_walls_doors_and_player_light_rbac(monkeypatch):
             assert dm_door["payload"]["walls"][0]["is_open"] is True
     finally:
         app.dependency_overrides = orig_overrides
+
+
+def test_campaign_map_library_original_name_and_dm_only_delete_rbac():
+    from fastapi.testclient import TestClient
+
+    from server.db_async import get_database
+    from server.dependencies.auth import get_current_user
+    from server.main import app
+
+    db = _AsyncDB()
+    _seed_campaign(db, "Map Library Keep")
+    db._raw["campaign_members"].insert_many(
+        [
+            {"campaign_id": "Map Library Keep", "user_id": "dm-1", "role": "dm"},
+            {"campaign_id": "Map Library Keep", "user_id": "pl-1", "role": "player"},
+        ]
+    )
+
+    current_user_box = {"user": {"id": "dm-1", "username": "DungeonMaster"}}
+
+    async def _override_db():
+        return db
+
+    async def _override_user():
+        return current_user_box["user"]
+
+    orig_overrides = app.dependency_overrides.copy()
+    app.dependency_overrides[get_database] = _override_db
+    app.dependency_overrides[get_current_user] = _override_user
+
+    uploaded_filename = None
+    try:
+        client = TestClient(app)
+
+        # 1. DM uploads map with readable filename -> original_name stored & returned
+        up = client.post(
+            "/api/v1/campaigns/Map%20Library%20Keep/assets",
+            files={"file": ("Goblin Cavern.png", _TINY_PNG, "image/png")},
+            data={"kind": "map"},
+        )
+        assert up.status_code == 200
+        up_body = up.json()
+        uploaded_filename = up_body["filename"]
+        assert up_body["original_name"] == "Goblin Cavern.png"
+        assert up_body["kind"] == "map"
+
+        # 2. List maps returns original_name
+        listed = client.get("/api/v1/campaigns/Map%20Library%20Keep/assets?kind=map")
+        assert listed.status_code == 200
+        items = listed.json()
+        assert len(items) == 1
+        assert items[0]["filename"] == uploaded_filename
+        assert items[0]["original_name"] == "Goblin Cavern.png"
+
+        # 3. Non-DM player is strictly forbidden (403) from deleting map asset
+        current_user_box["user"] = {"id": "pl-1", "username": "PlayerOne"}
+        forbid = client.delete(f"/api/v1/campaigns/Map%20Library%20Keep/assets/{uploaded_filename}")
+        assert forbid.status_code == 403
+
+        # 4. DM deletes map asset -> DB row and disk file removed
+        current_user_box["user"] = {"id": "dm-1", "username": "DungeonMaster"}
+        deleted = client.delete(
+            f"/api/v1/campaigns/Map%20Library%20Keep/assets/{uploaded_filename}"
+        )
+        assert deleted.status_code == 200
+        assert deleted.json()["status"] == "deleted"
+        assert not os.path.exists(os.path.join(ASSETS_DIR, uploaded_filename))
+
+        after = client.get("/api/v1/campaigns/Map%20Library%20Keep/assets?kind=map")
+        assert after.status_code == 200
+        assert after.json() == []
+        uploaded_filename = None
+    finally:
+        app.dependency_overrides = orig_overrides
+        if uploaded_filename:
+            p = os.path.join(ASSETS_DIR, uploaded_filename)
+            if os.path.exists(p):
+                os.remove(p)

@@ -338,6 +338,17 @@ INDEX_DEFINITIONS = [
         [("whisper_id", pymongo.ASCENDING), ("status", pymongo.ASCENDING)],
         {"name": "idx_whisper_reports_whisper_status"},
     ),
+    # Standalone Map Studio personal user maps
+    (
+        "user_maps",
+        [("map_id", pymongo.ASCENDING)],
+        {"unique": True, "name": "uniq_user_maps_map_id"},
+    ),
+    (
+        "user_maps",
+        [("owner_id", pymongo.ASCENDING), ("updated_at", pymongo.DESCENDING)],
+        {"name": "idx_user_maps_owner_updated"},
+    ),
 ]
 
 
