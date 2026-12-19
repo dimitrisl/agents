@@ -2329,4 +2329,26 @@ describe('DmComponent — Exhaustion, Unlocks, Athas, Modifiers & 2014 Secret/Qu
     expect(req7.request.body).toEqual({ order: 6 });
     req7.flush({ ...component.storyScenes[2] });
   });
+
+  it('calls /invite-code/rotate when regenerating an invite code and /invite-code for initial generation', () => {
+    component.campaignName = 'Curse of Strahd';
+    component.userCampaigns = [
+      { campaign_name: 'Curse of Strahd', notes: '', party: [], invite_code: 'OLD_CODE' },
+    ];
+    component.inviteCode = 'OLD_CODE';
+
+    component.generateInviteCode(true);
+    const rotateReq = http.expectOne(
+      (r) => r.method === 'POST' && r.url.endsWith('/invite-code/rotate')
+    );
+    rotateReq.flush({ invite_code: 'NEW_CODE_123' });
+    expect(component.inviteCode).toBe('NEW_CODE_123');
+    expect(component.userCampaigns[0].invite_code).toBe('NEW_CODE_123');
+
+    component.generateInviteCode();
+    const createReq = http.expectOne(
+      (r) => r.method === 'POST' && r.url.endsWith('/invite-code')
+    );
+    createReq.flush({ invite_code: 'NEW_CODE_123' });
+  });
 });

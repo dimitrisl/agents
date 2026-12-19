@@ -905,11 +905,12 @@ export class DmComponent implements OnInit, OnDestroy {
       });
   }
 
-  generateInviteCode(): void {
+  generateInviteCode(rotate = false): void {
     const targetCampaign = this.campaignName;
     if (!targetCampaign) return;
+    const action = rotate ? 'invite-code/rotate' : 'invite-code';
     this.http
-      .post<{ invite_code: string }>(campaignUrl(targetCampaign, 'invite-code'), {})
+      .post<{ invite_code: string }>(campaignUrl(targetCampaign, action), {})
       .pipe(takeUntilDestroyed(this.destroyRef))
       .subscribe({
         next: (res) => {
@@ -919,8 +920,10 @@ export class DmComponent implements OnInit, OnDestroy {
             this.inviteCode = res.invite_code;
           }
           this.rollToast.showMessage(
-            '🔑 INVITE CODE UPDATED',
-            `New invite code "${res.invite_code}" is ready to share.`
+            rotate ? '🔑 INVITE CODE ROTATED' : '🔑 INVITE CODE UPDATED',
+            rotate
+              ? `New invite code "${res.invite_code}" is ready. The old code no longer works.`
+              : `New invite code "${res.invite_code}" is ready to share.`
           );
         },
         error: (err) => {
