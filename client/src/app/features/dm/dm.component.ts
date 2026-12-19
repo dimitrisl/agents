@@ -75,6 +75,7 @@ import {
 } from './panels/encounter-presets-modal/encounter-presets-modal.component';
 import { DmLootVaultPanelComponent } from './panels/dm-loot-vault-panel/dm-loot-vault-panel.component';
 import { DmChroniclePanelComponent } from './panels/dm-chronicle-panel/dm-chronicle-panel.component';
+import { DmVttPrepPanelComponent } from './panels/dm-vtt-prep-panel/dm-vtt-prep-panel.component';
 import { VttGridComponent } from '../campaigns/vtt-grid/vtt-grid.component';
 import {
   DmLiveTab,
@@ -138,6 +139,7 @@ export type { DmMasterMode, DmLiveTab, DmPrepTab, DmTab };
     EncounterPresetsModalComponent,
     DmLootVaultPanelComponent,
     DmChroniclePanelComponent,
+    DmVttPrepPanelComponent,
     VttGridComponent,
   ],
   templateUrl: './dm.component.html',
@@ -161,6 +163,7 @@ export class DmComponent implements OnInit, OnDestroy {
   ];
 
   readonly prepTabs: ForgeTab[] = [
+    { id: 'vtt-prep', label: '🗺️ VTT Maps' },
     { id: 'homebrew', label: '🐉 Bestiary & Homebrew' },
     { id: 'generators', label: '🎲 AI Generators' },
     { id: 'prep', label: '📅 Plot Architect & Session Logs' },
@@ -608,7 +611,7 @@ export class DmComponent implements OnInit, OnDestroy {
     }
     if (this.activeTab === 'scenes') {
       this.ensureStoryScenesLoaded();
-    } else if (this.activeTab === 'loot') {
+    } else if (this.activeTab === 'loot' || this.activeTab === 'vtt-prep') {
       this.ensureLootVaultLoaded();
     } else if (this.activeTab === 'chronicle') {
       this.ensureChronicleLoaded();
@@ -627,7 +630,7 @@ export class DmComponent implements OnInit, OnDestroy {
     }
     if (tabId === 'scenes') {
       this.ensureStoryScenesLoaded();
-    } else if (tabId === 'loot') {
+    } else if (tabId === 'loot' || tabId === 'vtt-prep') {
       this.ensureLootVaultLoaded();
     } else if (tabId === 'chronicle') {
       this.ensureChronicleLoaded();
@@ -764,7 +767,7 @@ export class DmComponent implements OnInit, OnDestroy {
 
     if (this.activeTab === 'scenes') {
       this.ensureStoryScenesLoaded();
-    } else if (this.activeTab === 'loot') {
+    } else if (this.activeTab === 'loot' || this.activeTab === 'vtt-prep') {
       this.ensureLootVaultLoaded();
     } else if (this.activeTab === 'chronicle') {
       this.ensureChronicleLoaded();

@@ -1,4 +1,4 @@
-@if (displayState()?.is_active) {
+@if (prepOnly ? !!prepScene() : displayState()?.is_active) {
   <div
     class="vtt-container"
     [class.minimized]="isMinimized && !fullscreen"
@@ -123,6 +123,17 @@
                 }
               </select>
               <button forgeButton variant="primary" size="sm" type="button" (click)="addCombatantToken(combatantSelect.value)">+ Token</button>
+              <button
+                forgeButton
+                variant="secondary"
+                size="sm"
+                type="button"
+                data-testid="vtt-open-monster-spawner-btn"
+                title="Spawn enemies directly from Bestiary or Encounter Presets onto this map"
+                (click)="openMonsterSpawnerModal()"
+              >
+                🐉 + Monster / Preset
+              </button>
               @if (unplacedCombatants.length > 0) {
                 <button
                   forgeButton
@@ -163,7 +174,9 @@
               }
             </div>
             <button forgeButton variant="secondary" size="sm" type="button" (click)="changeBackground()">Set Map</button>
-            <button forgeButton variant="secondary" size="sm" type="button" (click)="openSceneModal()">🗺️ Scenes</button>
+            @if (!prepOnly) {
+              <button forgeButton variant="secondary" size="sm" type="button" (click)="openSceneModal()">🗺️ Scenes</button>
+            }
             <button
               forgeButton
               [variant]="displayState()?.fog?.enabled ? 'primary' : 'secondary'"
@@ -226,7 +239,7 @@
               {{ isMinimized ? 'Expand' : 'Minimize' }}
             </button>
           }
-          @if (role === 'dm') {
+          @if (role === 'dm' && !prepOnly) {
             <button forgeButton variant="danger" size="sm" type="button" (click)="closeGrid()">Close Grid</button>
           }
         </div>
@@ -674,6 +687,7 @@
         type="text"
         placeholder="https://..."
         [(ngModel)]="mapAssets.mapUrlInput"
+        (ngModelChange)="mapAssets.onMapUrlManualEdit($event)"
         class="w-full text-body"
       />
     </div>
@@ -693,6 +707,25 @@
         <p class="text-micro text-crimson mt-1">{{ mapAssets.mapUploadError }}</p>
       }
     </div>
+    @if (availableMapAssets.length > 0) {
+      <div class="flex flex-col gap-1.5" data-testid="vtt-map-library-picker">
+        <span class="text-micro font-semibold text-muted uppercase tracking-wide">Campaign Map Library</span>
+        <div class="flex flex-wrap gap-1.5 max-h-28 overflow-y-auto">
+          @for (asset of availableMapAssets; track asset.filename) {
+            <button
+              forgeButton
+              [variant]="mapAssets.mapUrlInput === asset.url ? 'primary' : 'secondary'"
+              size="sm"
+              type="button"
+              (click)="mapAssets.selectLibraryMap(asset)"
+              [title]="(asset.original_name || asset.filename) + (asset.map_width && asset.map_height ? ' (' + asset.map_width + '×' + asset.map_height + ')' : '')"
+            >
+              🗺️ {{ asset.original_name || asset.filename }}
+            </button>
+          }
+        </div>
+      </div>
+    }
     <div>
       <label class="block text-label font-semibold text-muted mb-1">Grid Cell Size (px)</label>
       <input
@@ -711,6 +744,148 @@
   </div>
 </forge-modal>
 
+<!-- Bestiary & Encounter Preset Token Spawner Modal -->
+<forge-modal
+  [open]="showMonsterSpawnerModal"
+  (openChange)="showMonsterSpawnerModal = $event"
+  title="Spawn Enemies onto Battlemap"
+  maxWidth="560px">
+  @if (showMonsterSpawnerModal) {
+  <div class="flex flex-col gap-3 p-4">
+    <div class="flex flex-wrap items-center justify-between gap-2">
+      <forge-tabs
+        [tabs]="spawnerTabs"
+        [activeId]="spawnerTab"
+        variant="underline"
+        instanceId="vtt-spawner-tabs"
+        (activeIdChange)="onSpawnerTabChange($event)"
+      />
+      <label class="flex items-center gap-1.5 text-micro text-muted cursor-pointer select-none">
+        <input
+          type="checkbox"
+          [(ngModel)]="monsterSpawnHidden"
+          class="accent-accent"
+          data-testid="vtt-spawner-hidden-checkbox"
+        />
+        Start Hidden (DM only)
+      </label>
+    </div>
+
+    @if (spawnerTab === 'bestiary') {
+      <div class="flex flex-wrap items-center gap-2">
+        <input
+          forgeInput
+          type="text"
+          [(ngModel)]="monsterSearchQuery"
+          (keydown.enter)="searchBestiaryMonsters()"
+          placeholder="Search bestiary (e.g. Goblin, Dragon, Orc)..."
+          aria-label="Search bestiary monsters"
+          data-testid="vtt-spawner-search-input"
+          class="flex-1 min-w-44 text-body"
+        />
+        <div class="flex items-center gap-1">
+          <label for="vtt-spawn-qty" class="text-micro text-muted font-semibold">Qty</label>
+          <input
+            id="vtt-spawn-qty"
+            forgeInput
+            type="number"
+            min="1"
+            max="8"
+            [(ngModel)]="monsterSpawnQty"
+            class="w-16 text-body"
+          />
+        </div>
+        <button
+          forgeButton
+          variant="primary"
+          size="sm"
+          type="button"
+          [loading]="searchingMonsters"
+          (click)="searchBestiaryMonsters()"
+        >
+          Search
+        </button>
+      </div>
+
+      @if (monsterSearchError) {
+        <p class="text-micro text-crimson" role="alert">{{ monsterSearchError }}</p>
+      }
+
+      @if (searchingMonsters) {
+        <div class="flex justify-center py-6">
+          <forge-spinner size="md" label="Searching bestiary" />
+        </div>
+      } @else if (monsterResults.length === 0) {
+        <p class="text-micro text-muted text-center py-6">
+          No monsters matched your query. Try another name or clear the filter.
+        </p>
+      } @else {
+        <div class="flex flex-col gap-1.5 max-h-72 overflow-y-auto pr-1">
+          @for (m of monsterResults; track m.id) {
+            <div class="flex items-center justify-between gap-2 rounded-lg border border-hairline bg-panel px-3 py-2">
+              <div class="min-w-0">
+                <div class="text-body font-semibold text-ink truncate">{{ m.name }}</div>
+                <div class="text-micro text-muted">
+                  CR {{ m.cr }} · {{ m.size }} {{ m.type }} · HP {{ m.max_hp || m.hp }} · AC {{ m.ac }}
+                </div>
+              </div>
+              <button
+                forgeButton
+                variant="secondary"
+                tone="accent"
+                size="sm"
+                type="button"
+                [attr.data-testid]="'vtt-spawn-monster-' + m.id"
+                (click)="spawnBestiaryMonster(m)"
+              >
+                + Spawn{{ monsterSpawnQty > 1 ? ' ×' + monsterSpawnQty : '' }}
+              </button>
+            </div>
+          }
+        </div>
+      }
+    }
+
+    @if (spawnerTab === 'presets') {
+      @if (encounterPresets.length === 0) {
+        <p class="text-micro text-muted text-center py-6">
+          No Encounter Presets saved for this campaign yet. Create presets in Live Table → Initiative → Encounter Presets.
+        </p>
+      } @else {
+        <div class="flex flex-col gap-2 max-h-72 overflow-y-auto pr-1">
+          @for (preset of encounterPresets; track preset.preset_id) {
+            <div class="flex items-center justify-between gap-2 rounded-lg border border-hairline bg-panel px-3 py-2.5">
+              <div class="min-w-0">
+                <div class="text-body font-semibold text-ink truncate">⚔️ {{ preset.name }}</div>
+                <div class="text-micro text-muted truncate">
+                  {{ preset.combatants.length }} creatures{{ preset.difficulty_hint ? ' · ' + preset.difficulty_hint : '' }}
+                </div>
+              </div>
+              <button
+                forgeButton
+                variant="primary"
+                size="sm"
+                type="button"
+                [attr.data-testid]="'vtt-spawn-preset-' + preset.preset_id"
+                (click)="spawnEncounterPresetTokens(preset)"
+              >
+                Drop Tokens
+              </button>
+            </div>
+          }
+        </div>
+      }
+    }
+
+    <div class="flex justify-end border-t border-hairline pt-3">
+      <button forgeButton variant="secondary" size="sm" type="button" (click)="showMonsterSpawnerModal = false">
+        Done
+      </button>
+    </div>
+  </div>
+  }
+</forge-modal>
+
 <!-- Scene Manager Modal (#156) -->
 <app-vtt-scene-manager-modal
   [open]="scenePrep.showSceneModal"
@@ -718,6 +893,7 @@
   [sceneError]="scenePrep.sceneError"
   [activeTab]="scenePrep.sceneModalTab"
   [scenes]="scenePrep.scenes"
+  [mapAssets]="availableMapAssets"
   [sceneHistory]="scenePrep.sceneHistory"
   [loadingScenes]="scenePrep.loadingScenes"
   [loadingHistory]="scenePrep.loadingHistory"

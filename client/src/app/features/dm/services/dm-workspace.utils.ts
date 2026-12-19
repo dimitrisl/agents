@@ -10,7 +10,7 @@ export type LoadStatus = 'loading' | 'ready' | 'error';
 
 export type DmMasterMode = 'live' | 'prep';
 export type DmLiveTab = 'initiative' | 'vtt' | 'scenes' | 'party' | 'loot' | 'chronicle' | 'notes';
-export type DmPrepTab = 'homebrew' | 'generators' | 'prep' | 'entities' | 'scenes';
+export type DmPrepTab = 'vtt-prep' | 'homebrew' | 'generators' | 'prep' | 'entities' | 'scenes';
 export type DmTab = DmLiveTab | DmPrepTab;
 
 /**

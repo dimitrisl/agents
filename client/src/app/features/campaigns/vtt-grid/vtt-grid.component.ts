@@ -3,22 +3,30 @@ import {
   ChangeDetectionStrategy,
   ChangeDetectorRef,
   Component,
+  DestroyRef,
   ElementRef,
+  EventEmitter,
   HostListener,
   Input,
   OnChanges,
   OnDestroy,
+  Output,
   SimpleChanges,
   ViewChild,
   effect,
   inject,
   signal,
 } from '@angular/core';
+import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { FormsModule } from '@angular/forms';
 import { SafeStyle } from '@angular/platform-browser';
 import { CdkDragEnd, DragDropModule } from '@angular/cdk/drag-drop';
 import { WebSocketService } from '../../../core/services/websocket.service';
 import { AuthService } from '../../../core/services/auth.service';
+import { BestiaryService } from '../../../core/services/bestiary.service';
+import { CampaignAssetItem } from '../../../core/services/asset.service';
+import { BestiaryMonster } from '../../../core/models/bestiary.model';
+import { EncounterPreset } from '../../../core/models/campaign-loot.model';
 import {
   VTTLightPreset,
   VTTPingEvent,
@@ -36,6 +44,9 @@ import {
   ForgeInputDirective,
   ForgeModalComponent,
   ForgeSelectDirective,
+  ForgeSpinnerComponent,
+  ForgeTab,
+  ForgeTabsComponent,
 } from '../../../shared/ui';
 import { VttTacticalTool, VttTacticalToolbarComponent } from './vtt-tactical-toolbar.component';
 import { VttTacticalOverlayComponent } from './vtt-tactical-overlay.component';
@@ -76,6 +87,8 @@ import {
     ForgeInputDirective,
     ForgeModalComponent,
     ForgeSelectDirective,
+    ForgeSpinnerComponent,
+    ForgeTabsComponent,
     VttTacticalToolbarComponent,
     VttTacticalOverlayComponent,
     VttLightingToolbarComponent,
@@ -92,6 +105,13 @@ export class VttGridComponent implements AfterViewInit, OnChanges, OnDestroy {
   @Input() activeCombatantId: string | null = null;
   @Input() campaignName?: string;
   @Input() fullscreen = false;
+  @Input() edition = '2014';
+  @Input() encounterPresets: EncounterPreset[] = [];
+  @Input() preloadedMapAssets: CampaignAssetItem[] = [];
+  @Input() prepOnly = false;
+
+  @Output() prepSaved = new EventEmitter<VTTScene>();
+  @Output() sceneActivated = new EventEmitter<VTTScene>();
 
   private _fogCanvasRef?: ElementRef<HTMLCanvasElement>;
   @ViewChild('fogCanvas')
@@ -112,7 +132,25 @@ export class VttGridComponent implements AfterViewInit, OnChanges, OnDestroy {
 
   readonly wsService = inject(WebSocketService);
   private readonly authService = inject(AuthService);
+  private readonly bestiaryService = inject(BestiaryService);
+  private readonly destroyRef = inject(DestroyRef);
   private readonly cdr = inject(ChangeDetectorRef);
+
+  // Bestiary & Encounter Preset Spawner Modal state
+  showMonsterSpawnerModal = false;
+  private lastSearchedEdition: string | null = null;
+  private monsterSearchSeq = 0;
+  spawnerTab: 'bestiary' | 'presets' = 'bestiary';
+  readonly spawnerTabs: ForgeTab[] = [
+    { id: 'bestiary', label: '🐉 Bestiary' },
+    { id: 'presets', label: '⚔️ Encounter Presets' },
+  ];
+  monsterSearchQuery = '';
+  monsterSpawnQty = 1;
+  monsterSpawnHidden = true;
+  monsterResults: BestiaryMonster[] = [];
+  searchingMonsters = false;
+  monsterSearchError: string | null = null;
 
   readonly scenePrep = inject(VttScenePrepService);
   readonly fog = inject(VttFogService);
@@ -231,8 +269,15 @@ export class VttGridComponent implements AfterViewInit, OnChanges, OnDestroy {
   ngOnChanges(changes: SimpleChanges): void {
     const campaignChanged = !!(changes['campaignName'] && !changes['campaignName'].firstChange);
     const roleChanged = !!(changes['role'] && !changes['role'].firstChange);
+    const editionChanged = !!(changes['edition'] && !changes['edition'].firstChange);
     if (campaignChanged || roleChanged) {
       this.resetForContextChange(campaignChanged);
+    } else if (editionChanged) {
+      this.monsterResults = [];
+      this.lastSearchedEdition = null;
+      if (this.showMonsterSpawnerModal && this.role === 'dm') {
+        this.searchBestiaryMonsters();
+      }
     }
   }
 
@@ -248,6 +293,11 @@ export class VttGridComponent implements AfterViewInit, OnChanges, OnDestroy {
     this.tactical.resetContext();
     this.rulerMode = false;
     this.gatherPartyMode = false;
+    this.showMonsterSpawnerModal = false;
+    this.monsterResults = [];
+    this.lastSearchedEdition = null;
+    this.monsterSearchSeq++;
+    this.monsterSearchError = null;
     this.rulerResult = null;
     this.isMeasuringRuler = false;
     this.rulerStartCell = null;
@@ -712,8 +762,172 @@ export class VttGridComponent implements AfterViewInit, OnChanges, OnDestroy {
     }
   }
 
+  get availableMapAssets(): CampaignAssetItem[] {
+    const seen = new Set<string>();
+    const combined: CampaignAssetItem[] = [];
+    for (const item of [...this.preloadedMapAssets, ...this.mapAssets.campaignMapAssets]) {
+      if (!item?.filename || seen.has(item.filename)) continue;
+      seen.add(item.filename);
+      combined.push(item);
+    }
+    return combined;
+  }
+
+  get editionShort(): string {
+    return (this.edition || '').includes('2024') ? '2024' : '2014';
+  }
+
+  openMonsterSpawnerModal(): void {
+    if (this.role !== 'dm') return;
+    this.gatherPartyMode = false;
+    this.monsterSpawnHidden = this.prepScene() ? this.scenePrep.spawnEnemiesHidden : false;
+    this.monsterSpawnQty = 1;
+    this.monsterSearchError = null;
+    this.showMonsterSpawnerModal = true;
+    if (this.monsterResults.length === 0 || this.lastSearchedEdition !== this.editionShort) {
+      this.searchBestiaryMonsters();
+    }
+    this.cdr.markForCheck();
+  }
+
+  onSpawnerTabChange(tabId: string): void {
+    this.spawnerTab = tabId === 'presets' ? 'presets' : 'bestiary';
+    this.cdr.markForCheck();
+  }
+
+  searchBestiaryMonsters(): void {
+    const seq = ++this.monsterSearchSeq;
+    const ed = this.editionShort;
+    this.searchingMonsters = true;
+    this.monsterSearchError = null;
+    this.bestiaryService
+      .getMonsters(
+        {
+          search: this.monsterSearchQuery.trim() || undefined,
+          edition: ed,
+        },
+        false
+      )
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe({
+        next: (list) => {
+          if (seq !== this.monsterSearchSeq) return;
+          this.monsterResults = (list || []).slice(0, 40);
+          this.lastSearchedEdition = ed;
+          this.searchingMonsters = false;
+          this.cdr.markForCheck();
+        },
+        error: () => {
+          if (seq !== this.monsterSearchSeq) return;
+          this.monsterSearchError = 'Failed to search bestiary.';
+          this.searchingMonsters = false;
+          this.cdr.markForCheck();
+        },
+      });
+  }
+
+  spawnBestiaryMonster(monster: BestiaryMonster): void {
+    if (this.role !== 'dm') return;
+    const state = this.displayState();
+    if (!state) return;
+    const qty = Math.max(1, Math.min(8, Math.round(Number(this.monsterSpawnQty) || 1)));
+    const center = this.getViewportCenterCell();
+    const added: VTTToken[] = [];
+    let runningTokens = [...(state.tokens || [])];
+
+    const synthetic: InitiativeCombatant & { senses?: string } = {
+      id: `bestiary_${monster.id || monster.name.toLowerCase().replace(/\s+/g, '_')}`,
+      name: monster.name,
+      hp: monster.hp || monster.max_hp || 10,
+      max_hp: monster.max_hp || monster.hp || 10,
+      ac: monster.ac || 10,
+      dex: monster.stats?.dex ?? 10,
+      initiative: 0,
+      is_player: false,
+      conditions: [],
+      size: monster.size || 'Medium',
+      senses: monster.senses || '',
+    };
+
+    for (let i = 0; i < qty; i++) {
+      const tok = buildCombatantToken(
+        synthetic,
+        runningTokens,
+        state.grid,
+        this.monsterSpawnHidden,
+        center
+      );
+      if (tok) {
+        added.push(tok);
+        runningTokens = [...runningTokens, tok];
+      }
+    }
+    if (added.length === 0) return;
+
+    const isPrep = this.scenePrep.updateActiveTokens((tokens) => [...tokens, ...added]);
+    if (!isPrep) {
+      for (const tok of added) {
+        this.wsService.sendVttAddToken(tok);
+      }
+    }
+    this.cdr.markForCheck();
+  }
+
+  spawnEncounterPresetTokens(preset: EncounterPreset): void {
+    if (this.role !== 'dm') return;
+    const state = this.displayState();
+    if (!state || !preset?.combatants?.length) return;
+    const center = this.getViewportCenterCell();
+    const added: VTTToken[] = [];
+    let runningTokens = [...(state.tokens || [])];
+
+    for (let i = 0; i < preset.combatants.length; i++) {
+      const c = preset.combatants[i];
+      const synthetic: InitiativeCombatant = {
+        id: `preset_${preset.preset_id}_${i}`,
+        name: c.name,
+        hp: c.hp || c.max_hp || 10,
+        max_hp: c.max_hp || c.hp || 10,
+        ac: c.ac || 10,
+        dex: c.dex ?? 10,
+        initiative: c.initiative ?? 0,
+        is_player: false,
+        conditions: [],
+        size: c.size || 'Medium',
+        portrait: c.portrait || '',
+      };
+      const tok = buildCombatantToken(
+        synthetic,
+        runningTokens,
+        state.grid,
+        this.monsterSpawnHidden,
+        center
+      );
+      if (tok) {
+        added.push(tok);
+        runningTokens = [...runningTokens, tok];
+      }
+    }
+    if (added.length === 0) return;
+
+    const isPrep = this.scenePrep.updateActiveTokens((tokens) => [...tokens, ...added]);
+    if (!isPrep) {
+      for (const tok of added) {
+        this.wsService.sendVttAddToken(tok);
+      }
+    }
+    this.showMonsterSpawnerModal = false;
+    this.cdr.markForCheck();
+  }
+
   // --- Map Modal & Asset Delegation ---
-  changeBackground(): void { this.mapAssets.openMapModal(this.role); }
+  changeBackground(): void {
+    this.mapAssets.openMapModal(
+      this.role,
+      this.preloadedMapAssets.length === 0 ? this.campaignName : undefined,
+      () => this.cdr.markForCheck()
+    );
+  }
   onMapFileSelected(event: Event): void { this.mapAssets.onMapFileSelected(event, this.campaignName, () => this.cdr.markForCheck()); }
   applyMapBackground(): void { this.mapAssets.applyMapBackground(); }
 
@@ -743,7 +957,12 @@ export class VttGridComponent implements AfterViewInit, OnChanges, OnDestroy {
   onFogMouseUp(): void { this.fog.onFogMouseUp(() => this.renderFogCanvas()); }
 
   // --- Scene Management & Prep Delegation (#156 / #279) ---
-  openSceneModal(): void { this.scenePrep.openSceneModal(this.campaignName, this.role, () => this.cdr.markForCheck()); }
+  openSceneModal(): void {
+    this.scenePrep.openSceneModal(this.campaignName, this.role, () => this.cdr.markForCheck());
+    if (this.role === 'dm' && this.campaignName && this.preloadedMapAssets.length === 0) {
+      this.mapAssets.loadCampaignMapAssets(this.campaignName, () => this.cdr.markForCheck());
+    }
+  }
   setSceneModalTab(tab: 'scenes' | 'history'): void { this.scenePrep.setSceneModalTab(tab, this.campaignName, () => this.cdr.markForCheck()); }
   toggleSceneNotes(scene: VTTScene): void { this.scenePrep.toggleSceneNotes(scene); }
   loadSceneHistory(): void { this.scenePrep.loadSceneHistory(this.campaignName, () => this.cdr.markForCheck()); }
@@ -769,7 +988,20 @@ export class VttGridComponent implements AfterViewInit, OnChanges, OnDestroy {
     this.cdr.markForCheck();
   }
 
-  savePrepScene(andActivate: boolean): void { this.scenePrep.savePrepScene(andActivate, this.campaignName, () => this.cdr.markForCheck(), () => this.exitPrepMode()); }
+  savePrepScene(andActivate: boolean): void {
+    this.scenePrep.savePrepScene(
+      andActivate,
+      this.campaignName,
+      () => this.cdr.markForCheck(),
+      () => this.exitPrepMode(),
+      (saved, activated) => {
+        this.prepSaved.emit(saved);
+        if (activated) {
+          this.sceneActivated.emit(saved);
+        }
+      }
+    );
+  }
   onUvttFileSelected(event: Event): void { this.scenePrep.onUvttFileSelected(event, this.campaignName, () => this.cdr.markForCheck()); }
   addWallSegment(wall: VTTWall): void { this.scenePrep.addWallSegment(wall, this.role); }
   removeWall(wallId: string): void { this.scenePrep.removeWall(wallId, this.role); }

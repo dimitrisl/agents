@@ -410,7 +410,8 @@ export class VttScenePrepService {
     andActivate: boolean,
     campaignName: string | undefined,
     onDone: () => void,
-    onClearPrep: () => void
+    onClearPrep: () => void,
+    onSaved?: (saved: VTTScene, activated: boolean) => void
   ): void {
     const ps = this.prepScene();
     if (!ps || !campaignName || this.isSavingPrep) return;
@@ -439,13 +440,18 @@ export class VttScenePrepService {
             if (saved.is_active_scene) {
               onClearPrep();
               this.loadScenes(campaignName, onDone);
+              onSaved?.(saved, true);
             } else {
               this.prepScene.set(saved);
-              this.activateScene(saved, campaignName, onDone, onClearPrep, onClearPrep);
+              this.activateScene(saved, campaignName, onDone, onClearPrep, () => {
+                onClearPrep();
+                onSaved?.(saved, true);
+              });
             }
           } else {
             this.prepScene.set(saved);
             this.loadScenes(campaignName, onDone);
+            onSaved?.(saved, false);
           }
           onDone();
         },
