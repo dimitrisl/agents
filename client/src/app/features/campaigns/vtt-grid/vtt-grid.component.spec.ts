@@ -1249,4 +1249,106 @@ describe('VttGridComponent', () => {
     expect(removeAnnSpy).not.toHaveBeenCalled();
     expect(component.scenePrep.prepScene()?.annotations?.map((a) => a.id)).toEqual(['prep-2']);
   });
+
+  it('supports DM Select Party, Shift+Click multi-select, group drag, and Gather Party formation moves', () => {
+    const moveBatchSpy = jest.spyOn(wsService, 'sendVttMoveBatch');
+    const moveSingleSpy = jest.spyOn(wsService, 'sendVttMove');
+    component.role = 'dm';
+
+    wsService.vttState.set({
+      is_active: true,
+      grid: { width: 20, height: 20, cell_size: 50 },
+      fog: { enabled: false, revealed: [] },
+      tokens: [
+        { id: 'h1', name: 'Kaelen', x: 100, y: 100, size: 1, is_enemy: false },
+        { id: 'h2', name: 'Seraphina', x: 150, y: 100, size: 1, is_enemy: false },
+        { id: 'h3', name: 'Faelan', x: 100, y: 150, size: 1, is_enemy: false },
+        { id: 'e1', name: 'Goblin', x: 500, y: 500, size: 1, is_enemy: true },
+      ],
+    });
+
+    // 1. Select Party selects all 3 non-enemy tokens and toggles off on second click
+    component.toggleSelectParty();
+    expect(component.selectedTokens.map((t) => t.id)).toEqual(['h1', 'h2', 'h3']);
+    expect(component.areAllPartyTokensSelected).toBe(true);
+
+    // 2. Group drag of h1 by (+100, +50) moves all 3 selected tokens via ONE sendVttMoveBatch call
+    const setPosSpy = jest.fn();
+    const h1 = wsService.vttState()!.tokens[0];
+    component.onDragEnded(
+      {
+        source: {
+          getFreeDragPosition: () => ({ x: 200, y: 150 }),
+          setFreeDragPosition: setPosSpy,
+        },
+      } as any,
+      h1
+    );
+
+    expect(moveSingleSpy).not.toHaveBeenCalled();
+    expect(moveBatchSpy).toHaveBeenCalledTimes(1);
+    expect(moveBatchSpy).toHaveBeenCalledWith([
+      { token_id: 'h1', x: 200, y: 150 },
+      { token_id: 'h2', x: 250, y: 150 },
+      { token_id: 'h3', x: 200, y: 200 },
+    ]);
+    const updatedTokens = wsService.vttState()!.tokens;
+    expect(updatedTokens.find((t) => t.id === 'e1')).toMatchObject({ x: 500, y: 500 });
+
+    // 3. Toggle Select Party again clears selection; Shift+Click builds a custom subset
+    component.toggleSelectParty();
+    expect(component.selectedTokens).toEqual([]);
+    component.onTokenClick('h1', { stopPropagation: jest.fn(), shiftKey: false } as any);
+    component.onTokenClick('e1', { stopPropagation: jest.fn(), shiftKey: true } as any);
+    expect(component.selectedTokens.map((t) => t.id)).toEqual(['h1', 'e1']);
+
+    // 4. Gather Party Mode places selected tokens (or full party when < 2 selected) in formation
+    moveBatchSpy.mockClear();
+    component.clearTokenSelection();
+    component.toggleGatherPartyMode();
+    expect(component.gatherPartyMode).toBe(true);
+    component.gatherTokensAtCell(10, 10);
+
+    expect(component.gatherPartyMode).toBe(false);
+    expect(moveBatchSpy).toHaveBeenCalledTimes(1);
+    const batchArg = moveBatchSpy.mock.calls[0][0];
+    expect(batchArg.map((m) => m.token_id)).toEqual(['h1', 'h2', 'h3']);
+    // 3 tokens in 2x2 formation centered around cell (10, 10) -> cells (10,10), (11,10), (10,11)
+    expect(batchArg).toEqual([
+      { token_id: 'h1', x: 500, y: 500 },
+      { token_id: 'h2', x: 550, y: 500 },
+      { token_id: 'h3', x: 500, y: 550 },
+    ]);
+
+    // 5. Escape key cancels gatherPartyMode cleanly
+    component.toggleGatherPartyMode();
+    expect(component.gatherPartyMode).toBe(true);
+    component.onEscapeKey();
+    expect(component.gatherPartyMode).toBe(false);
+  });
+
+  it('shows Fog + Dynamic Lighting conflict warning only to DM when Fog is ON with 0 revealed cells', () => {
+    component.role = 'dm';
+    wsService.vttState.set({
+      is_active: true,
+      grid: { width: 20, height: 20, cell_size: 50 },
+      dynamic_lighting_enabled: true,
+      fog: { enabled: true, revealed: [] },
+      tokens: [],
+    });
+    expect(component.showFogLightingConflictWarning).toBe(true);
+
+    // Hidden for players
+    component.role = 'player';
+    expect(component.showFogLightingConflictWarning).toBe(false);
+
+    // Hidden for DM once at least one cell is revealed
+    component.role = 'dm';
+    wsService.vttState.update((s) => (s ? { ...s, fog: { enabled: true, revealed: [0] } } : s));
+    expect(component.showFogLightingConflictWarning).toBe(false);
+
+    // Hidden for DM once manual fog is disabled
+    wsService.vttState.update((s) => (s ? { ...s, fog: { enabled: false, revealed: [] } } : s));
+    expect(component.showFogLightingConflictWarning).toBe(false);
+  });
 });
