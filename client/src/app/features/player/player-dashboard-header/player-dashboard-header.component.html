@@ -68,15 +68,18 @@
       >
         🔑 Join Campaign
       </button>
-      <button
-        *ngIf="activeCharacter"
-        forgeButton
-        variant="danger"
-        type="button"
-        (click)="deleteHero.emit()"
-      >
-        🗑️ Delete
-      </button>
+      <span *ngIf="activeCharacter" class="flex shrink-0 items-center gap-2">
+        <span class="mx-1 hidden h-5 w-px bg-hairline sm:inline-block" aria-hidden="true"></span>
+        <button
+          forgeButton
+          variant="danger"
+          type="button"
+          title="Permanently delete this hero"
+          (click)="deleteHero.emit()"
+        >
+          🗑️ Delete
+        </button>
+      </span>
     </div>
   </div>
 </header>

@@ -25,9 +25,9 @@
         </svg>
 
         <div class="min-w-0">
-          <h1 class="font-display text-title leading-tight text-accent">
+          <p class="font-display text-title leading-tight text-accent">
             Phyrexian Forge
-          </h1>
+          </p>
         </div>
       </div>
     </div>
@@ -35,6 +35,31 @@
 
   @case ("nav") {
     <nav class="flex flex-col gap-2" aria-label="Primary navigation">
+      <button
+        type="button"
+        class="nav-link desktop-only justify-between border border-hairline bg-panel"
+        data-testid="navbar-command-palette-btn"
+        aria-label="Quick Jump — open command palette"
+        aria-keyshortcuts="Control+K Meta+K"
+        (click)="openCommandPalette()"
+      >
+        <span class="flex min-w-0 items-center gap-2">
+          <span class="nav-icon" aria-hidden="true">🔍</span>
+          <span class="truncate">Quick Jump</span>
+        </span>
+        <kbd class="shrink-0 whitespace-nowrap rounded bg-tile px-1 py-0.5 text-micro text-muted">Ctrl/⌘ K</kbd>
+      </button>
+      <a
+        routerLink="/campaigns"
+        routerLinkActive="active"
+        [routerLinkActiveOptions]="{ exact: true }"
+        #campaignsLink="routerLinkActive"
+        class="nav-link"
+        [attr.aria-current]="campaignsLink.isActive ? 'page' : null"
+      >
+        <span class="nav-icon" aria-hidden="true">🧭</span>
+        <span>Campaigns</span>
+      </a>
       <a
         routerLink="/player"
         routerLinkActive="active"

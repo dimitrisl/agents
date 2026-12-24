@@ -3510,6 +3510,14 @@ describe('PlayerComponent — Campaign Locks, Rests, Exhaustion 6 Death & Athas 
     expect(sendSpy).toHaveBeenCalledTimes(1);
 
     comp.onDesktopWhisperKeydown({ key: 'Enter', shiftKey: true, preventDefault } as unknown as KeyboardEvent);
+    comp.onDesktopWhisperKeydown({ key: 'Enter', altKey: true, preventDefault } as unknown as KeyboardEvent);
+    comp.onDesktopWhisperKeydown({ key: 'Enter', isComposing: true, preventDefault } as unknown as KeyboardEvent);
+    expect(sendSpy).toHaveBeenCalledTimes(1);
+
+    comp.whisperReply = '   ';
+    const blankPrevent = jest.fn();
+    comp.onDesktopWhisperKeydown({ key: 'Enter', shiftKey: false, preventDefault: blankPrevent } as unknown as KeyboardEvent);
+    expect(blankPrevent).toHaveBeenCalled();
     expect(sendSpy).toHaveBeenCalledTimes(1);
 
     http.match(() => true).forEach((r) => r.flush({}));

@@ -10,18 +10,18 @@
       (keydown)="handlePaletteKeydown($event)"
     >
       <div
-        class="flex items-center gap-3 rounded-lg border border-hairline bg-black/40 p-2"
+        class="flex items-center gap-3 rounded-lg border border-hairline bg-panel p-2"
       >
         <span class="text-title" aria-hidden="true">&#128269;</span>
         <input
           forgeInput
           type="text"
-          placeholder="Type a command or search... (e.g. Forge, Rules, Rest)"
+          placeholder="Type a command or search... (e.g. Forge, Campaigns, Rules)"
           [(ngModel)]="searchQuery"
           (input)="filterCommands()"
           #searchInput
         />
-        <span class="rounded bg-white/10 px-2 py-1 text-micro text-muted"
+        <span class="rounded bg-tile px-2 py-1 text-micro text-muted"
           >ESC</span
         >
       </div>

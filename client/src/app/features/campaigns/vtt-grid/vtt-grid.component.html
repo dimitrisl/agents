@@ -116,13 +116,31 @@
 
           @if (role === 'dm') {
             <div class="flex flex-wrap items-center gap-1.5 border-l border-hairline pl-2">
-              <select #combatantSelect forgeSelect dense inline class="max-w-44" aria-label="Select combatant to add to map">
+              <select
+                forgeSelect
+                dense
+                inline
+                class="max-w-44"
+                aria-label="Select combatant to add to map"
+                [(ngModel)]="selectedCombatantId"
+              >
                 <option value="">-- Combatant --</option>
                 @for (c of combatants; track c.id) {
                   <option [value]="c.id">{{ c.name }}</option>
                 }
               </select>
-              <button forgeButton variant="primary" size="sm" type="button" (click)="addCombatantToken(combatantSelect.value)">+ Token</button>
+              <button
+                forgeButton
+                variant="secondary"
+                tone="accent"
+                size="sm"
+                type="button"
+                [disabled]="!selectedCombatantId"
+                title="Add selected combatant to the battlemap"
+                (click)="addCombatantToken(selectedCombatantId)"
+              >
+                + Token
+              </button>
               <button
                 forgeButton
                 variant="secondary"
@@ -240,7 +258,19 @@
             </button>
           }
           @if (role === 'dm' && !prepOnly) {
-            <button forgeButton variant="danger" size="sm" type="button" (click)="closeGrid()">Close Grid</button>
+            <span class="flex shrink-0 items-center gap-1.5">
+              <span class="mx-1 h-5 w-px bg-hairline" aria-hidden="true"></span>
+              <button
+                forgeButton
+                variant="danger"
+                size="sm"
+                type="button"
+                title="Close VTT battlemap for the party"
+                (click)="closeGrid()"
+              >
+                Close Grid
+              </button>
+            </span>
           }
         </div>
       </div>

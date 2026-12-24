@@ -99,4 +99,18 @@ describe('NavbarComponent', () => {
     expect((fixture.nativeElement as HTMLElement).textContent).toContain('Dungeon Master');
     appRef.detachView(fixture.componentRef.hostView);
   });
+
+  it('dispatches Ctrl+K keydown when Quick Jump is clicked', () => {
+    const spy = jest.spyOn(window, 'dispatchEvent');
+    try {
+      component.openCommandPalette();
+      expect(spy).toHaveBeenCalledTimes(1);
+      const ev = spy.mock.calls[0][0] as KeyboardEvent;
+      expect(ev.type).toBe('keydown');
+      expect(ev.key).toBe('k');
+      expect(ev.ctrlKey).toBe(true);
+    } finally {
+      spy.mockRestore();
+    }
+  });
 });

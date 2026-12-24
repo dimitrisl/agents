@@ -2,14 +2,13 @@ import { ChangeDetectionStrategy, Component, inject, OnDestroy, OnInit, signal }
 import { Router } from '@angular/router';
 import { CommonModule } from '@angular/common';
 import { HttpClient } from '@angular/common/http';
-import { ForgeAuthShellComponent, ForgeCardComponent, ForgeEmptyStateComponent, ForgeListRowComponent, ForgeBadgeComponent } from '../../shared/ui';
+import { ForgeAuthShellComponent, ForgeBadgeComponent, ForgeButtonDirective, ForgeCardComponent, ForgeEmptyStateComponent, ForgeListRowComponent, ForgeSpinnerComponent } from '../../shared/ui';
 import { environment } from '../../../environments/environment';
 import { AuthService } from '../../core/services/auth.service';
 import { CharacterStateService } from '../../core/services/character-state.service';
 import { RollToastService } from '../../core/services/roll-toast.service';
 import { Campaign } from '../../core/models/campaign.model';
 import { JoinCampaignModalComponent } from '../player/modals/join-campaign-modal/join-campaign-modal.component';
-import { ForgeButtonDirective } from '../../shared/ui';
 
 @Component({
   selector: 'app-campaign-picker',
@@ -21,6 +20,7 @@ import { ForgeButtonDirective } from '../../shared/ui';
     ForgeEmptyStateComponent,
     ForgeListRowComponent,
     ForgeBadgeComponent,
+    ForgeSpinnerComponent,
     JoinCampaignModalComponent,
     ForgeButtonDirective
   ],
@@ -36,6 +36,7 @@ export class CampaignPickerComponent implements OnInit, OnDestroy {
 
   campaigns = signal<Campaign[]>([]);
   loading = signal(true);
+  loadError = signal(false);
   joining = signal(false);
   showJoinModal = signal(false);
   selectedHeroId = signal('');
@@ -70,6 +71,7 @@ export class CampaignPickerComponent implements OnInit, OnDestroy {
 
   fetchCampaigns() {
     this.loading.set(true);
+    this.loadError.set(false);
     this.http.get<Campaign[]>(`${environment.apiBaseUrl}/campaigns/`).subscribe({
       next: (camps) => {
         this.campaigns.set(camps);
@@ -77,6 +79,7 @@ export class CampaignPickerComponent implements OnInit, OnDestroy {
       },
       error: () => {
         this.campaigns.set([]);
+        this.loadError.set(true);
         this.loading.set(false);
       }
     });

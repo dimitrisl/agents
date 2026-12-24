@@ -72,18 +72,53 @@ export class DmInboxComponent implements OnChanges, AfterViewChecked {
   @ViewChild('replyInput') private replyInput?: ElementRef<HTMLTextAreaElement>;
 
   feed: InboxEntry[] = [];
+  filteredFeed: InboxEntry[] = [];
+  whisperCount = 0;
+  rollCount = 0;
+  feedFilter: 'all' | 'whispers' | 'rolls' = 'all';
 
   private pendingScroll = false;
 
+  private recomputeFeedView(): void {
+    let whispers = 0;
+    let rolls = 0;
+    for (const entry of this.feed) {
+      if (entry.kind === 'whisper') whispers++;
+      else rolls++;
+    }
+    this.whisperCount = whispers;
+    this.rollCount = rolls;
+    if (this.feedFilter === 'whispers') {
+      this.filteredFeed = this.feed.filter((entry) => entry.kind === 'whisper');
+    } else if (this.feedFilter === 'rolls') {
+      this.filteredFeed = this.feed.filter((entry) => entry.kind !== 'whisper');
+    } else {
+      this.filteredFeed = this.feed;
+    }
+  }
+
+  setFeedFilter(filter: 'all' | 'whispers' | 'rolls'): void {
+    this.feedFilter = filter;
+    this.recomputeFeedView();
+    this.pendingScroll = true;
+  }
+
   ngOnChanges(changes?: SimpleChanges): void {
+    const campaignChanged = Boolean(changes?.['campaignName'] && !changes['campaignName'].firstChange);
+    if (campaignChanged) {
+      this.feedFilter = 'all';
+    }
     const feedChanged =
       !changes ||
       Boolean(changes['whispers'] || changes['rollRequests'] || changes['rollLogs']);
     if (feedChanged) {
       this.feed = buildInboxFeed(this.whispers, this.rollRequests, this.rollLogs);
     }
+    if (feedChanged || campaignChanged || !changes) {
+      this.recomputeFeedView();
+    }
     const justOpened = Boolean(changes?.['open']?.currentValue && !changes['open']?.previousValue);
-    if (feedChanged || justOpened || !changes) {
+    if (feedChanged || justOpened || campaignChanged || !changes) {
       this.pendingScroll = true;
     }
   }
@@ -131,9 +166,13 @@ export class DmInboxComponent implements OnChanges, AfterViewChecked {
   }
 
   onReplyKeydown(event: KeyboardEvent): void {
-    if ((event.ctrlKey || event.metaKey) && event.key === 'Enter') {
-      if (!this.replyMessage.trim() || this.isSendingReply) return;
+    if (event.isComposing) return;
+    const isCtrlEnter = (event.ctrlKey || event.metaKey) && !event.altKey && event.key === 'Enter';
+    const isPlainEnter =
+      event.key === 'Enter' && !event.shiftKey && !event.ctrlKey && !event.metaKey && !event.altKey;
+    if (isCtrlEnter || isPlainEnter) {
       event.preventDefault();
+      if (!this.replyMessage.trim() || this.isSendingReply) return;
       this.sendReply.emit();
     }
   }

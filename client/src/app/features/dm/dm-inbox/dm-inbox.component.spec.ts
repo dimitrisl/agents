@@ -229,4 +229,88 @@ describe('DmInboxComponent', () => {
     expect(preventDefault).toHaveBeenCalled();
     expect(sendSpy).toHaveBeenCalledTimes(1);
   });
+
+  it('filters All/Chat/Rolls in DOM, resets filter on campaign switch, guards Enter, and caps unread at 9+', () => {
+    const fixture = TestBed.createComponent(DmInboxComponent);
+    const component = fixture.componentInstance;
+    component.open = true;
+    component.campaignName = 'Keep A';
+    component.unreadCount = 12;
+    component.whispers = [
+      { id: 'w1', sender: 'Lyra', recipient: 'DM', message: 'Hello', timestamp: '2026-01-01T10:00:00Z' },
+    ];
+    component.rollRequests = [
+      {
+        id: 'r1',
+        char_filename: 'lyra.json',
+        char_name: 'Lyra',
+        roll_type: 'skill',
+        stat: 'Stealth',
+        status: 'pending',
+        created_at: '2026-01-01T10:01:00Z',
+      },
+    ];
+    component.ngOnChanges();
+    fixture.detectChanges();
+
+    const host = fixture.nativeElement as HTMLElement;
+    expect((host.querySelector('.inbox-unread') as HTMLElement).textContent?.trim()).toBe('9+');
+    expect((host.querySelector('.inbox-toggle') as HTMLElement).getAttribute('aria-label')).toContain('12 new messages');
+    expect(host.querySelectorAll('article').length).toBe(2);
+
+    const chatBtn = host.querySelector('[data-testid="dm-inbox-filter-whispers"]') as HTMLButtonElement;
+    chatBtn.click();
+    fixture.detectChanges();
+    expect(chatBtn.getAttribute('aria-pressed')).toBe('true');
+    expect(component.filteredFeed.map((e) => e.kind)).toEqual(['whisper']);
+    expect(host.querySelectorAll('article').length).toBe(1);
+
+    const allBtn = host.querySelector('[data-testid="dm-inbox-filters"] button') as HTMLButtonElement;
+    allBtn.click();
+    fixture.detectChanges();
+    expect(allBtn.getAttribute('aria-pressed')).toBe('true');
+    expect(host.querySelectorAll('article').length).toBe(2);
+
+    const rollsBtn = host.querySelector('[data-testid="dm-inbox-filter-rolls"]') as HTMLButtonElement;
+    rollsBtn.click();
+    fixture.detectChanges();
+    expect(rollsBtn.getAttribute('aria-pressed')).toBe('true');
+    expect(component.filteredFeed.map((e) => e.kind)).toEqual(['roll']);
+    expect(host.querySelectorAll('article').length).toBe(1);
+
+    // Empty-filter state (use setInput so OnPush marks the view dirty like Angular binding does)
+    fixture.componentRef.setInput('rollRequests', []);
+    fixture.detectChanges();
+    expect(host.textContent).toContain('No entries match this filter.');
+
+    fixture.componentRef.setInput('campaignName', 'Keep B');
+    fixture.detectChanges();
+    expect(component.feedFilter).toBe('all');
+    expect(host.querySelectorAll('article').length).toBe(1);
+
+    const sendSpy = jest.spyOn(component.sendReply, 'emit');
+    component.replyMessage = 'Whisper text';
+    component.onReplyKeydown({ key: 'Enter', shiftKey: true, preventDefault: jest.fn() } as unknown as KeyboardEvent);
+    component.onReplyKeydown({ key: 'Enter', altKey: true, preventDefault: jest.fn() } as unknown as KeyboardEvent);
+    component.onReplyKeydown({ key: 'Enter', isComposing: true, preventDefault: jest.fn() } as unknown as KeyboardEvent);
+    expect(sendSpy).not.toHaveBeenCalled();
+
+    // Whitespace-only Enter prevents newline without emitting send
+    component.replyMessage = '   ';
+    const blankPrevent = jest.fn();
+    component.onReplyKeydown({ key: 'Enter', shiftKey: false, preventDefault: blankPrevent } as unknown as KeyboardEvent);
+    expect(blankPrevent).toHaveBeenCalled();
+    expect(sendSpy).not.toHaveBeenCalled();
+
+    component.replyMessage = 'Whisper text';
+    component.isSendingReply = true;
+    component.onReplyKeydown({ key: 'Enter', shiftKey: false, preventDefault: jest.fn() } as unknown as KeyboardEvent);
+    expect(sendSpy).not.toHaveBeenCalled();
+
+    component.isSendingReply = false;
+    const enterPrevent = jest.fn();
+    component.onReplyKeydown({ key: 'Enter', shiftKey: false, preventDefault: enterPrevent } as unknown as KeyboardEvent);
+    expect(enterPrevent).toHaveBeenCalled();
+    expect(sendSpy).toHaveBeenCalledTimes(1);
+  });
 });

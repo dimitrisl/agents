@@ -21,12 +21,53 @@
       </button>
     </header>
 
+    <div
+      class="flex items-center gap-1 border-b border-hairline bg-panel px-3 py-2"
+      role="group"
+      aria-label="Filter table inbox"
+      data-testid="dm-inbox-filters"
+    >
+      <button
+        type="button"
+        [attr.aria-pressed]="feedFilter === 'all'"
+        (click)="setFeedFilter('all')"
+        class="min-h-8 rounded-full border px-3 py-1 text-micro font-semibold uppercase transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 focus-visible:ring-offset-deep"
+        [ngClass]="feedFilter === 'all' ? 'border-accent/40 bg-accent/15 text-accent' : 'border-hairline bg-tile text-muted hover:text-ink'"
+      >
+        All ({{ feed.length }})
+      </button>
+      <button
+        type="button"
+        [attr.aria-pressed]="feedFilter === 'whispers'"
+        data-testid="dm-inbox-filter-whispers"
+        (click)="setFeedFilter('whispers')"
+        class="min-h-8 rounded-full border px-3 py-1 text-micro font-semibold uppercase transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 focus-visible:ring-offset-deep"
+        [ngClass]="feedFilter === 'whispers' ? 'border-accent/40 bg-accent/15 text-accent' : 'border-hairline bg-tile text-muted hover:text-ink'"
+      >
+        <span aria-hidden="true">💬</span> Chat ({{ whisperCount }})
+      </button>
+      <button
+        type="button"
+        [attr.aria-pressed]="feedFilter === 'rolls'"
+        data-testid="dm-inbox-filter-rolls"
+        (click)="setFeedFilter('rolls')"
+        class="min-h-8 rounded-full border px-3 py-1 text-micro font-semibold uppercase transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 focus-visible:ring-offset-deep"
+        [ngClass]="feedFilter === 'rolls' ? 'border-accent/40 bg-accent/15 text-accent' : 'border-hairline bg-tile text-muted hover:text-ink'"
+      >
+        <span aria-hidden="true">🎲</span> Rolls ({{ rollCount }})
+      </button>
+    </div>
+
     <div #feedList class="inbox-list" role="log" aria-live="polite">
-      <div *ngIf="feed.length === 0" class="inbox-empty">
-        Nothing yet. Whispers, player sheet rolls, and roll requests appear here as they happen.
+      <div *ngIf="filteredFeed.length === 0" class="inbox-empty">
+        {{
+          feed.length === 0
+            ? 'Nothing yet. Whispers, player sheet rolls, and roll requests appear here as they happen.'
+            : 'No entries match this filter.'
+        }}
       </div>
 
-      @for (entry of feed; track entry.key) {
+      @for (entry of filteredFeed; track entry.key) {
         @if (entry.kind === 'whisper') {
           <article
             class="inbox-message"
@@ -181,8 +222,8 @@
         id="dm-inbox-reply"
         rows="2"
         name="replyMessage"
-        placeholder="Whisper back… (Ctrl+Enter to send)"
-        title="Ctrl+Enter or Cmd+Enter to send"
+        placeholder="Whisper back… (Enter to send, Shift+Enter for new line)"
+        title="Enter to send, Shift+Enter for new line"
         [ngModel]="replyMessage"
         (ngModelChange)="replyMessageChange.emit($event)"
         (keydown)="onReplyKeydown($event)"
@@ -223,6 +264,6 @@
     (click)="toggle()"
   >
     💬
-    <span *ngIf="unreadCount > 0" class="inbox-unread" aria-hidden="true">{{ unreadCount }}</span>
+    <span *ngIf="unreadCount > 0" class="inbox-unread" aria-hidden="true">{{ unreadCount > 9 ? '9+' : unreadCount }}</span>
   </button>
 </div>
