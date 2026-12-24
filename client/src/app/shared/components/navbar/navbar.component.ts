@@ -47,6 +47,12 @@ export class NavbarComponent {
     return !!this.authService.currentUser()?.is_admin;
   }
 
+  openCommandPalette(): void {
+    if (typeof window !== 'undefined') {
+      window.dispatchEvent(new KeyboardEvent('keydown', { key: 'k', ctrlKey: true }));
+    }
+  }
+
   get userRoleLabel(): string {
     const user = this.authService.currentUser();
     if (user?.is_admin) return 'Administrator';

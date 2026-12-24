@@ -254,5 +254,26 @@ describe('InitiativePanelComponent', () => {
       });
       expect(component.isAddCombatantOpen).toBe(false);
     });
+
+    it('renders 3rd-Party and Mine badges inside the Quick-Add listbox for community and custom monsters', async () => {
+      await TestBed.configureTestingModule({
+        imports: [InitiativePanelComponent],
+      }).compileComponents();
+
+      const fixture = TestBed.createComponent(InitiativePanelComponent);
+      fixture.componentRef.setInput('quickAddResults', [
+        { ...mockMonster, id: 'comm-1', name: 'Kobold Inventor', origin: 'community' },
+        { ...mockMonster, id: 'custom-1', name: 'My Dragon', origin: 'custom' },
+      ]);
+      fixture.componentInstance.quickAddQuery = 'kobold';
+      fixture.componentInstance.isDropdownOpen = true;
+      fixture.detectChanges();
+
+      const listbox = fixture.nativeElement.querySelector('[role="listbox"]') as HTMLElement | null;
+      expect(listbox).not.toBeNull();
+      const text = listbox!.textContent || '';
+      expect(text).toContain('🌐 3rd-Party');
+      expect(text).toContain('🔒 Mine');
+    });
   });
 });

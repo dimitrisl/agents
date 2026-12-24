@@ -934,9 +934,10 @@ export class PlayerComponent implements OnInit, OnDestroy, AfterViewChecked {
   closeWhisperInbox(): void { this.campaignSync.closeWhisperInbox(); }
   sendWhisperReply(): void { this.campaignSync.sendWhisperReply(); }
   onDesktopWhisperKeydown(event: KeyboardEvent): void {
-    if (event.key === 'Enter' && !event.shiftKey) {
-      if (!this.whisperReply.trim() || this.isSendingWhisperReply) return;
+    if (event.isComposing) return;
+    if (event.key === 'Enter' && !event.shiftKey && !event.altKey) {
       event.preventDefault();
+      if (!this.whisperReply.trim() || this.isSendingWhisperReply) return;
       this.sendWhisperReply();
     }
   }

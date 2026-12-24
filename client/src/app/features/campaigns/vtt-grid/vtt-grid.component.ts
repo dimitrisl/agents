@@ -128,6 +128,7 @@ export class VttGridComponent implements AfterViewInit, OnChanges, OnDestroy {
   @ViewChild('vttCanvas') vttCanvasRef?: ElementRef<HTMLDivElement>;
 
   armedRemoveTokenId: string | null = null;
+  selectedCombatantId = '';
   private armRemoveTimer: ReturnType<typeof setTimeout> | null = null;
 
   readonly wsService = inject(WebSocketService);
@@ -279,10 +280,18 @@ export class VttGridComponent implements AfterViewInit, OnChanges, OnDestroy {
         this.searchBestiaryMonsters();
       }
     }
+    if (
+      changes['combatants'] &&
+      this.selectedCombatantId &&
+      !(this.combatants || []).some((c) => c.id === this.selectedCombatantId)
+    ) {
+      this.selectedCombatantId = '';
+    }
   }
 
   private resetForContextChange(campaignChanged: boolean): void {
     this.armedRemoveTokenId = null;
+    this.selectedCombatantId = '';
     if (this.armRemoveTimer) {
       clearTimeout(this.armRemoveTimer);
       this.armRemoveTimer = null;
@@ -703,6 +712,9 @@ export class VttGridComponent implements AfterViewInit, OnChanges, OnDestroy {
     if (!token) return;
     if (!this.scenePrep.updateActiveTokens((tokens) => [...tokens, token])) {
       this.wsService.sendVttAddToken(token);
+    }
+    if (this.selectedCombatantId === combatantId) {
+      this.selectedCombatantId = '';
     }
   }
 

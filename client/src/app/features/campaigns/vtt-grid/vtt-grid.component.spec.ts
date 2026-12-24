@@ -1451,4 +1451,69 @@ describe('VttGridComponent', () => {
     req2024.flush([]);
     expect(component.showMonsterSpawnerModal).toBe(true);
   });
+
+  it('resets selectedCombatantId after adding a token, removing the combatant, or switching campaigns', () => {
+    component.role = 'dm';
+    component.combatants = [
+      { id: 'c1', name: 'Goblin', hp: 7, max_hp: 7, ac: 15, dex: 14, initiative: 12, conditions: [] },
+    ];
+    component.scenePrep.prepScene.set({ ...MOCK_SCENE, tokens: [] });
+
+    component.selectedCombatantId = 'c1';
+    component.addCombatantToken('c1');
+    expect(component.selectedCombatantId).toBe('');
+    expect(component.scenePrep.prepScene()?.tokens.length).toBe(1);
+
+    component.selectedCombatantId = 'c1';
+    component.combatants = [
+      { id: 'c1', name: 'Goblin', hp: 7, max_hp: 7, ac: 15, dex: 14, initiative: 12, conditions: [] },
+      { id: 'c2', name: 'Orc', hp: 15, max_hp: 15, ac: 13, dex: 12, initiative: 10, conditions: [] },
+    ];
+    component.ngOnChanges({
+      combatants: {
+        currentValue: component.combatants,
+        previousValue: [component.combatants[0]],
+        firstChange: false,
+        isFirstChange: () => false,
+      },
+    });
+    expect(component.selectedCombatantId).toBe('c1');
+
+    component.combatants = [];
+    component.ngOnChanges({
+      combatants: {
+        currentValue: [],
+        previousValue: [{ id: 'c1' }],
+        firstChange: false,
+        isFirstChange: () => false,
+      },
+    });
+    expect(component.selectedCombatantId).toBe('');
+
+    component.selectedCombatantId = 'c1';
+    component.campaignName = 'Other Campaign';
+    component.ngOnChanges({
+      campaignName: {
+        currentValue: 'Other Campaign',
+        previousValue: 'TestCamp',
+        firstChange: false,
+        isFirstChange: () => false,
+      },
+    });
+    expect(component.selectedCombatantId).toBe('');
+
+    const fx = TestBed.createComponent(VttGridComponent);
+    fx.componentInstance.role = 'dm';
+    fx.componentInstance.combatants = [
+      { id: 'c1', name: 'Goblin', hp: 7, max_hp: 7, ac: 15, dex: 14, initiative: 12, conditions: [] },
+    ];
+    fx.componentInstance.scenePrep.prepScene.set({ ...MOCK_SCENE, tokens: [] });
+    fx.detectChanges();
+    const host = fx.nativeElement as HTMLElement;
+    const addTokenBtn = Array.from(host.querySelectorAll('button')).find(
+      (b) => (b.textContent || '').trim() === '+ Token'
+    ) as HTMLButtonElement | undefined;
+    expect(addTokenBtn?.disabled).toBe(true);
+    fx.destroy();
+  });
 });

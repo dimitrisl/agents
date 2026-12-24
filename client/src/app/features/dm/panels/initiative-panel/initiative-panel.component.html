@@ -219,7 +219,13 @@
                               [tone]="monster.origin === 'official' ? 'accent' : 'muted'"
                               size="sm"
                             >
-                              {{ monster.origin === 'official' ? '🏛️ Official' : '🔒 Mine' }}
+                              {{
+                                monster.origin === 'official'
+                                  ? '🏛️ Official'
+                                  : monster.origin === 'community'
+                                    ? '🌐 3rd-Party'
+                                    : '🔒 Mine'
+                              }}
                             </forge-badge>
                           </div>
                           <div class="text-label text-muted">

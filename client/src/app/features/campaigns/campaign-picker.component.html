@@ -46,7 +46,25 @@
 
       @if (loading()) {
         <div class="flex items-center justify-center py-12">
-          <div class="h-8 w-8 animate-spin rounded-full border-4 border-accent border-r-transparent"></div>
+          <forge-spinner size="md" label="Loading campaigns" />
+        </div>
+      } @else if (loadError()) {
+        <div role="alert">
+          <forge-empty-state
+            icon="⚠️"
+            title="Could Not Load Campaigns"
+            description="The server did not respond. Please check your connection and try again."
+          >
+            <button
+              forgeButton
+              variant="primary"
+              size="md"
+              type="button"
+              (click)="fetchCampaigns()"
+            >
+              Try Again
+            </button>
+          </forge-empty-state>
         </div>
       } @else if (campaigns().length === 0) {
         <forge-empty-state
@@ -72,8 +90,10 @@
               (onClick)="onCampaignClick(camp)"
             >
               <ng-container trailing>
-                @if (!isMobile() && camp.role === 'dm') {
-                  <forge-badge tone="accent" size="sm">DM</forge-badge>
+                @if (camp.role === 'dm') {
+                  <forge-badge tone="accent" size="sm" [title]="isMobile() ? 'Opens Player Companion on mobile' : 'Dungeon Master'">
+                    {{ isMobile() ? 'DM · Mobile' : 'DM' }}
+                  </forge-badge>
                 } @else {
                   <forge-badge tone="muted" size="sm">Player</forge-badge>
                 }

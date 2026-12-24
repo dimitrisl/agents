@@ -116,10 +116,10 @@
       max="999"
       class="max-w-16 text-center font-mono tabular-nums"
       placeholder="Amt"
+      title="Enter custom amount, then click Damage or Heal above"
       aria-label="Custom HP damage or heal amount"
       data-testid="hp-inline-amount"
       [(ngModel)]="modifierAmount"
-      (keyup.enter)="applyHpChange(-1)"
     />
     <button
       forgeButton
