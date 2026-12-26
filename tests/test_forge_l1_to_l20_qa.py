@@ -124,8 +124,15 @@ def _level_up_to_20(
                     user_choices[key] = "+2 to one Stat"
                     user_choices[f"{ct}_stat1_{idx}"] = (
                         primary_stat
-                        if (cur["stats"].get(primary_stat, 10) < 20 or target_lvl >= 19)
-                        else "CON"
+                        if cur["stats"].get(primary_stat, 10) < 20
+                        else next(
+                            (
+                                k
+                                for k in ("CON", "DEX", "WIS", "STR", "INT", "CHA")
+                                if cur["stats"].get(k, 10) < 20
+                            ),
+                            "CON",
+                        )
                     )
                 elif opts:
                     pick = next((o for o in opts if o.lower() not in seen_feats), opts[0])
@@ -364,7 +371,9 @@ def test_l1_to_l20_progression_artificer_ek_warlock_barbarian_monk(_mock_ai):
         mnk20 = _level_up_to_20(client, mdb, "mnk_2024", "Monk", "DEX")
         assert mnk20["char_level"] == 20
         assert mnk20["speed"] == 60
-        assert mnk20["stats"]["DEX"] == 25
+        # With generic ASI (capped at 20 per 2024 rules), Body and Mind (+4, cap 25) raises DEX 20 -> 24.
+        # (To reach 25, a 2024 Monk must take an Epic Boon +1 feat at L19.)
+        assert mnk20["stats"]["DEX"] == 24
         assert mnk20["stats"]["WIS"] == 18
         qstaff = next(w for w in mnk20["weapons"] if "quarterstaff" in w["name"].lower())
         assert qstaff["attack_bonus"] == "+13"

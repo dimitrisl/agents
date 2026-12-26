@@ -38,8 +38,10 @@ Modularized (`#281`) across [`PlayerComponent`](../../../client/src/app/features
 
 ### 2. Multi-Level Progression Roadmap & Dynamic Build Advisor
 - **Modal & Strategy:** [`client/src/app/features/player/modals/level-up-modal/`](../../../client/src/app/features/player/modals/level-up-modal) and [`client/src/app/features/player/modals/strategy-guide-modal/`](../../../client/src/app/features/player/modals/strategy-guide-modal)
-- **Dynamic Progression Roadmap:**
-  - Provides an interactive **Level Switcher** (levels 1 through 20) allowing players to inspect upcoming class features, subclass milestones, ability score improvements (ASI), and spell slot unlocks.
+- **Dynamic Progression Roadmap & Required-First Flow:**
+  - Orders required steps ahead of optional guidance: `Class Selector / Compare Multiclass` → **Step 1: Hit Points Increase** (with explicit roll-lock caption after `rollHp()`) → **Step 2: Required Choices** (explicit `label[for]`/`id` bindings on ASI and half-feat stat pickers, disabling stats already at the 20 cap only for generic ASIs while keeping half-feats selectable with `(20 — at cap)`) → **Optional Spell Swap** → **New Class Features** → **Collapsed On-Demand Build Advisor**.
+  - Displays a single computed inline `applyBlockedReason` (`role="status"`) beside the disabled `Apply Level Up` button explaining why submission is blocked (`isAnalyzing`, duplicate sibling picks, missing multiclass skill/tool picks, incomplete/capped ASI/half-feat stats, or incomplete spell swap), plus a persistent inline `role="alert"` error banner (`data-testid="level-up-apply-error"`) when `POST /forge/level-up-apply` returns an error (cleared automatically on modal close, choice edits, retry, or hero switch).
+  - Provides an interactive **Level Switcher** (levels 1 through 20) inside the Build Advisor allowing players to inspect upcoming class features, subclass milestones, ability score improvements (ASI), and spell slot unlocks.
   - Dynamically inspects the character's primary class (or multiclass array with robust fallback to `char_class` and `char_level`).
 - **Contextual Build Suggestions & Multi-Pick Hygiene:**
   - Advises on spell selections, feats, and playstyle options tailored strictly to the character's **current class, level, and existing spellbook/loadout**.

@@ -851,6 +851,7 @@ class LevelUpFeatMetadata(BaseModel):
     stat_bonus: Dict[str, int] = Field(default_factory=dict)
     hp_bonus_per_level: int = 0
     flat_hp_bonus: int = 0
+    category: str = ""
 
 
 class LevelUpChoice(BaseModel):

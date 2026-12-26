@@ -511,6 +511,8 @@ export function syncLevelUpChoicesFromAnalysis(
   const bareStructuredTypes = new Set([
     'maneuver',
     'hunter_choice',
+    'blessed_strikes',
+    'elemental_fury',
     'fighting_style',
     'pact_boon',
     'eldritch_invocation',

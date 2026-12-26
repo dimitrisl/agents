@@ -53,8 +53,12 @@ def validate_manual_class_choices(
 
     if is_2024 and c_lower == "cleric":
         _register(choices_catalog.get("divine_orders"), "divine_order")
+        if lvl >= 7:
+            _register(choices_catalog.get("blessed_strikes"), "blessed_strikes")
     if is_2024 and c_lower == "druid":
         _register(choices_catalog.get("primal_orders"), "primal_order")
+        if lvl >= 7:
+            _register(choices_catalog.get("elemental_fury"), "elemental_fury")
     if (c_lower == "fighter" and lvl >= 1) or (c_lower in ("paladin", "ranger") and lvl >= 2):
         _register(
             (choices_catalog.get("fighting_styles") or {}).get(c_lower),
@@ -109,6 +113,8 @@ def validate_manual_class_choices(
     bucket_limits: dict[str, int] = {
         "divine_order": 1,
         "primal_order": 1,
+        "blessed_strikes": 1,
+        "elemental_fury": 1,
         "pact_boon": 1,
         "fighting_style": max_fighting_styles,
         "eldritch_invocation": sum(cnt for req_l, cnt in inv_schedule.items() if req_l <= lvl),
@@ -388,6 +394,49 @@ def _build_level_up_class_choices(
                     "ai_recommendation": f"Consider {h_opts[0]} for reliable combat impact.",
                 }
             )
+
+    # 2024 Cleric Blessed Strikes (Level 7+) & Druid Elemental Fury (Level 7+)
+    if is_2024 and c_lower == "cleric" and target_level >= 7:
+        has_bs = any(
+            "blessed strikes: divine strike" in n or "blessed strikes: potent spellcasting" in n
+            for n in owned_ft_low
+        )
+        if not has_bs:
+            bs_opts = [
+                opt["name"]
+                for opt in (choices_catalog.get("blessed_strikes") or [])
+                if opt.get("name")
+            ]
+            if bs_opts:
+                class_choices.append(
+                    {
+                        "type": "blessed_strikes",
+                        "label": "Blessed Strikes (Level 7): Choose Your Enhancement",
+                        "options": bs_opts,
+                        "ai_recommendation": "Potent Spellcasting for caster builds; Divine Strike for melee clerics.",
+                    }
+                )
+
+    if is_2024 and c_lower == "druid" and target_level >= 7:
+        has_ef = any(
+            "elemental fury: potent spellcasting" in n or "elemental fury: primal strike" in n
+            for n in owned_ft_low
+        )
+        if not has_ef:
+            ef_opts = [
+                opt["name"]
+                for opt in (choices_catalog.get("elemental_fury") or [])
+                if opt.get("name")
+            ]
+            if ef_opts:
+                class_choices.append(
+                    {
+                        "type": "elemental_fury",
+                        "label": "Elemental Fury (Level 7): Choose Your Enhancement",
+                        "options": ef_opts,
+                        "ai_recommendation": "Potent Spellcasting for caster druids; Primal Strike for Moon/melee druids.",
+                    }
+                )
 
     return class_choices
 

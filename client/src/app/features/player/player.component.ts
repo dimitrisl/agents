@@ -283,6 +283,7 @@ export class PlayerComponent implements OnInit, OnDestroy, AfterViewChecked {
   readonly showLevelUpModal = this.restLevel.showLevelUpModal;
   readonly levelUpLoading = this.restLevel.levelUpLoading;
   readonly isApplyingLevelUp = this.restLevel.isApplyingLevelUp;
+  readonly levelUpApplyError = this.restLevel.levelUpApplyError;
   readonly showValidationModal = this.restLevel.showValidationModal;
   readonly isGeneratingStrategy = this.restLevel.isGeneratingStrategy;
   readonly showImportModal = this.restLevel.showImportModal;

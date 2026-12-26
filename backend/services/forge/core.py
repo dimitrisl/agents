@@ -339,6 +339,7 @@ def collect_eligible_feats_for_character(
                 "stat_bonus": stat_bonus,
                 "hp_bonus_per_level": int(f.get("hp_bonus_per_level") or 0),
                 "flat_hp_bonus": int(f.get("flat_hp_bonus") or 0),
+                "category": str(f.get("category") or ""),
             }
     return allowed_feats, feat_metadata, eligible_entries
 

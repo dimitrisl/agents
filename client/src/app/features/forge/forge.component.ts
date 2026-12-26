@@ -808,10 +808,6 @@ export class ForgeComponent implements OnInit, OnDestroy {
     });
   }
 
-  trackBlueprintRow(_index: number, row: { label: string }): string {
-    return row.label;
-  }
-
   updateSubclasses() {
     this.subclassOptions = ['AI Choice'];
     if (this.aiSubclassLocked) {

@@ -272,7 +272,7 @@ def grant_subclass_bonus_spells(
             bucket = sp_dict.setdefault(b_key, [])
             if not any(_norm_spell_key(x) == _norm_spell_key(canon) for x in bucket):
                 bucket.append(canon)
-            if _norm_spell_key(canon) not in prep_low:
+            if sp_tier > 0 and _norm_spell_key(canon) not in prep_low:
                 prep_list.append(canon)
                 prep_low.add(_norm_spell_key(canon))
 
@@ -1106,6 +1106,7 @@ def parse_character_from_text(
                 edition=edition,
                 features=final_raw.get("features_traits", []),
                 subclass=cls_sub,
+                race=final_raw.get("race"),
             )
             min_legal_hp += cls_lvl * max(
                 1, 1 + cls_vitals["con_mod"] + cls_vitals["hp_bonus_per_level"]
@@ -1123,6 +1124,7 @@ def parse_character_from_text(
             edition=edition,
             features=final_raw.get("features_traits", []),
             subclass=final_raw.get("subclass"),
+            race=final_raw.get("race"),
         )
         min_legal_hp = parsed_level * max(
             1, 1 + parsed_vitals["con_mod"] + parsed_vitals["hp_bonus_per_level"]

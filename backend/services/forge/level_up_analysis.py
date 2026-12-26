@@ -33,10 +33,16 @@ def _extract_level_up_hp_deltas(
     from backend.services.stats_service import get_modifier
 
     is_2024 = "2024" in str(edition)
-    stat_cap = 30 if (is_2024 and target_total_level >= 19) else 20
     stats = char_data.get("stats") or {}
-    old_con = int(stats.get("CON", 10) or 10)
-    con_bump = 0
+    base_stats = char_data.get("base_stats") or {}
+    old_eff_con = int(stats.get("CON", 10) or 10)
+    old_base_con = int(
+        base_stats["CON"]
+        if isinstance(base_stats, dict) and base_stats.get("CON") is not None
+        else old_eff_con
+    )
+    general_con_bump = 0
+    epic_boon_con_bump = 0
     added_feat_hp_per_level = 0
     added_flat_hp = 0
     seen_new_feats: set[str] = set()
@@ -78,12 +84,12 @@ def _extract_level_up_hp_deltas(
         val_str = str(choice_val).strip()
         if val_str == "+2 to one Stat":
             if stat1 == "CON":
-                con_bump += 2
+                general_con_bump += 2
         elif val_str == "+1 to two Stats":
             if stat1 == "CON":
-                con_bump += 1
+                general_con_bump += 1
             if stat2 == "CON" and stat2 != stat1:
-                con_bump += 1
+                general_con_bump += 1
         else:
             resolved = resolve_known_feat(val_str, feat_lookup, source="Feat")
             if not resolved:
@@ -93,9 +99,10 @@ def _extract_level_up_hp_deltas(
             if not is_feat_repeatable(feat_data, canon_low) and canon_low in owned_non_repeatable:
                 continue
 
+            feat_con_bump = 0
             con_bonus = int((feat_data.get("stat_bonus") or {}).get("CON") or 0)
             if con_bonus > 0:
-                con_bump += con_bonus
+                feat_con_bump += con_bonus
 
             if feat_data.get("has_stat_choice") and stat1 == "CON":
                 allowed_opts = {
@@ -104,7 +111,21 @@ def _extract_level_up_hp_deltas(
                     if str(opt).strip()
                 }
                 if not allowed_opts or "CON" in allowed_opts:
-                    con_bump += 1
+                    feat_con_bump += 1
+
+            is_epic_boon = (
+                is_2024
+                and target_total_level >= 19
+                and (
+                    str(feat_data.get("category") or "").strip().lower() == "epic boon"
+                    or canon_low.startswith("boon of ")
+                )
+            )
+            if feat_con_bump > 0:
+                if is_epic_boon:
+                    epic_boon_con_bump += feat_con_bump
+                else:
+                    general_con_bump += feat_con_bump
 
             per_lvl = int(feat_data.get("hp_bonus_per_level") or 0)
             flat_hp = int(feat_data.get("flat_hp_bonus") or 0)
@@ -114,8 +135,10 @@ def _extract_level_up_hp_deltas(
                     added_feat_hp_per_level += per_lvl
                     added_flat_hp += flat_hp
 
-    new_con = min(stat_cap, old_con + con_bump)
-    con_mod_delta = get_modifier(new_con) - get_modifier(old_con)
+    after_general = max(old_base_con, min(20, old_base_con + general_con_bump))
+    new_base_con = min(30, after_general + epic_boon_con_bump)
+    new_eff_con = max(old_eff_con, new_base_con)
+    con_mod_delta = get_modifier(new_eff_con) - get_modifier(old_eff_con)
     return con_mod_delta, added_feat_hp_per_level, added_flat_hp
 
 
@@ -200,6 +223,7 @@ def analyze_level_up(char_data: dict, user_choices: dict = None) -> dict:
             edition=edition,
             features=char_data.get("features_traits", []),
             subclass=subclass_to_use,
+            race=char_data.get("race"),
         )
         hp_increase = max(1, vitals.get("average_hp_gain", 1))
         max_legal_hp_gain = max(1, vitals.get("max_hp_gain", hp_increase))

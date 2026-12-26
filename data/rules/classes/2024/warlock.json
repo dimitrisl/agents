@@ -115,7 +115,7 @@
             "features": [
                 {
                     "name": "Contact Patron",
-                    "description": "You can cast the Contact Other Plane spell once per Long Rest without spending a spell slot to consult your patron. you automatically succeed on the Intelligence saving throw."
+                    "description": "You can cast the Contact Other Plane spell once per Long Rest without spending a spell slot to consult your patron. You automatically succeed on the Intelligence saving throw."
                 },
                 {
                     "name": "Eldritch Invocations",
@@ -226,7 +226,7 @@
             "features": [
                 {
                     "name": "Eldritch Master",
-                    "description": "You can use your Magical Cunning feature any number of times per day."
+                    "description": "When you use your Magical Cunning feature, you regain all your expended Pact Magic spell slots."
                 }
             ]
         }

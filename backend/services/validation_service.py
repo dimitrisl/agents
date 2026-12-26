@@ -201,6 +201,39 @@ def calculate_feature_hp_bonus_per_level(
     return hp_bonus_per_level, has_draconic_hp
 
 
+def get_missing_race_hp_bonus_per_level(
+    race_name: str | None,
+    features: list[Dict[str, Any]] | None,
+    edition: str = "2014 Edition",
+) -> int:
+    """Return species-level hp_bonus_per_level (e.g. 2024 Dwarf Dwarven Toughness) if not already in features."""
+    if not race_name:
+        return 0
+    from backend.repositories.rules_repository import RulesRepository
+
+    race_meta = RulesRepository().get_race_data(str(race_name), edition) or {}
+    bonus = int(((race_meta.get("mechanical_effects") or {}).get("hp_bonus_per_level") or 0))
+    if bonus <= 0:
+        return 0
+
+    def _feat_text(f: Any) -> str:
+        if isinstance(f, dict):
+            return f"{f.get('name') or ''} {f.get('description') or ''}".lower()
+        return str(f or "").lower()
+
+    trait_names = [
+        str(t.get("name") or "").strip().lower()
+        for t in (race_meta.get("traits") or [])
+        if isinstance(t, dict)
+        and "hp" in str(t.get("description") or "").lower()
+        and str(t.get("name") or "").strip()
+    ]
+    match_tokens = set(trait_names) | {"dwarven toughness"}
+    if any(tok in _feat_text(f) for f in (features or []) for tok in match_tokens):
+        return 0
+    return bonus
+
+
 def _sum_unique_feat_numeric(
     features: list[Dict[str, Any]] | None,
     field_name: str,
