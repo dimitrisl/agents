@@ -1,6 +1,7 @@
 <forge-modal [open]="open" (openChange)="openChange.emit($event)" [title]="'⚡ Level Up: ' + levelUpClass + ' Level ' + targetClassLevel + ' (Total Lvl ' + nextLevel + ')'" maxWidth="820px">
-  <p class="mb-4 text-body text-muted">Your character has reached a new level! Review the changes below.</p>
+  <p class="mb-4 text-body text-muted">Complete the steps below to lock in your new level.</p>
 
+  <!-- Class selector & optional multiclass comparison -->
   <div class="mb-4 flex flex-col gap-3 rounded-xl border border-hairline bg-panel p-4">
     <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
       <div class="flex flex-col sm:flex-row sm:items-center gap-2 sm:gap-3 flex-1 min-w-0">
@@ -47,8 +48,9 @@
           [disabled]="isApplying"
           (click)="toggleMulticlassMatrix()"
           [attr.aria-expanded]="showMulticlassMatrix"
+          aria-controls="multiclass-matrix-panel"
           data-testid="toggle-multiclass-matrix">
-          {{ showMulticlassMatrix ? 'Hide 13-Class Matrix' : 'Class Eligibility Matrix (' + eligibleNewClassCount + '/' + newMulticlassOptions.length + ')' }}
+          {{ showMulticlassMatrix ? 'Hide Multiclass' : 'Compare Multiclass (' + eligibleNewClassCount + '/' + newMulticlassOptions.length + ')' }}
         </button>
       }
     </div>
@@ -72,12 +74,10 @@
       <div
         class="flex flex-col gap-2 rounded-xl bg-accent/10 p-3"
         data-testid="multiclass-summary-card">
-        <div class="flex flex-wrap items-center justify-between gap-2">
-          <div class="flex flex-wrap items-center gap-2">
-            <span class="text-body font-bold text-ink">Multiclassing into {{ mc.class_name }} (Level 1)</span>
-            <forge-badge tone="accent" size="sm">Hit Die d{{ mc.hit_die }}</forge-badge>
-            <forge-badge tone="success" size="sm">✓ Meets {{ mc.prerequisite_summary }}</forge-badge>
-          </div>
+        <div class="flex flex-wrap items-center gap-2">
+          <span class="text-body font-bold text-ink">Multiclassing into {{ mc.class_name }} (Level 1)</span>
+          <forge-badge tone="accent" size="sm">Hit Die d{{ mc.hit_die }}</forge-badge>
+          <forge-badge tone="success" size="sm">✓ Meets {{ mc.prerequisite_summary }}</forge-badge>
         </div>
         <div class="flex flex-wrap items-center gap-2">
           <span class="text-micro font-semibold uppercase text-muted mr-1">PHB Proficiencies Granted:</span>
@@ -96,7 +96,10 @@
     }
 
     @if (showMulticlassMatrix) {
-      <div class="flex flex-col gap-2 pt-3 border-t border-hairline/70" data-testid="multiclass-eligibility-matrix">
+      <div
+        id="multiclass-matrix-panel"
+        class="flex flex-col gap-2 pt-3 border-t border-hairline/70"
+        data-testid="multiclass-eligibility-matrix">
         <div class="flex items-center justify-between gap-2">
           <span class="text-micro font-semibold uppercase tracking-wider text-muted">
             Multiclass Eligibility Overview ({{ matrixOptions.length }} Classes)
@@ -148,428 +151,536 @@
     }
   </div>
 
-  <!-- 💡 Build Advisor (Up to 3 Suggestions) -->
-  <div class="mb-4 rounded-lg border border-gold/40 bg-surface/80 p-4 shadow-sm">
-    <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
-      <div class="flex items-center gap-2">
-        <span class="text-2xl">💡</span>
-        <div>
-          <h3 class="font-display text-body font-bold text-gold">Level Up Build Advisor</h3>
-          <p class="text-micro text-muted">Explore up to 3 distinct build paths and tactical suggestions for {{ levelUpClass }} Level {{ targetClassLevel }} (from Level {{ targetClassLevel }} onwards).</p>
-        </div>
-      </div>
-      <button
-        forgeButton
-        variant="secondary"
-        type="button"
-        size="sm"
-        class="shrink-0"
-        [disabled]="isLoadingRecommendations"
-        (click)="toggleRecommendations()">
-        <span *ngIf="!showRecommendations">✨ View 3 Build Suggestions</span>
-        <span *ngIf="showRecommendations && !isLoadingRecommendations">Hide Suggestions</span>
-        <span *ngIf="isLoadingRecommendations" class="flex items-center gap-1.5">
-          <forge-spinner size="sm" tone="current" label="Analyzing build suggestions" />
-          Analyzing...
-        </span>
-      </button>
-    </div>
-
-    <!-- Upcoming Levels Planning Switcher & Player Goal Focus -->
-    @if (showRecommendations) {
-      <div class="mt-3 flex flex-col gap-2.5 pt-2.5 border-t border-hairline/60">
-        <div class="flex flex-wrap items-center gap-1.5">
-          <span class="text-micro font-semibold uppercase text-muted">Plan for Level:</span>
-          @for (lvl of upcomingLevelOptions; track lvl) {
-            <button
-              type="button"
-              class="min-h-[32px] px-2.5 py-1 rounded-md text-micro font-semibold transition-all border focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 focus-visible:ring-offset-deep"
-              [ngClass]="lvl === planningClassLevel ? 'border-accent bg-accent/15 text-accent font-semibold shadow-sm' : 'border-hairline bg-surface/70 text-muted hover:text-ink hover:border-accent/40'"
-              (click)="selectPlanningLevel(lvl)">
-              Lvl {{ lvl }}{{ lvl === targetClassLevel ? ' (Next)' : '' }}
-            </button>
-          }
+  <!-- Primary flow: Step 1 HP → Step 2 Required Choices → Optional Spell Swap → New Class Features -->
+  @if (levelUpAnalysis) {
+    <div class="flex flex-col gap-4" data-testid="level-up-primary-steps">
+      <!-- Step 1: Hit Points Increase -->
+      <section class="flex flex-col gap-3 rounded-xl bg-tile p-4" aria-labelledby="lvl-step-hp">
+        <div class="flex items-center gap-2">
+          <span
+            class="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-accent/15 text-micro font-bold text-accent"
+            aria-hidden="true">
+            1
+          </span>
+          <h3 id="lvl-step-hp" class="font-display text-body font-bold text-ink">
+            Hit Points Increase
+          </h3>
         </div>
 
-        <div class="flex flex-col gap-1.5">
-          <div class="flex flex-col sm:flex-row gap-2">
-            <input
-              forgeInput
-              dense
-              type="text"
-              [(ngModel)]="playerGoal"
-              maxlength="300"
-              data-testid="level-up-goal-input"
-              aria-label="Optional level-up build goal"
-              placeholder="Optional goal (e.g., boss killer, concentration tank, social face...)"
-              (keydown.enter)="fetchRecommendations(false)"
-              class="flex-1" />
-            <button
-              forgeButton
-              variant="secondary"
-              size="sm"
-              type="button"
-              data-testid="level-up-goal-apply"
-              [disabled]="isLoadingRecommendations"
-              (click)="fetchRecommendations(false)">
-              🎯 Focus &amp; Update
-            </button>
-          </div>
-          <div class="flex flex-wrap items-center gap-1.5">
-            <span class="text-micro text-muted">Quick focus:</span>
-            @for (preset of goalPresets; track preset) {
-              <button
-                type="button"
-                class="min-h-[32px] rounded border px-2.5 py-1 text-micro transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 focus-visible:ring-offset-deep"
-                [ngClass]="playerGoal.trim() === preset ? 'border-accent bg-accent/15 text-accent font-semibold' : 'border-hairline bg-tile/70 text-muted hover:border-accent/40 hover:text-ink'"
-                (click)="selectGoalPreset(preset)">
-                {{ preset }}
-              </button>
-            }
-          </div>
-        </div>
-      </div>
-    }
-
-    <!-- Loading State -->
-    @if (showRecommendations && isLoadingRecommendations) {
-      <div class="mt-4 flex flex-col items-center justify-center rounded-lg border border-hairline bg-tile/50 p-6 text-center">
-        <forge-spinner class="mb-2" size="md" label="Analyzing character synergies" />
-        <p class="text-body font-semibold text-ink">Analyzing character synergies and tactical options...</p>
-        <p class="text-micro text-muted">Consulting ruleset and progression for {{ levelUpClass }}.</p>
-      </div>
-    }
-
-    <!-- Error State -->
-    @if (showRecommendations && !isLoadingRecommendations && recommendationsError) {
-      <div class="mt-4 rounded border border-red/30 bg-red/10 p-3 text-center">
-        <p class="text-body text-red">{{ recommendationsError }}</p>
-        <button forgeButton variant="secondary" size="sm" type="button" class="mt-2" (click)="fetchRecommendations(true)">
-          🔄 Retry
-        </button>
-      </div>
-    }
-
-    <!-- 3 Build Cards Grid -->
-    @if (showRecommendations && !isLoadingRecommendations && buildRecommendations.length) {
-      <div class="mt-4 flex flex-col gap-3">
-        <div class="flex flex-wrap items-center justify-between gap-2">
-          <div class="flex items-center gap-2">
-            <span class="text-micro font-semibold uppercase tracking-wider text-muted">Suggested Build Paths:</span>
-            @if (recommendationsFromCache) {
-              <forge-badge tone="accent" size="sm" data-testid="recommendations-cached-badge">Cached</forge-badge>
-            }
-          </div>
+        <div class="flex flex-wrap items-center gap-3">
           <button
             forgeButton
-            variant="ghost"
-            size="sm"
+            variant="secondary"
             type="button"
-            data-testid="refresh-recommendations-btn"
-            [disabled]="isLoadingRecommendations"
-            (click)="fetchRecommendations(true)">
-            🔄 Refresh Suggestions
+            size="sm"
+            [class.ring-2]="userChoices['hp_method'] === 'average' || !userChoices['hp_method']"
+            [class.ring-emerald]="userChoices['hp_method'] === 'average' || !userChoices['hp_method']"
+            [disabled]="userChoices['hp_method'] === 'roll'"
+            (click)="selectHpAverage()">
+            Take Average (+{{ levelUpAnalysis.hp_increase }})
+          </button>
+          <button
+            forgeButton
+            variant="secondary"
+            type="button"
+            size="sm"
+            [class.ring-2]="userChoices['hp_method'] === 'roll'"
+            [class.ring-emerald]="userChoices['hp_method'] === 'roll'"
+            [disabled]="userChoices['hp_method'] === 'roll'"
+            (click)="rollHp()">
+            @if (userChoices['hp_method'] !== 'roll') {
+              <span>🎲 Roll 1d{{ levelUpHitDie }} {{ (conModifier + perLevelHpBonus) >= 0 ? '+' : '' }}{{ conModifier + perLevelHpBonus }}</span>
+            } @else {
+              <span>🎲 Rolled: +{{ userChoices['custom_hp_increase'] }}</span>
+            }
           </button>
         </div>
 
-        <div class="grid grid-cols-1 md:grid-cols-3 gap-3">
-          @for (build of buildRecommendations; track build.build_name; let idx = $index) {
-            <div class="flex flex-col rounded-lg border border-hairline bg-tile p-3.5 transition-all hover:border-accent/50 shadow-sm">
-              <!-- Card Header -->
-              <div class="mb-2 pb-2 border-b border-hairline">
-                <div class="flex items-center gap-1.5 mb-1">
-                  <span class="text-base">{{ idx === 0 ? '⚔️' : idx === 1 ? '🛡️' : '🔮' }}</span>
-                  <h4 class="font-display text-body font-bold text-ink leading-tight">{{ build.build_name }}</h4>
-                </div>
-                <p class="text-micro font-medium text-gold/90">{{ build.theme }}</p>
-                @if (build.synergy_tags?.length) {
-                  <div class="mt-1.5 flex flex-wrap gap-1">
-                    @for (tag of build.synergy_tags; track tag) {
-                      <forge-badge tone="muted" size="sm">{{ tag }}</forge-badge>
-                    }
-                  </div>
+        @if (userChoices['hp_method'] === 'roll') {
+          <p class="text-label text-muted" data-testid="hp-roll-locked-hint">
+            Locked after rolling — D&amp;D rules use your first roll.
+          </p>
+        }
+
+        <p class="text-body text-muted">
+          New Total Max HP: <strong class="text-emerald">{{ previewNewTotalHp }}</strong>
+          @if (previewPendingHpAdjustment !== 0) {
+            <span class="ml-2 text-micro text-muted">
+              (includes {{ previewPendingHpAdjustment > 0 ? '+' : '' }}{{ previewPendingHpAdjustment }} from CON / feat scaling across Lv 1–{{ nextLevel }})
+            </span>
+          }
+        </p>
+      </section>
+
+      <!-- Step 2: Required Choices -->
+      @if (requiredChoices.length) {
+        <section
+          class="flex flex-col gap-3 rounded-xl border border-accent/40 bg-panel p-4"
+          aria-labelledby="lvl-step-choices">
+          <div class="flex items-center gap-2">
+            <span
+              class="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-accent/15 text-micro font-bold text-accent"
+              aria-hidden="true">
+              2
+            </span>
+            <h3 id="lvl-step-choices" class="font-display text-body font-bold text-ink">
+              Choices Required
+            </h3>
+          </div>
+
+          @for (choice of levelUpAnalysis.choices_required; track choice.type + '-' + $index; let i = $index) {
+            <div class="flex flex-col gap-2">
+              <label [for]="'choice-' + i" class="text-label font-semibold text-ink">{{ choice.label }}</label>
+              <select
+                forgeSelect
+                [id]="'choice-' + i"
+                [ngModel]="userChoices[choice.type + '_' + i]"
+                (ngModelChange)="onChoiceChange(choice.type + '_' + i, $event)">
+                <option [value]="undefined" disabled selected>Select an option...</option>
+                @for (opt of availableOptionsFor(choice, i); track opt) {
+                  <option [value]="opt">{{ opt }}</option>
                 }
-              </div>
+              </select>
+              @if (choice.type === 'skill' && !userChoices[choice.type + '_' + i]) {
+                <span class="text-label text-accent">Choose 1 PHB multiclass bonus skill to continue.</span>
+              }
+              @if (choice.type === 'tool' && !userChoices[choice.type + '_' + i]) {
+                <span class="text-label text-accent">Choose 1 PHB Musical Instrument to continue.</span>
+              }
+              @if (choice.ai_recommendation) {
+                <p class="text-micro text-muted">💡 AI Suggests: {{ choice.ai_recommendation }}</p>
+              }
 
-              <!-- Summary -->
-              <p class="mb-2.5 text-micro text-muted leading-relaxed">{{ build.playstyle_summary }}</p>
-
-              <!-- Personal Sheet Synergy Rationale -->
-              @if (build.personal_rationale) {
-                <div class="mb-3 rounded border border-accent/25 bg-accent/5 p-2 text-micro text-ink leading-snug" data-testid="personal-rationale">
-                  <span class="font-semibold text-accent">Why this fits {{ character?.char_name || 'your build' }}:</span>
-                  {{ build.personal_rationale }}
+              <!-- ASI / Variable Half-Feat Stat Pickers with explicit label[for]/id -->
+              @if (showsSingleStatPicker(choice, userChoices[choice.type + '_' + i])) {
+                <div class="mt-1 flex flex-col gap-2 rounded-lg bg-tile p-3 sm:flex-row sm:items-center">
+                  <label [for]="'choice-stat1-' + i" class="text-label font-semibold text-muted shrink-0">
+                    {{ userChoices[choice.type + '_' + i] === '+2 to one Stat' ? 'Select Stat for +2:' : 'Select +1 Stat (Half-Feat):' }}
+                  </label>
+                  <select
+                    forgeSelect
+                    dense
+                    [id]="'choice-stat1-' + i"
+                    [ngModel]="userChoices[choice.type + '_stat1_' + i]"
+                    (ngModelChange)="onChoiceChange(choice.type + '_stat1_' + i, $event)">
+                    <option [value]="undefined" disabled selected>-- Select Stat --</option>
+                    @for (stat of allowedSingleStatsForChoice(choice, userChoices[choice.type + '_' + i]); track stat.code) {
+                      <option
+                        [value]="stat.code"
+                        [disabled]="isStatDisabledForChoice(stat.code, userChoices[choice.type + '_' + i], choice)">
+                        {{ stat.label }} ({{ statValue(stat.code) }}{{ isStatAtCap(stat.code, userChoices[choice.type + '_' + i], choice) ? (isGenericAsiChoice(userChoices[choice.type + '_' + i]) ? ' — Max' : ' — at cap') : '' }})
+                      </option>
+                    }
+                  </select>
                 </div>
               }
 
-              <!-- Recommendations Pills -->
-              <div class="mb-3 flex flex-col gap-1.5 rounded bg-surface/70 p-2.5 text-micro">
-                @if (build.recommended_subclass) {
-                  <div class="flex items-start gap-1.5">
-                    <span class="font-semibold text-ink shrink-0">🏛️ Subclass:</span>
-                    <span class="text-gold font-medium">{{ build.recommended_subclass }}</span>
+              @if (userChoices[choice.type + '_' + i] === '+1 to two Stats') {
+                <div class="mt-1 flex flex-col gap-2 rounded-lg bg-tile p-3">
+                  <div class="flex flex-col gap-2 sm:flex-row sm:items-center">
+                    <label [for]="'choice-stat1-' + i" class="text-label font-semibold text-muted shrink-0">
+                      Select 1st Stat (+1):
+                    </label>
+                    <select
+                      forgeSelect
+                      dense
+                      [id]="'choice-stat1-' + i"
+                      [ngModel]="userChoices[choice.type + '_stat1_' + i]"
+                      (ngModelChange)="onChoiceChange(choice.type + '_stat1_' + i, $event)">
+                      <option [value]="undefined" disabled selected>-- Select 1st Stat --</option>
+                      @for (stat of abilityStatOptions; track stat.code) {
+                        <option
+                          [value]="stat.code"
+                          [disabled]="isStatAtCap(stat.code, '+1 to two Stats')">
+                          {{ stat.label }} ({{ statValue(stat.code) }}{{ isStatAtCap(stat.code, '+1 to two Stats') ? ' — Max' : '' }})
+                        </option>
+                      }
+                    </select>
                   </div>
-                }
-                @if (build.recommended_feat_or_asi) {
-                  <div class="flex items-start gap-1.5">
-                    <span class="font-semibold text-ink shrink-0">⭐ Feat / ASI:</span>
-                    <span class="text-emerald font-medium">{{ build.recommended_feat_or_asi }}</span>
+                  <div class="flex flex-col gap-2 sm:flex-row sm:items-center">
+                    <label [for]="'choice-stat2-' + i" class="text-label font-semibold text-muted shrink-0">
+                      Select 2nd Stat (+1):
+                    </label>
+                    <select
+                      forgeSelect
+                      dense
+                      [id]="'choice-stat2-' + i"
+                      [ngModel]="userChoices[choice.type + '_stat2_' + i]"
+                      (ngModelChange)="onChoiceChange(choice.type + '_stat2_' + i, $event)">
+                      <option [value]="undefined" disabled selected>-- Select 2nd Stat --</option>
+                      @for (stat of secondStatsForChoice(userChoices[choice.type + '_stat1_' + i]); track stat.code) {
+                        <option
+                          [value]="stat.code"
+                          [disabled]="isStatAtCap(stat.code, '+1 to two Stats')">
+                          {{ stat.label }} ({{ statValue(stat.code) }}{{ isStatAtCap(stat.code, '+1 to two Stats') ? ' — Max' : '' }})
+                        </option>
+                      }
+                    </select>
                   </div>
-                }
-                @if (build.recommended_spells.length) {
-                  <div class="flex items-start gap-1.5">
-                    <span class="font-semibold text-ink shrink-0">✨ Spells:</span>
-                    <span class="text-cobalt font-medium">{{ build.recommended_spells.join(', ') }}</span>
-                  </div>
-                }
-              </div>
-
-              <!-- Next Levels Progression Roadmap -->
-              @if (build.future_milestones?.length) {
-                <div class="mb-3 flex flex-col gap-1.5 rounded border border-gold/25 bg-surface/90 p-2.5 text-micro">
-                  <span class="text-micro font-bold uppercase tracking-wider text-gold flex items-center gap-1">
-                    <span>🗺️</span> Progression for Next Levels:
-                  </span>
-                  <ul class="space-y-1 mt-0.5">
-                    @for (ms of build.future_milestones; track ms) {
-                      <li class="text-micro text-ink flex items-start gap-1.5 leading-snug">
-                        <span class="text-gold font-bold shrink-0">›</span>
-                        <span>{{ ms }}</span>
-                      </li>
-                    }
-                  </ul>
                 </div>
               }
-
-              <!-- Pros & Cons -->
-              <div class="mb-3 flex flex-col gap-2">
-                <div>
-                  <span class="text-micro font-semibold uppercase tracking-wider text-emerald">Pros:</span>
-                  <ul class="mt-1 space-y-0.5">
-                    @for (pro of build.pros; track pro) {
-                      <li class="flex items-start gap-1 text-micro text-muted">
-                        <span class="text-emerald font-bold">✓</span>
-                        <span>{{ pro }}</span>
-                      </li>
-                    }
-                  </ul>
-                </div>
-                <div>
-                  <span class="text-micro font-semibold uppercase tracking-wider text-gold">Cons:</span>
-                  <ul class="mt-1 space-y-0.5">
-                    @for (con of build.cons; track con) {
-                      <li class="flex items-start gap-1 text-micro text-muted">
-                        <span class="text-gold font-bold">•</span>
-                        <span>{{ con }}</span>
-                      </li>
-                    }
-                  </ul>
-                </div>
-              </div>
-
-              <!-- Key Tactics & One-Click Apply -->
-              <div class="mt-auto flex flex-col gap-2 pt-2 border-t border-hairline/50">
-                @if (build.key_tactics.length) {
-                  <div>
-                    <span class="text-micro font-semibold uppercase tracking-wider text-muted">Tactical Tip:</span>
-                    <p class="mt-0.5 text-micro text-muted italic">"{{ build.key_tactics[0] }}"</p>
-                  </div>
-                }
-                @if (canQuickApplyBuild(build)) {
-                  <button
-                    forgeButton
-                    variant="secondary"
-                    size="sm"
-                    type="button"
-                    data-testid="quick-apply-build-btn"
-                    [disabled]="isAnalyzing || isApplying"
-                    (click)="applyBuildPicks(build)">
-                    ⚡ Apply Recommended Picks
-                  </button>
-                }
-              </div>
             </div>
           }
-        </div>
-      </div>
-    }
-  </div>
+        </section>
+      }
 
-  <div *ngIf="levelUpAnalysis" class="flex flex-col gap-4">
-    <div class="flex flex-col gap-3 rounded-lg border border-hairline bg-tile p-4">
-      <span class="text-label font-semibold uppercase text-muted">❤️ Hit Points Increase:</span>
-      <div class="flex flex-wrap items-center gap-3">
-        <button
-          forgeButton
-          variant="secondary"
-          type="button"
-          size="sm"
-          [class.ring-2]="userChoices['hp_method'] === 'average' || !userChoices['hp_method']"
-          [class.ring-emerald]="userChoices['hp_method'] === 'average' || !userChoices['hp_method']"
-          [disabled]="userChoices['hp_method'] === 'roll'"
-          (click)="selectHpAverage()">
-          Take Average (+{{ levelUpAnalysis.hp_increase }})
-        </button>
-        <button
-          forgeButton
-          variant="secondary"
-          type="button"
-          size="sm"
-          [class.ring-2]="userChoices['hp_method'] === 'roll'"
-          [class.ring-emerald]="userChoices['hp_method'] === 'roll'"
-          [disabled]="userChoices['hp_method'] === 'roll'"
-          (click)="rollHp()">
-          <span *ngIf="userChoices['hp_method'] !== 'roll'">🎲 Roll 1d{{ levelUpHitDie }} {{ (conModifier + perLevelHpBonus) >= 0 ? '+' : '' }}{{ conModifier + perLevelHpBonus }}</span>
-          <span *ngIf="userChoices['hp_method'] === 'roll'">🎲 Rolled: +{{ userChoices['custom_hp_increase'] }}</span>
-        </button>
-      </div>
-      <p class="text-body text-muted">
-        New Total Max HP: <strong class="text-emerald">{{ previewNewTotalHp }}</strong>
-        <span *ngIf="previewPendingHpAdjustment !== 0" class="ml-2 text-micro text-muted">
-          (includes {{ previewPendingHpAdjustment > 0 ? '+' : '' }}{{ previewPendingHpAdjustment }} from CON / feat scaling across Lv 1–{{ nextLevel }})
-        </span>
-      </p>
-    </div>
-
-    <!-- User Choices Form -->
-    <div *ngIf="levelUpAnalysis.choices_required?.length" class="flex flex-col gap-3 rounded-lg border border-gold/30 bg-surface/50 p-4">
-      <h3 class="font-display text-body font-bold text-gold">🤔 Choices Required</h3>
-      <div *ngFor="let choice of levelUpAnalysis.choices_required; let i = index" class="flex flex-col gap-2">
-        <label [for]="'choice-' + i" class="text-label font-semibold text-ink">{{ choice.label }}</label>
-        <select
-          forgeSelect
-          [id]="'choice-' + i"
-          [ngModel]="userChoices[choice.type + '_' + i]"
-          (ngModelChange)="onChoiceChange(choice.type + '_' + i, $event)">
-          <option [value]="undefined" disabled selected>Select an option...</option>
-          <option *ngFor="let opt of availableOptionsFor(choice, i)" [value]="opt">{{ opt }}</option>
-        </select>
-        @if (choice.type === 'skill' && !userChoices[choice.type + '_' + i]) {
-          <span class="text-label text-gold">Choose 1 PHB multiclass bonus skill to continue.</span>
-        }
-        @if (choice.type === 'tool' && !userChoices[choice.type + '_' + i]) {
-          <span class="text-label text-gold">Choose 1 PHB Musical Instrument to continue.</span>
-        }
-        <p *ngIf="choice.ai_recommendation" class="text-micro text-muted">💡 AI Suggests: {{ choice.ai_recommendation }}</p>
-
-        <!-- ASI / Variable Half-Feat Stat Pickers -->
-        <ng-container *ngIf="showsSingleStatPicker(choice, userChoices[choice.type + '_' + i])">
-          <div class="mt-1 flex items-center gap-2 rounded bg-surface p-2">
-            <span class="text-label font-semibold text-muted">
-              {{ userChoices[choice.type + '_' + i] === '+2 to one Stat' ? 'Select Stat for +2:' : 'Select +1 Stat (Half-Feat):' }}
-            </span>
-            <select
-              forgeSelect
-              dense
-              [ngModel]="userChoices[choice.type + '_stat1_' + i]"
-              (ngModelChange)="onChoiceChange(choice.type + '_stat1_' + i, $event)">
-              <option [value]="undefined" disabled selected>-- Select Stat --</option>
-              <option
-                *ngFor="let stat of allowedSingleStatsForChoice(choice, userChoices[choice.type + '_' + i])"
-                [value]="stat.code">
-                {{ stat.label }}
-              </option>
-            </select>
+      <!-- Optional Spell Swap -->
+      @if (hasSpellSwapAvailable) {
+        <section class="flex flex-col gap-3 rounded-xl bg-tile p-4" data-testid="level-up-spell-swap">
+          <div>
+            <h3 class="font-display text-body font-bold text-ink">🔄 Spell Swap (Optional)</h3>
+            <p class="text-micro text-muted">
+              Replace 1 spell you already know with another {{ spellSwapClassLabel }} spell up to your highest slot level.
+            </p>
           </div>
-        </ng-container>
-
-        <ng-container *ngIf="userChoices[choice.type + '_' + i] === '+1 to two Stats'">
-          <div class="mt-1 flex flex-col gap-2 rounded bg-surface p-2">
-            <div class="flex items-center gap-2">
-              <span class="text-label font-semibold text-muted">Select 1st Stat (+1):</span>
+          <div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
+            <div class="flex flex-col gap-1.5">
+              <label for="spell-swap-out" class="text-label font-semibold text-muted">Replace Spell (Drop)</label>
               <select
                 forgeSelect
-                dense
-                [ngModel]="userChoices[choice.type + '_stat1_' + i]"
-                (ngModelChange)="onChoiceChange(choice.type + '_stat1_' + i, $event)">
-                <option [value]="undefined" disabled selected>-- Select 1st Stat --</option>
-                <option *ngFor="let stat of abilityStatOptions" [value]="stat.code">{{ stat.label }}</option>
+                id="spell-swap-out"
+                [ngModel]="swapOutSpell"
+                (ngModelChange)="onChoiceChange('spell_swap_out', $event)">
+                <option value="">None — keep current spells</option>
+                @for (sp of levelUpAnalysis!.replaceable_spells!; track sp) {
+                  <option [value]="sp">{{ sp }}</option>
+                }
               </select>
             </div>
-            <div class="flex items-center gap-2">
-              <span class="text-label font-semibold text-muted">Select 2nd Stat (+1):</span>
+            <div class="flex flex-col gap-1.5">
+              <label for="spell-swap-in" class="text-label font-semibold text-muted">Replacement Spell (Learn)</label>
               <select
                 forgeSelect
-                dense
-                [ngModel]="userChoices[choice.type + '_stat2_' + i]"
-                (ngModelChange)="onChoiceChange(choice.type + '_stat2_' + i, $event)">
-                <option [value]="undefined" disabled selected>-- Select 2nd Stat --</option>
-                <option
-                  *ngFor="let stat of secondStatsForChoice(userChoices[choice.type + '_stat1_' + i])"
-                  [value]="stat.code">
-                  {{ stat.label }}
-                </option>
+                id="spell-swap-in"
+                [disabled]="!swapOutSpell"
+                [ngModel]="swapInSpell"
+                (ngModelChange)="onChoiceChange('spell_swap_in', $event)">
+                <option value="" disabled>{{ swapOutSpell ? 'Select replacement spell...' : 'Pick a spell to replace first' }}</option>
+                @for (sp of filteredSwapInOptions; track sp) {
+                  <option [value]="sp">{{ sp }}</option>
+                }
               </select>
             </div>
           </div>
-        </ng-container>
-      </div>
+          @if (hasIncompleteSpellSwap) {
+            <p class="text-label font-semibold text-accent">
+              Select a replacement spell or set "Replace Spell" back to None.
+            </p>
+          }
+        </section>
+      }
+
+      <!-- New Class Features -->
+      @if (automaticChanges.length) {
+        <section class="rounded-xl bg-panel p-4">
+          <h3 class="mb-2 font-display text-body font-bold text-ink">✨ New Class Features</h3>
+          <ul class="max-h-52 list-disc space-y-2 overflow-y-auto pl-5">
+            @for (feature of levelUpAnalysis.automatic_changes; track feature.name + '-' + $index) {
+              <li class="text-body text-muted">
+                <strong class="text-ink">{{ feature.name }}</strong>
+                <span class="block">{{ feature.description }}</span>
+              </li>
+            }
+          </ul>
+        </section>
+      }
     </div>
-
-    @if (hasSpellSwapAvailable) {
-      <div class="flex flex-col gap-3 rounded-lg border border-hairline bg-tile p-4" data-testid="level-up-spell-swap">
-        <div>
-          <h3 class="font-display text-body font-bold text-ink">🔄 Spell Swap (Optional)</h3>
-          <p class="text-micro text-muted">
-            Replace 1 spell you already know with another {{ spellSwapClassLabel }} spell up to your highest slot level.
-          </p>
-        </div>
-        <div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
-          <div class="flex flex-col gap-1.5">
-            <label for="spell-swap-out" class="text-label font-semibold text-muted">Replace Spell (Drop)</label>
-            <select
-              forgeSelect
-              id="spell-swap-out"
-              [ngModel]="swapOutSpell"
-              (ngModelChange)="onChoiceChange('spell_swap_out', $event)">
-              <option value="">None — keep current spells</option>
-              @for (sp of levelUpAnalysis!.replaceable_spells!; track sp) {
-                <option [value]="sp">{{ sp }}</option>
-              }
-            </select>
-          </div>
-          <div class="flex flex-col gap-1.5">
-            <label for="spell-swap-in" class="text-label font-semibold text-muted">Replacement Spell (Learn)</label>
-            <select
-              forgeSelect
-              id="spell-swap-in"
-              [disabled]="!swapOutSpell"
-              [ngModel]="swapInSpell"
-              (ngModelChange)="onChoiceChange('spell_swap_in', $event)">
-              <option value="" disabled>{{ swapOutSpell ? 'Select replacement spell...' : 'Pick a spell to replace first' }}</option>
-              @for (sp of filteredSwapInOptions; track sp) {
-                <option [value]="sp">{{ sp }}</option>
-              }
-            </select>
-          </div>
-        </div>
-        @if (hasIncompleteSpellSwap) {
-          <p class="text-label font-semibold text-accent">
-            Select a replacement spell or set "Replace Spell" back to None.
-          </p>
-        }
-      </div>
-    }
-
-    <div *ngIf="levelUpAnalysis.automatic_changes?.length">
-      <h3 class="mb-2 font-display text-body font-bold text-ink">✨ New Class Features</h3>
-      <ul class="max-h-52 list-disc space-y-2 overflow-y-auto pl-5">
-        <li *ngFor="let feature of levelUpAnalysis.automatic_changes" class="text-body text-muted">
-          <strong class="text-ink">{{ feature.name }}</strong>
-          <span class="block">{{ feature.description }}</span>
-        </li>
-      </ul>
-    </div>
-  </div>
-
-  @if (hasDuplicateSiblingChoices) {
-    <p class="mt-3 rounded border border-accent/50 bg-accent/10 px-3 py-2 text-label font-semibold text-accent">
-      Duplicate option selected across sibling choices. Please pick distinct options before applying.
-    </p>
   }
 
-  <div class="mt-5 flex flex-col gap-2 sm:flex-row sm:justify-end">
-    <button forgeButton variant="secondary" type="button" [disabled]="isApplying" (click)="openChange.emit(false)">Cancel</button>
-    <button forgeButton variant="primary" type="button" [loading]="isApplying" [disabled]="isAnalyzing || isApplying || hasIncompleteStatChoices || hasDuplicateSiblingChoices || hasIncompleteSpellSwap || hasIncompleteMulticlassChoices" (click)="applyLevelUp.emit()">✅ Apply Level Up</button>
+  <!-- Collapsed on-demand Build Advisor (below required steps) -->
+  <section
+    class="mt-4 overflow-hidden rounded-xl border border-hairline bg-panel"
+    data-testid="level-up-build-advisor">
+    <button
+      type="button"
+      class="flex min-h-11 w-full flex-col gap-2 p-4 text-left transition-colors duration-150 hover:bg-tile focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-accent sm:flex-row sm:items-center sm:justify-between"
+      [attr.aria-expanded]="showRecommendations"
+      [attr.aria-controls]="showRecommendations ? 'level-up-advisor-panel' : null"
+      [disabled]="isLoadingRecommendations"
+      data-testid="toggle-build-advisor"
+      (click)="toggleRecommendations()">
+      <div class="flex min-w-0 items-center gap-2">
+        <forge-icon
+          name="chevron-down"
+          size="sm"
+          class="shrink-0 text-muted transition-transform duration-150"
+          [class.rotate-180]="showRecommendations" />
+        <div class="min-w-0">
+          <h3 class="font-display text-body font-bold text-ink">
+            Need inspiration? Level Up Build Advisor
+          </h3>
+          <p class="text-micro text-muted">
+            3 tailored build paths for {{ levelUpClass }} Level {{ targetClassLevel }} (optional).
+          </p>
+        </div>
+      </div>
+      <span class="shrink-0 text-label font-semibold text-accent">
+        @if (isLoadingRecommendations) {
+          Analyzing...
+        } @else if (showRecommendations) {
+          Hide Build Advisor
+        } @else {
+          Open Build Advisor
+        }
+      </span>
+    </button>
+
+    @if (showRecommendations) {
+      <div id="level-up-advisor-panel" class="flex flex-col gap-3 border-t border-hairline/70 p-4">
+        <!-- Upcoming Levels Planning Switcher & Player Goal Focus -->
+        <div class="flex flex-col gap-2.5">
+          <div class="flex flex-wrap items-center gap-1.5">
+            <span class="text-micro font-semibold uppercase text-muted">Plan for Level:</span>
+            @for (lvl of upcomingLevelOptions; track lvl) {
+              <button
+                type="button"
+                class="min-h-8 px-2.5 py-1 rounded-md text-micro font-semibold transition-all border focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 focus-visible:ring-offset-deep"
+                [ngClass]="lvl === planningClassLevel ? 'border-accent bg-accent/15 text-accent font-semibold' : 'border-hairline bg-tile text-muted hover:text-ink hover:border-accent/40'"
+                (click)="selectPlanningLevel(lvl)">
+                Lvl {{ lvl }}{{ lvl === targetClassLevel ? ' (Next)' : '' }}
+              </button>
+            }
+          </div>
+
+          <div class="flex flex-col gap-1.5">
+            <div class="flex flex-col sm:flex-row gap-2">
+              <input
+                forgeInput
+                dense
+                type="text"
+                [(ngModel)]="playerGoal"
+                maxlength="300"
+                data-testid="level-up-goal-input"
+                aria-label="Optional level-up build goal"
+                placeholder="Optional goal (e.g., boss killer, concentration tank, social face...)"
+                (keydown.enter)="fetchRecommendations(false)"
+                class="flex-1" />
+              <button
+                forgeButton
+                variant="secondary"
+                size="sm"
+                type="button"
+                data-testid="level-up-goal-apply"
+                [disabled]="isLoadingRecommendations"
+                (click)="fetchRecommendations(false)">
+                🎯 Focus &amp; Update
+              </button>
+            </div>
+            <div class="flex flex-wrap items-center gap-2">
+              <span class="text-micro text-muted">Quick focus:</span>
+              @for (preset of goalPresets; track preset) {
+                <button
+                  type="button"
+                  class="min-h-8 rounded-md border px-3 py-1 text-micro transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 focus-visible:ring-offset-deep"
+                  [ngClass]="playerGoal.trim() === preset ? 'border-accent bg-accent/15 text-accent font-semibold' : 'border-hairline bg-tile text-muted hover:border-accent/40 hover:text-ink'"
+                  (click)="selectGoalPreset(preset)">
+                  {{ preset }}
+                </button>
+              }
+            </div>
+          </div>
+        </div>
+
+        <!-- Loading State -->
+        @if (isLoadingRecommendations) {
+          <div class="flex flex-col items-center justify-center rounded-xl bg-tile p-6 text-center">
+            <forge-spinner class="mb-2" size="md" label="Analyzing character synergies" />
+            <p class="text-body font-semibold text-ink">Analyzing character synergies and tactical options...</p>
+            <p class="text-micro text-muted">Consulting ruleset and progression for {{ levelUpClass }}.</p>
+          </div>
+        }
+
+        <!-- Error State -->
+        @if (!isLoadingRecommendations && recommendationsError) {
+          <div class="rounded-xl border border-red/40 bg-red/10 p-3 text-center">
+            <p class="text-body text-red">{{ recommendationsError }}</p>
+            <button forgeButton variant="secondary" size="sm" type="button" class="mt-2" (click)="fetchRecommendations(true)">
+              🔄 Retry
+            </button>
+          </div>
+        }
+
+        <!-- 3 Build Cards Grid -->
+        @if (!isLoadingRecommendations && buildRecommendations.length) {
+          <div class="flex flex-col gap-3">
+            <div class="flex flex-wrap items-center justify-between gap-2">
+              <div class="flex items-center gap-2">
+                <span class="text-micro font-semibold uppercase tracking-wider text-muted">Suggested Build Paths:</span>
+                @if (recommendationsFromCache) {
+                  <forge-badge tone="accent" size="sm" data-testid="recommendations-cached-badge">Cached</forge-badge>
+                }
+              </div>
+              <button
+                forgeButton
+                variant="ghost"
+                size="sm"
+                type="button"
+                data-testid="refresh-recommendations-btn"
+                [disabled]="isLoadingRecommendations"
+                (click)="fetchRecommendations(true)">
+                🔄 Refresh Suggestions
+              </button>
+            </div>
+
+            <div class="grid grid-cols-1 md:grid-cols-3 gap-3">
+              @for (build of buildRecommendations; track build.build_name + '-' + $index; let idx = $index) {
+                <div class="flex flex-col rounded-xl bg-tile p-4 transition-colors hover:bg-surface-hover">
+                  <!-- Card Header -->
+                  <div class="mb-2 pb-2 border-b border-hairline">
+                    <div class="flex items-center gap-2 mb-1">
+                      <span aria-hidden="true" class="text-base">{{ idx === 0 ? '⚔️' : idx === 1 ? '🛡️' : '🔮' }}</span>
+                      <h4 class="font-display text-body font-bold text-ink leading-tight">{{ build.build_name }}</h4>
+                    </div>
+                    <p class="text-micro font-medium text-accent">{{ build.theme }}</p>
+                    @if (build.synergy_tags?.length) {
+                      <div class="mt-2 flex flex-wrap gap-1">
+                        @for (tag of build.synergy_tags; track tag + '-' + $index) {
+                          <forge-badge tone="muted" size="sm">{{ tag }}</forge-badge>
+                        }
+                      </div>
+                    }
+                  </div>
+
+                  <!-- Summary -->
+                  <p class="mb-3 text-micro text-muted leading-relaxed">{{ build.playstyle_summary }}</p>
+
+                  <!-- Personal Sheet Synergy Rationale -->
+                  @if (build.personal_rationale) {
+                    <div class="mb-3 rounded-xl bg-accent/10 p-3 text-micro text-ink leading-snug" data-testid="personal-rationale">
+                      <span class="font-semibold text-accent">Why this fits {{ character?.char_name || 'your build' }}:</span>
+                      {{ build.personal_rationale }}
+                    </div>
+                  }
+
+                  <!-- Recommendations Pills -->
+                  <div class="mb-3 flex flex-col gap-2 rounded-xl bg-panel p-3 text-micro">
+                    @if (build.recommended_subclass) {
+                      <div class="flex items-start gap-2">
+                        <span class="font-semibold text-ink shrink-0">Subclass:</span>
+                        <span class="text-accent font-medium">{{ build.recommended_subclass }}</span>
+                      </div>
+                    }
+                    @if (build.recommended_feat_or_asi) {
+                      <div class="flex items-start gap-2">
+                        <span class="font-semibold text-ink shrink-0">Feat / ASI:</span>
+                        <span class="text-emerald font-medium">{{ build.recommended_feat_or_asi }}</span>
+                      </div>
+                    }
+                    @if (build.recommended_spells.length) {
+                      <div class="flex items-start gap-2">
+                        <span class="font-semibold text-ink shrink-0">Spells:</span>
+                        <span class="text-cobalt font-medium">{{ build.recommended_spells.join(', ') }}</span>
+                      </div>
+                    }
+                  </div>
+
+                  <!-- Next Levels Progression Roadmap -->
+                  @if (build.future_milestones?.length) {
+                    <div class="mb-3 flex flex-col gap-2 rounded-xl bg-panel p-3 text-micro">
+                      <span class="text-micro font-bold uppercase tracking-wider text-accent">
+                        Progression for Next Levels
+                      </span>
+                      <ul class="space-y-1 mt-1">
+                        @for (ms of build.future_milestones; track ms + '-' + $index) {
+                          <li class="text-micro text-ink flex items-start gap-2 leading-snug">
+                            <span class="text-accent font-bold shrink-0">›</span>
+                            <span>{{ ms }}</span>
+                          </li>
+                        }
+                      </ul>
+                    </div>
+                  }
+
+                  <!-- Pros & Cons -->
+                  <div class="mb-3 flex flex-col gap-2">
+                    <div>
+                      <span class="text-micro font-semibold uppercase tracking-wider text-emerald">Pros:</span>
+                      <ul class="mt-1 space-y-1">
+                        @for (pro of build.pros; track pro + '-' + $index) {
+                          <li class="flex items-start gap-1 text-micro text-muted">
+                            <span class="text-emerald font-bold">✓</span>
+                            <span>{{ pro }}</span>
+                          </li>
+                        }
+                      </ul>
+                    </div>
+                    <div>
+                      <span class="text-micro font-semibold uppercase tracking-wider text-red">Cons:</span>
+                      <ul class="mt-1 space-y-1">
+                        @for (con of build.cons; track con + '-' + $index) {
+                          <li class="flex items-start gap-1 text-micro text-muted">
+                            <span class="text-red font-bold">•</span>
+                            <span>{{ con }}</span>
+                          </li>
+                        }
+                      </ul>
+                    </div>
+                  </div>
+
+                  <!-- Key Tactics & One-Click Apply -->
+                  <div class="mt-auto flex flex-col gap-2 pt-2 border-t border-hairline/70">
+                    @if (build.key_tactics.length) {
+                      <div>
+                        <span class="text-micro font-semibold uppercase tracking-wider text-muted">Tactical Tip:</span>
+                        <p class="mt-0.5 text-micro text-muted italic">"{{ build.key_tactics[0] }}"</p>
+                      </div>
+                    }
+                    @if (canQuickApplyBuild(build)) {
+                      <button
+                        forgeButton
+                        variant="secondary"
+                        size="sm"
+                        type="button"
+                        data-testid="quick-apply-build-btn"
+                        [disabled]="isAnalyzing || isApplying"
+                        (click)="applyBuildPicks(build)">
+                        ⚡ Apply Recommended Picks
+                      </button>
+                    }
+                  </div>
+                </div>
+              }
+            </div>
+          </div>
+        }
+      </div>
+    }
+  </section>
+
+  <!-- Persistent apply error banner -->
+  @if (applyError) {
+    <div
+      role="alert"
+      data-testid="level-up-apply-error"
+      class="mt-4 rounded-xl border border-red/40 bg-red/10 px-4 py-3 text-body font-medium text-red">
+      ⚠️ {{ applyError }}
+    </div>
+  }
+
+  <!-- Footer with clear inline blocking reason -->
+  <div class="mt-5 flex flex-col gap-3 border-t border-hairline pt-4 sm:flex-row sm:items-center sm:justify-between">
+    <div class="min-w-0 flex-1">
+      @if (applyBlockedReason) {
+        <p
+          class="text-label font-semibold text-accent"
+          role="status"
+          aria-live="polite"
+          data-testid="level-up-blocked-reason">
+          {{ applyBlockedReason }}
+        </p>
+      }
+    </div>
+    <div class="flex shrink-0 flex-col gap-2 sm:flex-row sm:justify-end">
+      <button forgeButton variant="secondary" type="button" [disabled]="isApplying" (click)="openChange.emit(false)">Cancel</button>
+      <button
+        forgeButton
+        variant="primary"
+        type="button"
+        [loading]="isApplying"
+        [disabled]="isAnalyzing || isApplying || hasIncompleteStatChoices || hasDuplicateSiblingChoices || hasIncompleteSpellSwap || hasIncompleteMulticlassChoices"
+        (click)="applyLevelUp.emit()">
+        ✅ Apply Level Up
+      </button>
+    </div>
   </div>
 </forge-modal>

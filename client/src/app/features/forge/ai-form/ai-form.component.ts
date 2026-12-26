@@ -2,7 +2,9 @@ import { ChangeDetectionStrategy, Component, EventEmitter, Input, Output } from 
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import {
+  ForgeBadgeComponent,
   ForgeButtonDirective,
+  ForgeIconComponent,
   ForgeInputDirective,
   ForgeSelectDirective,
   ForgeTextareaDirective,
@@ -15,7 +17,9 @@ import {
   imports: [
     CommonModule,
     FormsModule,
+    ForgeBadgeComponent,
     ForgeButtonDirective,
+    ForgeIconComponent,
     ForgeInputDirective,
     ForgeSelectDirective,
     ForgeTextareaDirective,
@@ -25,6 +29,8 @@ import {
   changeDetection: ChangeDetectionStrategy.OnPush,
 })
 export class AiFormComponent {
+  detailsExpanded = false;
+
   @Input() is2024 = false;
   @Input() raceOptions: string[] = [];
   @Input() classOptions: string[] = [];
@@ -59,4 +65,19 @@ export class AiFormComponent {
 
   @Output() updateSubclasses = new EventEmitter<void>();
   @Output() generate = new EventEmitter<void>();
+
+  get customOverrideCount(): number {
+    let count = 0;
+    if ((this.aiName || '').trim()) count += 1;
+    if (this.aiBackground && this.aiBackground !== 'AI Choice') count += 1;
+    if (this.aiGender && this.aiGender !== 'AI Choice') count += 1;
+    if (!this.subclassLocked && this.aiSubclass && this.aiSubclass !== 'AI Choice') count += 1;
+    if (this.aiAlignment && this.aiAlignment !== 'AI Choice') count += 1;
+    if (this.aiUseRolled) count += 1;
+    return count;
+  }
+
+  toggleDetails(): void {
+    this.detailsExpanded = !this.detailsExpanded;
+  }
 }

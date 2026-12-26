@@ -10,7 +10,7 @@
         Forge a New Hero
       </h1>
       <p class="mt-1 text-body text-muted">
-        Generate an AI character or build one manually — the forge applies the
+        Describe a concept for AI generation or build manually — the forge applies the
         rules for you.
       </p>
     </div>
@@ -19,7 +19,7 @@
       <button
         type="button"
         (click)="toggleEditionAndRefresh()"
-        class="rounded-full focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent hover:opacity-80 transition-opacity"
+        class="rounded-full focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 focus-visible:ring-offset-deep hover:opacity-80 transition-opacity"
         title="Toggle D&D Edition"
       >
         <forge-badge [interactive]="true" tone="accent">
@@ -33,9 +33,9 @@
   </header>
 
   @if (generationInterruptedNotice) {
-    <div class="mb-4 flex items-center justify-between gap-3 rounded-xl border border-gold/40 bg-gold/10 p-4 text-label text-gold">
+    <div class="flex items-center justify-between gap-3 rounded-xl border border-accent/40 bg-accent/10 p-4 text-label text-ink">
       <div class="flex items-center gap-2">
-        <span class="text-lg">ℹ️</span>
+        <span aria-hidden="true" class="text-lg">ℹ️</span>
         <span>
           Your previous character generation was interrupted because you navigated away from the page. Your form inputs have been preserved.
         </span>
@@ -46,7 +46,6 @@
         size="md"
         iconOnly
         type="button"
-        class="text-gold"
         aria-label="Dismiss notice"
         (click)="generationInterruptedNotice = false"
       >
@@ -58,82 +57,82 @@
   @if (!tempForgedChar) {
     <div
       class="grid grid-cols-1 gap-6"
-      [ngClass]="activeTab === 'import' ? '' : 'xl:grid-cols-[340px_minmax(0,1fr)]'"
+      [ngClass]="activeTab === 'manual' ? 'xl:grid-cols-[340px_minmax(0,1fr)]' : ''"
     >
-      @if (activeTab !== 'import') {
-      <aside
-        class="flex min-w-0 flex-col gap-4 xl:sticky xl:top-6 xl:max-h-[calc(100vh-6rem)] xl:self-start xl:overflow-y-auto"
-      >
-        <forge-card padding="none" [hoverable]="false">
-          <div class="flex flex-col">
-            <header class="border-b border-hairline p-4">
-              <p class="text-micro font-semibold uppercase text-muted">
-                Blueprint
-              </p>
-              <h2 class="mt-1 truncate font-display text-title text-ink">
-                {{ blueprintName }}
-              </h2>
-              <p class="mt-1 truncate text-label text-muted">
-                {{ blueprintSubtitle }}
-              </p>
-            </header>
+      @if (activeTab === 'manual') {
+        <aside
+          data-testid="forge-blueprint-sidebar"
+          class="flex min-w-0 flex-col gap-4 xl:sticky xl:top-6 xl:max-h-[calc(100vh-6rem)] xl:self-start xl:overflow-y-auto"
+        >
+          <forge-card padding="none" [hoverable]="false">
+            <div class="flex flex-col">
+              <header class="border-b border-hairline p-4">
+                <p class="text-micro font-semibold uppercase text-muted">
+                  Blueprint
+                </p>
+                <h2 class="mt-1 truncate font-display text-title text-ink">
+                  {{ blueprintName }}
+                </h2>
+                <p class="mt-1 truncate text-label text-muted">
+                  {{ blueprintSubtitle }}
+                </p>
+              </header>
 
-            <div class="p-4">
-              <div class="grid grid-cols-2 overflow-hidden rounded-xl bg-tile">
-                <div class="px-3 py-3 text-center">
-                  <p class="text-micro font-semibold uppercase text-muted">
-                    Level
-                  </p>
-                  <p
-                    class="mt-1 text-metric font-bold leading-none text-accent"
-                  >
-                    {{ blueprintLevel }}
-                  </p>
-                </div>
-                <div class="border-l border-hairline px-3 py-3 text-center">
-                  <p class="text-micro font-semibold uppercase text-muted">
-                    Ability Scores
-                  </p>
-                  <p
-                    class="mt-1 text-body font-semibold leading-tight text-ink"
-                  >
-                    {{ blueprintStatsMode }}
-                  </p>
+              <div class="p-4">
+                <div class="grid grid-cols-2 overflow-hidden rounded-xl bg-tile">
+                  <div class="px-3 py-3 text-center">
+                    <p class="text-micro font-semibold uppercase text-muted">
+                      Level
+                    </p>
+                    <p
+                      class="mt-1 text-metric font-bold leading-none text-accent"
+                    >
+                      {{ blueprintLevel }}
+                    </p>
+                  </div>
+                  <div class="border-l border-hairline px-3 py-3 text-center">
+                    <p class="text-micro font-semibold uppercase text-muted">
+                      Ability Scores
+                    </p>
+                    <p
+                      class="mt-1 text-body font-semibold leading-tight text-ink"
+                    >
+                      {{ blueprintStatsMode }}
+                    </p>
+                  </div>
                 </div>
               </div>
+
+              <dl class="divide-y divide-hairline/70 border-t border-hairline">
+                @for (row of blueprintRows; track row.label) {
+                  <div
+                    class="flex min-h-11 items-center justify-between gap-3 px-4 py-2"
+                  >
+                    <dt
+                      class="shrink-0 text-micro font-semibold uppercase text-muted"
+                    >
+                      {{ row.label }}
+                    </dt>
+                    <dd
+                      class="min-w-0 truncate text-right text-body"
+                      [ngClass]="
+                        row.auto ? 'italic text-muted' : 'font-semibold text-ink'
+                      "
+                    >
+                      {{ row.value }}
+                    </dd>
+                  </div>
+                }
+              </dl>
             </div>
-
-            <dl class="divide-y divide-hairline/70 border-t border-hairline">
-              <div
-                *ngFor="let row of blueprintRows; trackBy: trackBlueprintRow"
-                class="flex min-h-11 items-center justify-between gap-3 px-4 py-2"
-              >
-                <dt
-                  class="shrink-0 text-micro font-semibold uppercase text-muted"
-                >
-                  {{ row.label }}
-                </dt>
-                <dd
-                  class="min-w-0 truncate text-right text-body"
-                  [ngClass]="
-                    row.auto ? 'italic text-muted' : 'font-semibold text-ink'
-                  "
-                >
-                  {{ row.value }}
-                </dd>
-              </div>
-            </dl>
-          </div>
-        </forge-card>
-      </aside>
+          </forge-card>
+        </aside>
       }
 
       <section class="min-w-0">
         <forge-card padding="none" [hoverable]="false">
           <div class="flex min-h-0 flex-col">
-            <div
-              class="border-b border-hairline p-4"
-            >
+            <div class="border-b border-hairline p-4">
               <forge-tabs
                 class="min-w-0 w-full"
                 instanceId="forge-tabs"
@@ -282,7 +281,9 @@
     ></app-hero-preview>
   }
 
-  <!-- Forging Progress Modal / Overlay -->
+  <!-- Forging Progress Modal / Overlay
+       DO NOT replace with a flat inline card or remove the glow/gradient styling —
+       user explicitly prefers this full-screen dramatic overlay during generation. -->
   <div
     *ngIf="isForgingModalOpen"
     class="fixed inset-0 z-50 flex items-center justify-center bg-black/80 backdrop-blur-md p-4 animate-in fade-in duration-200"

@@ -75,6 +75,7 @@ export class PlayerRestLevelService implements OnDestroy {
   showLevelUpModal = signal(false);
   levelUpLoading = signal(false);
   isApplyingLevelUp = signal(false);
+  levelUpApplyError = signal<string | null>(null);
   levelUpAnalysis: LevelUpAnalysis | null = null;
   levelUpUserChoices: Record<string, any> = {};
 
@@ -141,6 +142,7 @@ export class PlayerRestLevelService implements OnDestroy {
                   prevBonus
                 );
                 if (req.openModalOnSuccess) {
+                  this.levelUpApplyError.set(null);
                   this.showLevelUpModal.set(true);
                 }
               }),
@@ -175,6 +177,7 @@ export class PlayerRestLevelService implements OnDestroy {
     this.showLevelUpModal.set(false);
     this.levelUpLoading.set(false);
     this.isApplyingLevelUp.set(false);
+    this.levelUpApplyError.set(null);
     this.levelUpAnalysis = null;
     this.levelUpUserChoices = {};
     this.showValidationModal.set(false);
@@ -547,6 +550,7 @@ export class PlayerRestLevelService implements OnDestroy {
     const orderChanged = (oldOrder?.value || '') !== (newOrder?.value || '');
     const subclassChanged = oldSubclass !== newSubclass;
 
+    this.levelUpApplyError.set(null);
     if (orderChanged || subclassChanged) {
       const cleaned = { ...choices };
       for (const k of Object.keys(cleaned)) {
@@ -615,6 +619,7 @@ export class PlayerRestLevelService implements OnDestroy {
       user_choices: this.levelUpUserChoices,
     };
 
+    this.levelUpApplyError.set(null);
     this.isApplyingLevelUp.set(true);
     this.http
       .post<CharacterSchema>(`${environment.apiBaseUrl}/forge/level-up-apply`, payload)
@@ -624,6 +629,7 @@ export class PlayerRestLevelService implements OnDestroy {
       )
       .subscribe({
         next: (syncedChar) => {
+          this.levelUpApplyError.set(null);
           this.saveCoord.rememberVersion(syncedChar);
           this.charState.activeCharacter.set(syncedChar);
           this.charState.upsertCharacter(syncedChar);
@@ -636,11 +642,11 @@ export class PlayerRestLevelService implements OnDestroy {
             `Successfully leveled up to ${syncedChar.char_level}!`
           );
         },
-        error: (err) =>
-          this.rollToast.showMessage(
-            '⚠️ LEVEL UP FAILED',
-            err?.error?.detail || 'Failed to save leveled up character.'
-          ),
+        error: (err) => {
+          const detail = err?.error?.detail || 'Failed to save leveled up character.';
+          this.levelUpApplyError.set(detail);
+          this.rollToast.showMessage('⚠️ LEVEL UP FAILED', detail);
+        },
       });
   }
 

@@ -1050,4 +1050,263 @@ describe('LevelUpModalComponent', () => {
     expect(invReq.request.body.character.weapons[0].name).toBe('Greataxe');
     invReq.flush({ character_name: 'Thorin', target_class: 'Fighter', target_level: 4, builds: [] });
   });
+
+  it('orders primary level-up steps before collapsed Build Advisor, shows inline blocked reasons, roll lock hint, and labels ASI pickers', () => {
+    fixture.componentRef.setInput('nextLevel', 4);
+    fixture.componentRef.setInput('levelUpAnalysis', {
+      hp_increase: 9,
+      new_total_hp: 37,
+      automatic_changes: [{ name: 'Ability Score Improvement', description: 'Improve your stats or take a feat.' }],
+      choices_required: [
+        {
+          type: 'feat',
+          label: 'Choose a Feat or Ability Score Improvement',
+          options: ['+2 to one Stat', '+1 to two Stats', 'Charger'],
+          feat_metadata: {
+            Charger: {
+              has_stat_choice: true,
+              stat_choice_options: ['STR', 'DEX'],
+              stat_bonus: {},
+              hp_bonus_per_level: 0,
+            },
+          },
+        },
+      ],
+    });
+    fixture.componentRef.setInput('userChoices', { level_up_class: 'Fighter', feat_0: '+1 to two Stats' });
+    fixture.componentRef.setInput('open', true);
+    fixture.detectChanges();
+
+    // Primary steps come BEFORE Build Advisor in DOM order
+    const primarySteps = document.body.querySelector('[data-testid="level-up-primary-steps"]');
+    const buildAdvisor = document.body.querySelector('[data-testid="level-up-build-advisor"]');
+    expect(primarySteps).not.toBeNull();
+    expect(buildAdvisor).not.toBeNull();
+    expect(
+      Boolean(primarySteps!.compareDocumentPosition(buildAdvisor!) & Node.DOCUMENT_POSITION_FOLLOWING)
+    ).toBe(true);
+
+    // Explicit label[for] -> select[id] wiring for +1 to two Stats pickers
+    const stat1Select = document.body.querySelector('#choice-stat1-0');
+    const stat2Select = document.body.querySelector('#choice-stat2-0');
+    expect(stat1Select).not.toBeNull();
+    expect(stat2Select).not.toBeNull();
+    expect(document.body.querySelector('label[for="choice-stat1-0"]')).not.toBeNull();
+    expect(document.body.querySelector('label[for="choice-stat2-0"]')).not.toBeNull();
+
+    // Inline blocked reason for incomplete ASI stat selection
+    expect(component.applyBlockedReason).toContain('Ability Score');
+    expect(document.body.querySelector('[data-testid="level-up-blocked-reason"]')?.textContent).toContain('Ability Score');
+
+    // Completing both distinct stats clears the inline blocked reason
+    fixture.componentRef.setInput('userChoices', {
+      level_up_class: 'Fighter',
+      feat_0: '+1 to two Stats',
+      feat_stat1_0: 'STR',
+      feat_stat2_0: 'CON',
+    });
+    fixture.detectChanges();
+    expect(component.applyBlockedReason).toBeNull();
+    expect(document.body.querySelector('[data-testid="level-up-blocked-reason"]')).toBeNull();
+
+    // Analyzing shows analysis blocking reason
+    fixture.componentRef.setInput('isAnalyzing', true);
+    fixture.detectChanges();
+    expect(component.applyBlockedReason).toBe('Updating class analysis...');
+    fixture.componentRef.setInput('isAnalyzing', false);
+    fixture.detectChanges();
+
+    // Rolling HP reveals explicit roll lock hint
+    const diceService = TestBed.inject(DiceService);
+    jest.spyOn(diceService, 'roll').mockReturnValue({ total: 8, rolls: [5], sides: 10, modifier: 3 } as any);
+    expect(document.body.querySelector('[data-testid="hp-roll-locked-hint"]')).toBeNull();
+    component.rollHp();
+    fixture.detectChanges();
+    expect(document.body.querySelector('[data-testid="hp-roll-locked-hint"]')?.textContent).toContain('Locked after rolling');
+  });
+
+  it('blocks selecting a stat already at 20 for generic ASI and renders persistent applyError banner', () => {
+    fixture.componentRef.setInput('character', {
+      ...component.character!,
+      char_level: 18,
+      dnd_edition: '2024 Revision (5.5e)',
+      stats: { ...component.character!.stats, STR: 20, CON: 14 },
+    });
+    fixture.componentRef.setInput('nextLevel', 19);
+    fixture.componentRef.setInput('levelUpAnalysis', {
+      hp_increase: 8,
+      hit_die: 'd10',
+      automatic_changes: [],
+      choices_required: [
+        {
+          type: 'feat',
+          label: 'Choose a Feat or Ability Score Improvement',
+          options: ['+2 to one Stat', '+1 to two Stats'],
+        },
+      ],
+    });
+    fixture.componentRef.setInput('userChoices', {
+      level_up_class: 'Fighter',
+      feat_0: '+2 to one Stat',
+      feat_stat1_0: 'STR',
+    });
+    fixture.componentRef.setInput('open', true);
+    fixture.detectChanges();
+
+    expect(component.isStatAtCap('STR', '+2 to one Stat')).toBe(true);
+    expect(component.isStatAtCap('CON', '+2 to one Stat')).toBe(false);
+    expect(component.hasIncompleteStatChoices).toBe(true);
+    expect(component.applyBlockedReason).toContain('cap (20)');
+
+    const strOpt = document.body.querySelector('#choice-stat1-0 option[value="STR"]') as HTMLOptionElement | null;
+    expect(strOpt?.disabled).toBe(true);
+
+    // Persistent applyError banner renders with role="alert"
+    expect(document.body.querySelector('[data-testid="level-up-apply-error"]')).toBeNull();
+    fixture.componentRef.setInput('applyError', 'STR is already at the Ability Score Improvement cap (20).');
+    fixture.detectChanges();
+    const errEl = document.body.querySelector('[data-testid="level-up-apply-error"]');
+    expect(errEl?.getAttribute('role')).toBe('alert');
+    expect(errEl?.textContent).toContain('cap (20)');
+  });
+
+  it('keeps half-feat stat pickers selectable when allowed stats are already at 20 (no deadlock)', () => {
+    fixture.componentRef.setInput('character', {
+      ...component.character!,
+      char_level: 11,
+      dnd_edition: '2024 Revision (5.5e)',
+      stats: { ...component.character!.stats, STR: 20, CON: 20 },
+    });
+    fixture.componentRef.setInput('nextLevel', 12);
+    fixture.componentRef.setInput('levelUpAnalysis', {
+      hp_increase: 9,
+      hit_die: 'd10',
+      automatic_changes: [],
+      choices_required: [
+        {
+          type: 'feat',
+          label: 'Choose a Feat or Ability Score Improvement',
+          options: ['+2 to one Stat', 'Crusher', 'Resilient'],
+          feat_metadata: {
+            Crusher: {
+              has_stat_choice: true,
+              stat_choice_options: ['STR', 'CON'],
+              stat_bonus: {},
+              hp_bonus_per_level: 0,
+            },
+            Resilient: {
+              has_stat_choice: true,
+              stat_choice_options: ['STR', 'DEX', 'CON', 'INT', 'WIS', 'CHA'],
+              stat_bonus: {},
+              hp_bonus_per_level: 0,
+            },
+          },
+        },
+      ],
+    });
+    fixture.componentRef.setInput('userChoices', {
+      level_up_class: 'Fighter',
+      feat_0: 'Crusher',
+      feat_stat1_0: 'CON',
+    });
+    fixture.componentRef.setInput('open', true);
+    fixture.detectChanges();
+
+    expect(component.isStatDisabledForChoice('STR', 'Crusher')).toBe(false);
+    expect(component.isStatDisabledForChoice('CON', 'Crusher')).toBe(false);
+    expect(component.isStatDisabledForChoice('STR', '+2 to one Stat')).toBe(true);
+    expect(component.hasIncompleteStatChoices).toBe(false);
+
+    const strOpt = document.body.querySelector('#choice-stat1-0 option[value="STR"]') as HTMLOptionElement | null;
+    expect(strOpt?.disabled).toBe(false);
+    expect(strOpt?.textContent).toContain('at cap');
+  });
+
+  it('uses innate base_stats for ASI cap checks, keeps 2024 Epic Boons enabled at 20, handles 2014 parity, and clears order picks on subclass change', () => {
+    // 1. Hero wearing Belt of Hill Giant Strength (base 16, effective 21) can still choose +2 STR
+    fixture.componentRef.setInput('character', {
+      ...component.character!,
+      char_level: 3,
+      dnd_edition: '2014 Edition',
+      base_stats: { ...component.character!.stats, STR: 16, CON: 14 },
+      stats: { ...component.character!.stats, STR: 21, CON: 14 },
+    });
+    fixture.componentRef.setInput('nextLevel', 4);
+    expect(component.statValue('STR')).toBe(16);
+    expect(component.isStatDisabledForChoice('STR', '+2 to one Stat')).toBe(false);
+
+    // 2. 2014 hero with innate STR 20 is blocked on generic ASI
+    fixture.componentRef.setInput('character', {
+      ...component.character!,
+      char_level: 7,
+      dnd_edition: '2014 Edition',
+      base_stats: { ...component.character!.stats, STR: 20, CON: 14 },
+      stats: { ...component.character!.stats, STR: 20, CON: 14 },
+    });
+    fixture.componentRef.setInput('nextLevel', 8);
+    expect(component.isStatDisabledForChoice('STR', '+2 to one Stat')).toBe(true);
+
+    // 3. 2024 Lv 19 Epic Boon (by category metadata, even without 'Boon of ' prefix) allows STR 20+
+    const epicChoice = {
+      type: 'feat',
+      label: 'Choose a Feat',
+      options: ['Custom Epic Gift'],
+      feat_metadata: {
+        'Custom Epic Gift': {
+          has_stat_choice: true,
+          stat_choice_options: ['STR'],
+          stat_bonus: {},
+          hp_bonus_per_level: 0,
+          category: 'Epic Boon',
+        },
+      },
+    };
+    fixture.componentRef.setInput('character', {
+      ...component.character!,
+      char_level: 18,
+      dnd_edition: '2024 Revision (5.5e)',
+      base_stats: { ...component.character!.stats, STR: 20 },
+      stats: { ...component.character!.stats, STR: 20 },
+    });
+    fixture.componentRef.setInput('nextLevel', 19);
+    expect(component.isEpicBoonFeat('Custom Epic Gift', epicChoice)).toBe(true);
+    expect(component.isStatAtCap('STR', 'Custom Epic Gift', epicChoice)).toBe(false);
+    expect(component.isStatDisabledForChoice('STR', 'Custom Epic Gift', epicChoice)).toBe(false);
+
+    // 4. Changing subclass preserves subclass-independent base-class picks (blessed_strikes / elemental_fury)
+    const emitted: Record<string, any>[] = [];
+    const sub = component.userChoicesChange.subscribe((v) => emitted.push(v));
+    fixture.componentRef.setInput('userChoices', {
+      level_up_class: 'Cleric',
+      subclass_0: 'Life Domain',
+      blessed_strikes_0: 'Blessed Strikes: Divine Strike',
+      elemental_fury_0: 'Elemental Fury: Primal Strike',
+    });
+    component.onChoiceChange('subclass_0', 'War Domain');
+    expect(emitted[emitted.length - 1]['blessed_strikes_0']).toBe('Blessed Strikes: Divine Strike');
+    expect(emitted[emitted.length - 1]['elemental_fury_0']).toBe('Elemental Fury: Primal Strike');
+    sub.unsubscribe();
+
+    // 5. Amulet of Health CON preview uses innate base_stats.CON (14+2=16 <= 19 -> 0 ghost HP delta)
+    fixture.componentRef.setInput('character', {
+      ...component.character!,
+      char_level: 3,
+      dnd_edition: '2024 Revision (5.5e)',
+      base_stats: { ...component.character!.stats, CON: 14 },
+      stats: { ...component.character!.stats, CON: 19 },
+    });
+    fixture.componentRef.setInput('nextLevel', 4);
+    fixture.componentRef.setInput('levelUpAnalysis', {
+      hp_increase: 10,
+      new_total_hp: 40,
+      automatic_changes: [],
+      choices_required: [{ type: 'feat', label: 'ASI', options: ['+2 to one Stat'] }],
+    });
+    fixture.componentRef.setInput('userChoices', {
+      level_up_class: 'Fighter',
+      feat_0: '+2 to one Stat',
+      feat_stat1_0: 'CON',
+    });
+    expect(component.previewPendingHpAdjustment).toBe(0);
+  });
 });

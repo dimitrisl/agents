@@ -1924,13 +1924,14 @@
 
   <app-level-up-modal
     [open]="showLevelUpModal() && !!levelUpAnalysis"
-    (openChange)="showLevelUpModal.set($event)"
+    (openChange)="showLevelUpModal.set($event); !$event && levelUpApplyError.set(null)"
     [character]="charState.activeCharacter()"
     [nextLevel]="(charState.activeCharacter()?.char_level || 1) + 1"
     [levelUpAnalysis]="levelUpAnalysis"
     [userChoices]="levelUpUserChoices"
     [isAnalyzing]="levelUpLoading()"
     [isApplying]="isApplyingLevelUp()"
+    [applyError]="levelUpApplyError()"
     (userChoicesChange)="onLevelUpChoicesChange($event)"
     (applyLevelUp)="applyLevelUp()"
   ></app-level-up-modal>

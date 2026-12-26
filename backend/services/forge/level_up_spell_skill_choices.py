@@ -285,7 +285,7 @@ def _append_spell_and_skill_choices(
                 }
             )
 
-    # 4. Expertise
+    # 4. Expertise — restrict to proficient skills not already having Expertise (fallback safely if empty)
     skills = [
         "Acrobatics",
         "Animal Handling",
@@ -306,14 +306,38 @@ def _append_spell_and_skill_choices(
         "Stealth",
         "Survival",
     ]
+    prof_low = {str(s).strip().lower() for s in (char_data.get("skill_proficiencies") or []) if s}
+    exp_low = {str(s).strip().lower() for s in (char_data.get("skill_expertise") or []) if s}
+
+    def _expertise_pool(slots_needed: int) -> list[str]:
+        prof_eligible = [
+            sk for sk in skills if sk.lower() in prof_low and sk.lower() not in exp_low
+        ]
+        if len(prof_eligible) >= slots_needed:
+            return prof_eligible
+        # Keep proficient skills first, widening with remaining non-expertise skills so 2-slot picks never starve
+        non_exp_rest = [
+            sk for sk in skills if sk.lower() not in prof_low and sk.lower() not in exp_low
+        ]
+        widened = prof_eligible + non_exp_rest
+        return widened if len(widened) >= slots_needed else (widened or skills)
+
+    def _academic_expertise_options() -> list[str]:
+        academic = ["Arcana", "History", "Investigation", "Medicine", "Nature", "Religion"]
+        prof_acad = [sk for sk in academic if sk.lower() in prof_low and sk.lower() not in exp_low]
+        if prof_acad:
+            return prof_acad
+        return [sk for sk in academic if sk.lower() not in exp_low] or academic
+
     if char_class == "Bard" and (
         (is_2024 and target_level in [2, 9]) or (not is_2024 and target_level in [3, 10])
     ):
+        bard_exp_opts = _expertise_pool(2)
         choices.append(
             {
                 "type": "expertise_1",
                 "label": "Choose 1st skill for Expertise",
-                "options": skills,
+                "options": bard_exp_opts,
                 "ai_recommendation": "Pick a skill you are already proficient in.",
             }
         )
@@ -321,16 +345,17 @@ def _append_spell_and_skill_choices(
             {
                 "type": "expertise_2",
                 "label": "Choose 2nd skill for Expertise",
-                "options": skills,
+                "options": bard_exp_opts,
                 "ai_recommendation": "Pick another skill for Expertise.",
             }
         )
     elif char_class == "Rogue" and target_level in [1, 6]:
+        rogue_exp_opts = _expertise_pool(2)
         choices.append(
             {
                 "type": "expertise_1",
                 "label": "Choose 1st skill for Expertise",
-                "options": skills,
+                "options": rogue_exp_opts,
                 "ai_recommendation": "Pick a skill you are already proficient in.",
             }
         )
@@ -338,7 +363,7 @@ def _append_spell_and_skill_choices(
             {
                 "type": "expertise_2",
                 "label": "Choose 2nd skill for Expertise",
-                "options": skills,
+                "options": rogue_exp_opts,
                 "ai_recommendation": "Pick another skill for Expertise.",
             }
         )
@@ -347,16 +372,17 @@ def _append_spell_and_skill_choices(
             {
                 "type": "expertise_1",
                 "label": "Deft Explorer: Choose a skill for Expertise",
-                "options": skills,
+                "options": _expertise_pool(1),
                 "ai_recommendation": "Pick Stealth, Perception, or Survival for your Ranger Expertise.",
             }
         )
     elif is_2024 and char_class == "Ranger" and target_level == 9:
+        ranger_exp_opts = _expertise_pool(2)
         choices.append(
             {
                 "type": "expertise_1",
                 "label": "Expertise (Level 9): Choose 1st skill for Expertise",
-                "options": skills,
+                "options": ranger_exp_opts,
                 "ai_recommendation": "Pick a skill you are already proficient in.",
             }
         )
@@ -364,7 +390,7 @@ def _append_spell_and_skill_choices(
             {
                 "type": "expertise_2",
                 "label": "Expertise (Level 9): Choose 2nd skill for Expertise",
-                "options": skills,
+                "options": ranger_exp_opts,
                 "ai_recommendation": "Pick another skill for Expertise.",
             }
         )
@@ -373,7 +399,7 @@ def _append_spell_and_skill_choices(
             {
                 "type": "expertise_1",
                 "label": "Scholar: Choose an Academic Skill for Expertise",
-                "options": ["Arcana", "History", "Investigation", "Medicine", "Nature", "Religion"],
+                "options": _academic_expertise_options(),
                 "ai_recommendation": "Arcana or Investigation synergizes best with Wizard INT.",
             }
         )

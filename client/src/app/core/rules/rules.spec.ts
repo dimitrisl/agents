@@ -1604,4 +1604,72 @@ describe('DM Controls, 2014 vs 2024 Exhaustion Parity, Roll Modes & Passive Perc
       expect(emptyBaseMap.get('Wizard')?.eligible).toBe(true);
     });
   });
+
+  describe('multiclass class-level gating parity (skills.ts vs backend)', () => {
+    it('does not leak Remarkable Athlete, Jack of All Trades, or Reliable Talent from total char_level', () => {
+      const fight5Wiz15 = hero({
+        char_class: 'Fighter',
+        subclass: 'Champion',
+        char_level: 20,
+        dnd_edition: '2014 Edition',
+        features_traits: [],
+        classes: [
+          { class_name: 'Fighter', level: 5, subclass: 'Champion' },
+          { class_name: 'Wizard', level: 15, subclass: 'School of Abjuration' },
+        ],
+      });
+      expect(hasRemarkableAthlete(fight5Wiz15)).toBe(false);
+
+      const fight5Wiz15_2024 = hero({
+        ...fight5Wiz15,
+        dnd_edition: '2024 Revision (5.5e)',
+      });
+      expect(hasRemarkableAthlete(fight5Wiz15_2024)).toBe(true);
+
+      const bard1Fight5 = hero({
+        char_class: 'Bard',
+        char_level: 6,
+        features_traits: [],
+        classes: [
+          { class_name: 'Bard', level: 1 },
+          { class_name: 'Fighter', level: 5 },
+        ],
+      });
+      expect(hasJackOfAllTrades(bard1Fight5)).toBe(false);
+
+      const rogue6Fight5_2014 = hero({
+        char_class: 'Rogue',
+        char_level: 11,
+        dnd_edition: '2014 Edition',
+        features_traits: [],
+        classes: [
+          { class_name: 'Rogue', level: 6 },
+          { class_name: 'Fighter', level: 5 },
+        ],
+      });
+      expect(hasReliableTalent(rogue6Fight5_2014)).toBe(false);
+
+      const rogue7Fight5_2024 = hero({
+        ...rogue6Fight5_2014,
+        char_level: 12,
+        dnd_edition: '2024 Revision (5.5e)',
+        classes: [
+          { class_name: 'Rogue', level: 7 },
+          { class_name: 'Fighter', level: 5 },
+        ],
+      });
+      expect(hasReliableTalent(rogue7Fight5_2024)).toBe(true);
+
+      // Legacy single-class Fighter with subclass only at top-level still resolves Champion
+      const legacyChamp = hero({
+        char_class: 'Fighter',
+        subclass: 'Champion',
+        char_level: 7,
+        dnd_edition: '2014 Edition',
+        features_traits: [],
+        classes: [{ class_name: 'Fighter', level: 7 }],
+      });
+      expect(hasRemarkableAthlete(legacyChamp)).toBe(true);
+    });
+  });
 });

@@ -18,6 +18,7 @@ import { EMPTY, Subject, catchError, map, switchMap, takeUntil } from 'rxjs';
 import {
   ForgeBadgeComponent,
   ForgeButtonDirective,
+  ForgeIconComponent,
   ForgeInputDirective,
   ForgeModalComponent,
   ForgeSelectDirective,
@@ -51,6 +52,7 @@ interface CachedRecommendationEntry {
     FormsModule,
     ForgeBadgeComponent,
     ForgeButtonDirective,
+    ForgeIconComponent,
     ForgeInputDirective,
     ForgeModalComponent,
     ForgeSelectDirective,
@@ -135,6 +137,7 @@ export class LevelUpModalComponent implements OnChanges {
   @Input() userChoices: Record<string, any> = {};
   @Input() isAnalyzing = false;
   @Input() isApplying = false;
+  @Input() applyError: string | null = null;
 
   @Output() openChange = new EventEmitter<boolean>();
   @Output() applyLevelUp = new EventEmitter<void>();
@@ -644,6 +647,54 @@ export class LevelUpModalComponent implements OnChanges {
     return false;
   }
 
+  get requiredChoices(): LevelUpChoice[] {
+    return this.levelUpAnalysis?.choices_required ?? [];
+  }
+
+  get automaticChanges(): LevelUpAnalysis['automatic_changes'] {
+    return this.levelUpAnalysis?.automatic_changes ?? [];
+  }
+
+  statValue(code: string): number {
+    const key = code.toUpperCase();
+    // Prefer innate base_stats so stat-setting/boosting items (e.g. Belt of Giant Strength) do not block legal ASIs.
+    const baseStats = this.character?.base_stats as Record<string, number> | undefined;
+    if (baseStats && baseStats[key] !== undefined && baseStats[key] !== null) {
+      return Number(baseStats[key]);
+    }
+    const stats = this.character?.stats as Record<string, number> | undefined;
+    return Number(stats?.[key] ?? 10);
+  }
+
+  isGenericAsiChoice(choiceVal: string | undefined): boolean {
+    return choiceVal === '+2 to one Stat' || choiceVal === '+1 to two Stats';
+  }
+
+  isEpicBoonFeat(choiceVal: string | undefined, choice?: LevelUpChoice): boolean {
+    if (!is2024Edition(this.character) || this.nextLevel < 19) return false;
+    const cat = choice ? String(this.selectedFeatMeta(choice, choiceVal)?.category ?? '').trim().toLowerCase() : '';
+    return (
+      cat === 'epic boon' ||
+      String(choiceVal ?? '').trim().toLowerCase().startsWith('boon of ')
+    );
+  }
+
+  statCapForChoice(choiceVal: string | undefined, choice?: LevelUpChoice): number {
+    if (this.isGenericAsiChoice(choiceVal)) {
+      return 20;
+    }
+    return this.isEpicBoonFeat(choiceVal, choice) ? 30 : 20;
+  }
+
+  isStatAtCap(code: string, choiceVal: string | undefined, choice?: LevelUpChoice): boolean {
+    return this.statValue(code) >= this.statCapForChoice(choiceVal, choice);
+  }
+
+  isStatDisabledForChoice(code: string, choiceVal: string | undefined, choice?: LevelUpChoice): boolean {
+    // Only block already-capped stats for generic ASIs; half-feats (e.g. Resilient, Crusher) remain selectable at 20.
+    return this.isGenericAsiChoice(choiceVal) && this.isStatAtCap(code, choiceVal, choice);
+  }
+
   allowedSingleStatsForChoice(choice: LevelUpChoice, choiceVal: string | undefined): { code: string; label: string }[] {
     if (choiceVal === '+2 to one Stat') return this.abilityStatOptions;
     const opts = this.selectedFeatMeta(choice, choiceVal)?.stat_choice_options ?? [];
@@ -663,11 +714,11 @@ export class LevelUpModalComponent implements OnChanges {
     addedFlatHp: number;
   } {
     const choices = this.levelUpAnalysis?.choices_required ?? [];
-    const baseCon = Number(this.character?.stats?.CON ?? 10);
-    const is2024 = is2024Edition(this.character);
-    const statCap = is2024 && this.nextLevel >= 19 ? 30 : 20;
+    const oldEffCon = Number(this.character?.stats?.CON ?? 10);
+    const baseCon = this.statValue('CON');
 
-    let conBump = 0;
+    let generalConBump = 0;
+    let epicBoonConBump = 0;
     let addedFeatHpPerLvl = 0;
     let addedFlatHp = 0;
 
@@ -679,18 +730,25 @@ export class LevelUpModalComponent implements OnChanges {
       const s2 = String(this.userChoices[`${choice.type}_stat2_${i}`] ?? '').toUpperCase();
 
       if (val === '+2 to one Stat') {
-        if (s1 === 'CON') conBump += 2;
+        if (s1 === 'CON') generalConBump += 2;
       } else if (val === '+1 to two Stats') {
-        if (s1 === 'CON') conBump += 1;
-        if (s2 === 'CON' && s2 !== s1) conBump += 1;
+        if (s1 === 'CON') generalConBump += 1;
+        if (s2 === 'CON' && s2 !== s1) generalConBump += 1;
       } else {
         const meta = this.selectedFeatMeta(choice, val);
         if (meta) {
-          conBump += Number(meta.stat_bonus?.['CON'] ?? 0);
+          let featConBump = Number(meta.stat_bonus?.['CON'] ?? 0);
           if (meta.has_stat_choice && s1 === 'CON') {
             const opts = meta.stat_choice_options ?? [];
             if (!opts.length || opts.map((o) => o.toUpperCase()).includes('CON')) {
-              conBump += 1;
+              featConBump += 1;
+            }
+          }
+          if (featConBump > 0) {
+            if (this.isEpicBoonFeat(val, choice)) {
+              epicBoonConBump += featConBump;
+            } else {
+              generalConBump += featConBump;
             }
           }
           addedFeatHpPerLvl += Number(meta.hp_bonus_per_level ?? 0);
@@ -699,8 +757,10 @@ export class LevelUpModalComponent implements OnChanges {
       }
     });
 
-    const newCon = Math.min(statCap, baseCon + conBump);
-    const conModDelta = abilityModifier(newCon) - this.conModifier;
+    const afterGeneral = Math.max(baseCon, Math.min(20, baseCon + generalConBump));
+    const newBaseCon = Math.min(30, afterGeneral + epicBoonConBump);
+    const newEffCon = Math.max(oldEffCon, newBaseCon);
+    const conModDelta = abilityModifier(newEffCon) - this.conModifier;
     return { conModDelta, addedFeatHpPerLvl, addedFlatHp };
   }
 
@@ -839,10 +899,10 @@ export class LevelUpModalComponent implements OnChanges {
       const s1 = String(this.userChoices[`${choice.type}_stat1_${i}`] ?? '').trim().toUpperCase();
       const s2 = String(this.userChoices[`${choice.type}_stat2_${i}`] ?? '').trim().toUpperCase();
       if (val === '+2 to one Stat') {
-        return !s1;
+        return !s1 || this.isStatAtCap(s1, val);
       }
       if (val === '+1 to two Stats') {
-        return !s1 || !s2 || s1 === s2;
+        return !s1 || !s2 || s1 === s2 || this.isStatAtCap(s1, val) || this.isStatAtCap(s2, val);
       }
       if (this.showsSingleStatPicker(choice, val)) {
         if (!s1) return true;
@@ -864,6 +924,39 @@ export class LevelUpModalComponent implements OnChanges {
         (choice.type === 'skill' || choice.type === 'tool') &&
         !this.userChoices[`${choice.type}_${i}`],
     );
+  }
+
+  get applyBlockedReason(): string | null {
+    if (this.isApplying) return null;
+    if (this.isAnalyzing) return 'Updating class analysis...';
+    if (this.hasDuplicateSiblingChoices) {
+      return 'Duplicate option selected across sibling choices — pick distinct options.';
+    }
+    if (this.hasIncompleteMulticlassChoices) {
+      return 'Select required multiclass skill/tool choices above.';
+    }
+    if (this.hasIncompleteStatChoices) {
+      const choices = this.levelUpAnalysis?.choices_required ?? [];
+      const hasMaxed = choices.some((c, i) => {
+        if (c.type !== 'feat') return false;
+        const val = this.userChoices[`${c.type}_${i}`];
+        const s1 = String(this.userChoices[`${c.type}_stat1_${i}`] ?? '').trim().toUpperCase();
+        const s2 = String(this.userChoices[`${c.type}_stat2_${i}`] ?? '').trim().toUpperCase();
+        return (
+          (val === '+2 to one Stat' && Boolean(s1) && this.isStatAtCap(s1, val)) ||
+          (val === '+1 to two Stats' &&
+            ((Boolean(s1) && this.isStatAtCap(s1, val)) || (Boolean(s2) && this.isStatAtCap(s2, val))))
+        );
+      });
+      if (hasMaxed) {
+        return 'Selected ability score is already at the cap (20) — pick a different stat.';
+      }
+      return 'Complete your Ability Score / Half-Feat stat selection above.';
+    }
+    if (this.hasIncompleteSpellSwap) {
+      return 'Pick a replacement spell or set Replace Spell back to None.';
+    }
+    return null;
   }
 
   selectHpAverage() {
