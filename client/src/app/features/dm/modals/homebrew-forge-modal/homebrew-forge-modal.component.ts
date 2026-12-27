@@ -33,7 +33,6 @@ import {
     ForgeTextareaDirective,
   ],
   templateUrl: './homebrew-forge-modal.component.html',
-  styleUrl: './homebrew-forge-modal.component.css',
 })
 export class HomebrewForgeModalComponent {
   @Input() campaignName: string | null = null;

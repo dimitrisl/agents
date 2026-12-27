@@ -20,26 +20,22 @@ To ensure zero-friction onboarding across all operating systems, the root direct
 
 ---
 
-## 🔑 Key Maintenance & Migration Scripts (`scripts/`)
+## 🔑 Key Maintenance & QA Scripts (`scripts/`)
 
 | Script | Purpose | Command |
 | :--- | :--- | :--- |
 | [`sync_deps.py`](../../../scripts/sync_deps.py) | Automated SHA-256 dependency synchronizer invoked by `start.sh`/`start.ps1`/`start.bat`: hashes `pyproject.toml`/`poetry.lock` (stamp stored in active Poetry venv as `.forge-deps.sha256`) and `client/package*.json` (stamp in `client/node_modules/.forge-deps.sha256`), running `poetry install --no-interaction` or `npm ci --prefer-offline --no-audit` (with `npm install` fallback) only when manifests change. Supports `--stamp-only`. | `python3 scripts/sync_deps.py` |
-| [`migrate_campaign_members.py`](../../../scripts/migrate_campaign_members.py) | Database migration: idempotently upserts embedded party records into `campaign_members` via `UpdateOne(..., {"$setOnInsert": ...}, upsert=True)` `bulk_write` (never wiping existing memberships/invitations) and ensures indexes via `server.db_async.init_indexes()`. | `poetry run python scripts/migrate_campaign_members.py` |
 | [`seed_companions_and_sidekicks.py`](../../../scripts/seed_companions_and_sidekicks.py) | MongoDB catalog seeder & companion backfill: idempotently populates `official_sidekicks` and `companion_templates` across 2014 & 2024 editions and optionally migrates legacy embedded `characters.companions` into `db['companions']`. | `poetry run python scripts/seed_companions_and_sidekicks.py --backfill-characters` |
 | [`cleanup_fake_users.py`](../../../scripts/cleanup_fake_users.py) | Removes synthetic QA/test user records matched by explicit `_build_fake_user_query(include_unknown=False)` patterns (`qa_`, `qadm_`, `qap*_`, `dm_vis_`, `p*_vis_`, `test_`, `@forge.dnd`/`@example.com`), cascading to campaigns, characters, and `cleanup_companions_for_user`; unknown non-allowlisted usernames require explicit `--include-unknown-users`. | `poetry run python scripts/cleanup_fake_users.py` |
-| [`backfill_whisper_created_at.py`](../../../scripts/backfill_whisper_created_at.py) | Idempotently backfills BSON `created_at` timestamps on legacy whisper documents in MongoDB. | `poetry run python scripts/backfill_whisper_created_at.py` |
-| [`migrate_vtt_scenes.py`](../../../scripts/migrate_vtt_scenes.py) | Migrates legacy single-map campaign VTT states into multi-scene document structures. | `poetry run python scripts/migrate_vtt_scenes.py` |
 | [`promote_admin.py`](../../../scripts/promote_admin.py) | Promotes an existing user account to admin privileges via CLI. | `poetry run python scripts/promote_admin.py` |
+| [`convert_5etools_monsters.py`](../../../scripts/convert_5etools_monsters.py) | Converts local bestiary JSON dumps into normalized official monster catalog format for `data/rules/`. | `poetry run python scripts/convert_5etools_monsters.py` |
 | [`scripts/qa/simulate_session.py`](../../../scripts/qa/simulate_session.py) | Dual-mode multi-client QA session simulator (In-Person Tabletop Mobile Companion + Online VTT Desktop, including MongoDB Sidekicks, Spellcaster slot tracking, party sync, Long Rest reset, and PDF export). | `poetry run python scripts/qa/simulate_session.py --mode both` |
 | [`scripts/qa/visual_party_playtest.py`](../../../scripts/qa/visual_party_playtest.py) | Concurrent headless Chromium Playwright playtest across DM (`1920x1080`), Mobile Companion (`390x844`), and Desktop VTT (`1440x900`). | `poetry run python scripts/qa/visual_party_playtest.py` |
 | [`scripts/qa/e2e_browser_smoke.py`](../../../scripts/qa/e2e_browser_smoke.py) | Headless Chromium Playwright E2E smoke suite verifying `/login`, Desktop (`1440x900`) & Mobile Companion (`390x844`) Player sheets, and DM Workspace with hard fail on console/page errors (`#268`). | `poetry run python scripts/qa/e2e_browser_smoke.py` |
-| [`test_gemini_connection.py`](../../../scripts/test_gemini_connection.py) | Diagnostics: tests `GEMINI_API_KEY` validity and live network communication with Google GenAI. | `poetry run python scripts/test_gemini_connection.py` |
-| [`update_classes_json.py`](../../../scripts/update_classes_json.py) | Updates class matrices, spell progressions, and subclass scaling definitions in `data/rules/classes.json`. | `poetry run python scripts/update_classes_json.py` |
 
 ---
 
 ## 📐 Invariants
 1. **Root Import Resolution:** Scripts in `scripts/` append the project root directory to `sys.path` so they can import from `server` and `backend`.
 2. **Idempotence:** Scripts are safe to execute repeatedly without duplicating records or corrupting database state.
-3. **Cross-Platform Compatibility:** Setup scripts must not assume hardcoded absolute user home directories (e.g. `/home/dimitrisl`). All paths are dynamically derived from script directory anchors.
+3. **Cross-Platform Compatibility:** Setup scripts must not assume hardcoded absolute user home directories (e.g. `/home/<user>`). All paths are dynamically derived from script directory anchors.

@@ -292,10 +292,6 @@ export class LevelUpModalComponent implements OnChanges {
     return `Multiclassing out is locked until existing class prerequisites are met: ${Array.from(reasons).join('; ')}.`;
   }
 
-  get availableClasses(): string[] {
-    return this.newMulticlassOptions.map((opt) => opt.class_name);
-  }
-
   hitDieFor(className: string): number {
     return hitDieSidesFor(className);
   }

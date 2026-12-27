@@ -34,7 +34,7 @@ Comprehensive technical and architectural documentation is organized in the cent
 ## 🚀 Quick Start & Installation
 
 ### Prerequisites
-- **Python 3.11 - 3.13** ([python.org](https://www.python.org/))
+- **Python 3.13+** ([python.org](https://www.python.org/))
 - **Poetry** ([python-poetry.org](https://python-poetry.org/))
 - **Node.js 18+ & npm** ([nodejs.org](https://nodejs.org/))
 - **MongoDB** running locally on port `27017` (or configured via `MONGO_URI` in `.env`)
@@ -93,4 +93,4 @@ docker compose up -d --build
 
 ## 🤖 Agent Customizations (`.agents/`)
 - **Clean-Context Code Reviewer:** [`.agents/agents/code-reviewer/agent.md`](.agents/agents/code-reviewer/agent.md) — independent full-stack reviewer subagent (read-only) aligned with [`.agents/skills/code-review/SKILL.md`](.agents/skills/code-review/SKILL.md).
-- **Domain & Workflow Skills:** `code-review`, `python-fastapi-mongo`, `angular19-tailwind4`, `dnd-expert`, `tabletop-qa`, `doc-sync`, `ticket-resolution`, `page-refactor`, and `local-ship-pr`.
+- **Domain & Workflow Skills:** `code-review`, `python-fastapi-mongo`, `angular19-tailwind4`, `dnd-expert`, `tabletop-qa`, `doc-sync`, `ticket-resolution`, and `page-refactor`.

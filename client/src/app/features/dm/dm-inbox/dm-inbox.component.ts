@@ -177,10 +177,6 @@ export class DmInboxComponent implements OnChanges, AfterViewChecked {
     }
   }
 
-  trackEntry(_index: number, entry: InboxEntry): string {
-    return entry.key;
-  }
-
   formatTime(timestamp?: string): string {
     return formatInboxTime(timestamp);
   }

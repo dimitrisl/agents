@@ -236,14 +236,6 @@ export class SettingsComponent implements OnInit {
     return this.modelOptions.filter((m) => m.provider === this.preferredProvider);
   }
 
-  get geminiModels(): AIModelOption[] {
-    return this.modelOptions.filter((m) => m.provider === 'gemini');
-  }
-
-  get claudeModels(): AIModelOption[] {
-    return this.modelOptions.filter((m) => m.provider === 'anthropic');
-  }
-
   get isClaudeModel(): boolean {
     return (
       this.preferredProvider === 'anthropic' ||

@@ -28,8 +28,6 @@ const NAVIGATION_BAR_DELAY_MS = 150;
   templateUrl: './app.component.html',
 })
 export class AppComponent {
-  title = 'Phyrexian Forge';
-
   /** True while a page's lazy code is downloading (and its guards run). */
   readonly navigating = signal(false);
   /** True on dedicated fullscreen pop-out routes (e.g. /vtt/:campaign) where the app sidebar is hidden. */

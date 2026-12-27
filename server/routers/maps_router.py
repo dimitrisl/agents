@@ -54,10 +54,6 @@ def _is_valid_webp(data: bytes) -> bool:
     return len(data) >= 12 and data[:4] == b"RIFF" and data[8:12] == b"WEBP"
 
 
-def _iso_now() -> str:
-    return datetime.datetime.now(datetime.timezone.utc).isoformat()
-
-
 def _serialize_map(doc: Dict[str, Any]) -> UserMapSchema:
     return UserMapSchema(
         map_id=doc["map_id"],

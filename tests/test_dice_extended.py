@@ -1,5 +1,4 @@
 from backend.services.dice_service import roll_dice
-from backend.utils.dice import roll_dice as utils_roll_dice
 
 
 def test_roll_dice_extended():
@@ -17,7 +16,3 @@ def test_roll_dice_extended():
     assert res3["num_dice"] == 1
     assert res3["sides"] == 20
     assert res3["modifier"] == 0
-
-    res4 = utils_roll_dice("1d8 + 4 slashing")
-    assert res4.get("modifier") == 4
-    assert len(res4.get("rolls")) == 1

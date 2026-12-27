@@ -24,13 +24,12 @@ from backend.services.forge.core import (
     logger,
     resolve_generate_ai_json,
 )
-from backend.services.mechanics_service import sync_character_stats
 from backend.services.progression_service import check_progression_features
 from backend.services.rules_service import (
     autofix_character_build,
     inject_mandatory_character_grants,
 )
-from backend.services.stats_service import strip_derived_character_fields
+from backend.services.stats_service import strip_derived_character_fields, sync_character_stats
 
 
 def _enforce_deterministic_forge_stats(

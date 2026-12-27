@@ -326,12 +326,13 @@ class TestF04Boundaries:
             Monster(id="m1", name="", edition="2024", origin="custom", cr="1", ac=10, hp=10)
 
     def test_f04_b04_invalid_dice_notation(self):
-        """TC-F04-B04: Malformed dice notation returns structured error dictionary."""
-        from backend.utils.dice import roll_dice
+        """TC-F04-B04: Malformed dice notation safely falls back to 1d20 without crashing."""
+        from backend.services.dice_service import roll_dice
 
         res = roll_dice("invalid_dice_string")
-        assert "error" in res
-        assert "Invalid dice format" in res["error"]
+        assert res["num_dice"] == 1
+        assert res["sides"] == 20
+        assert 1 <= res["total"] <= 20
 
     def test_f04_b05_excessive_hp_upper_bound(self):
         """TC-F04-B05: HP must be strictly positive; non-positive HP raises ValidationError."""
@@ -1441,8 +1442,10 @@ class TestF22ToF24Boundaries:
         assert len(breath_actions) > 0, "Red dragon breath weapon must contain save-for-half text"
 
     def test_f24_b05_unparseable_damage_notation_fallback(self):
-        """TC-B24-05: Unparseable notation string returns structured error dictionary."""
-        from backend.utils.dice import roll_dice
+        """TC-B24-05: Unparseable notation safely falls back to 1d20 without crashing."""
+        from backend.services.dice_service import roll_dice
 
         res = roll_dice("special_effect_damage")
-        assert "error" in res
+        assert res["num_dice"] == 1
+        assert res["sides"] == 20
+        assert 1 <= res["total"] <= 20

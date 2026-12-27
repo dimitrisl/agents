@@ -27,7 +27,3 @@ export interface ChangePasswordPayload {
   current_password?: string;
   new_password: string;
 }
-
-export interface DiscordExchangePayload {
-  code: string;
-}

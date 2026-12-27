@@ -2,7 +2,7 @@ import { CharacterSchema, ClassResource } from '../models/character.model';
 import { hitDieSidesFor } from '../data/class-combat.data';
 import { abilityModifierOf, is2024Edition, proficiencyBonus } from './ability';
 import { currentHp } from './hit-points';
-import { SpellSlots, regainSpellSlot } from './spell-slots';
+import { SpellSlots } from './spell-slots';
 
 /**
  * Short and long rests: what a hero gets back, and what it costs them.

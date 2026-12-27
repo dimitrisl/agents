@@ -24,9 +24,9 @@ When investigating, planning, or executing tasks across the repository, consult 
 * **[Backend Core (`backend/core/`)](modules/backend-core.md):** Domain schemas (`schemas.py`), prompts, constants, and GenAI provider factory.
 * **[Backend Services (`backend/services/`)](modules/backend-services.md):** Domain logic: calculation authority (`stats_service`), validation, character forge, and VTT service.
 * **[Backend Repositories (`backend/repositories/`)](modules/backend-repositories.md):** Cached in-memory repository for static 2014 & 2024 D&D rulesets.
-* **[Backend Utilities (`backend/utils/`)](modules/backend-utils.md):** Path safety, dice roller, math calculations, and PDF export/import engines.
+* **[Backend Utilities (`backend/utils/`)](modules/backend-utils.md):** Path & URL safety, audio/image validation, character import normalization, and PDF export/import engines.
 * **[Static Rules Data (`data/rules/`)](modules/data-rules.md):** 2014 & 2024 JSON rule data catalog (classes, spells, feats, backgrounds, species).
-* **[Maintenance & Setup Scripts (`scripts/`, Root)](modules/scripts.md):** One-click cross-platform setup/start scripts (Linux, macOS, Windows), database migrations, spell fetchers, and diagnostic utilities.
+* **[Maintenance & Setup Scripts (`scripts/`, Root)](modules/scripts.md):** One-click cross-platform setup/start scripts (Linux, macOS, Windows), dependency sync, catalog seeding, QA simulators, and bestiary import utilities.
 * **[Frontend Architecture, DM Workspace & Forge (`client/src/app/`)](modules/client-architecture.md):** Angular 19 core state (`CharacterStateService`, Signals, optimistic locking), pure client rules (`core/rules/`), DM Workspace & VTT, Character Forge, Settings/Admin, and shared Phyrexian UI primitives.
 * **[Player Companion & Character Sheet (`client/src/app/features/player/`)](modules/client-player.md):** Angular 19 reactive player sheet, portrait system (AI, URL, File Upload), multi-level build advisor, combat breakdown, and skills matrix.
 * **[Testing Architecture (`tests/`)](modules/testing.md):** Test suite layout, fixtures, integration flows, and race condition tests.

@@ -229,16 +229,4 @@ export class MobileHeroViewComponent implements OnChanges {
     }
     return `Exhaustion ${lvl}/6 (2014 PHB rules)`;
   }
-
-  get hasActiveStatus(): boolean {
-    return !!(
-      this.char.concentrating_on ||
-      this.deceasedByExhaustion ||
-      (this.char.exhaustion_level ?? 0) > 0 ||
-      this.char.magic_items_suppressed ||
-      this.dmModifiersParts.length > 0 ||
-      (this.char.dm_modifiers?.note || '').trim() ||
-      (this.char.conditions?.length ?? 0) > 0
-    );
-  }
 }

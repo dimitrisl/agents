@@ -732,7 +732,7 @@ async def apply_level_up(
 
     # Load campaign homebrew once so feat validation & stats sync share the same feat catalog
     from backend.services.homebrew_service import HomebrewService
-    from backend.services.mechanics_service import sync_character_stats
+    from backend.services.stats_service import sync_character_stats
 
     homebrew_service = HomebrewService()
     homebrew_items = await homebrew_service.get_campaign_homebrew(

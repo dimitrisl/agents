@@ -5,7 +5,7 @@ import pytest
 from backend.core.constants import EDITION_2014, EDITION_2024
 from backend.repositories.rules_repository import RulesRepository
 from backend.services.forge_service import analyze_level_up
-from backend.services.mechanics_service import sync_character_stats
+from backend.services.stats_service import sync_character_stats
 
 # --- Fixtures ---
 

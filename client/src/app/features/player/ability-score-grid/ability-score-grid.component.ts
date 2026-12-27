@@ -46,10 +46,6 @@ export class AbilityScoreGridComponent {
     return hasExhaustionDisadvantage(this.char, 'check') || hasConditionDisadvantage(this.char, 'check');
   }
 
-  get hasSaveDisadvantage(): boolean {
-    return hasExhaustionDisadvantage(this.char, 'save');
-  }
-
   hasSaveDisadvantageFor(ability: string): boolean {
     return hasExhaustionDisadvantage(this.char, 'save') || hasConditionDisadvantage(this.char, 'save', ability);
   }

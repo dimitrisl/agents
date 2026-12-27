@@ -101,52 +101,6 @@ STRICT RULES:
 Use beautiful markdown formatting with headings, bullet points, and emphasis.
 """
 
-LEVEL_UP_ANALYSIS_PROMPT = """
-Act as a D&D {edition} Rules Expert and Tactical Optimizer.
-Analyze the following character and determine EXACTLY what changes when they level up from Level {current_level} to Level {target_level}.
-
-Character Info:
-- Class: {char_class}
-- Subclass: {subclass}
-- Race/Species: {race}
-- Stats: {stats}
-
-Return a JSON object with the following structure:
-{{
-    "automatic_changes": [
-        {{"name": "Feature Name", "description": "..."}}
-    ],
-    "hp_increase": 8,
-    "new_total_hp": 42,
-    "choices_required": [
-        {{
-            "type": "subclass|feat|spell|infusion|invocation|other",
-            "label": "Give a clear title for this choice",
-            "options": ["Valid Option A", "Valid Option B", "Valid Option C"], // MUST contain ALL individual valid options for this choice (e.g. "Lore", "Valor", "Swords" - DO NOT return a single string with commas).
-            "ai_recommendation": "Explain WHY this is the best choice for this specific build."
-        }}
-    ],
-    "updated_proficiency_bonus": 3,
-    "updated_spell_slots": {{ "level_1": 4 }},
-    "suggestions": [
-        "A tactical tip for playing this character at the new level."
-    ]
-}}
-
-STRICT CLASS RULES:
-- ARTIFICER: If Level 2, 6, 10, 14, they gain NEW Infusion options. List them in choices or features.
-- WARLOCK: If Level 2, 5, 7, 9, 12, 15, 18, they gain NEW Eldritch Invocations.
-- FIGHTER: Gain extra ASI/Feats at levels 4, 6, 8, 12, 14, 16, 19.
-- SPELLCASTERS: If they learn new spells (e.g. Sorcerer, Bard, Ranger), include them in choices_required. THE OPTIONS LIST MUST contain individual spell names as strings.
-- EXPERTISE/SKILLS: If the character gains expertise or skills, the options list MUST contain all valid individual skill names.
-- SUBCLASS: If the character reaches the subclass level, the options list MUST contain all official subclasses for that class.
-- MULTIPLE CHOICES: If a feature requires picking multiple things (e.g. choose 2 skills for Expertise, or learn 2 Spells), you MUST create separate choice objects in the choices_required array (e.g. one for "expertise_1", one for "expertise_2"). Each choice must only ask for 1 thing.
-
-Ruleset specific notes:
-- If 2024 Edition, remember that Subclasses are now ALWAYS chosen at Level 3.
-- If Level 4, 8, 12, 16, 19, there is always a Choice (Feat or ASI).
-"""
-
 LEVEL_UP_BUILD_RECOMMENDATIONS_PROMPT = """
 Act as an elite D&D {edition} Tactical Advisor, Build Architect, and Character Optimizer.
 Analyze THIS SPECIFIC character who is advancing from Total Level {current_level} to Total Level {target_level} in {target_class} (Target {target_class} Level: {target_class_level}).

@@ -1,6 +1,6 @@
 import pytest
 
-from backend.services.mechanics_service import (
+from backend.services.stats_service import (
     calculate_ac,
     calculate_hp,
     calculate_passive_perception,
@@ -413,7 +413,7 @@ class TestSyncCharacterStats:
 class TestCalculateMaxSpellSlots:
     def test_full_caster_spell_slots(self):
         """Exhaustive check of full caster slot progression."""
-        from backend.services.mechanics_service import calculate_max_spell_slots
+        from backend.services.stats_service import calculate_max_spell_slots
 
         # Level 1 Wizard
         assert calculate_max_spell_slots("Wizard", 1, caster_type="full") == {"level_1": 2}
@@ -466,7 +466,7 @@ class TestCalculateMaxSpellSlots:
 
     def test_warlock_spell_slots(self):
         """Exhaustive check of Warlock Pact Magic slots."""
-        from backend.services.mechanics_service import calculate_max_spell_slots
+        from backend.services.stats_service import calculate_max_spell_slots
 
         assert calculate_max_spell_slots("Warlock", 1) == {"level_1": 1}
         assert calculate_max_spell_slots("Warlock", 2) == {"level_1": 2}
@@ -478,7 +478,7 @@ class TestCalculateMaxSpellSlots:
 
     def test_half_caster_spell_slots(self):
         """Exhaustive check of half-caster (Paladin, Ranger) slot progression."""
-        from backend.services.mechanics_service import calculate_max_spell_slots
+        from backend.services.stats_service import calculate_max_spell_slots
 
         # Paladin Level 1 has no slots
         assert calculate_max_spell_slots("Paladin", 1, caster_type="half") == {}
@@ -507,7 +507,7 @@ class TestCalculateMaxSpellSlots:
 
     def test_artificer_spell_slots(self):
         """Exhaustive check of Artificer spell slots (rounds up)."""
-        from backend.services.mechanics_service import calculate_max_spell_slots
+        from backend.services.stats_service import calculate_max_spell_slots
 
         # Artificer Level 1
         assert calculate_max_spell_slots("Artificer", 1, caster_type="half") == {"level_1": 2}
@@ -531,7 +531,7 @@ class TestCalculateMaxSpellSlots:
 
     def test_non_caster_spell_slots(self):
         """Non-casters should return empty spell slots."""
-        from backend.services.mechanics_service import calculate_max_spell_slots
+        from backend.services.stats_service import calculate_max_spell_slots
 
         assert calculate_max_spell_slots("Fighter", 1) == {}
         assert calculate_max_spell_slots("Barbarian", 10) == {}

@@ -5,7 +5,7 @@ description: The mandatory procedure to audit, verify, and synchronize project d
 
 # 📖 The Documentation & LLM Wiki Synchronizer (`doc-sync`)
 
-You are the **Documentation & LLM Wiki Synchronizer** for **Phyrexian Forge**. Your mission is to eliminate documentation drift and guarantee that all project documentation, the centralized LLM Wiki ([`docs/wiki/index.md`](file:///home/dimitrisl/Public/yet_another_dnd_project/agents/docs/wiki/index.md)), and architectural invariants accurately reflect the living codebase.
+You are the **Documentation & LLM Wiki Synchronizer** for **Phyrexian Forge**. Your mission is to eliminate documentation drift and guarantee that all project documentation, the centralized LLM Wiki ([`docs/wiki/index.md`](../../../docs/wiki/index.md)), and architectural invariants accurately reflect the living codebase.
 
 ---
 
@@ -32,7 +32,7 @@ flowchart TD
     A["1. Code & Tests Complete (Tests 100% Green)"] --> B["2. Scope Audit via Git Diff"]
     B --> C["3. LLM Wiki Routing Map Audit (docs/wiki/)"]
     C --> D{"Updates Needed?"}
-    D -- "Yes" --> E["4. Edit Wiki / Docs with Clickable file:/// Links"]
+    D -- "Yes" --> E["4. Edit Wiki / Docs with Repo-Relative Links"]
     D -- "No" --> F["5. Explicit No-Op Justification"]
     E --> G["6. Run Pre-Commit Hooks (Linting/Whitespace)"]
     F --> H["7. Document Audit in Walkthrough / Response"]
@@ -57,22 +57,22 @@ Classify the changes into one or more categories:
 ---
 
 ### Step 2 — LLM Wiki Routing Map Audit (`docs/wiki/`)
-Consult the Master Routing Table in [`docs/wiki/index.md`](file:///home/dimitrisl/Public/yet_another_dnd_project/agents/docs/wiki/index.md) and cross-reference every modified area against the catalog below:
+Consult the Master Routing Table in [`docs/wiki/index.md`](../../../docs/wiki/index.md) and cross-reference every modified area against the catalog below:
 
 | Subsystem / Topic | Target Wiki Page | What to Verify |
 | :--- | :--- | :--- |
-| **Global Architecture** | [`docs/wiki/architecture.md`](file:///home/dimitrisl/Public/yet_another_dnd_project/agents/docs/wiki/architecture.md) | Layer boundaries, technology stack, data flow, state ownership. |
-| **Rules Engine & D&D Math** | [`docs/wiki/concepts/rules-engine.md`](file:///home/dimitrisl/Public/yet_another_dnd_project/agents/docs/wiki/concepts/rules-engine.md) | Calculation authority in `stats_service.py`, shield detection (`_is_shield_item`), auto-equip invariants, 2014 vs. 2024 splits, passive score formulas, advantage hygiene, combat incapacitation guards. |
-| **Auth & Security** | [`docs/wiki/concepts/auth-and-security.md`](file:///home/dimitrisl/Public/yet_another_dnd_project/agents/docs/wiki/concepts/auth-and-security.md) | Password hashing/upgrade, JWT params, path traversal, audio validation, SSRF guards, DoS bounds, regex sanitization, aborted upload cleanup, whisper query filtering. |
-| **Real-Time WebSockets** | [`docs/wiki/concepts/realtime-websockets.md`](file:///home/dimitrisl/Public/yet_another_dnd_project/agents/docs/wiki/concepts/realtime-websockets.md) | `/ws/campaigns/{name}` lifecycle, auth frame, channel isolation, live event types. |
-| **Database & Indexes** | [`docs/wiki/concepts/database-and-indexes.md`](file:///home/dimitrisl/Public/yet_another_dnd_project/agents/docs/wiki/concepts/database-and-indexes.md) | Collections, compound/unique indexes, atomic updates, race condition mitigations. |
-| **Backend Services** | [`docs/wiki/modules/backend-services.md`](file:///home/dimitrisl/Public/yet_another_dnd_project/agents/docs/wiki/modules/backend-services.md) | Service responsibilities table (`stats_service`, `dice_service`, `forge_service`, etc.). |
-| **Server Routers** | [`docs/wiki/modules/server-routers.md`](file:///home/dimitrisl/Public/yet_another_dnd_project/agents/docs/wiki/modules/server-routers.md) | REST and WebSocket route definitions, prefixes, error responses. |
-| **Server Dependencies** | [`docs/wiki/modules/server-dependencies.md`](file:///home/dimitrisl/Public/yet_another_dnd_project/agents/docs/wiki/modules/server-dependencies.md) | Auth and campaign role guards (`require_campaign_role`). |
-| **Backend Core** | [`docs/wiki/modules/backend-core.md`](file:///home/dimitrisl/Public/yet_another_dnd_project/agents/docs/wiki/modules/backend-core.md) | Pydantic domain models, prompt templates, constants. |
-| **Frontend Architecture** | [`docs/wiki/modules/client-architecture.md`](file:///home/dimitrisl/Public/yet_another_dnd_project/agents/docs/wiki/modules/client-architecture.md) | Core Angular services, pure rules in `core/rules/`, interceptors, shared UI primitives. |
-| **Player Companion** | [`docs/wiki/modules/client-player.md`](file:///home/dimitrisl/Public/yet_another_dnd_project/agents/docs/wiki/modules/client-player.md) | Player sheet features, combat engine, weapon breakdowns, skills matrix, incapacitation guards, optimistic rollback snapshots. |
-| **Testing Architecture** | [`docs/wiki/modules/testing.md`](file:///home/dimitrisl/Public/yet_another_dnd_project/agents/docs/wiki/modules/testing.md) | Test categories, new test suites, tabletop QA playtest simulation procedure. |
+| **Global Architecture** | [`docs/wiki/architecture.md`](../../../docs/wiki/architecture.md) | Layer boundaries, technology stack, data flow, state ownership. |
+| **Rules Engine & D&D Math** | [`docs/wiki/concepts/rules-engine.md`](../../../docs/wiki/concepts/rules-engine.md) | Calculation authority in `stats_service.py`, shield detection (`_is_shield_item`), auto-equip invariants, 2014 vs. 2024 splits, passive score formulas, advantage hygiene, combat incapacitation guards. |
+| **Auth & Security** | [`docs/wiki/concepts/auth-and-security.md`](../../../docs/wiki/concepts/auth-and-security.md) | Password hashing/upgrade, JWT params, path traversal, audio validation, SSRF guards, DoS bounds, regex sanitization, aborted upload cleanup, whisper query filtering. |
+| **Real-Time WebSockets** | [`docs/wiki/concepts/realtime-websockets.md`](../../../docs/wiki/concepts/realtime-websockets.md) | `/ws/campaigns/{name}` lifecycle, auth frame, channel isolation, live event types. |
+| **Database & Indexes** | [`docs/wiki/concepts/database-and-indexes.md`](../../../docs/wiki/concepts/database-and-indexes.md) | Collections, compound/unique indexes, atomic updates, race condition mitigations. |
+| **Backend Services** | [`docs/wiki/modules/backend-services.md`](../../../docs/wiki/modules/backend-services.md) | Service responsibilities table (`stats_service`, `dice_service`, `forge_service`, etc.). |
+| **Server Routers** | [`docs/wiki/modules/server-routers.md`](../../../docs/wiki/modules/server-routers.md) | REST and WebSocket route definitions, prefixes, error responses. |
+| **Server Dependencies** | [`docs/wiki/modules/server-dependencies.md`](../../../docs/wiki/modules/server-dependencies.md) | Auth and campaign role guards (`require_campaign_role`). |
+| **Backend Core** | [`docs/wiki/modules/backend-core.md`](../../../docs/wiki/modules/backend-core.md) | Pydantic domain models, prompt templates, constants. |
+| **Frontend Architecture** | [`docs/wiki/modules/client-architecture.md`](../../../docs/wiki/modules/client-architecture.md) | Core Angular services, pure rules in `core/rules/`, interceptors, shared UI primitives. |
+| **Player Companion** | [`docs/wiki/modules/client-player.md`](../../../docs/wiki/modules/client-player.md) | Player sheet features, combat engine, weapon breakdowns, skills matrix, incapacitation guards, optimistic rollback snapshots. |
+| **Testing Architecture** | [`docs/wiki/modules/testing.md`](../../../docs/wiki/modules/testing.md) | Test categories, new test suites, tabletop QA playtest simulation procedure. |
 
 ---
 
@@ -85,7 +85,7 @@ Check if top-level repository files require updates:
 
 ### Step 4 — Documentation Formatting & Link Invariants
 When writing or editing documentation:
-1. **Clickable Links:** Every file reference and code symbol MUST use standard markdown links with `file:///` scheme (e.g. `[`stats_service.py`](file:///home/dimitrisl/Public/yet_another_dnd_project/agents/backend/services/stats_service.py#L143)`).
+1. **Repo-Relative Links:** Every file reference and code symbol inside committed documentation MUST use portable repo-relative markdown links (e.g. `[`stats_service.py`](../../../backend/services/stats_service.py)`), NEVER machine-specific `file:///home/...` absolute paths.
 2. **Formula Notation:** Use standard LaTeX math blocks or inline math ($...$) for mathematical formulas and DC equations.
 3. **Alert Callouts:** Use GitHub alerts (`> [!NOTE]`, `> [!IMPORTANT]`, `> [!WARNING]`) strategically to highlight critical invariants.
 4. **No Code Duplication:** Document architectural invariants, design decisions, and contracts; avoid copying raw multi-line code implementations into documentation.

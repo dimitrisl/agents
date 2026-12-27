@@ -2,7 +2,7 @@ import math
 import re
 import uuid
 from builtins import int as BuiltinInt
-from datetime import datetime, timezone
+from datetime import datetime
 from typing import Any, Dict, List, Literal, Optional, Union
 
 from pydantic import BaseModel, Field, computed_field, field_validator, model_validator
@@ -172,7 +172,6 @@ class Weapon(BaseModel):
             normalized[field_map.get(k, k)] = v
 
         # Ensure core combat fields trigger is_custom if they don't look standard
-        # (This logic is moved from mechanics_service to here)
         if not normalized.get("is_custom"):
             atk = str(normalized.get("attack_bonus", "+0")).replace(" ", "")
             dmg_b = str(normalized.get("damage_bonus", "+0")).replace(" ", "")
@@ -938,38 +937,6 @@ class BuildValidationSchema(BaseModel):
     corrections: Optional[Dict[str, Any]] = Field(default_factory=dict)
 
 
-class UserSchema(BaseModel):
-    username: str
-    password_hash: str
-    email: Optional[str] = None
-    name: Optional[str] = None
-    has_completed_tutorial: bool = False
-    is_admin: bool = False
-    created_at: Optional[str] = None
-
-
-class WhisperSchema(BaseModel):
-    id: str
-    campaign_name: Optional[str] = None
-    sender: str
-    recipient: str
-    message: str
-    timestamp: str
-    sender_user_id: Optional[str] = None
-    sender_username: Optional[str] = None
-    sender_character_id: Optional[str] = None
-    sender_character_name: Optional[str] = None
-    recipient_user_id: Optional[str] = None
-    recipient_username: Optional[str] = None
-    recipient_character_id: Optional[str] = None
-    recipient_character_name: Optional[str] = None
-    created_at: Optional[datetime] = None
-    archived_at: Optional[datetime] = None
-    has_open_report: bool = False
-    sender_deleted: bool = False
-    recipient_deleted: bool = False
-
-
 class AdminUserSchema(BaseModel):
     id: str
     username: str
@@ -1100,14 +1067,6 @@ class RulesAutofixResponse(BaseModel):
     character: Dict[str, Any]
 
 
-class CampaignMemberSchema(BaseModel):
-    campaign_id: str
-    user_id: str
-    role: str  # "dm" or "player"
-    character_id: Optional[str] = None
-    joined_at: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
-
-
 class CombatantConditionSchema(BaseModel):
     name: str
     expiresAtRound: Optional[int] = None
@@ -1230,16 +1189,6 @@ class SessionPrepSchema(BaseModel):
     key_npcs: List[str] = Field(default_factory=list)
 
 
-class JourneyNodeSchema(BaseModel):
-    location_name: str
-    description: str
-    session_number: int
-
-
-class JourneyGraphResponse(BaseModel):
-    nodes: List[JourneyNodeSchema] = Field(default_factory=list)
-
-
 class SessionOutlineSchema(BaseModel):
     session_number: int
     main_event: str
@@ -1267,12 +1216,6 @@ class CampaignSkeletonSchema(BaseModel):
 class ScalingOption(BaseModel):
     label: str
     notation: str
-
-
-class ScalingStep(BaseModel):
-    level: int
-    notation: str
-    options: Optional[List[ScalingOption]] = None
 
 
 # ==========================================
@@ -1417,14 +1360,6 @@ class VTTSceneHistorySchema(BaseModel):
     scene_name: str
     activated_at: datetime
     activated_by_user_id: str
-
-
-class CampaignAssetSchema(BaseModel):
-    filename: str
-    campaign_name: str
-    uploaded_by_user_id: str
-    kind: str = "map"  # "map" | "token" | "scene"
-    created_at: datetime
 
 
 # ==========================================
