@@ -289,14 +289,6 @@ export class AdminComponent implements OnInit {
     });
   }
 
-  trackUser(_index: number, user: AdminUser): string {
-    return user.id;
-  }
-
-  trackReport(_index: number, report: WhisperReport): string {
-    return report.report_id;
-  }
-
   async requestPasswordReset(user: AdminUser): Promise<void> {
     if (user.is_admin || user.is_demo || this.isResettingUserId()) return;
 

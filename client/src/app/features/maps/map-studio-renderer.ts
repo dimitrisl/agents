@@ -727,11 +727,3 @@ export function exportMapToImage(
     mimeType: 'image/png',
   };
 }
-
-/** Backward-compatible helper returning the exported data URL (WebP preferred, PNG fallback). */
-export function exportMapToPngDataUrl(
-  map: UserMap,
-  options: { showGrid: boolean; baseImage: HTMLImageElement | null }
-): string {
-  return exportMapToImage(map, options).dataUrl;
-}

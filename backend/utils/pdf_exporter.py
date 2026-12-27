@@ -14,7 +14,7 @@ from backend.core.constants import (
     PDF_PORTRAIT_X,
     PDF_PORTRAIT_Y,
 )
-from backend.services.mechanics_service import get_modifier as calculate_modifier
+from backend.services.stats_service import get_modifier as calculate_modifier
 
 logger = logging.getLogger("DnDAssistant.PDFExporter")
 
@@ -137,7 +137,7 @@ class PDFMappingProvider:
         # 7. Weapons
         weapons = char_data.get("weapons", [])
         weapon_mappings = self.mapping.get("weapons", [])
-        from backend.services.mechanics_service import rebuild_damage_formula
+        from backend.services.dice_service import rebuild_damage_formula
 
         for i, w_map in enumerate(weapon_mappings):
             if i < len(weapons):

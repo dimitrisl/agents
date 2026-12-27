@@ -55,7 +55,6 @@ import {
   UtilityConsumableAction,
   abilityCheckModifier,
   abilityModifier,
-  abilityModifierOf,
   availableHitDice,
   availableHitDieOptions,
   classLevelFor,
@@ -246,11 +245,7 @@ export class PlayerComponent implements OnInit, OnDestroy, AfterViewChecked {
   showQuickDiceDrawer = signal(false);
   showConditionsModal = signal(false);
   showHomebrewModal = signal(false);
-  showProficientOnly = signal(false);
 
-  openGroups: { [key: string]: boolean } = { STR: true, DEX: true, INT: false, WIS: false, CHA: false };
-  readonly skillAttributes = ['STR', 'DEX', 'INT', 'WIS', 'CHA'];
-  private openGroupsBeforeFilter: { [key: string]: boolean } | null = null;
   allSkills: SkillDefinition[] = [...ALL_SKILLS];
 
   readonly activeVibeMeta = computed<VTTVibeMeta | null>(() => {
@@ -568,8 +563,6 @@ export class PlayerComponent implements OnInit, OnDestroy, AfterViewChecked {
   set strategyGuideText(v: string | null) { this.restLevel.strategyGuideText = v; }
   get pdfPreviewUrl(): string | null { return this.restLevel.pdfPreviewUrl; }
   set pdfPreviewUrl(v: string | null) { this.restLevel.pdfPreviewUrl = v; }
-  get pdfPreviewBlobUrl(): string | null { return this.restLevel.pdfPreviewBlobUrl; }
-  set pdfPreviewBlobUrl(v: string | null) { this.restLevel.pdfPreviewBlobUrl = v; }
 
   private pendingCampaignQuery: string | null = null;
 
@@ -709,15 +702,6 @@ export class PlayerComponent implements OnInit, OnDestroy, AfterViewChecked {
     }
   }
 
-  toggleCompanionMode(): void {
-    this.haptics.lightTap();
-    if (this.companionModeOverride() === null) {
-      this.companionModeOverride.set(!this.isMobileViewport());
-    } else {
-      this.companionModeOverride.set(!this.companionModeOverride());
-    }
-  }
-
   selectMobileTab(tab: 'hero' | 'combat' | 'skills' | 'spells' | 'table'): void {
     this.haptics.lightTap();
     this.mobileActiveTab.set(tab);
@@ -777,30 +761,6 @@ export class PlayerComponent implements OnInit, OnDestroy, AfterViewChecked {
     return this.inboxFeed.filter((e) => e.kind === 'campaign_roll' || e.kind === 'roll');
   }
 
-  toggleGroup(attr: string): void {
-    this.openGroups = { ...this.openGroups, [attr]: !this.openGroups[attr] };
-  }
-
-  onShowProficientOnlyChange(showProficientOnly: boolean): void {
-    if (showProficientOnly === this.showProficientOnly()) return;
-    this.showProficientOnly.set(showProficientOnly);
-
-    if (showProficientOnly) {
-      this.openGroupsBeforeFilter = { ...this.openGroups };
-      const filtered: { [key: string]: boolean } = { ...this.openGroups };
-      for (const attr of this.skillAttributes) {
-        filtered[attr] = this.getSkillsByAttribute(attr).some((skill) => this.isProficient(skill.name));
-      }
-      this.openGroups = filtered;
-      return;
-    }
-
-    if (this.openGroupsBeforeFilter) {
-      this.openGroups = { ...this.openGroupsBeforeFilter };
-      this.openGroupsBeforeFilter = null;
-    }
-  }
-
   openConditionsModal(): void {
     this.showConditionsModal.set(true);
   }
@@ -811,14 +771,12 @@ export class PlayerComponent implements OnInit, OnDestroy, AfterViewChecked {
   hasCheckDisadvantage(char: CharacterSchema | null | undefined): boolean {
     return hasExhaustionDisadvantage(char, 'check') || hasConditionDisadvantage(char, 'check');
   }
-  getSkillsByAttribute = (attr: string): SkillDefinition[] => this.allSkills.filter((s) => s.ability === attr);
   getAttributeFullName = (attr: string): string => {
     const names: Record<string, string> = {
       STR: 'Strength', DEX: 'Dexterity', INT: 'Intelligence', WIS: 'Wisdom', CHA: 'Charisma',
     };
     return names[attr] || attr;
   };
-  getAttributeModifier = (attr: string): string => formatModifier(abilityModifierOf(this.charState.activeCharacter(), attr));
   getClassHitDieSize(): number { return hitDieSize(this.charState.activeCharacter()); }
   getHitDieOptions(): HitDieOption[] { return availableHitDieOptions(this.charState.activeCharacter()); }
   getConModifier(): number { return conModifier(this.charState.activeCharacter()); }

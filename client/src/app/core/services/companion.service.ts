@@ -8,7 +8,7 @@ import {
   CompanionCatalogResponse,
   OfficialSidekickDoc,
 } from '../models/character.model';
-import { abilityModifierOf, classLevelFor, is2024Edition } from '../rules/ability';
+import { classLevelFor, is2024Edition } from '../rules/ability';
 
 export type CompanionCreatePayload = Partial<Companion> & {
   name: string;
@@ -28,7 +28,6 @@ export class CompanionService {
   private readonly baseUrl = `${environment.apiBaseUrl}/companions`;
 
   readonly sidekickCatalog = signal<OfficialSidekickDoc[]>([]);
-  readonly companionTemplates = signal<Companion[]>([]);
   readonly catalogLoading = signal<boolean>(false);
   readonly error = signal<string | null>(null);
 
@@ -84,7 +83,6 @@ export class CompanionService {
     return this.http.get<CompanionCatalogResponse>(`${this.baseUrl}/catalog`, { params }).pipe(
       tap((res) => {
         this.sidekickCatalog.set(res.official_sidekicks || []);
-        this.companionTemplates.set(res.companion_templates || []);
       }),
       catchError((err) => {
         this.error.set('Failed to load Sidekick & Companion catalog from MongoDB.');

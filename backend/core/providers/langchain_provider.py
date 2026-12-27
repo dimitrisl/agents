@@ -440,16 +440,6 @@ class LangChainProvider(LLMProvider):
         base_url = settings.get("custom_base_url")
         return provider, model_name, temp, api_key, base_url
 
-    def _get_chat_model(self, temperature: Optional[float] = None) -> BaseChatModel:
-        provider, model_name, temp, api_key, base_url = self._active_config(temperature)
-        return self.build_chat_model(
-            provider=provider,
-            model_name=model_name,
-            temperature=temp,
-            api_key=api_key,
-            base_url=base_url,
-        )
-
     @property
     def client(self) -> Any:
         try:

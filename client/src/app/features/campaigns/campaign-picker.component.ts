@@ -153,8 +153,4 @@ export class CampaignPickerComponent implements OnInit, OnDestroy {
         },
       });
   }
-
-  logout() {
-    this.auth.logout();
-  }
 }

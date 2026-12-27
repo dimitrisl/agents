@@ -1,7 +1,6 @@
 import functools
 import json
 import logging
-import re
 from typing import Any
 
 from backend.core.ai_client import generate_ai_json, generate_ai_response
@@ -15,7 +14,6 @@ from backend.core.prompts import (
 from backend.core.schemas import CharacterSchema
 from backend.core.state_manager import get_default_character
 from backend.repositories.rules_repository import RulesRepository
-from backend.utils.api_client import fetch_feat_from_api
 
 logger = logging.getLogger("DnDAssistant.RulesService")
 
@@ -1238,105 +1236,3 @@ def parse_character_from_text(
             default_char = sync_character_stats(default_char)
             default_char["hp_current"] = default_char.get("hp_max", 10)
             return default_char
-
-
-def regex_parse_feat_attributes(description: str) -> dict:
-    """
-    Parses mechanical bonuses from feat text using regex (no AI).
-    Focuses on standard SRD patterns for HP and Stat boosts.
-    """
-    mechanics = {
-        "stat_bonus": {"STR": 0, "DEX": 0, "CON": 0, "INT": 0, "WIS": 0, "CHA": 0},
-        "hp_bonus_per_level": 0,
-        "has_stat_choice": False,
-        "stat_choice_options": [],
-    }
-
-    # Normalize text to lower case and collapse whitespace for robust parsing
-    norm_desc = re.sub(r"\s+", " ", description).strip().lower()
-
-    # Remove basic punctuation that might break simple matches
-    norm_desc = re.sub(r"[.,;:]", "", norm_desc)
-
-    # 1. HP bonus (Tough)
-    if "hit point maximum increases by an amount equal to twice your level" in norm_desc:
-        mechanics["hp_bonus_per_level"] = 2
-    elif "hit point maximum increases by 1 for every level" in norm_desc:
-        mechanics["hp_bonus_per_level"] = 1
-
-    # 2. Specific Stat bonuses (+1)
-    stat_map = {
-        "strength": "STR",
-        "dexterity": "DEX",
-        "constitution": "CON",
-        "intelligence": "INT",
-        "wisdom": "WIS",
-        "charisma": "CHA",
-    }
-    for full_name, short_name in stat_map.items():
-        if re.search(rf"increase your {full_name} score by 1", norm_desc):
-            mechanics["stat_bonus"][short_name] = 1
-
-    # 3. Stat choice bonuses (e.g. "Strength or Dexterity")
-    choice_match = re.search(
-        r"increase your (strength|dexterity|constitution|intelligence|wisdom|charisma) or (strength|dexterity|constitution|intelligence|wisdom|charisma) score by 1",
-        norm_desc,
-    )
-    if choice_match:
-        mechanics["has_stat_choice"] = True
-        mechanics["stat_choice_options"] = [
-            stat_map[choice_match.group(1)],
-            stat_map[choice_match.group(2)],
-        ]
-
-    return mechanics
-
-
-def get_static_class_features(class_name: str, level: int, edition: str = EDITION_2014) -> list:
-    """Fetches features from the knowledge base if available."""
-    return _get_rules_repo().get_features_at_level(class_name, level, edition)
-
-
-def analyze_feat(feat_name: str, edition: str = EDITION_2014) -> dict:
-    """Uses local static DB first, then API, then regex parsing for mechanical extraction."""
-    # 1. Try local static DB first
-    try:
-        local_feats = _get_rules_repo().get_all_feats(edition)
-        local_match = next(
-            (f for f in local_feats if f.get("name", "").lower() == feat_name.lower()),
-            None,
-        )
-        if local_match:
-            return {
-                "description": local_match.get("description", ""),
-                "source": f"Local Database ({'2024' if edition == EDITION_2024 else '2014'})",
-                "stat_bonus": local_match.get(
-                    "stat_bonus",
-                    {"STR": 0, "DEX": 0, "CON": 0, "INT": 0, "WIS": 0, "CHA": 0},
-                ),
-                "hp_bonus_per_level": local_match.get("hp_bonus_per_level", 0),
-                "has_stat_choice": local_match.get("has_stat_choice", False),
-                "stat_choice_options": local_match.get("stat_choice_options", []),
-            }
-    except Exception as e:
-        logger.warning(f"Failed to lookup feat {feat_name} locally: {e}")
-
-    # 2. Try API second
-    api_data = fetch_feat_from_api(feat_name)
-
-    if api_data:
-        description = api_data["description"]
-        # Use REGEX (no AI) to extract structured data from official text
-        mechanics = regex_parse_feat_attributes(description)
-        return {"description": description, "source": api_data["source"], **mechanics}
-
-    # No AI Fallback as per deterministic validation rule
-    # If a homebrew feat is not in the database, it must be added to the database.
-    return {
-        "description": "Unknown Feat. Please add it to the local rules database.",
-        "source": "Unknown",
-        "stat_bonus": {"STR": 0, "DEX": 0, "CON": 0, "INT": 0, "WIS": 0, "CHA": 0},
-        "hp_bonus_per_level": 0,
-        "has_stat_choice": False,
-        "stat_choice_options": [],
-    }

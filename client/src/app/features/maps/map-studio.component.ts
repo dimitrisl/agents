@@ -13,7 +13,6 @@ import {
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { HttpClient } from '@angular/common/http';
-import { Router } from '@angular/router';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { Subject, finalize, takeUntil } from 'rxjs';
 import { environment } from '../../../environments/environment';
@@ -75,7 +74,6 @@ export class MapStudioComponent implements OnInit, AfterViewInit, OnDestroy {
 
   private readonly mapService = inject(MapStudioService);
   private readonly http = inject(HttpClient);
-  private readonly router = inject(Router);
   private readonly confirmDialog = inject(ForgeConfirmService);
   private readonly rollToast = inject(RollToastService);
   private readonly destroyRef = inject(DestroyRef);
@@ -658,10 +656,6 @@ export class MapStudioComponent implements OnInit, AfterViewInit, OnDestroy {
     } else {
       doSend(this.activeMap);
     }
-  }
-
-  goToDmWorkspace(): void {
-    this.router.navigate(['/dm']);
   }
 
   // --- Undo / Redo ---

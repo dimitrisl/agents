@@ -230,20 +230,6 @@ def _secure_filename(filename: str) -> str:
     return re.sub(r"[^a-zA-Z0-9_\.-]", "_", base)
 
 
-def save_custom_portrait(image_bytes: bytes, filename: str) -> str:
-    """Saves custom uploaded portrait bytes
-    to data/portraits/ and returns the public API URL."""
-    from backend.utils.path_safety import safe_path
-
-    _ensure_dir()
-    safe_name = _secure_filename(filename)
-    filepath = safe_path(os.path.join(PORTRAIT_DIR, safe_name), scope="portraits")
-
-    with open(filepath, "wb") as f:
-        f.write(image_bytes)
-    return f"{settings.API_V1_STR}/portraits/{safe_name}"
-
-
 ALLOWED_IMAGE_EXTENSIONS = frozenset({".png", ".jpg", ".jpeg", ".webp", ".gif"})
 
 

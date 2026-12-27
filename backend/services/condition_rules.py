@@ -432,21 +432,6 @@ def compute_damage_defense_state(
     return merged_resist, merged_immune, merged_vuln, derived_res, derived_imm
 
 
-def derive_damage_defenses(
-    char_data: Dict[str, Any],
-    race_meta: Optional[Dict[str, Any]] = None,
-    edition: Optional[str] = None,
-) -> Tuple[List[str], List[str], List[str]]:
-    """
-    Compute deterministic `(damage_resistances, damage_immunities, damage_vulnerabilities)`
-    while subtracting previously derived entries before merging custom overrides.
-    """
-    merged_res, merged_imm, merged_vuln, _, _ = compute_damage_defense_state(
-        char_data, race_meta=race_meta, edition=edition
-    )
-    return merged_res, merged_imm, merged_vuln
-
-
 def evaluate_condition_roll_mode(
     char_data: Dict[str, Any],
     roll_type: str,

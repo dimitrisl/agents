@@ -51,12 +51,6 @@ export interface CombatProfile {
   cantripTier: number;
 }
 
-
-
-function titleCase(value: string): string {
-  return value ? value.charAt(0).toUpperCase() + value.slice(1).toLowerCase() : value;
-}
-
 const HIT_DICE: Record<string, number> = {
   artificer: 8,
   barbarian: 12,

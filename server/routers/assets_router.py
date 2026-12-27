@@ -8,14 +8,13 @@ from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, Upload
 from fastapi.responses import FileResponse
 from motor.motor_asyncio import AsyncIOMotorDatabase
 
-from backend.utils.image_utils import ALLOWED_IMAGE_EXTENSIONS, stream_validated_image_upload
+from backend.utils.image_utils import stream_validated_image_upload
 from server.db_async import get_database
 from server.dependencies.campaign import require_campaign_member, require_campaign_role
 
 router = APIRouter(prefix="/campaigns/{name}/assets", tags=["Assets"])
 
 ASSETS_DIR = "data/uploads"
-ALLOWED_EXTENSIONS = ALLOWED_IMAGE_EXTENSIONS
 MAX_UPLOAD_BYTES = 10 * 1024 * 1024  # 10 MB default (tokens, handouts)
 MAX_MAP_UPLOAD_BYTES = 35 * 1024 * 1024  # 35 MB for high-res battlemaps (#279)
 os.makedirs(ASSETS_DIR, exist_ok=True)

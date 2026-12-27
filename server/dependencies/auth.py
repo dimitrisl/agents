@@ -9,7 +9,6 @@ from fastapi import Depends, HTTPException, Request, status
 from fastapi.security import OAuth2PasswordBearer
 from motor.motor_asyncio import AsyncIOMotorDatabase
 from passlib.context import CryptContext
-from pydantic import BaseModel
 
 from backend.core.config_loader import set_user_ai_settings
 from server.config import settings
@@ -55,11 +54,6 @@ def is_user_recently_active(user_id: Optional[str], username: Optional[str] = No
     if username and (now - ACTIVE_USER_TIMESTAMPS.get(username, 0.0)) <= ONLINE_TTL_SECONDS:
         return True
     return False
-
-
-class TokenData(BaseModel):
-    user_id: str
-    username: str
 
 
 def legacy_sha256_hash(password: str) -> str:

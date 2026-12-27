@@ -25,7 +25,7 @@ This document serves as the primary instructional context for the **Phyrexian Fo
     - `core/`: Fundamental logic (AI client, schemas, constants, config).
     - `repositories/`: Data access layer (MongoDB and local JSON repos).
     - `services/`: Business logic (Character forging, stat-syncing, rules, validation, DM tools).
-    - `utils/`: Helper modules (Dice engine, PDF export/import, image generation).
+    - `utils/`: Helper modules (Path/URL safety, PDF export/import, audio/image validation).
   - `server/`: FastAPI Server components.
     - `routers/`: REST endpoints for characters, campaigns, rules, etc.
     - `dependencies/`: FastAPI dependencies (auth, database).
@@ -90,11 +90,11 @@ This document serves as the primary instructional context for the **Phyrexian Fo
 - **Mocks:** Use `mongomock` for database tests and `unittest.mock` for AI client calls. Ensure Angular component tests use `HttpClientTestingModule`.
 
 ### 6. Styling
-- **Phyrexian Aesthetic & Design Contract:** Adhere to the high-contrast dark theme (`[data-edition="2014"|"2024"]`), Tailwind v4 CSS-first `@theme inline` tokens in `client/src/styles.css`, and the `forge-*` UI kit per [`client/design-contract.md`](file:///home/dimitrisl/Public/yet_another_dnd_project/agents/client/design-contract.md). Never create `tailwind.config.js` or hardcode literal hex colors.
+- **Phyrexian Aesthetic & Design Contract:** Adhere to the high-contrast dark theme (`[data-edition="2014"|"2024"]`), Tailwind v4 CSS-first `@theme inline` tokens in `client/src/styles.css`, and the `forge-*` UI kit per [`client/design-contract.md`](client/design-contract.md). Never create `tailwind.config.js` or hardcode literal hex colors.
 
 ### 7. Communication & Agent Behavior
 - **Full-Stack Development:** You have full jurisdiction across both backend (FastAPI/Python) and frontend (Angular 19/TypeScript). You are expected and permitted to make modifications to both backend and frontend code to deliver end-to-end features and bug fixes.
-- **LLM Wiki Navigation (Progressive Context Loading):** Before grepping blindly across the codebase, consult the master routing table in [`docs/wiki/index.md`](file:///home/dimitrisl/Public/yet_another_dnd_project/agents/docs/wiki/index.md) and open only the relevant concept or module wiki page to understand architectural invariants and locate key files.
+- **LLM Wiki Navigation (Progressive Context Loading):** Before grepping blindly across the codebase, consult the master routing table in [`docs/wiki/index.md`](docs/wiki/index.md) and open only the relevant concept or module wiki page to understand architectural invariants and locate key files.
 - **Independent Verification:** ALWAYS challenge and verify user claims. Do not assume what the user says is correct without independent verification. Double-check the codebase or test suite to confirm statements.
 - **Strict Code Reviews:** When asked to perform a code review on a branch, you MUST review EVERYTHING (Frontend, Backend, CI/CD, Scripts) against `origin/dev`. Read `.agents/skills/code-review/SKILL.md` (or delegate to the clean-context `.agents/agents/code-reviewer/agent.md` subagent without prompt hints).
 - **Ticket Resolution:** Before implementing any ticket or issue, you MUST follow the strict analysis procedure defined in `.claude/skills/ticket-resolution/SKILL.md`. This ensures architectural impact is fully understood and a plan is approved before execution.

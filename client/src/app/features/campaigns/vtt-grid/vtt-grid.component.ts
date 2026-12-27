@@ -1001,7 +1001,6 @@ export class VttGridComponent implements AfterViewInit, OnChanges, OnDestroy {
   }
   setSceneModalTab(tab: 'scenes' | 'history'): void { this.scenePrep.setSceneModalTab(tab, this.campaignName, () => this.cdr.markForCheck()); }
   toggleSceneNotes(scene: VTTScene): void { this.scenePrep.toggleSceneNotes(scene); }
-  loadSceneHistory(): void { this.scenePrep.loadSceneHistory(this.campaignName, () => this.cdr.markForCheck()); }
   saveSceneNotes(scene: VTTScene): void { this.scenePrep.saveSceneNotes(scene, this.campaignName, () => this.cdr.markForCheck()); }
   loadScenes(): void { this.scenePrep.loadScenes(this.campaignName, () => this.cdr.markForCheck()); }
   createScene(): void { this.scenePrep.createScene(this.campaignName, () => this.cdr.markForCheck()); }

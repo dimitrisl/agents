@@ -46,7 +46,6 @@ import { DamagePart, DiceRoll, DiceService, RollMode } from '../../../core/servi
 import { HapticsService } from '../../../core/services/haptics.service';
 import { ActiveRollEvent, RollToastService, SheetRollCategory } from '../../../core/services/roll-toast.service';
 import { SpellRulesService } from '../../../core/services/spell-rules.service';
-import { WebSocketService } from '../../../core/services/websocket.service';
 import { PlayerSaveCoordinatorService } from './player-save-coordinator.service';
 import {
   RollTarget,
@@ -70,7 +69,6 @@ export class PlayerCombatRollService {
   private readonly dice = inject(DiceService);
   private readonly spellRules = inject(SpellRulesService);
   private readonly rollToast = inject(RollToastService);
-  private readonly wsService = inject(WebSocketService);
   private readonly haptics = inject(HapticsService);
   private readonly saveCoord = inject(PlayerSaveCoordinatorService);
 

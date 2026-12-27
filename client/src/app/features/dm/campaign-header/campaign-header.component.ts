@@ -52,8 +52,6 @@ export class CampaignHeaderComponent implements OnChanges {
 
   isCampaignMenuOpen = false;
 
-  constructor(private readonly elementRef: ElementRef) {}
-
   ngOnChanges(changes: SimpleChanges): void {
     if (changes['campaignName'] && !changes['campaignName'].firstChange) {
       this.isCampaignMenuOpen = false;
