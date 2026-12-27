@@ -37,12 +37,17 @@ def client(mock_db):
     from server.db_async import get_database
     from server.dependencies.auth import get_current_user
     from server.main import app
+    from server.rate_limiter import limiter
 
+    orig_overrides = app.dependency_overrides.copy()
     app.dependency_overrides[get_database] = lambda: mock_db
     app.dependency_overrides[get_current_user] = lambda: {"username": "testdm", "id": "123"}
 
-    with TestClient(app) as c:
-        yield c
+    try:
+        yield TestClient(app)
+    finally:
+        app.dependency_overrides = orig_overrides
+        limiter.reset()
 
 
 def test_generate_prep(client, mock_db):
@@ -131,5 +136,110 @@ def test_process_audio_session(client, mock_db):
         data = response.json()
         assert data["title"] == "The Goblin Cave"
         assert len(data["extracted_entities"]) == 1
+    finally:
+        session_service.ai_provider = original_provider
+
+
+def test_process_text_session_deduplicates_existing_and_duplicate_entities(client, mock_db):
+    from server.routers.session_router import session_service
+
+    # Seed existing Waterdeep location so extraction must reuse it without inserting a duplicate
+    existing_cursor = MagicMock()
+    existing_cursor.to_list = AsyncMock(
+        return_value=[
+            {
+                "_id": "existing_waterdeep_id",
+                "name": "Waterdeep",
+                "type": "location",
+                "content": "DM hand-written lore for Waterdeep.",
+                "tags": ["city"],
+                "is_revealed": True,
+                "current_location_id": "sword_coast",
+            }
+        ]
+    )
+    mock_db.campaign_entities.find.return_value = existing_cursor
+    mock_db.campaign_entities.insert_many = AsyncMock(
+        return_value=MagicMock(inserted_ids=["new_npc_id"])
+    )
+
+    original_provider = session_service.ai_provider
+    mock_provider_instance = MagicMock()
+    mock_provider_instance.client = True
+    mock_provider_instance.generate_json.return_value = {
+        "title": "Return to Waterdeep",
+        "summary": "The heroes returned to Waterdeep and met Volo.",
+        "extracted_entities": [
+            "malformed-non-dict-item",
+            {"name": "waterdeep", "type": "Location", "content": None, "tags": None},
+            {"name": "Volo", "type": "npc", "content": None, "tags": None},
+            {"name": "Volo", "type": "npc", "content": "Duplicate in same batch", "tags": []},
+        ],
+    }
+    session_service.ai_provider = mock_provider_instance
+
+    try:
+        response = client.post(
+            "/api/v1/campaigns/TestCamp/sessions/text",
+            json={"session_number": 2, "notes": "The party returned to Waterdeep and met Volo."},
+        )
+        assert response.status_code == 200
+        data = response.json()
+        assert len(data["extracted_entities"]) == 2
+        by_name = {e["name"]: e for e in data["extracted_entities"]}
+        assert by_name["Waterdeep"]["id"] == "existing_waterdeep_id"
+        assert by_name["Waterdeep"]["content"] == "DM hand-written lore for Waterdeep."
+        assert by_name["Waterdeep"]["current_location_id"] == "sword_coast"
+        assert by_name["Volo"]["id"] == "new_npc_id"
+        assert by_name["Volo"]["content"] == ""
+        assert by_name["Volo"]["tags"] == []
+
+        # Only Volo should have been inserted (never Waterdeep or duplicate Volo)
+        mock_db.campaign_entities.insert_many.assert_awaited_once()
+        inserted_docs = mock_db.campaign_entities.insert_many.call_args[0][0]
+        assert len(inserted_docs) == 1
+        assert inserted_docs[0]["name"] == "Volo"
+    finally:
+        session_service.ai_provider = original_provider
+
+
+def test_process_text_session_skips_insert_when_all_entities_already_exist(client, mock_db):
+    from server.routers.session_router import session_service
+
+    existing_cursor = MagicMock()
+    existing_cursor.to_list = AsyncMock(
+        return_value=[
+            {
+                "_id": "existing_waterdeep_id",
+                "name": "Waterdeep",
+                "type": "location",
+                "content": "Existing lore",
+                "tags": [],
+                "is_revealed": False,
+            }
+        ]
+    )
+    mock_db.campaign_entities.find.return_value = existing_cursor
+    mock_db.campaign_entities.insert_many = AsyncMock()
+
+    original_provider = session_service.ai_provider
+    mock_provider_instance = MagicMock()
+    mock_provider_instance.client = True
+    mock_provider_instance.generate_json.return_value = {
+        "title": "Still in Waterdeep",
+        "summary": "Quiet tavern night.",
+        "extracted_entities": [
+            {"name": "Waterdeep", "type": "location", "content": "Ignored", "tags": []}
+        ],
+    }
+    session_service.ai_provider = mock_provider_instance
+
+    try:
+        response = client.post(
+            "/api/v1/campaigns/TestCamp/sessions/text",
+            json={"session_number": 3, "notes": "Tavern night in Waterdeep."},
+        )
+        assert response.status_code == 200
+        mock_db.campaign_entities.insert_many.assert_not_awaited()
     finally:
         session_service.ai_provider = original_provider

@@ -726,24 +726,6 @@ export class ForgeComponent implements OnInit, OnDestroy {
       : ['Acolyte', 'Charlatan', 'Criminal', 'Entertainer', 'Folk Hero', 'Guild Artisan', 'Hermit', 'Noble', 'Outlander', 'Sage', 'Sailor', 'Soldier', 'Urchin', 'Custom Background'];
   }
 
-  // --- Blueprint side panel (presentation only, derived from the form state) ---
-
-  get blueprintName(): string {
-    const name = ((this.activeTab === 'ai' ? this.aiName : this.manualName) || '').trim();
-    return name || 'Unnamed Hero';
-  }
-
-  get blueprintSubtitle(): string {
-    const race = this.activeTab === 'ai' ? this.aiRace : this.manualRace;
-    const charClass = this.activeTab === 'ai' ? this.aiClass : this.manualClass;
-    const parts = [race, charClass].filter((v) => v && v !== 'AI Choice' && v !== 'None');
-    return parts.length ? parts.join(' · ') : 'The forge will decide the details';
-  }
-
-  get blueprintLevel(): number {
-    return this.activeTab === 'ai' ? this.aiLevel : this.manualLevel;
-  }
-
   getSubclassMinLevel(charClass: string): number {
     return getSubclassUnlockLevel(charClass, this.is2024);
   }
@@ -771,41 +753,6 @@ export class ForgeComponent implements OnInit, OnDestroy {
       return `${className} subclass unlocks at Level ${minLevel} (2024 rules).`;
     }
     return `${className} subclass unlocks at Level ${minLevel} (2014 rules).`;
-  }
-
-  get blueprintStatsMode(): string {
-    if (this.activeTab === 'ai') return this.aiUseRolled ? 'Rolled 4d6' : 'Standard Array';
-    if (this.manualStatMethod === 'rolled') return 'Rolled 4d6';
-    if (this.manualStatMethod === 'custom') return 'Custom';
-    return 'Standard Array';
-  }
-
-  get blueprintRows(): { label: string; value: string; auto: boolean }[] {
-    const speciesLabel = this.is2024 ? 'Species' : 'Race';
-    const rows =
-      this.activeTab === 'ai'
-        ? [
-            { label: speciesLabel, value: this.aiRace },
-            { label: 'Class', value: this.aiClass },
-            { label: 'Subclass', value: this.aiSubclass },
-            { label: 'Background', value: this.aiBackground },
-            { label: 'Alignment', value: this.aiAlignment },
-            { label: 'Gender', value: this.aiGender },
-          ]
-        : [
-            { label: speciesLabel, value: this.manualRace },
-            { label: 'Class', value: this.manualClass },
-            { label: 'Subclass', value: this.manualSubclass },
-            { label: 'Background', value: this.manualBackground },
-            { label: 'Alignment', value: this.manualAlignment },
-            { label: 'Gender', value: this.manualGender },
-          ];
-
-    const placeholder = this.activeTab === 'ai' ? 'AI decides' : 'Not set';
-    return rows.map(({ label, value }) => {
-      const auto = !value || value === 'AI Choice' || value === 'None';
-      return { label, value: auto ? placeholder : value, auto };
-    });
   }
 
   updateSubclasses() {

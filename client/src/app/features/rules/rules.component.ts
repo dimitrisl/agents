@@ -5,7 +5,6 @@ import { HttpClient } from '@angular/common/http';
 import { CharacterStateService } from '../../core/services/character-state.service';
 import { formatClassSummary } from '../../core/rules';
 import { RollToastService } from '../../core/services/roll-toast.service';
-import { BrokenPortraitTracker } from '../../core/utils/portrait';
 import { environment } from '../../../environments/environment';
 import { isReportedGlobally } from '../../core/interceptors/error.interceptor';
 import { finalize } from 'rxjs';
@@ -44,7 +43,6 @@ import {
   styleUrl: './rules.component.css',
 })
 export class RulesComponent {
-  readonly portraits = new BrokenPortraitTracker();
   activeTab: 'oracle' | 'compare' | 'validate' = 'oracle';
 
   readonly rulesTabs: ForgeTab[] = [
@@ -83,24 +81,10 @@ export class RulesComponent {
     return this.is2024 ? '2024' : '2014';
   }
 
-  get auditStatusLabel(): string {
-    if (!this.validationResult) return 'Not run';
-    return this.validationResult.valid ? 'Passed' : 'Issues found';
-  }
-
-  get auditStatusClass(): string {
-    if (!this.validationResult) return 'text-muted';
-    return this.validationResult.valid ? 'text-emerald' : 'text-red';
-  }
-
   get auditTargetLabel(): string {
     const char = this.charState.activeCharacter();
     if (!char) return 'No hero selected';
     return `${char.char_name} · ${formatClassSummary(char, 'long')}`;
-  }
-
-  classSummaryFor(char: any): string {
-    return formatClassSummary(char, 'long');
   }
 
   searchOracle() {

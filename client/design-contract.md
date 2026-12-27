@@ -125,7 +125,7 @@ Sizes: `md` (≥40px) for header/primary actions, `sm` for dense rows and footer
 Reference files under `client/src/app/features/player/`.
 
 **Page header** — `player-dashboard-header/`
-Eyebrow (`text-micro uppercase text-accent`) → `h1` (`font-display`) → one muted description line. Actions right-aligned: one `primary`, the rest `secondary`. A bottom `border-b border-hairline pb-4` separates it from content.
+Clean `h1` (`font-display`) with an optional muted description line only when empty-state context is needed. Actions right-aligned (`md:justify-end`): one `primary`, core `secondary` actions, and secondary/destructive controls tucked behind a `⋯` overflow menu (`bg-surface backdrop-blur-lg`). A bottom `border-b border-hairline pb-4` separates it from content.
 
 **Two-column dashboard** — `player.component.html`
 `grid grid-cols-1 gap-6 xl:grid-cols-[340px_minmax(0,1fr)]`. The narrow column is `xl:sticky xl:top-6 xl:max-h-[calc(100vh-6rem)] xl:self-start xl:overflow-y-auto`; it stacks normally below `xl`. Both columns carry `min-w-0`.
@@ -142,7 +142,7 @@ Collapsible sections use `rounded-xl border border-hairline bg-panel`, header bu
 `grid grid-cols-N rounded-full border border-hairline bg-panel p-1`. Selected = `bg-tile text-ink font-semibold` (neutral) or a ~12–14% semantic tint. **Never a solid white or solid accent fill.** Radio inputs stay `sr-only`; `aria-checked` on each label; `title` explains the effect.
 
 **Sticky action footer** — `action-dock/`
-`sticky bottom-0 border-t border-hairline bg-surface/95 backdrop-blur-lg` with `[padding-bottom:calc(0.75rem+env(safe-area-inset-bottom))]`. Actions grouped under `text-micro uppercase` labels, groups separated by `sm:border-l sm:pl-6`.
+`sticky bottom-0 z-20 border-t border-hairline bg-surface/95 px-3 py-2 backdrop-blur-lg` with `pb-[calc(0.5rem+env(safe-area-inset-bottom))]`. Core recovery & progression controls (`Short Rest`, `Long Rest`, `Level Up`) stay directly clickable on the left; secondary combat actions (`⚔️ Actions ▾`) and utilities (`⋯ Tools`) tuck cleanly into upward `bg-surface backdrop-blur-lg` menus on the right (`ml-auto`).
 
 **Sidebar nav** — `shared/components/navbar/navbar.component.css`
 `.nav-link` is `min-height: 2.75rem`, fixed `1.25rem` icon slot, `border-radius: .625rem`. Active = `color-mix(--theme-accent 10%)` background + accent text + a 3px `::before` left indicator. Never a full bright border.
@@ -175,7 +175,7 @@ Verify at **375 / 768 / 1024 / 1440 / 1920**. No horizontal page overflow at any
 ## 6. Known debt — fix opportunistically, never extend
 
 - **`text-body-sm` does not exist.** All legacy usages have been removed (0 occurrences remaining in `client/src/`). Always use `text-body` / `text-label`. **Never introduce new usages.**
-- `@layer legacy` in `styles.css` still contains `.phyrexian-*`, `.nav-tabs`, `.tab-item`, `.modal-card` and a `max-width: 768px` patch block. Any page you touch must end with **zero** references to these. Delete a legacy rule once its last consumer is gone.
+- `@layer legacy` has been completely removed from `styles.css` (0 remaining references to `.phyrexian-*`, `.modal-card`, `.brand-font`, or `pulseGlow`). Never re-introduce legacy classes.
 - `forge-tabs variant="pill"` is legacy styling. Pages still on the default must be migrated to `variant="underline"`.
 - Ad-hoc surfaces (`bg-black/25`, `bg-black/30`, `bg-white/[0.04]`) still exist outside the Player Dashboard. Replace them with `bg-panel` / `bg-tile` in any file you touch.
 

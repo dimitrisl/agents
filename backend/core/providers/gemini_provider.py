@@ -39,18 +39,18 @@ def _raise_for_quota(error_msg: str) -> None:
 _FALLBACK_FLASH_CANDIDATES = (
     "gemini-3.5-flash",
     "gemini-3.6-flash",
-    "gemini-3-flash-preview",
+    "gemini-3.5-flash-lite",
 )
 
 
 def _should_retry_with_fallback(model_name: str, error_msg: str) -> bool:
-    """Return True when a retired/overloaded/zero-pro-quota model error warrants trying a Flash fallback."""
+    """Return True when a retired/overloaded/rate-limited model error warrants trying a Flash fallback."""
     low = error_msg.lower()
     if "404" in error_msg or "not_found" in low or "no longer available" in low:
         return True
     if "503" in error_msg or "high demand" in low or "unavailable" in low:
         return True
-    if ("429" in error_msg or "resource_exhausted" in low) and "pro" in model_name.lower():
+    if "429" in error_msg or "resource_exhausted" in low:
         return True
     return False
 
@@ -135,18 +135,32 @@ class GeminiProvider(LLMProvider):
         """Invoke call_fn(model_name), falling back to healthy Gemini Flash models on 404/503/Pro-429."""
         candidates = self._candidate_models(primary)
         last_exc: Optional[Exception] = None
+        transient_exc: Optional[Exception] = None
         for idx, candidate in enumerate(candidates):
             try:
                 return call_fn(candidate)
             except Exception as e:
                 last_exc = e
+                err_str = str(e)
+                err_low = err_str.lower()
+                if any(
+                    tok in err_low
+                    for tok in ("503", "429", "high demand", "unavailable", "resource_exhausted")
+                ):
+                    transient_exc = transient_exc or e
                 has_next = idx + 1 < len(candidates)
-                if has_next and _should_retry_with_fallback(candidate, str(e)):
+                if has_next and _should_retry_with_fallback(candidate, err_str):
                     logger.warning(
                         f"Gemini model '{candidate}' failed ({e}); retrying with fallback '{candidates[idx + 1]}'."
                     )
                     continue
+                if transient_exc is not None and any(
+                    tok in err_low for tok in ("404", "not_found", "no longer available")
+                ):
+                    raise transient_exc
                 raise
+        if transient_exc is not None:
+            raise transient_exc
         if last_exc is not None:
             raise last_exc
         raise RuntimeError("No Gemini candidate models available.")

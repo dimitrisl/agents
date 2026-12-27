@@ -164,11 +164,11 @@ export class DmComponent implements OnInit, OnDestroy {
 
   readonly prepTabs: ForgeTab[] = [
     { id: 'vtt-prep', label: '🗺️ VTT Maps' },
-    { id: 'homebrew', label: '🐉 Bestiary & Homebrew' },
-    { id: 'generators', label: '🎲 AI Generators' },
-    { id: 'prep', label: '📅 Plot Architect & Session Logs' },
-    { id: 'entities', label: '🏰 World Entities Vault' },
-    { id: 'scenes', label: '🎭 Story Scenes' },
+    { id: 'homebrew', label: '🐉 Bestiary' },
+    { id: 'generators', label: '🎲 Generators' },
+    { id: 'prep', label: '📅 Plot & Logs' },
+    { id: 'entities', label: '🏰 World Lore' },
+    { id: 'scenes', label: '🎭 Scenes' },
   ];
 
   readonly availableConditions = [

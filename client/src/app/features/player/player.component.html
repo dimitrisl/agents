@@ -1418,6 +1418,7 @@
             </div>
 
             <app-action-dock
+              [heroId]="char.char_id"
               [canLevelUp]="char.char_level < 20"
               [isInCampaign]="!!char.active_campaign"
               [shortRestUnlocked]="!!char.dm_short_rest_unlocked"
@@ -2047,7 +2048,7 @@
         class="min-h-10"
         (click)="openEditModal(); showMobileHeaderActions.set(false)"
       >
-        ✎ Bio &amp; Stats
+        ✎ Edit Details
       </button>
       <button
         *ngIf="charState.activeCharacter()"

@@ -1,146 +1,348 @@
-<div class="flex h-[calc(100vh-16rem)] min-h-125">
+<div class="flex min-h-[34rem] flex-col lg:h-[calc(100vh-16rem)] lg:flex-row">
   <!-- Sidebar list -->
-  <div class="w-1/3 border-r border-hairline flex flex-col bg-panel">
-    <div class="p-3 border-b border-hairline flex justify-between items-center">
-      <h3 class="text-label font-bold text-ink">World Lore</h3>
-      <div class="flex gap-2">
-        <button forgeButton variant="secondary" size="sm" (click)="openPasteModal()">✨ Paste & Go</button>
-        <button forgeButton size="sm" (click)="createNew()">+ New</button>
+  <aside class="flex w-full shrink-0 flex-col border-b border-hairline bg-panel lg:w-80 lg:border-b-0 lg:border-r">
+    <div class="flex flex-col gap-2.5 border-b border-hairline px-3 py-3">
+      <div class="flex min-w-0 items-center justify-between gap-2">
+        <h3 class="truncate font-display text-micro font-bold uppercase tracking-wide text-ink">World Lore</h3>
+        <forge-badge tone="muted" size="sm">{{ entities.length }}</forge-badge>
+      </div>
+      <div class="grid grid-cols-2 gap-1.5">
+        <button forgeButton variant="secondary" size="sm" type="button" class="w-full" (click)="openPasteModal()">✨ Paste &amp; Go</button>
+        <button forgeButton variant="secondary" tone="accent" size="sm" type="button" class="w-full" (click)="createNew()">+ New</button>
       </div>
     </div>
-    <div class="flex-1 overflow-y-auto p-2 flex flex-col gap-1">
-      <div
-        *ngFor="let ent of entities"
-        class="flex items-center justify-between gap-2 rounded border border-transparent p-1 transition-colors hover:bg-tile"
-        [class.bg-tile]="selectedEntity?.id === ent.id"
-        [class.border-hairline]="selectedEntity?.id === ent.id"
-      >
-        <button
-          type="button"
-          (click)="selectEntity(ent)"
-          class="min-w-0 flex-1 cursor-pointer rounded p-1 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
-        >
-          <div class="flex items-center gap-1.5">
-            <span class="font-semibold text-ink truncate">{{ ent.name }}</span>
-            <span class="text-micro" [title]="ent.is_revealed ? 'Visible to Party' : 'Hidden from Party'">
-              {{ ent.is_revealed ? '👁️' : '🔒' }}
-            </span>
-          </div>
-          <div class="text-micro text-muted uppercase">{{ ent.type }}</div>
-        </button>
-        @if (canAddToInitiative(ent)) {
+
+    <div class="flex flex-col gap-2 border-b border-hairline p-3">
+      <input
+        forgeInput
+        dense
+        type="search"
+        data-testid="entities-search-input"
+        [(ngModel)]="searchQuery"
+        placeholder="Search NPCs, locations, lore…"
+        aria-label="Filter world entities"
+      />
+      <div class="flex flex-wrap gap-1" role="toolbar" aria-label="Filter by entity type">
+        @for (opt of entityTypeFilters; track opt.id) {
           <button
-            forgeButton
-            variant="ghost"
-            size="sm"
             type="button"
-            title="Add to Initiative Tracker"
-            [attr.aria-label]="'Add ' + ent.name + ' to initiative'"
-            (click)="addToInitiative.emit(ent)"
+            [attr.aria-pressed]="typeFilter === opt.id"
+            (click)="typeFilter = opt.id"
+            class="min-h-7 rounded-full border px-2.5 py-1 text-micro font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 focus-visible:ring-offset-deep"
+            [ngClass]="
+              typeFilter === opt.id
+                ? 'border-accent/50 bg-accent/15 text-accent'
+                : 'border-hairline bg-tile text-muted hover:text-ink'
+            "
           >
-            ⚔️
+            {{ opt.label }}
           </button>
         }
       </div>
-      <div *ngIf="entities.length === 0" class="text-center text-muted p-4 italic text-sm">
-        No entities found. Create one or use Paste & Go!
-      </div>
     </div>
-  </div>
+
+    <div class="flex-1 overflow-y-auto p-2 flex flex-col gap-1">
+      @for (ent of filteredEntities; track ent.id || $index) {
+        <div
+          class="flex items-center justify-between gap-2 rounded-lg border p-2 transition-colors"
+          [ngClass]="
+            selectedEntity?.id && selectedEntity?.id === ent.id
+              ? 'border-accent/50 bg-accent/12'
+              : 'border-transparent hover:bg-tile'
+          "
+        >
+          <button
+            type="button"
+            (click)="selectEntity(ent)"
+            class="min-w-0 flex-1 rounded p-1 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 focus-visible:ring-offset-deep"
+          >
+            <div class="flex items-center gap-1.5">
+              <span class="truncate text-body font-semibold text-ink">{{ ent.name }}</span>
+              <span
+                class="shrink-0 text-micro"
+                [title]="ent.is_revealed ? 'Visible to Party' : 'Hidden from Party'"
+              >
+                {{ ent.is_revealed ? '👁️' : '🔒' }}
+              </span>
+            </div>
+            <div class="text-micro uppercase tracking-wide text-muted">{{ ent.type }}</div>
+          </button>
+          @if (canAddToInitiative(ent)) {
+            <button
+              forgeButton
+              variant="ghost"
+              size="sm"
+              iconOnly
+              type="button"
+              title="Add to Initiative Tracker"
+              [attr.aria-label]="'Add ' + ent.name + ' to initiative'"
+              (click)="addToInitiative.emit(ent)"
+            >
+              ⚔️
+            </button>
+          }
+        </div>
+      } @empty {
+        <div class="p-4 text-center text-label italic text-muted">
+          @if (entities.length === 0) {
+            No entities found. Create one or use Paste &amp; Go!
+          } @else {
+            No entities match your filter.
+          }
+        </div>
+      }
+    </div>
+  </aside>
 
   <!-- Main View/Edit area -->
-  <div class="flex-1 flex flex-col bg-obsidian">
-    <div *ngIf="!selectedEntity" class="flex-1 flex items-center justify-center text-muted">
-      Select an entity to view or create a new one.
-    </div>
+  <div class="flex min-w-0 flex-1 flex-col bg-surface">
+    @if (!selectedEntity) {
+      <div class="flex flex-1 items-center justify-center p-4">
+        <forge-empty-state
+          icon="🏰"
+          title="Select a World Lore entry"
+          description="Pick an NPC, location, faction, or note on the left, or create a new entry."
+        ></forge-empty-state>
+      </div>
+    } @else {
+      <div class="flex min-w-0 flex-1 flex-col gap-4 overflow-y-auto p-4">
+        <!-- Title & Action Bar -->
+        <div class="flex flex-col gap-3 border-b border-hairline pb-4">
+          <input
+            [(ngModel)]="selectedEntity.name"
+            class="w-full min-w-0 rounded-md border-b border-dashed border-hairline bg-transparent px-1 pb-1 font-display text-display font-bold text-ink placeholder:text-muted/60 focus:border-accent focus:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 focus-visible:ring-offset-deep"
+            placeholder="Entity Name"
+            aria-label="Entity name"
+          />
 
-    <div *ngIf="selectedEntity" class="flex-1 flex flex-col overflow-y-auto p-6 gap-4">
-      <div class="flex justify-between items-start">
-        <input
-          [(ngModel)]="selectedEntity.name"
-          class="bg-transparent text-2xl font-bold text-ink border-b border-dashed border-hairline focus:border-accent outline-none w-2/3"
-          placeholder="Entity Name"
-        />
-        <div class="flex flex-wrap gap-2">
-          @if (selectedEntity.id) {
+          <div class="flex flex-wrap items-center justify-end gap-2">
+            @if (selectedEntity.id) {
+              <button
+                forgeButton
+                variant="secondary"
+                size="sm"
+                [tone]="selectedEntity.is_revealed ? 'accent' : undefined"
+                type="button"
+                [loading]="togglingRevealId === selectedEntity.id"
+                (click)="toggleEntityReveal(selectedEntity)"
+              >
+                {{ selectedEntity.is_revealed ? '👁️ Revealed' : '🔒 Reveal to Party' }}
+              </button>
+            }
+            @if (canAddToInitiative(selectedEntity)) {
+              <button
+                forgeButton
+                variant="secondary"
+                tone="accent"
+                size="sm"
+                type="button"
+                (click)="addToInitiative.emit(selectedEntity!)"
+              >
+                ⚔️ Initiative
+              </button>
+            }
             <button
               forgeButton
-              variant="secondary"
-              [tone]="selectedEntity.is_revealed ? 'accent' : undefined"
+              variant="primary"
+              size="sm"
               type="button"
-              [loading]="togglingRevealId === selectedEntity.id"
-              (click)="toggleEntityReveal(selectedEntity)"
+              [loading]="isSaving"
+              (click)="saveEntity()"
             >
-              {{ selectedEntity.is_revealed ? '👁️ Revealed to Party' : '🔒 Reveal to Party' }}
+              💾 Save
             </button>
-          }
-          @if (canAddToInitiative(selectedEntity)) {
-            <button
-              forgeButton
-              variant="secondary"
-              tone="accent"
-              type="button"
-              (click)="addToInitiative.emit(selectedEntity!)"
-            >
-              ⚔️ Add to Initiative
-            </button>
-          }
-          <button forgeButton variant="danger" *ngIf="selectedEntity.id" (click)="deleteEntity(selectedEntity.id)">Delete</button>
-          <button forgeButton (click)="saveEntity()">Save</button>
-        </div>
-      </div>
-
-      <div class="flex gap-4 items-center">
-        <label for="entity-type-select" class="text-label text-muted">Type:</label>
-        <select id="entity-type-select" forgeSelect [(ngModel)]="selectedEntity.type" class="w-48">
-          <option value="lore">Lore Note</option>
-          <option value="npc">NPC</option>
-          <option value="villain">Villain</option>
-          <option value="faction">Faction</option>
-          <option value="location">Location</option>
-          <option value="monster">Monster</option>
-        </select>
-
-        <label for="entity-location-select" class="text-label text-muted ml-4" *ngIf="selectedEntity.type === 'npc' || selectedEntity.type === 'monster'">Location:</label>
-        <select id="entity-location-select" forgeSelect *ngIf="selectedEntity.type === 'npc' || selectedEntity.type === 'monster'" [(ngModel)]="selectedEntity.current_location_id" class="w-48">
-          <option [ngValue]="undefined">Unknown / None</option>
-          <option *ngFor="let loc of getLocations()" [value]="loc.id">{{ loc.name }}</option>
-        </select>
-      </div>
-
-      <div class="flex flex-col gap-2">
-        <label for="entity-asset-image" class="text-label text-muted">Asset Image (Map/Portrait):</label>
-        <div class="flex items-center gap-4">
-          <img *ngIf="previewImageSrc" [src]="previewImageSrc" alt="" class="w-16 h-16 object-cover rounded border border-hairline">
-          <input id="entity-asset-image" type="file" accept="image/*" (change)="onImageSelected($event)" class="text-sm">
-          <button *ngIf="selectedImage" forgeButton variant="secondary" size="sm" (click)="uploadImage()" [disabled]="isUploadingImage">
-            {{ isUploadingImage ? 'Uploading...' : 'Upload' }}
-          </button>
-        </div>
-      </div>
-
-      <div class="flex flex-col gap-2 flex-1 min-h-75">
-        <label for="entity-content-markdown" class="text-label text-muted">Content (Markdown):</label>
-        <textarea
-          id="entity-content-markdown"
-          forgeTextarea
-          [(ngModel)]="selectedEntity.content"
-          class="flex-1 font-mono text-sm resize-none"
-          placeholder="Write lore, background, or stats here..."
-        ></textarea>
-      </div>
-
-      <!-- Show simple parsed stats if they exist -->
-      <div *ngIf="selectedEntity.stats && (selectedEntity.stats | keyvalue).length > 0" class="bg-panel border border-hairline rounded p-4">
-        <h4 class="text-label font-bold text-ink mb-2">Extracted Stats</h4>
-        <div class="grid grid-cols-2 gap-2 text-sm">
-          <div *ngFor="let stat of selectedEntity.stats | keyvalue" class="flex justify-between">
-            <span class="text-muted">{{ stat.key }}:</span>
-            <span class="text-ink font-semibold">{{ stat.value | json }}</span>
+            @if (selectedEntity.id) {
+              <span class="h-5 w-px bg-hairline" aria-hidden="true"></span>
+              <button
+                forgeButton
+                variant="danger"
+                size="sm"
+                iconOnly
+                type="button"
+                [title]="'Delete ' + selectedEntity.name"
+                [attr.aria-label]="'Delete ' + selectedEntity.name"
+                (click)="deleteEntity(selectedEntity.id)"
+              >
+                <forge-icon name="close" size="sm" />
+              </button>
+            }
           </div>
         </div>
+
+        <!-- Metadata Row (Type & Location constrained cleanly) -->
+        <div class="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:max-w-xl">
+          <div class="flex min-w-0 flex-col gap-1.5">
+            <label for="entity-type-select" class="text-micro font-semibold uppercase text-muted">
+              Type
+            </label>
+            <select id="entity-type-select" forgeSelect dense [(ngModel)]="selectedEntity.type">
+              <option value="lore">Lore Note</option>
+              <option value="npc">NPC</option>
+              <option value="villain">Villain</option>
+              <option value="faction">Faction</option>
+              <option value="location">Location</option>
+              <option value="monster">Monster</option>
+            </select>
+          </div>
+
+          @if (selectedEntity.type === 'npc' || selectedEntity.type === 'monster') {
+            <div class="flex min-w-0 flex-col gap-1.5">
+              <label for="entity-location-select" class="text-micro font-semibold uppercase text-muted">
+                Current Location
+              </label>
+              <select
+                id="entity-location-select"
+                forgeSelect
+                dense
+                [(ngModel)]="selectedEntity.current_location_id"
+              >
+                <option [ngValue]="undefined">Unknown / None</option>
+                @for (loc of getLocations(); track loc.id) {
+                  <option [value]="loc.id">{{ loc.name }}</option>
+                }
+              </select>
+            </div>
+          }
+        </div>
+
+        <!-- Styled Asset Image Upload Row -->
+        <div class="flex flex-col gap-2">
+          <span class="text-micro font-semibold uppercase text-muted">Asset Image (Map / Portrait)</span>
+          <div class="flex flex-wrap items-center gap-3 rounded-xl border border-hairline bg-tile p-3">
+            @if (previewImageSrc) {
+              <img
+                [src]="previewImageSrc"
+                alt=""
+                class="h-14 w-14 shrink-0 rounded-lg border border-hairline object-cover"
+              />
+            } @else {
+              <div
+                class="flex h-14 w-14 shrink-0 items-center justify-center rounded-lg border border-dashed border-hairline bg-panel text-title text-muted"
+                aria-hidden="true"
+              >
+                🖼️
+              </div>
+            }
+
+            <input
+              #entityImageInput
+              id="entity-asset-image"
+              type="file"
+              accept="image/*"
+              class="hidden"
+              (change)="onImageSelected($event)"
+            />
+
+            <div class="flex min-w-0 flex-1 flex-wrap items-center gap-2">
+              <button
+                forgeButton
+                variant="secondary"
+                size="sm"
+                type="button"
+                data-testid="entity-choose-image-btn"
+                (click)="entityImageInput.click()"
+              >
+                📷 Choose Image
+              </button>
+
+              @if (selectedImage) {
+                <span class="truncate text-label font-medium text-ink" [title]="selectedImage.name">
+                  {{ selectedImage.name }}
+                </span>
+                <button
+                  forgeButton
+                  variant="secondary"
+                  tone="accent"
+                  size="sm"
+                  type="button"
+                  [loading]="isUploadingImage"
+                  (click)="uploadImage()"
+                >
+                  ⬆️ Upload
+                </button>
+                <button
+                  forgeButton
+                  variant="ghost"
+                  size="sm"
+                  iconOnly
+                  type="button"
+                  aria-label="Clear selected image"
+                  (click)="clearSelectedImage()"
+                >
+                  <forge-icon name="close" size="sm" />
+                </button>
+              } @else {
+                <span class="text-label text-muted">
+                  {{ previewImageSrc ? 'Image attached · choose a file to replace' : 'Optional portrait or location art' }}
+                </span>
+              }
+            </div>
+          </div>
+        </div>
+
+        <!-- Content Editor with Edit / Preview Toggle -->
+        <div class="flex min-h-72 flex-1 flex-col gap-2">
+          <div class="flex items-center justify-between gap-2">
+            <label for="entity-content-markdown" class="text-micro font-semibold uppercase text-muted">
+              Content (Markdown)
+            </label>
+            <div class="inline-flex rounded-lg border border-hairline bg-panel p-0.5" role="group" aria-label="Content editor mode">
+              <button
+                type="button"
+                [attr.aria-pressed]="contentMode === 'edit'"
+                (click)="contentMode = 'edit'"
+                class="min-h-7 rounded-md px-2.5 py-1 text-micro font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 focus-visible:ring-offset-deep"
+                [ngClass]="contentMode === 'edit' ? 'bg-tile text-ink' : 'text-muted hover:text-ink'"
+              >
+                ✎ Edit
+              </button>
+              <button
+                type="button"
+                [attr.aria-pressed]="contentMode === 'preview'"
+                (click)="contentMode = 'preview'"
+                class="min-h-7 rounded-md px-2.5 py-1 text-micro font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 focus-visible:ring-offset-deep"
+                [ngClass]="contentMode === 'preview' ? 'bg-tile text-ink' : 'text-muted hover:text-ink'"
+              >
+                👁️ Preview
+              </button>
+            </div>
+          </div>
+
+          @if (contentMode === 'edit') {
+            <textarea
+              id="entity-content-markdown"
+              forgeTextarea
+              [(ngModel)]="selectedEntity.content"
+              class="min-h-64 flex-1 resize-y font-sans text-body"
+              placeholder="Write lore, NPC motivations, secrets, or stat notes here (Markdown supported)…"
+            ></textarea>
+          } @else {
+            <div class="min-h-64 flex-1 overflow-y-auto rounded-xl border border-hairline bg-panel p-4">
+              @if ((selectedEntity.content || '').trim()) {
+                <forge-markdown [content]="selectedEntity.content" />
+              } @else {
+                <p class="text-label italic text-muted">Nothing written yet.</p>
+              }
+            </div>
+          }
+        </div>
+
+        <!-- Show simple parsed stats if they exist -->
+        @if (selectedEntity.stats && (selectedEntity.stats | keyvalue).length > 0) {
+          <div class="rounded-xl border border-hairline bg-panel p-4">
+            <h4 class="mb-2 text-micro font-semibold uppercase text-muted">Extracted Stats</h4>
+            <div class="grid grid-cols-1 gap-2 text-label sm:grid-cols-2">
+              @for (stat of selectedEntity.stats | keyvalue; track stat.key) {
+                <div class="flex justify-between gap-2 rounded-lg bg-tile px-3 py-1.5">
+                  <span class="text-muted">{{ stat.key }}</span>
+                  <span class="font-semibold text-ink">{{ stat.value | json }}</span>
+                </div>
+              }
+            </div>
+          </div>
+        }
       </div>
-    </div>
+    }
   </div>
 </div>
 

@@ -3,10 +3,7 @@
     class="flex flex-col gap-4 border-b border-hairline pb-4 lg:flex-row lg:items-center lg:justify-between"
   >
     <div class="min-w-0 lg:max-w-140">
-      <p class="text-micro font-semibold uppercase text-accent">
-        Rules Library
-      </p>
-      <h1 class="mt-1 font-display text-[2rem] leading-tight text-ink">
+      <h1 class="font-display text-[2rem] leading-tight text-ink">
         📚 Arcane Rules Library
       </h1>
       <p class="mt-1 text-body text-muted">
@@ -20,93 +17,7 @@
     </div>
   </header>
 
-  <div class="grid grid-cols-1 gap-6 xl:grid-cols-[340px_minmax(0,1fr)]">
-    <aside
-      class="flex min-w-0 flex-col gap-4 xl:sticky xl:top-6 xl:max-h-[calc(100vh-6rem)] xl:self-start xl:overflow-y-auto"
-    >
-      <forge-card padding="none" [hoverable]="false">
-        <div class="flex flex-col">
-          <header class="border-b border-hairline p-4">
-            <p class="text-micro font-semibold uppercase text-muted">
-              Active Ruleset
-            </p>
-            <h2 class="mt-1 truncate font-display text-title text-ink">
-              {{ charState.dndEdition() }}
-            </h2>
-            <p class="mt-1 text-label text-muted">
-              Every answer below is resolved against this edition.
-            </p>
-          </header>
-
-          <div class="p-4">
-            <div class="grid grid-cols-2 overflow-hidden rounded-xl bg-tile">
-              <div class="px-3 py-3 text-center">
-                <p class="text-micro font-semibold uppercase text-muted">
-                  Edition
-                </p>
-                <p class="mt-1 text-metric font-bold leading-none text-accent">
-                  {{ editionShort }}
-                </p>
-              </div>
-              <div class="border-l border-hairline px-3 py-3 text-center">
-                <p class="text-micro font-semibold uppercase text-muted">
-                  Last Audit
-                </p>
-                <p
-                  class="mt-1 text-body font-semibold leading-tight"
-                  [ngClass]="auditStatusClass"
-                >
-                  {{ auditStatusLabel }}
-                </p>
-              </div>
-            </div>
-          </div>
-
-          <div class="border-t border-hairline">
-            <p
-              class="bg-tile px-4 py-2 text-micro font-semibold uppercase text-muted"
-            >
-              Audit Target
-            </p>
-
-            @if (charState.activeCharacter(); as char) {
-              <div class="flex min-h-11 items-center gap-3 px-4 py-3">
-                @if (portraits.has(char.char_portrait)) {
-                  <img
-                    [src]="char.char_portrait"
-                    (error)="portraits.mark(char.char_portrait)"
-                    alt=""
-                    class="h-10 w-10 shrink-0 rounded-full border border-hairline object-cover"
-                  />
-                } @else {
-                  <span
-                    class="flex h-10 w-10 shrink-0 items-center justify-center rounded-full border border-hairline bg-tile text-title"
-                    aria-hidden="true"
-                  >
-                    ⚔
-                  </span>
-                }
-                <div class="min-w-0">
-                  <p class="truncate text-body font-semibold text-ink">
-                    {{ char.char_name }}
-                  </p>
-                  <p class="truncate text-label text-muted">
-                    {{ classSummaryFor(char) }}
-                  </p>
-                </div>
-              </div>
-            } @else {
-              <p class="px-4 py-3 text-body text-muted">
-                No active hero. Select one in the Player Dashboard to run a
-                build audit.
-              </p>
-            }
-          </div>
-        </div>
-      </forge-card>
-    </aside>
-
-    <section class="min-w-0">
+  <section class="min-w-0">
       <forge-card padding="none" [hoverable]="false">
         <div class="flex min-h-0 flex-col">
           <div
@@ -490,5 +401,4 @@
         </div>
       </forge-card>
     </section>
-  </div>
 </forge-page>

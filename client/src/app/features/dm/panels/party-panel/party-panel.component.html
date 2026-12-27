@@ -49,48 +49,77 @@
     </div>
 
     @if (partyMembers.length > 0) {
-      <div class="flex flex-wrap items-center gap-2 rounded-xl border border-hairline bg-tile px-3 py-2">
-        <span class="mr-1 text-micro font-semibold uppercase text-muted">DM Party Unlocks & World:</span>
+      <div class="overflow-hidden rounded-xl border border-hairline bg-panel">
         <button
-          forgeButton
-          variant="ghost"
-          size="sm"
           type="button"
-          [title]="anyShortRestUnlocked ? 'Re-lock Short Rest for party' : 'Allow party players 1 Short Rest'"
-          (click)="partyActionUnlock.emit({ actionType: 'short_rest', unlocked: !anyShortRestUnlocked })"
+          data-testid="party-world-rules-toggle"
+          [attr.aria-expanded]="showWorldRules"
+          aria-controls="party-world-rules-drawer"
+          (click)="toggleWorldRules()"
+          class="flex min-h-11 w-full items-center justify-between gap-3 px-3 py-2 text-left transition-colors hover:bg-surface-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-accent"
         >
-          {{ anyShortRestUnlocked ? '🔒 Lock Short Rest' : '🔓 Unlock Short Rest' }}
+          <div class="flex min-w-0 flex-wrap items-center gap-2">
+            <span class="text-micro font-semibold uppercase text-muted">
+              ⚙️ Rest Unlocks &amp; World Rules
+            </span>
+            @if (activeWorldRulesCount > 0) {
+              <forge-badge tone="accent" size="sm" data-testid="party-world-rules-active-badge">
+                {{ activeWorldRulesCount }} active
+              </forge-badge>
+            }
+          </div>
+          <span class="shrink-0 text-micro font-semibold text-muted" aria-hidden="true">
+            {{ showWorldRules ? '▲ Hide' : '▼ Manage' }}
+          </span>
         </button>
-        <button
-          forgeButton
-          variant="ghost"
-          size="sm"
-          type="button"
-          [title]="anyLongRestUnlocked ? 'Re-lock Long Rest for party' : 'Allow party players 1 Long Rest'"
-          (click)="partyActionUnlock.emit({ actionType: 'long_rest', unlocked: !anyLongRestUnlocked })"
-        >
-          {{ anyLongRestUnlocked ? '🔒 Lock Long Rest' : '🔓 Unlock Long Rest' }}
-        </button>
-        <button
-          forgeButton
-          variant="ghost"
-          size="sm"
-          type="button"
-          [title]="anyLevelUpUnlocked ? 'Re-lock Level Up for party' : 'Allow party players 1 Level Up'"
-          (click)="partyActionUnlock.emit({ actionType: 'level_up', unlocked: !anyLevelUpUnlocked })"
-        >
-          {{ anyLevelUpUnlocked ? '🔒 Lock Level Up' : '🔓 Unlock Level Up' }}
-        </button>
-        <button
-          forgeButton
-          [variant]="allMagicSuppressed ? 'secondary' : 'ghost'"
-          size="sm"
-          type="button"
-          [title]="allMagicSuppressed ? 'Restore magic item bonuses for entire party' : 'Athas / Antimagic: suppress all magic item bonuses for entire party'"
-          (click)="partyActionUnlock.emit({ actionType: 'suppress_magic_items', unlocked: !allMagicSuppressed })"
-        >
-          {{ allMagicSuppressed ? '✨ Restore Party Magic' : '🏜️ Suppress Magic (Athas)' }}
-        </button>
+
+        @if (showWorldRules) {
+          <div
+            id="party-world-rules-drawer"
+            class="flex flex-wrap items-center gap-2 border-t border-hairline px-3 py-2.5"
+          >
+            <button
+              forgeButton
+              variant="ghost"
+              size="sm"
+              type="button"
+              [title]="anyShortRestUnlocked ? 'Re-lock Short Rest for party' : 'Allow party players 1 Short Rest'"
+              (click)="partyActionUnlock.emit({ actionType: 'short_rest', unlocked: !anyShortRestUnlocked })"
+            >
+              {{ anyShortRestUnlocked ? '🔒 Lock Short Rest' : '🔓 Unlock Short Rest' }}
+            </button>
+            <button
+              forgeButton
+              variant="ghost"
+              size="sm"
+              type="button"
+              [title]="anyLongRestUnlocked ? 'Re-lock Long Rest for party' : 'Allow party players 1 Long Rest'"
+              (click)="partyActionUnlock.emit({ actionType: 'long_rest', unlocked: !anyLongRestUnlocked })"
+            >
+              {{ anyLongRestUnlocked ? '🔒 Lock Long Rest' : '🔓 Unlock Long Rest' }}
+            </button>
+            <button
+              forgeButton
+              variant="ghost"
+              size="sm"
+              type="button"
+              [title]="anyLevelUpUnlocked ? 'Re-lock Level Up for party' : 'Allow party players 1 Level Up'"
+              (click)="partyActionUnlock.emit({ actionType: 'level_up', unlocked: !anyLevelUpUnlocked })"
+            >
+              {{ anyLevelUpUnlocked ? '🔒 Lock Level Up' : '🔓 Unlock Level Up' }}
+            </button>
+            <button
+              forgeButton
+              [variant]="allMagicSuppressed ? 'secondary' : 'ghost'"
+              size="sm"
+              type="button"
+              [title]="allMagicSuppressed ? 'Restore magic item bonuses for entire party' : 'Athas / Antimagic: suppress all magic item bonuses for entire party'"
+              (click)="partyActionUnlock.emit({ actionType: 'suppress_magic_items', unlocked: !allMagicSuppressed })"
+            >
+              {{ allMagicSuppressed ? '✨ Restore Party Magic' : '🏜️ Suppress Magic (Athas)' }}
+            </button>
+          </div>
+        }
       </div>
     }
 

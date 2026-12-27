@@ -374,29 +374,49 @@
             (vibeChange)="onVibeShift($event)"
           />
 
-          <app-vtt-lighting-toolbar
-            [role]="role"
-            [dynamicLightingEnabled]="!!displayState()?.dynamic_lighting_enabled"
-            [globalDarkness]="!!displayState()?.global_darkness"
-            [lightingTool]="tactical.lightingTool"
-            [wallCount]="(displayState()?.walls || []).length"
-            [isPrepMode]="!!prepScene()"
-            [spawnEnemiesHidden]="scenePrep.spawnEnemiesHidden"
-            [canSetTokenLight]="!!getControlledLightToken()"
-            [tokens]="displayState()?.tokens || []"
-            [selectedTokenId]="getControlledLightToken()?.id || ''"
-            [activeLightPresetId]="getActiveLightPresetId()"
-            [activeDarkvisionFt]="getActiveDarkvisionFt()"
-            (toggleDynamicLighting)="toggleDynamicLighting()"
-            (toggleDarkness)="toggleGlobalDarkness()"
-            (lightingToolChange)="setLightingTool($event)"
-            (clearWalls)="clearWalls()"
-            (spawnEnemiesHiddenChange)="scenePrep.spawnEnemiesHidden = $event"
-            (hideAllEnemies)="setAllEnemiesHidden($event)"
-            (selectedTokenIdChange)="selectToken($event)"
-            (lightPresetSelected)="applyLightPreset($event)"
-            (darkvisionSelected)="applyDarkvisionPreset($event)"
-          />
+          @if (role === 'dm' && !prepScene() && !prepOnly) {
+            <button
+              forgeButton
+              [variant]="lightingControlsExpanded || displayState()?.dynamic_lighting_enabled ? 'secondary' : 'ghost'"
+              [tone]="displayState()?.dynamic_lighting_enabled ? 'accent' : undefined"
+              size="sm"
+              type="button"
+              data-testid="vtt-lighting-panel-toggle"
+              [attr.aria-expanded]="lightingControlsExpanded"
+              aria-controls="vtt-lighting-controls-panel"
+              (click)="toggleLightingControls()"
+              title="Show or hide Dynamic Lighting, Walls, Doors, and Enemy Visibility controls"
+            >
+              🔦 Lighting &amp; Walls{{ displayState()?.dynamic_lighting_enabled ? ' · ON' : '' }} {{ lightingControlsExpanded ? '▴' : '▾' }}
+            </button>
+          }
+
+          @if (lightingControlsExpanded) {
+            <app-vtt-lighting-toolbar
+              id="vtt-lighting-controls-panel"
+              [role]="role"
+              [dynamicLightingEnabled]="!!displayState()?.dynamic_lighting_enabled"
+              [globalDarkness]="!!displayState()?.global_darkness"
+              [lightingTool]="tactical.lightingTool"
+              [wallCount]="(displayState()?.walls || []).length"
+              [isPrepMode]="!!prepScene()"
+              [spawnEnemiesHidden]="scenePrep.spawnEnemiesHidden"
+              [canSetTokenLight]="!!getControlledLightToken()"
+              [tokens]="displayState()?.tokens || []"
+              [selectedTokenId]="getControlledLightToken()?.id || ''"
+              [activeLightPresetId]="getActiveLightPresetId()"
+              [activeDarkvisionFt]="getActiveDarkvisionFt()"
+              (toggleDynamicLighting)="toggleDynamicLighting()"
+              (toggleDarkness)="toggleGlobalDarkness()"
+              (lightingToolChange)="setLightingTool($event)"
+              (clearWalls)="clearWalls()"
+              (spawnEnemiesHiddenChange)="scenePrep.spawnEnemiesHidden = $event"
+              (hideAllEnemies)="setAllEnemiesHidden($event)"
+              (selectedTokenIdChange)="selectToken($event)"
+              (lightPresetSelected)="applyLightPreset($event)"
+              (darkvisionSelected)="applyDarkvisionPreset($event)"
+            />
+          }
 
           @if (role === 'dm' && selectedTokens.length > 1) {
             <div
@@ -463,9 +483,11 @@
                   size="sm"
                   type="button"
                   data-testid="vtt-selected-token-delete-btn"
-                  (click)="removeToken(selTok.id)"
+                  [attr.aria-label]="armedRemoveTokenId === selTok.id ? 'Confirm remove ' + selTok.name : 'Remove ' + selTok.name"
+                  [title]="armedRemoveTokenId === selTok.id ? 'Click again to confirm removing token' : 'Remove token (click twice to confirm)'"
+                  (click)="removeToken(selTok.id, $event)"
                 >
-                  🗑️ Remove
+                  {{ armedRemoveTokenId === selTok.id ? '✓ Confirm Remove' : '🗑️ Remove' }}
                 </button>
               </div>
             }
@@ -657,33 +679,6 @@
                     <span class="text-micro opacity-75">({{ getTokenScale(token) }}x{{ getTokenScale(token) }})</span>
                   }
                 </div>
-
-                @if (role === 'dm') {
-                  <div class="token-actions">
-                    <button
-                      (click)="toggleTokenHidden(token, $event)"
-                      class="hide-token-btn"
-                      type="button"
-                      [title]="token.is_hidden ? 'Reveal Token to Players' : 'Hide Token from Players'"
-                      [attr.aria-label]="token.is_hidden ? 'Reveal token' : 'Hide token'"
-                    >
-                      {{ token.is_hidden ? '👁️' : '🙈' }}
-                    </button>
-                    <button (click)="cycleTokenSize(token, $event)" class="size-token-btn" type="button" title="Cycle Size (Medium/Large/Huge/Gargantuan)" aria-label="Cycle token size">
-                      {{ getTokenScale(token) }}x
-                    </button>
-                    <button
-                      (click)="removeToken(token.id, $event)"
-                      class="remove-token-btn"
-                      [class.armed]="armedRemoveTokenId === token.id"
-                      type="button"
-                      [title]="armedRemoveTokenId === token.id ? 'Click again to remove token' : 'Remove Token (click twice to confirm)'"
-                      [attr.aria-label]="armedRemoveTokenId === token.id ? 'Confirm remove token' : 'Remove token'"
-                    >
-                      <forge-icon [name]="armedRemoveTokenId === token.id ? 'check' : 'close'" size="xs" />
-                    </button>
-                  </div>
-                }
 
                 @if (getTokenHp(token); as hpInfo) {
                   @if (role === 'dm' || !token.is_enemy) {
