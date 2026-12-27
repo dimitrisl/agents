@@ -1,7 +1,7 @@
 <div class="flex flex-col gap-6 p-4">
 
   <!-- The Campaign Skeleton -->
-  <section class="overflow-hidden rounded-xl bg-panel border border-hairline shadow-sm">
+  <section class="overflow-hidden rounded-xl bg-panel border border-hairline">
     <header class="flex flex-col gap-1 bg-tile px-4 py-3 border-b border-hairline">
       <h2 class="min-w-0 font-display text-title text-ink">
         🏛️ The Campaign Skeleton (Plot Architect)
@@ -11,59 +11,135 @@
       </p>
     </header>
 
-    <div class="flex flex-col p-4 gap-4" *ngIf="skeleton">
-      <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
-        <div class="flex flex-col gap-2">
-          <label class="font-bold text-label text-muted">Core Concept</label>
-          <textarea forgeTextarea rows="2" [(ngModel)]="skeleton.concept" placeholder="A group of mercenaries discover a rising evil..."></textarea>
-        </div>
-        <div class="flex flex-col gap-2">
-          <label class="font-bold text-label text-muted">Tone & Setting</label>
-          <textarea forgeTextarea rows="2" [(ngModel)]="skeleton.tone" placeholder="Dark fantasy, low magic..."></textarea>
-        </div>
-        <div class="flex flex-col gap-2">
-          <label class="font-bold text-label text-muted">Key Milestones (comma-separated)</label>
-          <textarea forgeTextarea rows="2" [ngModel]="skeleton.key_milestones.join(', ')" (ngModelChange)="skeleton.key_milestones = $event.split(',')" placeholder="Find the artifact, Defeat the baron..."></textarea>
-        </div>
-        <div class="flex flex-col gap-2">
-          <label class="font-bold text-label text-muted">Plot Twists (comma-separated)</label>
-          <textarea forgeTextarea rows="2" [ngModel]="skeleton.plot_twists.join(', ')" (ngModelChange)="skeleton.plot_twists = $event.split(',')" placeholder="The king is the villain..."></textarea>
-        </div>
-      </div>
-
-      <div class="flex items-center gap-4 mt-2">
-        <label for="skeleton-max-sessions" class="font-bold text-label text-muted">Max Sessions:</label>
-        <input id="skeleton-max-sessions" forgeInput type="number" [(ngModel)]="skeleton.max_sessions" class="w-24" min="1" max="100">
-
-        <div class="flex-1 flex justify-end gap-2">
-          <button forgeButton variant="secondary" (click)="saveSkeleton()">Save Skeleton</button>
-          <button forgeButton variant="secondary" (click)="generateOutlines()" [disabled]="isGeneratingOutlines">
-            <span *ngIf="!isGeneratingOutlines">Generate Session Outlines</span>
-            <span *ngIf="isGeneratingOutlines" class="animate-pulse motion-reduce:animate-none">Forging Arc...</span>
-          </button>
-        </div>
-      </div>
-
-      <div *ngIf="skeleton.generated_outlines && skeleton.generated_outlines.length > 0" class="mt-6">
-        <h3 class="font-bold text-lg text-ink mb-2">Session Outlines</h3>
-        <div class="flex flex-col gap-2">
-          <div *ngFor="let outline of skeleton.generated_outlines" class="p-3 bg-obsidian rounded border border-hairline">
-            <h4 class="font-bold text-accent">Session {{ outline.session_number }}: {{ outline.main_event }}</h4>
-            <div class="text-sm text-ink mt-1">
-              <span class="font-bold">Location:</span> {{ outline.location }}<br>
-              <span class="font-bold">NPCs:</span> {{ outline.required_npcs.join(', ') }}
-            </div>
-            <ul class="list-disc list-inside mt-2 text-muted text-sm">
-              <li *ngFor="let hook of outline.plot_hooks">{{ hook }}</li>
-            </ul>
+    @if (skeleton) {
+      <div class="flex flex-col gap-4 p-4">
+        <div class="grid grid-cols-1 gap-4 md:grid-cols-2">
+          <div class="flex min-w-0 flex-col gap-2">
+            <label for="skeleton-concept" class="text-label font-semibold text-muted">Core Concept</label>
+            <textarea
+              id="skeleton-concept"
+              forgeTextarea
+              rows="3"
+              [(ngModel)]="skeleton.concept"
+              placeholder="A group of mercenaries discover a rising evil..."
+            ></textarea>
+          </div>
+          <div class="flex min-w-0 flex-col gap-2">
+            <label for="skeleton-tone" class="text-label font-semibold text-muted">Tone &amp; Setting</label>
+            <textarea
+              id="skeleton-tone"
+              forgeTextarea
+              rows="3"
+              [(ngModel)]="skeleton.tone"
+              placeholder="Dark fantasy, low magic, Forgotten Realms..."
+            ></textarea>
+          </div>
+          <div class="flex min-w-0 flex-col gap-2">
+            <label for="skeleton-milestones" class="text-label font-semibold text-muted">
+              Key Milestones <span class="font-normal text-muted/80">(one per line)</span>
+            </label>
+            <textarea
+              id="skeleton-milestones"
+              forgeTextarea
+              rows="4"
+              data-testid="skeleton-milestones-input"
+              [(ngModel)]="milestonesText"
+              placeholder="1st relic in the Feywild&#10;2nd relic in the Nine Hells&#10;Final confrontation in Waterdeep"
+            ></textarea>
+          </div>
+          <div class="flex min-w-0 flex-col gap-2">
+            <label for="skeleton-twists" class="text-label font-semibold text-muted">
+              Plot Twists <span class="font-normal text-muted/80">(one per line)</span>
+            </label>
+            <textarea
+              id="skeleton-twists"
+              forgeTextarea
+              rows="4"
+              data-testid="skeleton-twists-input"
+              [(ngModel)]="plotTwistsText"
+              placeholder="The patron secretly works for the villain&#10;The relics are a lure to gather the heroes"
+            ></textarea>
           </div>
         </div>
+
+        <div class="flex flex-wrap items-center justify-between gap-3 border-t border-hairline pt-3">
+          <div class="flex shrink-0 items-center gap-2">
+            <label for="skeleton-max-sessions" class="whitespace-nowrap text-label font-semibold text-muted">
+              Max Sessions
+            </label>
+            <input
+              id="skeleton-max-sessions"
+              forgeInput
+              dense
+              type="number"
+              [(ngModel)]="skeleton.max_sessions"
+              class="min-w-20 max-w-20 text-center tabular-nums"
+              min="1"
+              max="100"
+            />
+          </div>
+
+          <div class="flex flex-wrap items-center justify-end gap-2">
+            <button
+              forgeButton
+              variant="secondary"
+              type="button"
+              class="whitespace-nowrap"
+              [loading]="isSavingSkeleton"
+              (click)="saveSkeleton()"
+            >
+              💾 Save Skeleton
+            </button>
+            <button
+              forgeButton
+              variant="primary"
+              type="button"
+              class="whitespace-nowrap"
+              [loading]="isGeneratingOutlines"
+              (click)="generateOutlines()"
+            >
+              {{ isGeneratingOutlines ? 'Forging Arc…' : '✨ Generate Session Outlines' }}
+            </button>
+          </div>
+        </div>
+
+        @if (skeleton.generated_outlines && skeleton.generated_outlines.length > 0) {
+          <div class="mt-2 flex flex-col gap-3 border-t border-hairline pt-4">
+            <h3 class="font-display text-title text-ink">Session Outlines</h3>
+            <div class="grid grid-cols-1 gap-3 lg:grid-cols-2">
+              @for (outline of skeleton.generated_outlines; track outline.session_number) {
+                <article class="flex flex-col gap-2 rounded-xl border border-hairline bg-tile p-4">
+                  <div class="flex items-start justify-between gap-2">
+                    <h4 class="font-semibold text-ink">
+                      <span class="text-accent">Session {{ outline.session_number }}:</span> {{ outline.main_event }}
+                    </h4>
+                  </div>
+                  <div class="flex flex-wrap gap-x-4 gap-y-1 text-label text-muted">
+                    @if (outline.location) {
+                      <span><strong class="text-ink">Location:</strong> {{ outline.location }}</span>
+                    }
+                    @if (outline.required_npcs && outline.required_npcs.length > 0) {
+                      <span><strong class="text-ink">NPCs:</strong> {{ outline.required_npcs.join(', ') }}</span>
+                    }
+                  </div>
+                  @if (outline.plot_hooks && outline.plot_hooks.length > 0) {
+                    <ul class="list-disc list-inside space-y-1 text-label text-muted">
+                      @for (hook of outline.plot_hooks; track $index) {
+                        <li>{{ hook }}</li>
+                      }
+                    </ul>
+                  }
+                </article>
+              }
+            </div>
+          </div>
+        }
       </div>
-    </div>
+    }
   </section>
 
   <!-- The Session Forge -->
-  <section class="overflow-hidden rounded-xl bg-panel border border-hairline shadow-sm">
+  <section class="overflow-hidden rounded-xl bg-panel border border-hairline">
     <header class="flex flex-col gap-1 bg-tile px-4 py-3 border-b border-hairline">
       <h2 class="min-w-0 font-display text-title text-ink">
         ⚔️ The Session Forge (Prep Architect)
@@ -86,18 +162,26 @@
         ></textarea>
       </div>
 
-      <div class="flex justify-between items-center mt-2">
-        <p class="text-body text-muted max-w-lg">
-          Click below to analyze your campaign's current state and generate a Strong Start, 5 Secrets, potential encounters, and key NPCs.
+      <div class="flex flex-wrap items-center justify-between gap-3">
+        <p class="max-w-lg text-label text-muted">
+          Analyze your campaign's current state to generate a Strong Start, 5 Secrets, potential encounters, and key NPCs.
         </p>
-        <button forgeButton (click)="generatePrep()" [disabled]="isGeneratingPrep">
-          <span *ngIf="!isGeneratingPrep">Forge Next Session</span>
-          <span *ngIf="isGeneratingPrep" class="animate-pulse motion-reduce:animate-none">Forging...</span>
+        <button
+          forgeButton
+          variant="secondary"
+          tone="accent"
+          type="button"
+          class="whitespace-nowrap"
+          [loading]="isGeneratingPrep"
+          (click)="generatePrep()"
+        >
+          {{ isGeneratingPrep ? 'Forging…' : '⚔️ Forge Next Session' }}
         </button>
       </div>
 
       <!-- Prep Results -->
-      <div *ngIf="prepResult" class="flex flex-col gap-4 mt-4 p-4 bg-obsidian rounded border border-hairline">
+      @if (prepResult) {
+        <div class="mt-2 flex flex-col gap-4 rounded-xl border border-hairline bg-tile p-4">
         <div>
           <h4 class="font-bold text-accent mb-1">🔥 Strong Start</h4>
           <p class="text-body text-ink">{{ prepResult.strong_start }}</p>
@@ -105,15 +189,19 @@
 
         <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
           <div>
-            <h4 class="font-bold text-accent mb-1">🤫 Secrets & Clues</h4>
+            <h4 class="font-bold text-accent mb-1">🤫 Secrets &amp; Clues</h4>
             <ul class="list-disc list-inside text-body text-ink">
-              <li *ngFor="let secret of prepResult.secrets_clues">{{ secret }}</li>
+              @for (secret of prepResult.secrets_clues; track $index) {
+                <li>{{ secret }}</li>
+              }
             </ul>
           </div>
           <div>
             <h4 class="font-bold text-accent mb-1">⚔️ Potential Encounters</h4>
             <ul class="list-disc list-inside text-body text-ink">
-              <li *ngFor="let enc of prepResult.encounters">{{ enc }}</li>
+              @for (enc of prepResult.encounters; track $index) {
+                <li>{{ enc }}</li>
+              }
             </ul>
           </div>
         </div>
@@ -121,16 +209,19 @@
         <div>
           <h4 class="font-bold text-accent mb-1">🗣️ Key NPCs</h4>
           <ul class="list-disc list-inside text-body text-ink">
-            <li *ngFor="let npc of prepResult.key_npcs">{{ npc }}</li>
+            @for (npc of prepResult.key_npcs; track $index) {
+              <li>{{ npc }}</li>
+            }
           </ul>
         </div>
       </div>
+      }
     </div>
   </section>
 
 
   <!-- The Campaign Chronicle (Audio Upload) -->
-  <section class="overflow-hidden rounded-xl bg-panel border border-hairline shadow-sm">
+  <section class="overflow-hidden rounded-xl bg-panel border border-hairline">
     <header class="flex flex-col gap-1 bg-tile px-4 py-3 border-b border-hairline">
       <h2 class="min-w-0 font-display text-title text-ink">
         🎙️ The Campaign Chronicle (Audio Journaling)
@@ -143,26 +234,83 @@
     <div class="flex flex-col gap-4 p-4">
 
       <!-- Upload form -->
-      <div class="flex items-end gap-4 p-4 bg-obsidian rounded border border-dashed border-hairline flex-wrap">
-        <div class="flex flex-col gap-1 w-24">
-          <label for="prep-session-number" class="text-micro font-bold uppercase text-muted">Session #</label>
-          <input id="prep-session-number" forgeInput type="number" [(ngModel)]="newSessionNumber" min="1">
+      <div class="flex flex-wrap items-end gap-3 rounded-xl border border-dashed border-hairline bg-tile p-4">
+        <div class="flex shrink-0 flex-col gap-1">
+          <label for="prep-session-number" class="text-micro font-semibold uppercase text-muted">Session #</label>
+          <input
+            id="prep-session-number"
+            forgeInput
+            dense
+            type="number"
+            class="min-w-20 max-w-20 text-center tabular-nums"
+            [(ngModel)]="newSessionNumber"
+            min="1"
+          />
         </div>
 
-        <div class="flex flex-col gap-1 flex-1 min-w-50">
-          <label for="prep-audio-file" class="text-micro font-bold uppercase text-muted">Audio File (MP3/WAV)</label>
-          <input id="prep-audio-file" type="file" accept="audio/*" (change)="onFileSelected($event)" class="text-body text-ink" [disabled]="isProcessingSession">
+        <div class="flex min-w-0 flex-1 flex-col gap-1">
+          <span class="text-micro font-semibold uppercase text-muted">Audio File (MP3 / WAV / M4A)</span>
+          <input
+            #prepAudioInput
+            id="prep-audio-file"
+            type="file"
+            accept="audio/*"
+            class="hidden"
+            (change)="onFileSelected($event)"
+            [disabled]="isProcessingSession"
+          />
+          <div class="flex flex-wrap items-center gap-2">
+            <button
+              forgeButton
+              variant="secondary"
+              size="sm"
+              type="button"
+              [disabled]="isProcessingSession"
+              (click)="prepAudioInput.click()"
+            >
+              🎙️ Choose Audio
+            </button>
+            @if (selectedFile) {
+              <span class="truncate text-label font-medium text-ink" [title]="selectedFile.name">
+                {{ selectedFile.name }}
+              </span>
+              <button
+                forgeButton
+                variant="ghost"
+                size="sm"
+                iconOnly
+                type="button"
+                aria-label="Clear selected audio file"
+                [disabled]="isProcessingSession"
+                (click)="clearSelectedFile()"
+              >
+                <forge-icon name="close" size="sm" />
+              </button>
+            } @else {
+              <span class="text-label text-muted">No file selected</span>
+            }
+          </div>
         </div>
 
-        <button forgeButton variant="secondary" (click)="uploadAudio()" [disabled]="!selectedFile || isProcessingSession">
-          <span [class.animate-pulse]="isProcessingSession" [class.motion-reduce:animate-none]="isProcessingSession">{{ isProcessingSession ? 'Processing...' : 'Upload Audio' }}</span>
+        <button
+          forgeButton
+          variant="secondary"
+          tone="accent"
+          size="sm"
+          type="button"
+          class="whitespace-nowrap"
+          [loading]="processingSessionKind === 'audio'"
+          [disabled]="!selectedFile || isProcessingSession"
+          (click)="uploadAudio()"
+        >
+          {{ processingSessionKind === 'audio' ? 'Processing…' : '⬆️ Upload Audio' }}
         </button>
       </div>
 
       <!-- Text notes form -->
-      <div class="flex flex-col gap-4 p-4 bg-obsidian rounded border border-dashed border-hairline mt-2">
+      <div class="flex flex-col gap-3 rounded-xl border border-dashed border-hairline bg-tile p-4">
         <div class="flex flex-col gap-1">
-          <label for="prep-text-notes" class="text-micro font-bold uppercase text-muted">Or Process Text Notes</label>
+          <label for="prep-text-notes" class="text-micro font-semibold uppercase text-muted">Or Process Text Notes</label>
           <textarea
             id="prep-text-notes"
             forgeTextarea
@@ -174,9 +322,17 @@
         </div>
 
         <div class="flex justify-end">
-          <button forgeButton variant="secondary" (click)="processTextSession()" [disabled]="!sessionTextNotes || isProcessingSession">
-            <span *ngIf="!isProcessingSession">Process Text Notes</span>
-            <span *ngIf="isProcessingSession" class="animate-pulse motion-reduce:animate-none">Processing...</span>
+          <button
+            forgeButton
+            variant="secondary"
+            size="sm"
+            type="button"
+            class="whitespace-nowrap"
+            [loading]="processingSessionKind === 'text'"
+            [disabled]="!sessionTextNotes.trim() || isProcessingSession"
+            (click)="processTextSession()"
+          >
+            {{ processingSessionKind === 'text' ? 'Processing…' : '📝 Process Text Notes' }}
           </button>
         </div>
       </div>
@@ -184,20 +340,17 @@
       <!-- Session List -->
       <div class="flex flex-col gap-3 mt-4">
         <div class="flex items-center justify-between gap-2">
-          <h3 class="font-bold text-label text-muted uppercase">Past Sessions</h3>
+          <h3 class="font-bold text-micro text-muted uppercase">Past Sessions</h3>
           <button forgeButton variant="secondary" size="sm" type="button" (click)="openManualRecapModal()">
             + Manual Recap
           </button>
         </div>
 
-        <div *ngIf="sessions.length === 0" class="text-muted italic">
-          No sessions recorded yet.
-        </div>
-
-        <div *ngFor="let session of sessions" class="p-4 bg-tile rounded border border-hairline flex flex-col gap-2">
+        @for (session of sessions; track session.id || session.session_number) {
+        <div class="p-4 bg-tile rounded border border-hairline flex flex-col gap-2">
           <div class="flex flex-wrap justify-between items-start gap-2">
             <div class="flex flex-wrap items-center gap-2">
-              <h4 class="font-bold text-ink text-lg">Session {{ session.session_number }}: {{ session.title }}</h4>
+              <h4 class="font-bold text-ink text-title">{{ formatSessionHeading(session) }}</h4>
               <forge-badge [tone]="session.is_revealed ? 'success' : 'muted'" size="sm">
                 {{ session.is_revealed ? '👁️ Published' : '🔒 DM Draft' }}
               </forge-badge>
@@ -253,22 +406,31 @@
             </ul>
           }
 
-          <div *ngIf="session.extracted_entities && session.extracted_entities.length > 0" class="mt-2">
-            <span class="text-micro font-bold text-accent uppercase">Extracted Entities:</span>
-            <div class="flex flex-wrap gap-2 mt-1">
-              <span *ngFor="let ent of session.extracted_entities" class="px-2 py-1 bg-panel border border-hairline rounded text-xs text-ink">
-                {{ ent.name }} ({{ ent.type }})
-              </span>
+          @if (session.extracted_entities && session.extracted_entities.length > 0) {
+            <div class="mt-2">
+              <span class="text-micro font-bold text-accent uppercase">Extracted Entities:</span>
+              <div class="flex flex-wrap gap-2 mt-1">
+                @for (ent of session.extracted_entities; track ent.id || ent.name) {
+                  <span class="px-2 py-1 bg-panel border border-hairline rounded text-micro text-ink">
+                    {{ ent.name }} ({{ ent.type }})
+                  </span>
+                }
+              </div>
             </div>
-          </div>
+          }
         </div>
+        } @empty {
+          <div class="text-muted italic">
+            No sessions recorded yet.
+          </div>
+        }
       </div>
     </div>
   </section>
 
 
   <!-- Party Journey Map -->
-  <section class="overflow-hidden rounded-xl bg-panel border border-hairline shadow-sm">
+  <section class="overflow-hidden rounded-xl bg-panel border border-hairline">
     <header class="flex flex-col gap-1 bg-tile px-4 py-3 border-b border-hairline">
       <h2 class="min-w-0 font-display text-title text-ink">
         🗺️ Party Journey Graph
@@ -279,24 +441,30 @@
     </header>
 
     <div class="flex flex-col gap-4 p-4">
-      <div class="flex justify-between items-center">
-        <p class="text-body text-muted max-w-lg">
-          Click below to let the AI analyze all your previous sessions and chart out the party's journey.
+      <div class="flex flex-wrap items-center justify-between gap-3">
+        <p class="max-w-lg text-label text-muted">
+          Let the AI analyze all previous sessions and chart out the party's chronological journey.
         </p>
-        <button forgeButton variant="secondary" (click)="generateJourney()" [disabled]="isGeneratingJourney">
-          <span *ngIf="!isGeneratingJourney">Map Journey</span>
-          <span *ngIf="isGeneratingJourney" class="animate-pulse motion-reduce:animate-none">Charting...</span>
+        <button
+          forgeButton
+          variant="secondary"
+          type="button"
+          class="whitespace-nowrap"
+          [loading]="isGeneratingJourney"
+          (click)="generateJourney()"
+        >
+          {{ isGeneratingJourney ? 'Charting…' : '🗺️ Map Journey' }}
         </button>
       </div>
 
       <!-- Graph -->
-      <div *ngIf="journeyGraph && journeyGraph.nodes.length > 0" class="mt-6 flex items-start gap-0 p-4 bg-obsidian rounded border border-hairline overflow-x-auto overflow-y-visible py-10 hide-scrollbar">
-        <ng-container *ngFor="let node of journeyGraph.nodes; let i = index; let last = last">
-
+      @if (journeyGraph && journeyGraph.nodes.length > 0) {
+        <div class="mt-4 flex items-start gap-0 overflow-x-auto overflow-y-visible rounded-xl border border-hairline bg-tile px-4 py-10">
+        @for (node of journeyGraph.nodes; track node.session_number + '-' + $index; let last = $last) {
           <!-- Node -->
           <div class="flex flex-col items-center group relative cursor-help shrink-0 w-25">
             <!-- Circle -->
-            <div class="w-12 h-12 rounded-full bg-accent text-surface flex items-center justify-center font-bold text-lg shadow-sm border-2 border-transparent group-hover:border-ink transition-colors relative z-20">
+            <div class="w-12 h-12 rounded-full bg-accent text-surface flex items-center justify-center font-bold text-title border-2 border-transparent group-hover:border-ink transition-colors relative z-20">
               {{ node.session_number }}
             </div>
             <!-- Label -->
@@ -310,16 +478,20 @@
           </div>
 
           <!-- Arrow -->
-          <div *ngIf="!last" class="flex-1 min-w-12.5 shrink-0 h-0.5 bg-muted flex items-center relative z-10 mt-6 -mx-4">
-             <div class="w-2 h-2 rounded-full bg-muted ml-auto mr-0"></div>
-          </div>
+          @if (!last) {
+            <div class="flex-1 min-w-12.5 shrink-0 h-0.5 bg-muted flex items-center relative z-10 mt-6 -mx-4">
+               <div class="w-2 h-2 rounded-full bg-muted ml-auto mr-0"></div>
+            </div>
+          }
+        }
+        </div>
+      }
 
-        </ng-container>
-      </div>
-
-      <div *ngIf="journeyGraph && journeyGraph.nodes.length === 0" class="mt-4 p-4 bg-obsidian rounded text-center text-muted italic">
-        No locations found in the logs yet. Try uploading some sessions first.
-      </div>
+      @if (journeyGraph && journeyGraph.nodes.length === 0) {
+        <div class="mt-2 rounded-xl bg-tile p-4 text-center text-label italic text-muted">
+          No locations found in the logs yet. Try uploading some sessions first.
+        </div>
+      }
     </div>
   </section>
 </div>

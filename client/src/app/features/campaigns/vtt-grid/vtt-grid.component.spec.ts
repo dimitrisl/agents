@@ -1516,4 +1516,89 @@ describe('VttGridComponent', () => {
     expect(addTokenBtn?.disabled).toBe(true);
     fx.destroy();
   });
+
+  it('collapses DM lighting & walls controls in live play behind a toggle, while keeping them open in prep mode and for players', () => {
+    wsService.vttState.set({
+      is_active: true,
+      grid: { width: 20, height: 20, cell_size: 50 },
+      tokens: [{ id: 'p1', name: 'Hero', x: 50, y: 50, size: 1, is_enemy: false, is_hidden: false }],
+      fog: { enabled: false, revealed: [] },
+      dynamic_lighting_enabled: false,
+      walls: [],
+    });
+
+    const fx = TestBed.createComponent(VttGridComponent);
+    fx.componentInstance.role = 'dm';
+    fx.componentInstance.campaignName = 'TestCamp';
+    fx.detectChanges();
+
+    const host = fx.nativeElement as HTMLElement;
+    expect(fx.componentInstance.lightingControlsExpanded).toBe(false);
+    expect(host.querySelector('app-vtt-lighting-toolbar')).toBeNull();
+
+    const toggleBtn = host.querySelector('[data-testid="vtt-lighting-panel-toggle"]') as HTMLButtonElement;
+    expect(toggleBtn).not.toBeNull();
+    toggleBtn.click();
+    fx.detectChanges();
+
+    expect(fx.componentInstance.lightingControlsExpanded).toBe(true);
+    expect(host.querySelector('app-vtt-lighting-toolbar')).not.toBeNull();
+
+    // Collapsing while a wall/door lighting tool is active clears the tool and closes the panel
+    fx.componentInstance.setLightingTool('wall');
+    fx.detectChanges();
+    toggleBtn.click();
+    fx.detectChanges();
+    expect(fx.componentInstance.tactical.lightingTool).toBe('none');
+    expect(fx.componentInstance.lightingControlsExpanded).toBe(false);
+    expect(host.querySelector('app-vtt-lighting-toolbar')).toBeNull();
+
+    // Prep mode keeps lighting toolbar open without needing the live toggle
+    fx.componentInstance.showLightingControls = false;
+    fx.componentInstance.scenePrep.prepScene.set({ ...MOCK_SCENE, tokens: [] });
+    fx.detectChanges();
+    expect(fx.componentInstance.lightingControlsExpanded).toBe(true);
+    expect(host.querySelector('[data-testid="vtt-lighting-panel-toggle"]')).toBeNull();
+    expect(host.querySelector('app-vtt-lighting-toolbar')).not.toBeNull();
+
+    // Player role keeps carry-light preset visible without the DM lighting toggle
+    fx.componentInstance.scenePrep.prepScene.set(null);
+    fx.componentInstance.role = 'player';
+    fx.componentInstance.characterName = 'Hero';
+    fx.detectChanges();
+    expect(fx.componentInstance.lightingControlsExpanded).toBe(true);
+    expect(host.querySelector('app-vtt-lighting-toolbar')).not.toBeNull();
+    fx.destroy();
+  });
+
+  it('requires 2-tap confirmation on the selected-token bar delete button before removing a token', () => {
+    const removeSpy = jest.spyOn(wsService, 'sendVttRemoveToken').mockImplementation(() => {});
+    wsService.vttState.set({
+      is_active: true,
+      grid: { width: 20, height: 20, cell_size: 50 },
+      tokens: [{ id: 'g1', name: 'Goblin', x: 50, y: 50, size: 1, is_enemy: true, is_hidden: false }],
+      fog: { enabled: false, revealed: [] },
+    });
+
+    const fx = TestBed.createComponent(VttGridComponent);
+    fx.componentInstance.role = 'dm';
+    fx.componentInstance.campaignName = 'TestCamp';
+    fx.componentInstance.selectToken('g1');
+    fx.detectChanges();
+
+    const host = fx.nativeElement as HTMLElement;
+    const delBtn = host.querySelector('[data-testid="vtt-selected-token-delete-btn"]') as HTMLButtonElement;
+    expect(delBtn).not.toBeNull();
+    expect(delBtn.textContent).toContain('Remove');
+
+    delBtn.click();
+    fx.detectChanges();
+    expect(removeSpy).not.toHaveBeenCalled();
+    expect(delBtn.textContent).toContain('Confirm Remove');
+
+    delBtn.click();
+    fx.detectChanges();
+    expect(removeSpy).toHaveBeenCalledWith('g1');
+    fx.destroy();
+  });
 });

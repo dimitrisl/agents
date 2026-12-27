@@ -1,4 +1,12 @@
-import { ChangeDetectionStrategy, Component, EventEmitter, Input, Output } from '@angular/core';
+import {
+  ChangeDetectionStrategy,
+  Component,
+  EventEmitter,
+  Input,
+  OnChanges,
+  Output,
+  SimpleChanges,
+} from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import {
@@ -31,9 +39,16 @@ import { parseHpExpression } from '../../services/dm-workspace.utils';
   templateUrl: './party-panel.component.html',
   changeDetection: ChangeDetectionStrategy.OnPush,
 })
-export class PartyPanelComponent {
+export class PartyPanelComponent implements OnChanges {
   readonly portraits = new BrokenPortraitTracker();
   readonly stats = ['STR', 'DEX', 'CON', 'INT', 'WIS', 'CHA'] as const;
+  showWorldRules = false;
+
+  ngOnChanges(changes: SimpleChanges): void {
+    if (changes['campaignName'] && !changes['campaignName'].firstChange) {
+      this.showWorldRules = false;
+    }
+  }
 
   @Input({ required: true }) campaignName!: string;
   @Input() partyMembers: PartyMember[] = [];
@@ -66,6 +81,10 @@ export class PartyPanelComponent {
     return serverMembers.length > 0 && serverMembers.every((m) => !!m.magic_items_suppressed);
   }
 
+  get anyMagicSuppressed(): boolean {
+    return this.partyMembers.some((m) => !!m.char_id && !!m.magic_items_suppressed);
+  }
+
   get anyShortRestUnlocked(): boolean {
     return this.partyMembers.some((m) => !!m.char_id && !!m.dm_short_rest_unlocked);
   }
@@ -76,6 +95,19 @@ export class PartyPanelComponent {
 
   get anyLevelUpUnlocked(): boolean {
     return this.partyMembers.some((m) => !!m.char_id && m.level < 20 && !!m.dm_level_up_unlocked);
+  }
+
+  get activeWorldRulesCount(): number {
+    return (
+      (this.anyShortRestUnlocked ? 1 : 0) +
+      (this.anyLongRestUnlocked ? 1 : 0) +
+      (this.anyLevelUpUnlocked ? 1 : 0) +
+      (this.anyMagicSuppressed ? 1 : 0)
+    );
+  }
+
+  toggleWorldRules(): void {
+    this.showWorldRules = !this.showWorldRules;
   }
 
   dmModifierSummary(member: PartyMember): string[] {

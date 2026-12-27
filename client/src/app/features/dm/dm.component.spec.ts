@@ -1311,7 +1311,7 @@ describe('DmComponent — Master Modes & Tab Navigation', () => {
         'scenes',
       ]);
       expect(component.activeTabs[0].label).toContain('VTT Maps');
-      expect(component.activeTabs[5].label).toContain('Story Scenes');
+      expect(component.activeTabs[5].label).toContain('Scenes');
     });
 
     it('does not re-trigger or change tabs when setDmMode is called with the current mode', () => {
@@ -1361,10 +1361,11 @@ describe('DmComponent — Master Modes & Tab Navigation', () => {
       component.setDmMode('prep');
 
       expect(component.activeTabs[0].label).toContain('VTT Maps');
-      expect(component.activeTabs[1].label).toContain('Bestiary & Homebrew');
-      expect(component.activeTabs[2].label).toContain('AI Generators');
-      expect(component.activeTabs[3].label).toContain('Plot Architect & Session Logs');
-      expect(component.activeTabs[4].label).toContain('World Entities Vault');
+      expect(component.activeTabs[1].label).toContain('Bestiary');
+      expect(component.activeTabs[2].label).toContain('Generators');
+      expect(component.activeTabs[3].label).toContain('Plot & Logs');
+      expect(component.activeTabs[4].label).toContain('World Lore');
+      expect(component.activeTabs[5].label).toContain('Scenes');
     });
   });
 });

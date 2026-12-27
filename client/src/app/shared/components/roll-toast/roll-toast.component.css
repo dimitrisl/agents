@@ -17,13 +17,15 @@
 }
 
 .roll-toast-overlay.message-only {
-  align-items: flex-start;
+  align-items: flex-end;
   background: transparent;
   justify-content: center;
-  /* Anchored top-center so non-dice system notifications stay opaque and clear of
-     top-right campaign/hero controls, bottom-right chat docks, and Companion nav. */
-  padding: calc(0.75rem + env(safe-area-inset-top)) 1rem 1rem;
+  /* Anchored bottom-center above CDK modals (z-1000) so modal validation/HTTP errors stay visible
+     and clickable, while staying clear of top headers, desktop bottom-right chat/inbox docks, and
+     the mobile Companion bottom nav bar. */
+  padding: 1rem 1rem calc(4.75rem + env(safe-area-inset-bottom));
   pointer-events: none;
+  z-index: 1100;
 }
 
 .roll-toast-overlay.message-only .roll-toast-card {
@@ -32,13 +34,14 @@
 
 @media (min-width: 640px) and (max-width: 1023px) {
   .roll-toast-overlay.message-only {
-    padding: calc(1rem + env(safe-area-inset-top)) 1.5rem 1rem;
+    padding: 1rem 1.5rem calc(4.75rem + env(safe-area-inset-bottom));
   }
 }
 
 @media (min-width: 1024px) {
   .roll-toast-overlay.message-only {
-    padding: 1rem 1.5rem;
+    /* Clears sticky desktop bottom footers (ActionDock / Settings) as well as bottom-right docks. */
+    padding: 1rem 1.5rem 4.75rem;
   }
 }
 

@@ -329,7 +329,7 @@ describe('ForgeComponent', () => {
     expect(aiSpy).toHaveBeenCalledTimes(1);
   });
 
-  it('hides the Blueprint sidebar on AI Forge tab and shows it on Manual Build tab', () => {
+  it('does not render the redundant Blueprint sidebar on AI Forge or Manual Build tabs', () => {
     fixture.detectChanges();
     httpMock.expectOne((req) => req.url.includes('/rules/feats')).flush([]);
     httpMock.expectOne((req) => req.url.includes('/rules/spells')).flush([]);
@@ -340,7 +340,7 @@ describe('ForgeComponent', () => {
 
     component.activeTab = 'manual';
     fixture.detectChanges();
-    expect(fixture.nativeElement.querySelector('[data-testid="forge-blueprint-sidebar"]')).not.toBeNull();
+    expect(fixture.nativeElement.querySelector('[data-testid="forge-blueprint-sidebar"]')).toBeNull();
   });
 
   it('renders the forging progress modal overlay during generation and closes cleanly via closeForgingModal()', () => {

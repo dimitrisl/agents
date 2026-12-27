@@ -44,6 +44,105 @@ router = APIRouter(tags=["sessions"])
 session_service = SessionService()
 
 
+async def _persist_extracted_entities(
+    db: AsyncIOMotorDatabase,
+    campaign_name: str,
+    raw_entities: List[dict],
+    *,
+    include_location: bool = False,
+) -> List[CampaignEntitySchema]:
+    """Persist genuinely new AI-extracted entities while deduplicating against existing campaign lore."""
+    if not isinstance(raw_entities, list) or not raw_entities:
+        return []
+
+    existing_cursor = db.campaign_entities.find(
+        {"campaign_name": campaign_name},
+        {
+            "_id": 1,
+            "name": 1,
+            "type": 1,
+            "content": 1,
+            "tags": 1,
+            "is_revealed": 1,
+            "created_at": 1,
+            "current_location_id": 1,
+        },
+    )
+    existing_docs = await existing_cursor.to_list(length=2000)
+    existing_by_key: dict[tuple[str, str], dict] = {}
+    for doc in existing_docs:
+        k_name = str(doc.get("name") or "").strip().lower()
+        k_type = str(doc.get("type") or "lore").strip().lower()
+        if k_name:
+            existing_by_key.setdefault((k_name, k_type), doc)
+
+    extracted_entities: List[CampaignEntitySchema] = []
+    new_schemas: List[CampaignEntitySchema] = []
+    docs_to_insert: List[dict] = []
+    seen_batch_keys: set[tuple[str, str]] = set()
+    now = datetime.now(timezone.utc)
+
+    for ent_data in raw_entities:
+        if not isinstance(ent_data, dict):
+            continue
+        ent_name = str(ent_data.get("name") or "Unknown Entity").strip() or "Unknown Entity"
+        ent_type = str(ent_data.get("type") or "lore").strip().lower() or "lore"
+        key = (ent_name.lower(), ent_type)
+        if key in seen_batch_keys:
+            continue
+        seen_batch_keys.add(key)
+
+        existing = existing_by_key.get(key)
+        if existing is not None:
+            raw_existing_tags = existing.get("tags")
+            clean_existing_tags = (
+                [str(t) for t in raw_existing_tags if t is not None]
+                if isinstance(raw_existing_tags, list)
+                else []
+            )
+            extracted_entities.append(
+                CampaignEntitySchema(
+                    id=str(existing.get("_id", "")),
+                    campaign_name=campaign_name,
+                    name=str(existing.get("name") or ent_name),
+                    type=str(existing.get("type") or ent_type),
+                    content=str(existing.get("content") or ""),
+                    tags=clean_existing_tags,
+                    is_revealed=bool(existing.get("is_revealed", False)),
+                    current_location_id=existing.get("current_location_id"),
+                    created_at=existing.get("created_at") or now,
+                )
+            )
+            continue
+
+        raw_tags = ent_data.get("tags")
+        clean_tags = (
+            [str(t) for t in raw_tags if t is not None] if isinstance(raw_tags, list) else []
+        )
+        kwargs = {
+            "campaign_name": campaign_name,
+            "name": ent_name,
+            "type": ent_type,
+            "content": str(ent_data.get("content") or ""),
+            "tags": clean_tags,
+            "created_at": now,
+        }
+        if include_location:
+            raw_loc = ent_data.get("current_location_id")
+            kwargs["current_location_id"] = str(raw_loc) if raw_loc is not None else None
+        ent_schema = CampaignEntitySchema(**kwargs)
+        extracted_entities.append(ent_schema)
+        new_schemas.append(ent_schema)
+        docs_to_insert.append(ent_schema.model_dump(exclude={"id"}))
+
+    if docs_to_insert:
+        result = await db.campaign_entities.insert_many(docs_to_insert)
+        for schema, inserted_id in zip(new_schemas, result.inserted_ids):
+            schema.id = str(inserted_id)
+
+    return extracted_entities
+
+
 @router.get("/campaigns/{name}/sessions", response_model=List[SessionLogSchema])
 async def get_sessions(
     name: str,
@@ -212,25 +311,9 @@ async def process_audio_session(
             campaign_name=name, session_number=session_number, audio_file=audio_file
         )
 
-        extracted_entities = []
-        # Save extracted entities to db
-        docs_to_insert = []
-        for ent_data in ai_result.get("extracted_entities", []):
-            ent_schema = CampaignEntitySchema(
-                campaign_name=name,
-                name=ent_data.get("name", "Unknown Entity"),
-                type=ent_data.get("type", "lore"),
-                content=ent_data.get("content", ""),
-                tags=ent_data.get("tags", []),
-                created_at=datetime.now(timezone.utc),
-            )
-            extracted_entities.append(ent_schema)
-            docs_to_insert.append(ent_schema.model_dump(exclude={"id"}))
-
-        if docs_to_insert:
-            result = await db.campaign_entities.insert_many(docs_to_insert)
-            for schema, inserted_id in zip(extracted_entities, result.inserted_ids):
-                schema.id = str(inserted_id)
+        extracted_entities = await _persist_extracted_entities(
+            db, name, ai_result.get("extracted_entities", []), include_location=False
+        )
 
         # Create session log
         session_log = SessionLogSchema(
@@ -273,26 +356,9 @@ async def process_text_session(
             campaign_name=name, session_number=payload.session_number, notes=payload.notes
         )
 
-        extracted_entities = []
-        # Save extracted entities to db
-        docs_to_insert = []
-        for ent_data in ai_result.get("extracted_entities", []):
-            ent_schema = CampaignEntitySchema(
-                campaign_name=name,
-                name=ent_data.get("name", "Unknown Entity"),
-                type=ent_data.get("type", "lore"),
-                content=ent_data.get("content", ""),
-                tags=ent_data.get("tags", []),
-                current_location_id=ent_data.get("current_location_id"),
-                created_at=datetime.now(timezone.utc),
-            )
-            extracted_entities.append(ent_schema)
-            docs_to_insert.append(ent_schema.model_dump(exclude={"id"}))
-
-        if docs_to_insert:
-            result = await db.campaign_entities.insert_many(docs_to_insert)
-            for schema, inserted_id in zip(extracted_entities, result.inserted_ids):
-                schema.id = str(inserted_id)
+        extracted_entities = await _persist_extracted_entities(
+            db, name, ai_result.get("extracted_entities", []), include_location=True
+        )
 
         # Create session log
         session_log = SessionLogSchema(

@@ -1,4 +1,4 @@
-@layer theme, base, legacy, components, utilities;
+@layer theme, base, components, utilities;
 
 @import url('https://fonts.googleapis.com/css2?family=Outfit:wght@300;400;500;600;700;800&family=Cinzel:wght@500;700;900&display=swap');
 @import "tailwindcss";
@@ -99,6 +99,21 @@
 }
 
 @layer base {
+  html, body {
+    width: 100%;
+    max-width: 100vw;
+    overflow-x: hidden;
+  }
+
+  body {
+    background-color: var(--bg-deep);
+    background-image:
+      radial-gradient(ellipse at 50% 0%, color-mix(in srgb, var(--theme-accent) 6%, transparent) 0%, transparent 58%);
+    color: var(--text-primary);
+    font-family: var(--font-body);
+    min-height: 100vh;
+  }
+
   /* Tailwind v4 resets buttons to cursor: default (v3 used pointer). Restore the
      pointer on everything clickable, app-wide, so no component has to opt in. */
   button:not(:disabled),
@@ -129,6 +144,27 @@
     font-family: var(--font-title);
     font-size: var(--text-title);
     line-height: var(--text-title--line-height);
+  }
+
+  img, svg, video, canvas {
+    max-width: 100%;
+    height: auto;
+  }
+
+  /* Custom Scrollbars */
+  ::-webkit-scrollbar {
+    width: 8px;
+    height: 8px;
+  }
+  ::-webkit-scrollbar-track {
+    background: var(--bg-deep);
+  }
+  ::-webkit-scrollbar-thumb {
+    background: rgba(255, 255, 255, 0.18);
+    border-radius: 4px;
+  }
+  ::-webkit-scrollbar-thumb:hover {
+    background: var(--theme-accent);
   }
 }
 
@@ -291,182 +327,15 @@
       transform: rotate(360deg);
     }
   }
-}
 
-@layer legacy {
-/* Reset & Global Body Styling */
-* {
-  box-sizing: border-box;
-  margin: 0;
-  padding: 0;
-}
-
-body {
-  background-color: var(--bg-deep);
-  background-image:
-    radial-gradient(ellipse at 50% 0%, color-mix(in srgb, var(--theme-accent) 6%, transparent) 0%, transparent 58%);
-  color: var(--text-primary);
-  font-family: var(--font-body);
-  min-height: 100vh;
-  overflow-x: hidden;
-}
-
-h1, h2, h3, .brand-font {
-  font-family: var(--font-title);
-  letter-spacing: 0.8px;
-}
-
-/* Custom Scrollbars */
-::-webkit-scrollbar {
-  width: 8px;
-  height: 8px;
-}
-::-webkit-scrollbar-track {
-  background: var(--bg-deep);
-}
-::-webkit-scrollbar-thumb {
-  background: rgba(255, 255, 255, 0.18);
-  border-radius: 4px;
-}
-::-webkit-scrollbar-thumb:hover {
-  background: var(--theme-accent);
-}
-
-/* Glassmorphic Card Container */
-.phyrexian-card {
-  background: var(--bg-card);
-  backdrop-filter: var(--glass-backdrop);
-  -webkit-backdrop-filter: var(--glass-backdrop);
-  border: 1px solid var(--border-card);
-  border-radius: 14px;
-  padding: 1.5rem;
-  box-shadow: var(--card-shadow);
-  transition: all 0.3s cubic-bezier(0.4, 0, 0.2, 1);
-}
-
-.phyrexian-card:hover {
-  border-color: var(--border-card-hover);
-  box-shadow: var(--glow-shadow);
-  transform: translateY(-2px);
-}
-
-/* Glass Buttons */
-.phyrexian-btn {
-  background: linear-gradient(135deg, color-mix(in srgb, var(--theme-accent) 25%, transparent), color-mix(in srgb, var(--theme-accent) 8%, transparent));
-  border: 1px solid var(--theme-accent);
-  color: var(--text-primary);
-  padding: 0.65rem 1.35rem;
-  border-radius: 8px;
-  font-weight: 600;
-  font-family: var(--font-body);
-  cursor: pointer;
-  display: inline-flex;
-  align-items: center;
-  gap: 0.5rem;
-  transition: all 0.25s cubic-bezier(0.4, 0, 0.2, 1);
-  text-shadow: 0 1px 2px rgba(0,0,0,0.5);
-}
-
-.phyrexian-btn:hover {
-  background: var(--theme-accent);
-  color: #fff;
-  box-shadow: var(--glow-shadow);
-  transform: translateY(-2px);
-}
-
-.phyrexian-btn:active {
-  transform: translateY(0);
-}
-
-.phyrexian-btn-secondary {
-  background: rgba(255, 255, 255, 0.05);
-  border: 1px solid var(--border-card);
-  color: var(--text-muted);
-  padding: 0.6rem 1.2rem;
-  border-radius: 8px;
-  font-weight: 600;
-  font-family: var(--font-body);
-  cursor: pointer;
-  display: inline-flex;
-  align-items: center;
-  gap: 0.5rem;
-  transition: all 0.25s ease;
-}
-
-.phyrexian-btn-secondary:hover {
-  background: rgba(255, 255, 255, 0.12);
-  color: var(--text-primary);
-  border-color: rgba(255, 255, 255, 0.3);
-  transform: translateY(-1px);
-}
-
-/* Form Controls */
-.phyrexian-input, .phyrexian-select, .phyrexian-textarea {
-  background: rgba(0, 0, 0, 0.45);
-  border: 1px solid var(--border-card);
-  border-radius: 8px;
-  color: var(--text-primary);
-  padding: 0.65rem 0.9rem;
-  font-family: var(--font-body);
-  font-size: 0.95rem;
-  width: 100%;
-  transition: all 0.25s ease;
-}
-
-.phyrexian-input:focus, .phyrexian-select:focus, .phyrexian-textarea:focus {
-  outline: none;
-  border-color: var(--theme-accent);
-  box-shadow: 0 0 12px var(--border-card-hover);
-  background: rgba(0, 0, 0, 0.65);
-}
-
-/* Keyframe Animations */
-@keyframes fadeIn {
-  from { opacity: 0; transform: translateY(12px); }
-  to { opacity: 1; transform: translateY(0); }
-}
-
-@keyframes pulseGlow {
-  0% { box-shadow: 0 0 10px color-mix(in srgb, var(--theme-accent) 30%, transparent); }
-  50% { box-shadow: 0 0 22px color-mix(in srgb, var(--theme-accent) 60%, transparent); }
-  100% { box-shadow: 0 0 10px color-mix(in srgb, var(--theme-accent) 30%, transparent); }
-}
-
-.animated-fade {
-  animation: fadeIn 0.4s cubic-bezier(0.4, 0, 0.2, 1);
-}
-
-/* ==========================================
-   Responsive Mobile & Tablet Utility Rules
-   ========================================== */
-html, body {
-  width: 100%;
-  max-width: 100vw;
-  overflow-x: hidden;
-}
-
-img, svg, video, canvas {
-  max-width: 100%;
-  height: auto;
-}
-
-.modal-card {
-  max-width: 92vw;
-  width: 100%;
-  box-sizing: border-box;
-}
-
-@media (max-width: 768px) {
-  .phyrexian-card {
-    padding: 1rem;
+  @keyframes fadeIn {
+    from { opacity: 0; transform: translateY(12px); }
+    to { opacity: 1; transform: translateY(0); }
   }
 
-  .phyrexian-btn, .phyrexian-btn-secondary {
-    padding: 0.5rem 0.9rem;
-    font-size: 0.85rem;
+  .animated-fade {
+    animation: fadeIn 0.4s cubic-bezier(0.4, 0, 0.2, 1);
   }
-}
-
 }
 
 /* Unlayered overrides so mobile bottom sheets beat CDK unlayered backdrop & @layer utilities while desktop stays bg-surface */
@@ -499,6 +368,7 @@ img, svg, video, canvas {
 }
 
 @media (prefers-reduced-motion: reduce) {
+  .animated-fade,
   .cdk-overlay-pane.forge-mobile-sheet-pane {
     animation: none;
   }

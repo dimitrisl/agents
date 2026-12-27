@@ -10,7 +10,7 @@
     <legend class="sr-only">{{ label }} — advantage or disadvantage</legend>
 
     <label
-      class="flex min-h-9 cursor-pointer items-center justify-center gap-1.5 rounded-full px-3 text-label transition-colors focus-within:ring-2 focus-within:ring-accent focus-within:ring-offset-2 focus-within:ring-offset-deep"
+      class="flex min-h-9 min-w-0 cursor-pointer items-center justify-center gap-1.5 overflow-hidden text-ellipsis whitespace-nowrap rounded-full px-2 text-micro sm:px-3 sm:text-label transition-colors focus-within:ring-2 focus-within:ring-accent focus-within:ring-offset-2 focus-within:ring-offset-deep"
       [ngClass]="rollMode === 'normal'
         ? 'bg-tile text-ink font-semibold ring-1 ring-inset ring-hairline-hover'
         : 'text-muted hover:text-ink'"
@@ -24,7 +24,7 @@
     </label>
 
     <label
-      class="flex min-h-9 cursor-pointer items-center justify-center gap-1.5 rounded-full px-3 text-label transition-colors focus-within:ring-2 focus-within:ring-accent focus-within:ring-offset-2 focus-within:ring-offset-deep"
+      class="flex min-h-9 min-w-0 cursor-pointer items-center justify-center gap-1.5 overflow-hidden text-ellipsis whitespace-nowrap rounded-full px-2 text-micro sm:px-3 sm:text-label transition-colors focus-within:ring-2 focus-within:ring-accent focus-within:ring-offset-2 focus-within:ring-offset-deep"
       [ngClass]="rollMode === 'advantage'
         ? 'bg-gold/14 text-gold font-semibold ring-1 ring-inset ring-gold/40'
         : 'text-muted hover:text-ink'"
@@ -38,7 +38,7 @@
     </label>
 
     <label
-      class="flex min-h-9 cursor-pointer items-center justify-center gap-1.5 rounded-full px-3 text-label transition-colors focus-within:ring-2 focus-within:ring-accent focus-within:ring-offset-2 focus-within:ring-offset-deep"
+      class="flex min-h-9 min-w-0 cursor-pointer items-center justify-center gap-1.5 overflow-hidden text-ellipsis whitespace-nowrap rounded-full px-2 text-micro sm:px-3 sm:text-label transition-colors focus-within:ring-2 focus-within:ring-accent focus-within:ring-offset-2 focus-within:ring-offset-deep"
       [ngClass]="rollMode === 'disadvantage'
         ? 'bg-accent/14 text-accent font-semibold ring-1 ring-inset ring-accent/40'
         : 'text-muted hover:text-ink'"

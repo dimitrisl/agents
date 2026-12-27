@@ -64,7 +64,7 @@
         🔑 {{ inviteCode ? 'Copy Invite' : 'Invite Code' }}
       </button>
 
-      <div class="relative">
+      <div class="relative" data-campaign-menu-root>
         <button
           #campaignMenuBtn
           forgeButton
@@ -82,12 +82,21 @@
         @if (isCampaignMenuOpen) {
           <div
             role="menu"
-            class="absolute right-0 top-full z-40 mt-1.5 w-56 overflow-hidden rounded-xl border border-hairline bg-surface p-1 shadow-card"
+            class="absolute right-0 top-full z-40 mt-2 w-56 overflow-hidden rounded-xl border border-hairline bg-surface p-2 shadow-card backdrop-blur-lg"
           >
             <button
               type="button"
               role="menuitem"
-              class="flex min-h-9 w-full items-center gap-2 rounded-lg px-3 py-2 text-left text-label text-ink transition-colors hover:bg-tile focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+              class="flex min-h-9 w-full items-center gap-2 rounded-lg px-3 py-2 text-left text-label text-ink transition-colors hover:bg-tile focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 focus-visible:ring-offset-deep"
+              data-testid="menu-cast-scene-btn"
+              (click)="triggerMenuAction(castScene)"
+            >
+              🎬 Cast Scene Pop-up
+            </button>
+            <button
+              type="button"
+              role="menuitem"
+              class="flex min-h-9 w-full items-center gap-2 rounded-lg px-3 py-2 text-left text-label text-ink transition-colors hover:bg-tile focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 focus-visible:ring-offset-deep"
               (click)="triggerMenuAction(createCampaign)"
             >
               ➕ New Campaign
@@ -95,17 +104,17 @@
             <button
               type="button"
               role="menuitem"
-              class="flex min-h-9 w-full items-center gap-2 rounded-lg px-3 py-2 text-left text-label text-ink transition-colors hover:bg-tile focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+              class="flex min-h-9 w-full items-center gap-2 rounded-lg px-3 py-2 text-left text-label text-ink transition-colors hover:bg-tile focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 focus-visible:ring-offset-deep"
               data-testid="menu-regenerate-invite-btn"
               (click)="triggerMenuAction(generateInvite)"
             >
               🔄 Regenerate Invite Code
             </button>
-            <div class="my-1 border-t border-hairline"></div>
+            <div class="my-1 border-t border-hairline" role="separator"></div>
             <button
               type="button"
               role="menuitem"
-              class="flex min-h-9 w-full items-center gap-2 rounded-lg px-3 py-2 text-left text-label text-red transition-colors hover:bg-red/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+              class="flex min-h-9 w-full items-center gap-2 rounded-lg px-3 py-2 text-left text-label text-red transition-colors hover:bg-red/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 focus-visible:ring-offset-deep"
               (click)="triggerMenuAction(deleteCampaign)"
             >
               🗑️ Delete Campaign

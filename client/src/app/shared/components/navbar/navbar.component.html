@@ -34,7 +34,7 @@
   }
 
   @case ("nav") {
-    <nav class="flex flex-col gap-2" aria-label="Primary navigation">
+    <nav class="flex flex-col gap-3" aria-label="Primary navigation">
       <button
         type="button"
         class="nav-link desktop-only justify-between border border-hairline bg-panel"
@@ -49,106 +49,124 @@
         </span>
         <kbd class="shrink-0 whitespace-nowrap rounded bg-tile px-1 py-0.5 text-micro text-muted">Ctrl/⌘ K</kbd>
       </button>
-      <a
-        routerLink="/campaigns"
-        routerLinkActive="active"
-        [routerLinkActiveOptions]="{ exact: true }"
-        #campaignsLink="routerLinkActive"
-        class="nav-link"
-        [attr.aria-current]="campaignsLink.isActive ? 'page' : null"
+
+      <div class="flex flex-col gap-1" role="group" aria-label="Play">
+        <p class="px-3 pb-1 text-micro font-semibold uppercase tracking-wider text-muted">Play</p>
+        <a
+          routerLink="/campaigns"
+          routerLinkActive="active"
+          [routerLinkActiveOptions]="{ exact: true }"
+          #campaignsLink="routerLinkActive"
+          class="nav-link"
+          [attr.aria-current]="campaignsLink.isActive ? 'page' : null"
+        >
+          <span class="nav-icon" aria-hidden="true">🧭</span>
+          <span>Campaigns</span>
+        </a>
+        <a
+          routerLink="/player"
+          routerLinkActive="active"
+          [routerLinkActiveOptions]="{ exact: true }"
+          #playerLink="routerLinkActive"
+          class="nav-link"
+          [attr.aria-current]="playerLink.isActive ? 'page' : null"
+        >
+          <span class="nav-icon" aria-hidden="true">🗡</span>
+          <span>Player Dashboard</span>
+        </a>
+        <a
+          routerLink="/forge"
+          routerLinkActive="active"
+          [routerLinkActiveOptions]="{ exact: true }"
+          #forgeLink="routerLinkActive"
+          class="nav-link"
+          [attr.aria-current]="forgeLink.isActive ? 'page' : null"
+        >
+          <span class="nav-icon" aria-hidden="true">✦</span>
+          <span>Character Forge</span>
+        </a>
+      </div>
+
+      <div
+        class="hidden lg:flex flex-col gap-1 border-t border-hairline/60 pt-3"
+        data-testid="navbar-dm-tools-group"
+        role="group"
+        aria-label="DM Tools"
       >
-        <span class="nav-icon" aria-hidden="true">🧭</span>
-        <span>Campaigns</span>
-      </a>
-      <a
-        routerLink="/player"
-        routerLinkActive="active"
-        [routerLinkActiveOptions]="{ exact: true }"
-        #playerLink="routerLinkActive"
-        class="nav-link"
-        [attr.aria-current]="playerLink.isActive ? 'page' : null"
-      >
-        <span class="nav-icon" aria-hidden="true">🗡</span>
-        <span>Player Dashboard</span>
-      </a>
-      <a
-        routerLink="/forge"
-        routerLinkActive="active"
-        [routerLinkActiveOptions]="{ exact: true }"
-        #forgeLink="routerLinkActive"
-        class="nav-link"
-        [attr.aria-current]="forgeLink.isActive ? 'page' : null"
-      >
-        <span class="nav-icon" aria-hidden="true">✦</span>
-        <span>Character Forge</span>
-      </a>
-      <a
-        routerLink="/dm"
-        routerLinkActive="active"
-        [routerLinkActiveOptions]="{ exact: true }"
-        #dmLink="routerLinkActive"
-        class="nav-link desktop-only"
-        [attr.aria-current]="dmLink.isActive ? 'page' : null"
-      >
-        <span class="nav-icon" aria-hidden="true">🏰</span>
-        <span>DM Workspace</span>
-      </a>
-      <a
-        routerLink="/maps"
-        routerLinkActive="active"
-        [routerLinkActiveOptions]="{ exact: true }"
-        #mapsLink="routerLinkActive"
-        class="nav-link desktop-only"
-        [attr.aria-current]="mapsLink.isActive ? 'page' : null"
-      >
-        <span class="nav-icon" aria-hidden="true">🗺️</span>
-        <span>Map Studio</span>
-      </a>
-      <a
-        routerLink="/rules"
-        routerLinkActive="active"
-        [routerLinkActiveOptions]="{ exact: true }"
-        #rulesLink="routerLinkActive"
-        class="nav-link"
-        [attr.aria-current]="rulesLink.isActive ? 'page' : null"
-      >
-        <span class="nav-icon" aria-hidden="true">📚</span>
-        <span>Rules Library</span>
-      </a>
-      <a
-        routerLink="/settings"
-        routerLinkActive="active"
-        [routerLinkActiveOptions]="{ exact: true }"
-        #settingsLink="routerLinkActive"
-        class="nav-link"
-        [attr.aria-current]="settingsLink.isActive ? 'page' : null"
-      >
-        <span class="nav-icon" aria-hidden="true">⚙</span>
-        <span>Settings</span>
-      </a>
-      <a
-        routerLink="/faq"
-        routerLinkActive="active"
-        [routerLinkActiveOptions]="{ exact: true }"
-        #faqLink="routerLinkActive"
-        class="nav-link"
-        [attr.aria-current]="faqLink.isActive ? 'page' : null"
-      >
-        <span class="nav-icon" aria-hidden="true">❓</span>
-        <span>FAQ & Guide</span>
-      </a>
-      <a
-        *ngIf="isAdmin()"
-        routerLink="/admin"
-        routerLinkActive="active"
-        [routerLinkActiveOptions]="{ exact: true }"
-        #adminLink="routerLinkActive"
-        class="nav-link"
-        [attr.aria-current]="adminLink.isActive ? 'page' : null"
-      >
-        <span class="nav-icon" aria-hidden="true">🛡</span>
-        <span>Admin</span>
-      </a>
+        <p class="px-3 pb-1 text-micro font-semibold uppercase tracking-wider text-muted">DM Tools</p>
+        <a
+          routerLink="/dm"
+          routerLinkActive="active"
+          [routerLinkActiveOptions]="{ exact: true }"
+          #dmLink="routerLinkActive"
+          class="nav-link"
+          [attr.aria-current]="dmLink.isActive ? 'page' : null"
+        >
+          <span class="nav-icon" aria-hidden="true">🏰</span>
+          <span>DM Workspace</span>
+        </a>
+        <a
+          routerLink="/maps"
+          routerLinkActive="active"
+          [routerLinkActiveOptions]="{ exact: true }"
+          #mapsLink="routerLinkActive"
+          class="nav-link"
+          [attr.aria-current]="mapsLink.isActive ? 'page' : null"
+        >
+          <span class="nav-icon" aria-hidden="true">🗺️</span>
+          <span>Map Studio</span>
+        </a>
+      </div>
+
+      <div class="flex flex-col gap-1 border-t border-hairline/60 pt-3" role="group" aria-label="Reference & System">
+        <p class="px-3 pb-1 text-micro font-semibold uppercase tracking-wider text-muted">Reference &amp; System</p>
+        <a
+          routerLink="/rules"
+          routerLinkActive="active"
+          [routerLinkActiveOptions]="{ exact: true }"
+          #rulesLink="routerLinkActive"
+          class="nav-link"
+          [attr.aria-current]="rulesLink.isActive ? 'page' : null"
+        >
+          <span class="nav-icon" aria-hidden="true">📚</span>
+          <span>Rules Library</span>
+        </a>
+        <a
+          routerLink="/settings"
+          routerLinkActive="active"
+          [routerLinkActiveOptions]="{ exact: true }"
+          #settingsLink="routerLinkActive"
+          class="nav-link"
+          [attr.aria-current]="settingsLink.isActive ? 'page' : null"
+        >
+          <span class="nav-icon" aria-hidden="true">⚙</span>
+          <span>Settings</span>
+        </a>
+        <a
+          routerLink="/faq"
+          routerLinkActive="active"
+          [routerLinkActiveOptions]="{ exact: true }"
+          #faqLink="routerLinkActive"
+          class="nav-link"
+          [attr.aria-current]="faqLink.isActive ? 'page' : null"
+        >
+          <span class="nav-icon" aria-hidden="true">❓</span>
+          <span>FAQ & Guide</span>
+        </a>
+        @if (isAdmin()) {
+          <a
+            routerLink="/admin"
+            routerLinkActive="active"
+            [routerLinkActiveOptions]="{ exact: true }"
+            #adminLink="routerLinkActive"
+            class="nav-link"
+            [attr.aria-current]="adminLink.isActive ? 'page' : null"
+          >
+            <span class="nav-icon" aria-hidden="true">🛡</span>
+            <span>Admin</span>
+          </a>
+        }
+      </div>
     </nav>
   }
 
@@ -165,10 +183,10 @@
         </span>
       </div>
 
-      <ng-container *ngIf="authService.currentUser() as user">
-        <div class="flex items-center gap-3 rounded-lg bg-white/3 p-2">
+      @if (authService.currentUser(); as user) {
+        <div class="flex items-center gap-3 rounded-lg bg-panel p-2">
           <div
-            class="flex h-10 w-10 items-center justify-center rounded-full bg-black/30 text-title"
+            class="flex h-10 w-10 items-center justify-center rounded-full bg-tile text-title"
             aria-hidden="true"
           >
             👤
@@ -192,7 +210,7 @@
         >
           Logout
         </button>
-      </ng-container>
+      }
     </div>
   }
 }

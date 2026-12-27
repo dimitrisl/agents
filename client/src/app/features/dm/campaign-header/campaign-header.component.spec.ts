@@ -68,5 +68,28 @@ describe('CampaignHeaderComponent campaign switcher', () => {
     regenBtn.click();
     expect(regenSpy).toHaveBeenCalledTimes(1);
     expect(component.isCampaignMenuOpen).toBe(false);
+
+    // Cast Scene Pop-up item emits castScene and closes menu
+    const castSpy = jest.spyOn(component.castScene, 'emit');
+    menuToggle.click();
+    fixture.detectChanges();
+    const castBtn = fixture.nativeElement.querySelector('[data-testid="menu-cast-scene-btn"]') as HTMLButtonElement;
+    expect(castBtn).toBeTruthy();
+    castBtn.click();
+    expect(castSpy).toHaveBeenCalledTimes(1);
+    expect(component.isCampaignMenuOpen).toBe(false);
+
+    // Clicking a sibling header button or switching campaigns closes the overflow menu
+    menuToggle.click();
+    fixture.detectChanges();
+    expect(component.isCampaignMenuOpen).toBe(true);
+    rollBtn.click();
+    fixture.detectChanges();
+    expect(component.isCampaignMenuOpen).toBe(false);
+
+    menuToggle.click();
+    fixture.detectChanges();
+    component.onCampaignPicked('Curse of Strahd');
+    expect(component.isCampaignMenuOpen).toBe(false);
   });
 });

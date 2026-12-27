@@ -151,7 +151,7 @@ describe('InitiativePanelComponent', () => {
       expect(component.isDropdownOpen).toBe(false);
     });
 
-    it('disables Request Initiative when party is empty and emits requestInitiative on click', async () => {
+    it('groups Roll Initiative actions in a menu, disables Request Initiative when party is empty, and emits on click', async () => {
       await TestBed.configureTestingModule({
         imports: [InitiativePanelComponent],
       }).compileComponents();
@@ -159,12 +159,20 @@ describe('InitiativePanelComponent', () => {
       const fixture = TestBed.createComponent(InitiativePanelComponent);
       fixture.detectChanges();
 
-      const findBtn = (): HTMLButtonElement =>
-        Array.from(fixture.nativeElement.querySelectorAll('button')).find((b) =>
-          (b.textContent || '').includes('Request Initiative')
-        ) as HTMLButtonElement;
+      expect(fixture.nativeElement.querySelector('#initiative-roll-menu')).toBeNull();
 
-      expect(findBtn().disabled).toBe(true);
+      const menuBtn = fixture.nativeElement.querySelector(
+        '[data-testid="initiative-roll-menu-btn"]'
+      ) as HTMLButtonElement;
+      menuBtn.click();
+      fixture.detectChanges();
+
+      const findBtn = (label: string): HTMLButtonElement =>
+        Array.from(
+          fixture.nativeElement.querySelectorAll('#initiative-roll-menu button') as NodeListOf<HTMLButtonElement>
+        ).find((b) => (b.textContent || '').includes(label)) as HTMLButtonElement;
+
+      expect(findBtn('Request Initiative').disabled).toBe(true);
 
       const spy = jest.spyOn(fixture.componentInstance.requestInitiative, 'emit');
       fixture.componentRef.setInput('partyMembers', [
@@ -181,9 +189,11 @@ describe('InitiativePanelComponent', () => {
       ]);
       fixture.detectChanges();
 
-      expect(findBtn().disabled).toBe(false);
-      findBtn().click();
+      expect(findBtn('Request Initiative').disabled).toBe(false);
+      findBtn('Request Initiative').click();
+      fixture.detectChanges();
       expect(spy).toHaveBeenCalledTimes(1);
+      expect(fixture.nativeElement.querySelector('#initiative-roll-menu')).toBeNull();
     });
   });
 

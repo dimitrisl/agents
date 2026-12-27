@@ -175,6 +175,29 @@ export class VttGridComponent implements AfterViewInit, OnChanges, OnDestroy {
   zoomLevel = 1;
   rulerMode = false;
   gatherPartyMode = false;
+  showLightingControls = false;
+
+  get lightingControlsExpanded(): boolean {
+    return (
+      this.role !== 'dm' ||
+      !!this.prepScene() ||
+      this.prepOnly ||
+      this.showLightingControls ||
+      this.tactical.lightingTool !== 'none'
+    );
+  }
+
+  toggleLightingControls(): void {
+    if (this.lightingControlsExpanded) {
+      this.showLightingControls = false;
+      if (this.tactical.lightingTool !== 'none') {
+        this.setLightingTool('none');
+      }
+    } else {
+      this.showLightingControls = true;
+    }
+    this.cdr.markForCheck();
+  }
   rulerResult: {
     startPx: { x: number; y: number };
     endPx: { x: number; y: number };
@@ -302,6 +325,7 @@ export class VttGridComponent implements AfterViewInit, OnChanges, OnDestroy {
     this.tactical.resetContext();
     this.rulerMode = false;
     this.gatherPartyMode = false;
+    this.showLightingControls = false;
     this.showMonsterSpawnerModal = false;
     this.monsterResults = [];
     this.lastSearchedEdition = null;

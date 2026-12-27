@@ -3,10 +3,7 @@
     class="flex flex-col gap-4 border-b border-hairline pb-4 lg:flex-row lg:items-center lg:justify-between"
   >
     <div class="min-w-0 lg:max-w-140">
-      <p class="text-micro font-semibold uppercase text-accent">
-        Forge Settings
-      </p>
-      <h1 class="mt-1 font-display text-[2rem] leading-tight text-ink">
+      <h1 class="font-display text-[2rem] leading-tight text-ink">
         ⚙️ Forge Settings
       </h1>
       <p class="mt-1 text-body text-muted">
@@ -16,99 +13,10 @@
 
     <div class="flex min-w-0 shrink-0 flex-wrap items-center gap-2">
       <forge-badge tone="accent">{{ editionShort }} Rules</forge-badge>
-      <forge-badge tone="muted">{{ temperatureLabel }}</forge-badge>
     </div>
   </header>
 
-  <div class="grid grid-cols-1 gap-6 xl:grid-cols-[340px_minmax(0,1fr)]">
-    <aside
-      class="flex min-w-0 flex-col gap-4 xl:sticky xl:top-6 xl:max-h-[calc(100vh-6rem)] xl:self-start xl:overflow-y-auto"
-    >
-      <forge-card padding="none" [hoverable]="false">
-        <div class="flex flex-col">
-          <header class="border-b border-hairline p-4">
-            <p class="text-micro font-semibold uppercase text-muted">
-              Current Configuration
-            </p>
-            <h2 class="mt-1 truncate font-display text-title text-ink">
-              {{ charState.dndEdition() }}
-            </h2>
-            <p class="mt-1 text-label text-muted">
-              The edition drives the accent color, hero filtering and rules
-              lookups.
-            </p>
-          </header>
-
-          <div class="p-4">
-            <div class="grid grid-cols-2 overflow-hidden rounded-xl bg-tile">
-              <div class="px-3 py-3 text-center">
-                <p class="text-micro font-semibold uppercase text-muted">
-                  Edition
-                </p>
-                <p class="mt-1 text-metric font-bold leading-none text-accent">
-                  {{ editionShort }}
-                </p>
-              </div>
-              <div class="border-l border-hairline px-3 py-3 text-center">
-                <p class="text-micro font-semibold uppercase text-muted">
-                  Temperature
-                </p>
-                <p class="mt-1 text-metric font-bold leading-none text-accent">
-                  {{ loadingSettings ? '…' : mustChangePassword ? '—' : aiTemperature }}
-                </p>
-              </div>
-            </div>
-          </div>
-
-          <dl class="divide-y divide-hairline/70 border-t border-hairline">
-            <div
-              class="flex min-h-11 items-center justify-between gap-3 px-4 py-2"
-            >
-              <dt
-                class="shrink-0 text-micro font-semibold uppercase text-muted"
-              >
-                Creativity
-              </dt>
-              <dd
-                class="min-w-0 truncate text-right text-body font-semibold text-ink"
-              >
-                {{ mustChangePassword ? 'Locked' : temperatureLabel }}
-              </dd>
-            </div>
-            <div
-              class="flex min-h-11 items-center justify-between gap-3 px-4 py-2"
-            >
-              <dt
-                class="shrink-0 text-micro font-semibold uppercase text-muted"
-              >
-                AI Provider
-              </dt>
-              <dd
-                class="min-w-0 truncate text-right text-body font-semibold text-ink"
-              >
-                {{ mustChangePassword ? 'Locked' : activeProviderMeta.label }}
-              </dd>
-            </div>
-            <div
-              class="flex min-h-11 items-center justify-between gap-3 px-4 py-2"
-            >
-              <dt
-                class="shrink-0 text-micro font-semibold uppercase text-muted"
-              >
-                AI Model
-              </dt>
-              <dd
-                class="min-w-0 truncate text-right text-body font-semibold text-ink"
-              >
-                {{ mustChangePassword ? 'Locked' : preferredModelLabel }}
-              </dd>
-            </div>
-          </dl>
-        </div>
-      </forge-card>
-    </aside>
-
-    <section class="min-w-0 flex flex-col gap-6">
+  <section class="min-w-0 flex flex-col gap-6">
       <forge-card padding="none" [hoverable]="false">
         <div class="flex min-h-0 flex-col">
           <div class="flex flex-col gap-4 p-4">
@@ -608,5 +516,4 @@
         </section>
       </forge-card>
     </section>
-  </div>
 </forge-page>

@@ -1,57 +1,48 @@
 <footer
-  class="sticky bottom-0 border-t border-hairline bg-surface/95 p-3 backdrop-blur-lg pb-[calc(0.75rem+env(safe-area-inset-bottom))]"
+  class="sticky bottom-0 z-20 border-t border-hairline bg-surface/95 px-3 py-2 backdrop-blur-lg pb-[calc(0.5rem+env(safe-area-inset-bottom))]"
 >
-  <div class="flex flex-wrap items-end gap-6 lg:gap-8">
-    <section class="min-w-0">
-      <h3 class="mb-2 font-sans text-micro font-semibold uppercase text-muted">
-        Rest & Recovery
-      </h3>
-      <div class="flex flex-wrap gap-2">
-        <button
-          forgeButton
-          variant="secondary"
-          [tone]="isInCampaign && shortRestUnlocked && !isDeceasedByExhaustion ? 'accent' : undefined"
-          size="sm"
-          type="button"
-          [disabled]="!canShortRest"
-          (click)="shortRest.emit()"
-          [title]="isDeceasedByExhaustion ? 'Deceased at Exhaustion 6' : (isInCampaign ? (shortRestUnlocked ? 'Short Rest unlocked by DM (1 use)' : 'Short Rest locked by DM') : 'Short Rest')"
-        >
-          @if (isInCampaign && !shortRestUnlocked) {
-            🔒 Short Rest
-          } @else if (isInCampaign && shortRestUnlocked) {
-            🔓 Short Rest
-          } @else {
-            ⛺ Short Rest
-          }
-        </button>
-        <button
-          forgeButton
-          variant="secondary"
-          [tone]="isInCampaign && longRestUnlocked && !isDeceasedByExhaustion ? 'accent' : undefined"
-          size="sm"
-          type="button"
-          [disabled]="!canLongRest"
-          (click)="longRest.emit()"
-          [title]="isDeceasedByExhaustion ? 'Deceased at Exhaustion 6' : (isInCampaign ? (longRestUnlocked ? 'Long Rest unlocked by DM (1 use)' : 'Long Rest locked by DM') : 'Long Rest')"
-        >
-          @if (isInCampaign && !longRestUnlocked) {
-            🔒 Long Rest
-          } @else if (isInCampaign && longRestUnlocked) {
-            🔓 Long Rest
-          } @else {
-            ◐ Long Rest
-          }
-        </button>
-      </div>
-    </section>
+  <div class="flex flex-wrap items-center justify-between gap-3">
+    <div class="flex flex-wrap items-center gap-2">
+      <button
+        forgeButton
+        variant="secondary"
+        [tone]="isInCampaign && shortRestUnlocked && !isDeceasedByExhaustion ? 'accent' : undefined"
+        size="sm"
+        type="button"
+        [disabled]="!canShortRest"
+        (click)="shortRest.emit()"
+        [title]="isDeceasedByExhaustion ? 'Deceased at Exhaustion 6' : (isInCampaign ? (shortRestUnlocked ? 'Short Rest unlocked by DM (1 use)' : 'Short Rest locked by DM') : 'Short Rest')"
+      >
+        @if (isInCampaign && !shortRestUnlocked) {
+          🔒 Short Rest
+        } @else if (isInCampaign && shortRestUnlocked) {
+          🔓 Short Rest
+        } @else {
+          ⛺ Short Rest
+        }
+      </button>
 
-    <section
-      class="min-w-0 border-t border-hairline pt-3 sm:border-l sm:border-t-0 sm:pl-6 sm:pt-0 lg:pl-8"
-    >
-      <h3 class="mb-2 font-sans text-micro font-semibold uppercase text-muted">
-        Progression
-      </h3>
+      <button
+        forgeButton
+        variant="secondary"
+        [tone]="isInCampaign && longRestUnlocked && !isDeceasedByExhaustion ? 'accent' : undefined"
+        size="sm"
+        type="button"
+        [disabled]="!canLongRest"
+        (click)="longRest.emit()"
+        [title]="isDeceasedByExhaustion ? 'Deceased at Exhaustion 6' : (isInCampaign ? (longRestUnlocked ? 'Long Rest unlocked by DM (1 use)' : 'Long Rest locked by DM') : 'Long Rest')"
+      >
+        @if (isInCampaign && !longRestUnlocked) {
+          🔒 Long Rest
+        } @else if (isInCampaign && longRestUnlocked) {
+          🔓 Long Rest
+        } @else {
+          ◐ Long Rest
+        }
+      </button>
+
+      <span class="mx-1 hidden h-5 w-px bg-hairline sm:inline-block" aria-hidden="true"></span>
+
       <button
         forgeButton
         variant="secondary"
@@ -73,107 +64,139 @@
           ✦ Level Up
         }
       </button>
-    </section>
+    </div>
 
-    <section
-      class="min-w-0 border-t border-hairline pt-3 sm:border-l sm:border-t-0 sm:pl-6 sm:pt-0 lg:pl-8"
-    >
-      <h3 class="mb-2 font-sans text-micro font-semibold uppercase text-muted">
-        Actions
-      </h3>
-      <div class="flex flex-wrap gap-2">
+    <div class="ml-auto flex shrink-0 items-center gap-2">
+      <div class="relative shrink-0" data-action-dock-actions-root>
         <button
+          #actionsTrigger
           forgeButton
           variant="secondary"
           size="sm"
           type="button"
-          (click)="dodge.emit()"
-          title="Dodge: Until the start of your next turn, attacks against you have disadvantage if you can see the attacker, and you make DEX saves with advantage."
+          data-testid="action-dock-actions-btn"
+          aria-haspopup="menu"
+          [attr.aria-expanded]="actionsMenuOpen"
+          aria-controls="action-dock-actions-menu"
+          (click)="toggleActionsMenu()"
+          title="Standard 5e/5.5e combat actions: Dodge, Dash, Disengage, Help"
         >
-          🛡️ Dodge
+          ⚔️ Actions ▾
         </button>
-        <button
-          forgeButton
-          variant="secondary"
-          size="sm"
-          type="button"
-          (click)="dash.emit()"
-          title="Dash: Gain extra movement equal to your speed for the current turn."
-        >
-          🏃 Dash
-        </button>
-        <button
-          forgeButton
-          variant="secondary"
-          size="sm"
-          type="button"
-          (click)="disengage.emit()"
-          title="Disengage: Your movement doesn't provoke opportunity attacks for the rest of the turn."
-        >
-          💨 Disengage
-        </button>
-        <button
-          forgeButton
-          variant="secondary"
-          size="sm"
-          type="button"
-          (click)="help.emit()"
-          title="Help: Give an ally advantage on their next ability check or attack roll against a target within 5 feet."
-        >
-          🤝 Help
-        </button>
-      </div>
-    </section>
 
-    <section
-      class="min-w-0 border-t border-hairline pt-3 sm:border-l sm:border-t-0 sm:pl-6 sm:pt-0 lg:pl-8"
-    >
-      <h3 class="mb-2 font-sans text-micro font-semibold uppercase text-muted">
-        Tools & Utilities
-      </h3>
-      <div class="flex flex-wrap gap-2">
-        <button
-          forgeButton
-          variant="ghost"
-          size="sm"
-          type="button"
-          (click)="audit.emit()"
-          title="Audit & Auto-Fix Hero Rules"
-        >
-          🔍 Audit & Fix
-        </button>
-        <button
-          forgeButton
-          variant="ghost"
-          size="sm"
-          type="button"
-          (click)="strategy.emit()"
-          [loading]="isGeneratingStrategy"
-          title="AI Playstyle Guide"
-        >
-          {{ isGeneratingStrategy ? 'Generating…' : '📖 AI Guide' }}
-        </button>
-        <button
-          forgeButton
-          variant="ghost"
-          size="sm"
-          type="button"
-          (click)="exportPdf.emit()"
-          title="Export PDF"
-        >
-          📥 Export PDF
-        </button>
-        <button
-          forgeButton
-          variant="ghost"
-          size="sm"
-          type="button"
-          (click)="importCharacter.emit()"
-          title="Import Character (PDF, D&D Beyond, Foundry)"
-        >
-          📤 Import
-        </button>
+        @if (actionsMenuOpen) {
+          <div
+            id="action-dock-actions-menu"
+            role="menu"
+            aria-label="Standard combat actions"
+            class="absolute right-0 bottom-full z-30 mb-2 flex w-56 flex-col gap-1 rounded-xl border border-hairline bg-surface p-2 shadow-card backdrop-blur-lg"
+          >
+            <button
+              type="button"
+              role="menuitem"
+              class="flex min-h-9 w-full items-center gap-2 rounded-lg px-3 text-left text-label font-medium text-ink transition-colors hover:bg-tile focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 focus-visible:ring-offset-deep"
+              title="Dodge: Until the start of your next turn, attacks against you have disadvantage if you can see the attacker, and you make DEX saves with advantage."
+              (click)="triggerAction(dodge)"
+            >
+              <span aria-hidden="true">🛡️</span> Dodge
+            </button>
+            <button
+              type="button"
+              role="menuitem"
+              class="flex min-h-9 w-full items-center gap-2 rounded-lg px-3 text-left text-label font-medium text-ink transition-colors hover:bg-tile focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 focus-visible:ring-offset-deep"
+              title="Dash: Gain extra movement equal to your speed for the current turn."
+              (click)="triggerAction(dash)"
+            >
+              <span aria-hidden="true">🏃</span> Dash
+            </button>
+            <button
+              type="button"
+              role="menuitem"
+              class="flex min-h-9 w-full items-center gap-2 rounded-lg px-3 text-left text-label font-medium text-ink transition-colors hover:bg-tile focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 focus-visible:ring-offset-deep"
+              title="Disengage: Your movement doesn't provoke opportunity attacks for the rest of the turn."
+              (click)="triggerAction(disengage)"
+            >
+              <span aria-hidden="true">💨</span> Disengage
+            </button>
+            <button
+              type="button"
+              role="menuitem"
+              class="flex min-h-9 w-full items-center gap-2 rounded-lg px-3 text-left text-label font-medium text-ink transition-colors hover:bg-tile focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 focus-visible:ring-offset-deep"
+              title="Help: Give an ally advantage on their next ability check or attack roll against a target within 5 feet."
+              (click)="triggerAction(help)"
+            >
+              <span aria-hidden="true">🤝</span> Help
+            </button>
+          </div>
+        }
       </div>
-    </section>
+
+      <div class="relative shrink-0" data-action-dock-tools-root>
+        <button
+          #toolsTrigger
+          forgeButton
+          variant="ghost"
+          size="sm"
+          type="button"
+          data-testid="action-dock-tools-btn"
+          aria-haspopup="menu"
+          [attr.aria-expanded]="toolsMenuOpen"
+          aria-controls="action-dock-tools-menu"
+          (click)="toggleToolsMenu()"
+          title="Hero utilities: Audit, AI Guide, PDF Export, and Import"
+        >
+          @if (isGeneratingStrategy) {
+            <forge-spinner size="sm" label="Generating playstyle guide" />
+            <span>Generating…</span>
+          } @else {
+            <span>⋯ Tools</span>
+          }
+        </button>
+
+        @if (toolsMenuOpen) {
+          <div
+            id="action-dock-tools-menu"
+            role="menu"
+            aria-label="Hero tools and utilities"
+            class="absolute right-0 bottom-full z-30 mb-2 flex w-52 flex-col gap-1 rounded-xl border border-hairline bg-surface p-2 shadow-card backdrop-blur-lg"
+          >
+            <button
+              type="button"
+              role="menuitem"
+              class="flex min-h-9 w-full items-center gap-2 rounded-lg px-3 text-left text-label font-medium text-ink transition-colors hover:bg-tile focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 focus-visible:ring-offset-deep"
+              (click)="triggerTool(audit)"
+            >
+              <span aria-hidden="true">🔍</span> Audit &amp; Fix Rules
+            </button>
+            <button
+              type="button"
+              role="menuitem"
+              [disabled]="isGeneratingStrategy"
+              class="flex min-h-9 w-full items-center gap-2 rounded-lg px-3 text-left text-label font-medium text-ink transition-colors hover:bg-tile disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 focus-visible:ring-offset-deep"
+              (click)="triggerTool(strategy)"
+            >
+              <span aria-hidden="true">📖</span> {{ isGeneratingStrategy ? 'Generating Guide…' : 'AI Playstyle Guide' }}
+            </button>
+            <div class="my-1 border-t border-hairline" role="separator"></div>
+            <button
+              type="button"
+              role="menuitem"
+              class="flex min-h-9 w-full items-center gap-2 rounded-lg px-3 text-left text-label font-medium text-ink transition-colors hover:bg-tile focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 focus-visible:ring-offset-deep"
+              (click)="triggerTool(exportPdf)"
+            >
+              <span aria-hidden="true">📥</span> Export PDF
+            </button>
+            <button
+              type="button"
+              role="menuitem"
+              class="flex min-h-9 w-full items-center gap-2 rounded-lg px-3 text-left text-label font-medium text-ink transition-colors hover:bg-tile focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 focus-visible:ring-offset-deep"
+              (click)="triggerTool(importCharacter)"
+            >
+              <span aria-hidden="true">📤</span> Import Hero
+            </button>
+          </div>
+        }
+      </div>
+    </div>
   </div>
 </footer>
