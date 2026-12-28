@@ -1,3 +1,5 @@
+import os
+
 import pytest
 
 from backend.utils.pdf_exporter import PDFMappingProvider, export_character_to_pdf
@@ -136,12 +138,73 @@ def test_pdf_export_spells_mapping_and_attacks_spellcasting():
     assert fields["Wpn1 AtkBonus"] == "+12"
 
 
+def _resolve_test_template_pdf(tmp_path) -> tuple[str, bool]:
+    """Return (template_path, is_real_template). Builds a 3-page AcroForm stub in CI when WotC PDF is absent."""
+    real_path = "data/pdf_mappings/5E_CharacterSheet_Fillable.pdf"
+    if os.path.exists(real_path):
+        return real_path, True
+
+    from pypdf import PdfWriter, generic
+
+    writer = PdfWriter()
+    p1 = writer.add_blank_page(width=612, height=792)
+    writer.add_blank_page(width=612, height=792)
+    p3 = writer.add_blank_page(width=612, height=792)
+
+    def _add_widget(page, name: str, ft: str, rect: list[int], da: str = "/Helv 10 Tf 0 g"):
+        annot_dict = {
+            generic.NameObject("/Type"): generic.NameObject("/Annot"),
+            generic.NameObject("/Subtype"): generic.NameObject("/Widget"),
+            generic.NameObject("/FT"): generic.NameObject(ft),
+            generic.NameObject("/T"): generic.TextStringObject(name),
+            generic.NameObject("/DA"): generic.TextStringObject(da),
+            generic.NameObject("/Rect"): generic.ArrayObject(
+                [generic.NumberObject(n) for n in rect]
+            ),
+        }
+        if ft == "/Btn":
+            empty_stream_yes = writer._add_object(generic.StreamObject())
+            empty_stream_off = writer._add_object(generic.StreamObject())
+            annot_dict[generic.NameObject("/AP")] = generic.DictionaryObject(
+                {
+                    generic.NameObject("/N"): generic.DictionaryObject(
+                        {
+                            generic.NameObject("/Yes"): empty_stream_yes,
+                            generic.NameObject("/Off"): empty_stream_off,
+                        }
+                    )
+                }
+            )
+        annot = generic.DictionaryObject(annot_dict)
+        ref = writer._add_object(annot)
+        page.setdefault(generic.NameObject("/Annots"), generic.ArrayObject()).append(ref)
+        return ref
+
+    refs = [
+        _add_widget(p1, "Check Box 22", "/Btn", [50, 500, 60, 510]),
+        _add_widget(p1, "Check Box 12", "/Btn", [350, 500, 360, 510]),
+        _add_widget(p1, "ProficienciesLang", "/Tx", [50, 200, 200, 300]),
+        _add_widget(p1, "Wpn Name", "/Tx", [220, 400, 300, 420], "/Helv 12 Tf 0 g"),
+        _add_widget(p1, "Wpn1 Damage", "/Tx", [310, 400, 400, 420], "/Helv 12 Tf 0 g"),
+        _add_widget(p3, "Spellcasting Class 2", "/Tx", [50, 700, 200, 720]),
+    ]
+    writer._root_object[generic.NameObject("/AcroForm")] = writer._add_object(
+        generic.DictionaryObject({generic.NameObject("/Fields"): generic.ArrayObject(refs)})
+    )
+    stub_path = tmp_path / "stub_5e_sheet.pdf"
+    with open(stub_path, "wb") as f:
+        writer.write(f)
+    return str(stub_path), False
+
+
 @pytest.mark.parametrize("mapping_name", ["standard_5e", "standard_2024"])
 def test_pdf_mapping_coordinates_align_with_official_template(mapping_name):
     """Guard against Death Save checkbox bleed & wrong AcroForm field names on 2014 & 2024 mappings."""
     from pypdf import PdfReader
 
     template_path = "data/pdf_mappings/5E_CharacterSheet_Fillable.pdf"
+    if not os.path.exists(template_path):
+        pytest.skip("Official 5E_CharacterSheet_Fillable.pdf not present in workspace")
     reader = PdfReader(template_path)
     p1_rects = {}
     for annot in reader.pages[0].get("/Annots") or []:
@@ -195,7 +258,7 @@ def test_pdf_mapping_coordinates_align_with_official_template(mapping_name):
     ],
 )
 def test_monk_15_pdf_export_both_editions_saves_proficiencies_dedup_and_no_spellcasting(
-    edition, subclass, expected_dc_label, expected_ma_die, l14_feature
+    edition, subclass, expected_dc_label, expected_ma_die, l14_feature, tmp_path
 ):
     """End-to-end Monk 15 regression for both 2014 (Diamond Soul) & 2024 (Disciplined Survivor)."""
     import io
@@ -318,8 +381,9 @@ def test_monk_15_pdf_export_both_editions_saves_proficiencies_dedup_and_no_spell
     assert "Continued on Page 2" in fields["Features and Traits"]
 
     # 7. Actual PDF bytes export: omits blank Page 3 (2-page sheet), auto-fit weapon /DA, clean Death Saves
-    pdf_bytes = export_character_to_pdf(synced, "data/pdf_mappings/5E_CharacterSheet_Fillable.pdf")
-    assert pdf_bytes and len(pdf_bytes) > 50000
+    tpl_path, is_real_tpl = _resolve_test_template_pdf(tmp_path)
+    pdf_bytes = export_character_to_pdf(synced, tpl_path)
+    assert pdf_bytes and len(pdf_bytes) > (50000 if is_real_tpl else 500)
     reader = PdfReader(io.BytesIO(pdf_bytes))
     assert len(reader.pages) == 2
     pdf_fields = reader.get_fields()
@@ -337,7 +401,7 @@ def test_monk_15_pdf_export_both_editions_saves_proficiencies_dedup_and_no_spell
 
 
 @pytest.mark.parametrize("edition", ["2014 Edition", "2024 Revision (5.5e)"])
-def test_caster_retains_spellcasting_and_pdf_page3_both_editions(edition):
+def test_caster_retains_spellcasting_and_pdf_page3_both_editions(edition, tmp_path):
     """True spellcasters keep spell_ability & export the full 3-page PDF including Page 3 spellcasting."""
     import io
 
@@ -366,7 +430,8 @@ def test_caster_retains_spellcasting_and_pdf_page3_both_editions(edition):
     assert fields["SpellSaveDC  2"] == "15"
     assert fields["SpellAtkBonus 2"] == "+7"
 
-    pdf_bytes = export_character_to_pdf(cleric, "data/pdf_mappings/5E_CharacterSheet_Fillable.pdf")
+    tpl_path, _ = _resolve_test_template_pdf(tmp_path)
+    pdf_bytes = export_character_to_pdf(cleric, tpl_path)
     assert pdf_bytes
     reader = PdfReader(io.BytesIO(pdf_bytes))
     assert len(reader.pages) == 3
@@ -516,7 +581,7 @@ def test_paladin_ranger_level_1_spellcasting_2014_vs_2024(char_class, expected_a
     )
 
 
-def test_pdf_exporter_con_casting_numeric_atk_empty_dc_and_none_edition():
+def test_pdf_exporter_con_casting_numeric_atk_empty_dc_and_none_edition(tmp_path):
     """Supports CON innate casting, numeric/empty spell DC/attack formatting, and None dnd_edition."""
     provider = PDFMappingProvider("standard_2024")
     genasi = {
@@ -537,8 +602,9 @@ def test_pdf_exporter_con_casting_numeric_atk_empty_dc_and_none_edition():
     assert fields["SpellSaveDC  2"] == "15"  # 8 + 4 CON + 3 PB (empty string falls back)
     assert fields["SpellAtkBonus 2"] == "+7"  # int normalized with explicit sign
 
-    pdf_bytes = export_character_to_pdf(genasi, "data/pdf_mappings/5E_CharacterSheet_Fillable.pdf")
-    assert pdf_bytes and len(pdf_bytes) > 50000
+    tpl_path, is_real_tpl = _resolve_test_template_pdf(tmp_path)
+    pdf_bytes = export_character_to_pdf(genasi, tpl_path)
+    assert pdf_bytes and len(pdf_bytes) > (50000 if is_real_tpl else 500)
 
 
 @pytest.mark.parametrize(
@@ -1159,7 +1225,7 @@ def test_flat_unarmed_with_bonus_multiclass_pdf_priority_and_choice_features():
     assert "Cloud Rune" in rc["description"] and "Fire Rune" in rc["description"]
 
 
-def test_narud_arcane_archer_fixes_and_code_review_edge_cases():
+def test_narud_arcane_archer_fixes_and_code_review_edge_cases(tmp_path):
     """Verify:
     1. Regular character HPCurrent (injured=42 & unconscious=0) exports accurately.
     2. Backend weapons.py preserves damage_type on trailing-bonus formulas ('1d8 bludgeoning + 5').
@@ -1340,7 +1406,8 @@ def test_narud_arcane_archer_fixes_and_code_review_edge_cases():
     assert "Skills" not in f_names
 
     # PDF export omits blank Page 3 Spellcasting Sheet and displays Arcane Shot Save DC + Prestidigitation on Page 1
-    pdf_bytes = export_character_to_pdf(narud, "data/pdf_mappings/5E_CharacterSheet_Fillable.pdf")
+    tpl_path, _ = _resolve_test_template_pdf(tmp_path)
+    pdf_bytes = export_character_to_pdf(narud, tpl_path)
     reader = PdfReader(io.BytesIO(pdf_bytes))
     assert len(reader.pages) == 2
     fields = PDFMappingProvider("standard_5e").get_field_data(narud)
@@ -1355,9 +1422,7 @@ def test_narud_arcane_archer_fixes_and_code_review_edge_cases():
     narud_mi["features_traits"] = list(narud["features_traits"]) + [
         {"name": "Magic Initiate (Wizard)", "source": "Feat", "description": "Wizard spells."}
     ]
-    mi_pdf_bytes = export_character_to_pdf(
-        narud_mi, "data/pdf_mappings/5E_CharacterSheet_Fillable.pdf"
-    )
+    mi_pdf_bytes = export_character_to_pdf(narud_mi, tpl_path)
     assert len(PdfReader(io.BytesIO(mi_pdf_bytes)).pages) == 3
 
     # Legacy DB character with pre-existing duplicate features still exports cleanly deduplicated on PDF
@@ -1426,7 +1491,7 @@ def test_narud_arcane_archer_fixes_and_code_review_edge_cases():
     assert (4, "Alert") in vh_feat_advs
 
 
-def test_all_13_classes_l15_2014_and_2024_rules_parity():
+def test_all_13_classes_l15_2014_and_2024_rules_parity(tmp_path):
     """Verify key cross-class rules fixed by the 13-class Level 15 audit:
     - Battle Smith Artificer 'Battle Ready' uses INT on magic weapons (2014 & 2024) and tracks Arcane Jolt + Spell-Storing Item.
     - 2014 Totem Warrior Barbarian (no bonus_spells) omits blank Page 3; 2024 Wild Heart keeps Page 3.
@@ -1484,38 +1549,17 @@ def test_all_13_classes_l15_2014_and_2024_rules_parity():
             assert {"Flash of Genius", "Arcane Jolt", "Spell-Storing Item"}.issubset(res_names)
 
     # 2. 2014 Totem Warrior omits blank Page 3; 2024 Wild Heart keeps Page 3
+    tpl_path, _ = _resolve_test_template_pdf(tmp_path)
     totem14 = _build_l15(
         "Barbarian", "Path of the Totem Warrior", "Half-Orc", "Outlander", "2014 Edition"
     )
     assert totem14.get("spell_ability") is None
-    assert (
-        len(
-            PdfReader(
-                io.BytesIO(
-                    export_character_to_pdf(
-                        totem14, "data/pdf_mappings/5E_CharacterSheet_Fillable.pdf"
-                    )
-                )
-            ).pages
-        )
-        == 2
-    )
+    assert len(PdfReader(io.BytesIO(export_character_to_pdf(totem14, tpl_path))).pages) == 2
     wild24 = _build_l15(
         "Barbarian", "Path of the Wild Heart", "Half-Orc", "Outlander", "2024 Revision (5.5e)"
     )
     assert wild24.get("spell_ability") == "WIS"
-    assert (
-        len(
-            PdfReader(
-                io.BytesIO(
-                    export_character_to_pdf(
-                        wild24, "data/pdf_mappings/5E_CharacterSheet_Fillable.pdf"
-                    )
-                )
-            ).pages
-        )
-        == 3
-    )
+    assert len(PdfReader(io.BytesIO(export_character_to_pdf(wild24, tpl_path))).pages) == 3
 
     # 3. Scaling-tier & parent collapse across Cleric, Druid, Fighter, Paladin, Ranger (zero duplicate base keys)
     for cls, sub, race, bg in [
