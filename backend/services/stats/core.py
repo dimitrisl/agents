@@ -52,6 +52,84 @@ def get_modifier(score: int) -> int:
     return math.floor((score - 10) / 2)
 
 
+def normalize_feature_key(name: Any) -> str:
+    """Normalize a feature/trait name so hyphen/case/punctuation variants deduplicate cleanly."""
+    return re.sub(r"[^a-z0-9]+", " ", str(name or "").lower()).strip()
+
+
+_SCALING_TIER_PAREN_RE = re.compile(
+    r"\s*\(\s*(?:"
+    r"(\d+)\s*(?:uses?|/rest|/short\s+rest|/long\s+rest|die|dice|types?|enemies|terrain\s+types?)"
+    r"|(two|three|four)\s+uses?"
+    r"|cr\s*(\d+(?:/\d+)?)(?:\s+or\s+below)?(?:\s*,\s*[^)]*)?"
+    r"|1?d(\d+)"
+    r"|(\d+)"
+    r")\s*\)\s*$",
+    re.IGNORECASE,
+)
+
+_WORD_NUM_MAP = {"two": 2.0, "three": 3.0, "four": 4.0}
+
+GENERIC_CHOICE_PARENT_KEYS: frozenset[str] = frozenset(
+    {
+        "fighting style",
+        "divine order",
+        "primal order",
+        "pact boon",
+        "blessed strikes",
+        "elemental fury",
+    }
+)
+
+SUBCLASS_QUALIFIED_PARENT_KEYS: frozenset[str] = frozenset(
+    {
+        "divine strike",
+        "improved critical",
+        "channel divinity",
+    }
+)
+
+
+def feature_scaling_base_key(name: Any) -> str:
+    """Normalize a feature name stripping trailing scaling-tier counts like '(1 use)', '(2)', '(CR 1/2)'."""
+    stripped = _SCALING_TIER_PAREN_RE.sub("", str(name or "")).strip()
+    return normalize_feature_key(stripped)
+
+
+def feature_scaling_tier_rank(name: Any) -> float:
+    """Return numeric tier rank for trailing scaling counts (0.0 if bare, higher supersedes lower)."""
+    m = _SCALING_TIER_PAREN_RE.search(str(name or ""))
+    if not m:
+        return 0.0
+    if m.group(1):
+        return float(int(m.group(1)))
+    if m.group(2):
+        return _WORD_NUM_MAP.get(m.group(2).lower(), 1.0)
+    if m.group(3):
+        raw_cr = m.group(3)
+        if "/" in raw_cr:
+            num, den = raw_cr.split("/", 1)
+            return float(num) / max(1.0, float(den))
+        return float(raw_cr)
+    if m.group(4):
+        return float(int(m.group(4)))
+    if m.group(5):
+        return float(int(m.group(5)))
+    return 1.0
+
+
+def split_combined_feature_keys(name: Any) -> list[str]:
+    """Split combined subclass feature titles like 'Arcane Archer Lore & Arcane Shot' into normalized parts."""
+    raw = str(name or "").strip()
+    if "&" not in raw:
+        return []
+    # Strip trailing subclass qualifier like '(Warrior of the Elements)' before splitting
+    cleaned = re.sub(r"\s*\([^)]*\)\s*$", "", raw).strip()
+    parts = [normalize_feature_key(p) for p in re.split(r"\s*&\s*|\s*,\s*", cleaned)]
+    parts = [p for p in parts if len(p) >= 4]
+    return parts if len(parts) >= 2 else []
+
+
 @functools.lru_cache(maxsize=2)
 def _get_known_cantrips_for_edition(edition: str) -> set:
     from backend.repositories.rules_repository import RulesRepository

@@ -205,14 +205,23 @@ def _map_provider_error(exc: Exception, provider: str, model: str) -> HTTPExcept
             status_code=429,
             detail=f"{provider.title()} rate limit reached. Please wait a moment and try again.",
         )
-    if (
-        status_code == 503
+    is_not_found = (
+        status_code == 404
+        or bool(re.search(r"\b404\b", msg))
+        or "not_found" in low
+        or "not found" in low
+    )
+    if not is_not_found and (
+        status_code in (503, 504)
         or "connection" in low
         or "connect" in low
         or "timeout" in low
         or "timed out" in low
+        or "deadline_exceeded" in low
         or "unreachable" in low
-        or re.search(r"\b503\b", msg)
+        or "status.unavailable" in low
+        or "unavailable:" in low
+        or re.search(r"\b50[34]\b", msg)
     ):
         hint = " Is Ollama running locally?" if provider == "ollama" else ""
         return HTTPException(

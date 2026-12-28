@@ -75,9 +75,37 @@ def _get_rules_repo():
     return RulesRepository()
 
 
-def _get_class_stat_priority(char_class: str, repo: RulesRepository, edition: str) -> list[str]:
-    """Return ordered 6 ability keys tailored to the class's primary abilities."""
+def _get_class_stat_priority(
+    char_class: str,
+    repo: RulesRepository,
+    edition: str,
+    *,
+    subclass: str | None = None,
+    features_traits: list | None = None,
+) -> list[str]:
+    """Return ordered 6 ability keys tailored to the class, subclass, and combat style."""
     c_low = (char_class or "").strip().lower()
+    sub_low = (subclass or "").strip().lower()
+    has_archery = any(
+        "archery" in str((f.get("name") if isinstance(f, dict) else f) or "").lower()
+        for f in (features_traits or [])
+    )
+
+    if c_low == "fighter":
+        if "arcane archer" in sub_low:
+            return ["DEX", "INT", "CON", "WIS", "STR", "CHA"]
+        if "eldritch knight" in sub_low or "psi warrior" in sub_low:
+            if has_archery:
+                return ["DEX", "INT", "CON", "WIS", "STR", "CHA"]
+            return ["STR", "CON", "INT", "DEX", "WIS", "CHA"]
+        if has_archery:
+            return ["DEX", "CON", "WIS", "STR", "INT", "CHA"]
+    elif c_low == "rogue":
+        if "arcane trickster" in sub_low:
+            return ["DEX", "INT", "CON", "WIS", "CHA", "STR"]
+        if "swashbuckler" in sub_low:
+            return ["DEX", "CHA", "CON", "WIS", "INT", "STR"]
+
     if c_low in _CLASS_STAT_PRIORITY:
         return list(_CLASS_STAT_PRIORITY[c_low])
 

@@ -46,7 +46,13 @@ def _enforce_deterministic_forge_stats(
 ) -> None:
     """Enforce legal base stats (Standard Array / Point Buy / Rolled), 2014/2024 bonuses, and ASIs."""
     is_2024 = "2024" in str(edition or "")
-    priority_order = _get_class_stat_priority(char_class, repo, edition)
+    priority_order = _get_class_stat_priority(
+        char_class,
+        repo,
+        edition,
+        subclass=char_data.get("subclass"),
+        features_traits=char_data.get("features_traits"),
+    )
     raw_stats = _coerce_stats_dict(char_data.get("stats"))
 
     if stats_mode == "rolled" and rolled_stats and len(rolled_stats) == 6:
@@ -139,8 +145,10 @@ def _enforce_deterministic_forge_stats(
             if prog.get("is_asi_level"):
                 asi_levels.append(lvl)
 
+    is_variant_human_2014 = not is_2024 and "variant human" in (race or "").lower()
     cleaned_advs: list[dict] = []
-    if auto_feats and asi_levels:
+    vh_l1_advs: list[dict] = []
+    if auto_feats and (asi_levels or is_variant_human_2014):
         all_feats = {
             f["name"].lower(): f
             for f in repo.get_all_feats(edition)
@@ -148,6 +156,86 @@ def _enforce_deterministic_forge_stats(
             and "name" in f
             and f["name"].strip().lower() != "ability score improvement"
         }
+        used_feat_names: set[str] = set()
+
+        def _apply_picked_feat(
+            feat_obj: dict, raw_cand_name: str, cap: int, adv_level: int
+        ) -> dict:
+            used_feat_names.add(feat_obj["name"].lower())
+            for sk, bv in (feat_obj.get("stat_bonus") or {}).items():
+                if bv and sk in base:
+                    base[sk] = min(cap, base[sk] + int(bv))
+            if feat_obj.get("has_stat_choice"):
+                allowed_opts = {
+                    str(opt).strip().upper()[:3]
+                    for opt in (feat_obj.get("stat_choice_options") or [])
+                    if str(opt).strip()
+                }
+                is_resilient = feat_obj["name"].strip().lower() == "resilient"
+                explicit_save = _extract_resilient_stat(raw_cand_name) if is_resilient else None
+                search_order = [s for s in priority_order if not allowed_opts or s in allowed_opts]
+                for s in _STAT_KEYS:
+                    if (not allowed_opts or s in allowed_opts) and s not in search_order:
+                        search_order.append(s)
+                seeded_saves: list[str] = []
+                if is_resilient:
+                    seeded_saves = _seed_class_saving_throws(
+                        char_data.get("saving_throws"), char_class, repo, edition
+                    )
+                    existing_saves = set(seeded_saves)
+                    # Prefer CON/WIS/DEX non-proficient saves for Resilient unless explicitly requested
+                    non_prof = [
+                        s
+                        for s in (["CON", "WIS", "DEX"] + search_order)
+                        if (not allowed_opts or s in allowed_opts) and s not in existing_saves
+                    ]
+                    search_order = (
+                        ([explicit_save] if explicit_save else []) + non_prof + search_order
+                    )
+                    search_order = list(dict.fromkeys(search_order))
+                chosen_choice_stat = None
+                for p in search_order:
+                    if base[p] < cap:
+                        base[p] = min(cap, base[p] + 1)
+                        chosen_choice_stat = p
+                        break
+                if is_resilient:
+                    resilient_stat = explicit_save or chosen_choice_stat
+                    if resilient_stat and resilient_stat not in seeded_saves:
+                        seeded_saves.append(resilient_stat)
+                    if seeded_saves:
+                        char_data["saving_throws"] = seeded_saves
+            _sync_feat_to_traits(feat_obj)
+            return {
+                "level": adv_level,
+                "type": "Feat",
+                "name": feat_obj["name"],
+                "description": str(feat_obj.get("description") or "")[:200],
+            }
+
+        # Preserve and apply a valid Level 1 Bonus Feat for 2014 Variant Human builds
+        if is_variant_human_2014:
+            for a in char_data.get("advancements") or []:
+                if (
+                    not isinstance(a, dict)
+                    or str(a.get("type") or "").strip().lower() != "feat"
+                    or _safe_adv_level(a.get("level")) != 1
+                ):
+                    continue
+                cand_name = str(a.get("name") or "").strip()
+                cand_low = cand_name.lower()
+                if not cand_low or cand_low == "ability score improvement":
+                    continue
+                cand_base_low = re.sub(r"\s*\([^)]*\)\s*$", "", cand_low).strip()
+                f_obj = all_feats.get(cand_low) or all_feats.get(cand_base_low)
+                if not f_obj or f_obj["name"].lower() in used_feat_names:
+                    continue
+                prereqs = f_obj.get("prerequisites") or {}
+                if _safe_adv_level(prereqs.get("min_level")) > 1:
+                    continue
+                vh_l1_advs.append(_apply_picked_feat(f_obj, cand_name, 20, 1))
+                break
+
         raw_advs = [
             a
             for a in (char_data.get("advancements") or [])
@@ -156,10 +244,10 @@ def _enforce_deterministic_forge_stats(
             and _safe_adv_level(a.get("level")) != 1
         ]
         consumed_adv_indices: set[int] = set()
-        used_feat_names: set[str] = set()
         for asi_lvl in asi_levels:
             stat_cap = 30 if (is_2024 and asi_lvl >= 19) else 20
             picked_feat = None
+            picked_cand_name = ""
 
             # Prefer explicit level match first, otherwise next unused feat entry <= asi_lvl
             candidate_indices = [
@@ -188,64 +276,13 @@ def _enforce_deterministic_forge_stats(
                 if min_req_lvl > asi_lvl:
                     continue
                 picked_feat = f_obj
+                picked_cand_name = cand_name
                 consumed_adv_indices.add(idx)
                 break
 
             if picked_feat:
-                used_feat_names.add(picked_feat["name"].lower())
-                for sk, bv in (picked_feat.get("stat_bonus") or {}).items():
-                    if bv and sk in base:
-                        base[sk] = min(stat_cap, base[sk] + int(bv))
-                if picked_feat.get("has_stat_choice"):
-                    allowed_opts = {
-                        str(opt).strip().upper()[:3]
-                        for opt in (picked_feat.get("stat_choice_options") or [])
-                        if str(opt).strip()
-                    }
-                    is_resilient = picked_feat["name"].strip().lower() == "resilient"
-                    explicit_save = _extract_resilient_stat(cand_name) if is_resilient else None
-                    search_order = [
-                        s for s in priority_order if not allowed_opts or s in allowed_opts
-                    ]
-                    for s in _STAT_KEYS:
-                        if (not allowed_opts or s in allowed_opts) and s not in search_order:
-                            search_order.append(s)
-                    seeded_saves: list[str] = []
-                    if is_resilient:
-                        seeded_saves = _seed_class_saving_throws(
-                            char_data.get("saving_throws"), char_class, repo, edition
-                        )
-                        existing_saves = set(seeded_saves)
-                        # Prefer CON/WIS/DEX non-proficient saves for Resilient unless explicitly requested
-                        non_prof = [
-                            s
-                            for s in (["CON", "WIS", "DEX"] + search_order)
-                            if (not allowed_opts or s in allowed_opts) and s not in existing_saves
-                        ]
-                        search_order = (
-                            ([explicit_save] if explicit_save else []) + non_prof + search_order
-                        )
-                        search_order = list(dict.fromkeys(search_order))
-                    chosen_choice_stat = None
-                    for p in search_order:
-                        if base[p] < stat_cap:
-                            base[p] = min(stat_cap, base[p] + 1)
-                            chosen_choice_stat = p
-                            break
-                    if is_resilient:
-                        resilient_stat = explicit_save or chosen_choice_stat
-                        if resilient_stat and resilient_stat not in seeded_saves:
-                            seeded_saves.append(resilient_stat)
-                        if seeded_saves:
-                            char_data["saving_throws"] = seeded_saves
-                _sync_feat_to_traits(picked_feat)
                 cleaned_advs.append(
-                    {
-                        "level": asi_lvl,
-                        "type": "Feat",
-                        "name": picked_feat["name"],
-                        "description": str(picked_feat.get("description") or "")[:200],
-                    }
+                    _apply_picked_feat(picked_feat, picked_cand_name, stat_cap, asi_lvl)
                 )
             else:
                 remaining_points = 2
@@ -290,7 +327,7 @@ def _enforce_deterministic_forge_stats(
                 )
         char_data["advancements"] = origin_advs + cleaned_advs
     elif auto_feats:
-        char_data["advancements"] = cleaned_advs
+        char_data["advancements"] = vh_l1_advs + cleaned_advs
 
     overall_cap = 30 if (is_2024 and target_level >= 19) else 20
 

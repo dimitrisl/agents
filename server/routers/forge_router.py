@@ -692,8 +692,12 @@ async def apply_level_up(
     static_auto_features = resolve_level_up_automatic_features(
         target_class, new_class_level, chosen_subclass, edition
     )
+    from backend.services.stats_service import normalize_feature_key
+
     ft_list = char_doc.setdefault("features_traits", [])
-    existing_features = {f.get("name") for f in ft_list if isinstance(f, dict)}
+    existing_features = {
+        normalize_feature_key(f.get("name") or "") for f in ft_list if isinstance(f, dict)
+    }
     for feature in static_auto_features:
         f_name = str(feature.get("name") or "").strip()
         if not f_name:
@@ -725,10 +729,13 @@ async def apply_level_up(
                     )
                 )
             ]
-            existing_features = {f.get("name") for f in ft_list if isinstance(f, dict)}
-        if f_name not in existing_features:
+            existing_features = {
+                normalize_feature_key(f.get("name") or "") for f in ft_list if isinstance(f, dict)
+            }
+        f_key = normalize_feature_key(f_name)
+        if f_key and f_key not in existing_features:
             ft_list.append(feature)
-            existing_features.add(f_name)
+            existing_features.add(f_key)
 
     # Load campaign homebrew once so feat validation & stats sync share the same feat catalog
     from backend.services.homebrew_service import HomebrewService
@@ -1173,9 +1180,10 @@ async def apply_level_up(
         except ValueError as e:
             raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(e))
         for feat_entry in validated_structured:
-            if feat_entry["name"] not in existing_features:
+            f_key = normalize_feature_key(feat_entry.get("name") or "")
+            if f_key and f_key not in existing_features:
                 char_doc.setdefault("features_traits", []).append(feat_entry)
-                existing_features.add(feat_entry["name"])
+                existing_features.add(f_key)
 
     # Process optional 1-for-1 leveled spell swap during Level Up
     if payload.user_choices:

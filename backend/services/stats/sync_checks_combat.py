@@ -179,7 +179,9 @@ def run_checks_combat_phase(ctx: SyncContext) -> None:
         if s_code in ("STR", "DEX", "CON", "INT", "WIS", "CHA") and s_code not in norm_saves:
             norm_saves.append(s_code)
 
-    if monk_level >= 14 or any("diamond soul" in fn for fn in ft_names_low):
+    if monk_level >= 14 or any(
+        "diamond soul" in fn or "disciplined survivor" in fn for fn in ft_names_low
+    ):
         for s_code in ("STR", "DEX", "CON", "INT", "WIS", "CHA"):
             if s_code not in norm_saves:
                 norm_saves.append(s_code)

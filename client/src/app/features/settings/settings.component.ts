@@ -87,7 +87,11 @@ const DEFAULT_PROVIDER_OPTIONS: AIProviderOption[] = [
 const DEFAULT_MODEL_OPTIONS: AIModelOption[] = [
   { id: 'gemini-3.5-flash', label: 'Gemini 3.5 Flash (Free)', provider: 'gemini', free_tier: true },
   { id: 'gemini-3.6-flash', label: 'Gemini 3.6 Flash (Fast)', provider: 'gemini', free_tier: false },
-  { id: 'gemini-3.1-pro-preview', label: 'Gemini 3.1 Pro (Deep Reasoning)', provider: 'gemini', free_tier: false },
+  { id: 'gemini-3.8-flash', label: 'Gemini 3.8 Flash (Latest Fast)', provider: 'gemini', free_tier: false },
+  { id: 'gemini-4-hydrogen', label: 'Gemini 4 Hydrogen (Balanced)', provider: 'gemini', free_tier: false },
+  { id: 'gemini-4-helium', label: 'Gemini 4 Helium (Deep Reasoning)', provider: 'gemini', free_tier: false },
+  { id: 'gemini-4-carbon', label: 'Gemini 4 Carbon (Advanced)', provider: 'gemini', free_tier: false },
+  { id: 'gemini-4-neon', label: 'Gemini 4 Neon (Flagship)', provider: 'gemini', free_tier: false },
   { id: 'claude-opus-5-5', label: 'Claude Opus 5.5 (Best Quality)', provider: 'anthropic', free_tier: false },
   { id: 'claude-sonnet-5-5', label: 'Claude Sonnet 5.5 (Balanced)', provider: 'anthropic', free_tier: false },
   { id: 'claude-haiku-5-5', label: 'Claude Haiku 5.5 (Cheapest)', provider: 'anthropic', free_tier: false },

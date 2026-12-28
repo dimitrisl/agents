@@ -113,14 +113,33 @@ export function resolveWeaponStat(weapon: Weapon, char?: CharacterSchema | null)
   const isRanged = range.includes('/') || isStrictRanged;
   const isFinesse = props.includes('finesse') || /rapier|scimitar|dagger|shortsword|whip|dart/.test(name);
 
+  const hasBattleReady = (char?.features_traits || []).some((f) =>
+    (typeof f === 'string' ? f : f.name || '').toLowerCase().includes('battle ready'),
+  );
+  const isMagicWeapon =
+    extractMagicBonus(weapon) > 0 ||
+    props.includes('magic') ||
+    (weapon.description || '').toLowerCase().includes('magic');
+
   if (isStrictRanged || (isRanged && !props.includes('thrown'))) {
+    if (hasBattleReady && isMagicWeapon && char?.stats && (char.stats.INT ?? 10) > (char.stats.DEX ?? 10)) {
+      return 'INT';
+    }
     return 'DEX';
   }
 
   if ((isFinesse || (activeMartialArtsDie(char) !== null && isMonkWeapon(weapon, char))) && char?.stats) {
     const str = char.stats.STR ?? 10;
     const dex = char.stats.DEX ?? 10;
-    return dex >= str ? 'DEX' : 'STR';
+    const best = dex >= str ? 'DEX' : 'STR';
+    if (hasBattleReady && isMagicWeapon && (char.stats.INT ?? 10) > (char.stats[best] ?? 10)) {
+      return 'INT';
+    }
+    return best;
+  }
+
+  if (hasBattleReady && isMagicWeapon && char?.stats && (char.stats.INT ?? 10) > (char.stats.STR ?? 10)) {
+    return 'INT';
   }
 
   return 'STR';
@@ -332,12 +351,24 @@ export function calculateWeaponBreakdown(weapon: Weapon, char?: CharacterSchema 
   if (maDie && isMonkWeapon(weapon, char)) {
     const maM = /^1d(\d+)/.exec(maDie);
     const curM = /^1d(\d+)/.exec(baseDice);
-    if (maM && curM && Number(maM[1]) > Number(curM[1])) {
+    const isUnarmed = (weapon.name || '').toLowerCase().includes('unarmed');
+    const naturalWeaponRe = /\b(?:cat['’]s claws|claws|talons|hungry jaws|horns|hooves|natural weapons?)\b/;
+    const hasEnhancedUnarmed = (char?.features_traits || []).some((f) => {
+      const fName = (typeof f === 'string' ? f : f.name || '').toLowerCase();
+      const fDesc = (typeof f === 'string' ? '' : f.description || '').toLowerCase();
+      return (
+        fName.includes('unarmed fighting') ||
+        fDesc.includes('unarmed fighting') ||
+        naturalWeaponRe.test(fName)
+      );
+    });
+    if (maM && curM && ((isUnarmed && !hasEnhancedUnarmed) || Number(maM[1]) > Number(curM[1]))) {
       baseDice = `1d${maM[1]}`;
     }
   }
 
-  const typeMatch = /\d\s*([a-zA-Z][a-zA-Z ]*)$/.exec(rawDice);
+  const cleanedRawDice = rawDice.replace(/\s*[+-]\s*\d+\s*$/, '');
+  const typeMatch = /\d\s*([a-zA-Z][a-zA-Z ]*)$/.exec(cleanedRawDice);
   const damageType = weapon.damage_type || (typeMatch ? typeMatch[1].trim() : '');
 
   const totalDamageBonus =

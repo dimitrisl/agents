@@ -117,6 +117,19 @@ describe('player-sheet.utils', () => {
       expect(merged.dm_short_rest_unlocked).toBe(true);
       expect(merged.hp_current).toBe(20);
       expect(merged.armor_class).toBe(19);
+
+      // Explicit nulls clear stale spellcasting fields when syncing a non-caster
+      merged.spell_ability = 'WIS';
+      merged.spell_save_dc = 18;
+      merged.spell_attack_bonus = '+10';
+      mergePartyUpdateFields(
+        merged,
+        { spell_ability: null, spell_save_dc: null, spell_attack_bonus: null },
+        false
+      );
+      expect(merged.spell_ability).toBeUndefined();
+      expect(merged.spell_save_dc).toBeUndefined();
+      expect(merged.spell_attack_bonus).toBeUndefined();
     });
   });
 

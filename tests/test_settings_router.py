@@ -26,7 +26,7 @@ def users_db(tmp_path, monkeypatch):
         "u2": {
             "id": "u2",
             "username": "player",
-            "ai_settings": {"preferred_model": "gemini-3.1-pro-preview", "temperature": 0.2},
+            "ai_settings": {"preferred_model": "gemini-4-helium", "temperature": 0.2},
         },
     }
     state = {"current": "u1"}
@@ -66,7 +66,7 @@ def test_get_ai_settings_returns_users_own_choice(users_db):
     _, state = users_db
     state["current"] = "u2"
     data = client.get("/api/v1/settings/ai").json()
-    assert data["preferred_model"] == "gemini-3.1-pro-preview"
+    assert data["preferred_model"] == "gemini-4-helium"
     assert data["temperature"] == 0.2
 
 
@@ -85,7 +85,7 @@ def test_update_only_affects_calling_user(users_db):
 
     # The other user keeps their own model
     state["current"] = "u2"
-    assert client.get("/api/v1/settings/ai").json()["preferred_model"] == "gemini-3.1-pro-preview"
+    assert client.get("/api/v1/settings/ai").json()["preferred_model"] == "gemini-4-helium"
     # Global config untouched
     assert (
         not os.path.exists(config_loader.CONFIG_FILE)
@@ -143,7 +143,7 @@ def test_free_model_skips_pro_and_model_listing(user_model):
 def test_paid_model_still_escalates_to_pro(user_model):
     user_model("gemini-3.6-flash")
     provider = GeminiProvider(api_key="test")
-    assert provider._get_model(use_pro=True) == "gemini-3.1-pro-preview"
+    assert provider._get_model(use_pro=True) == "gemini-4-helium"
 
 
 def test_text_cache_is_per_model(user_model):
@@ -154,10 +154,19 @@ def test_text_cache_is_per_model(user_model):
 
     user_model("gemini-3.5-flash")
     assert provider.generate_text("same prompt") == "gemini-3.5-flash"
-    user_model("gemini-3.1-pro-preview")
+    user_model("gemini-4-helium")
     provider.client.models.list.return_value = [MagicMock(name="m")]
-    provider.client.models.list.return_value[0].name = "models/gemini-3.1-pro-preview"
-    assert provider.generate_text("same prompt") == "gemini-3.1-pro-preview"
+    provider.client.models.list.return_value[0].name = "models/gemini-4-helium"
+    assert provider.generate_text("same prompt") == "gemini-4-helium"
+
+
+def test_legacy_gemini_31_pro_preview_auto_migrates_to_gemini_4_helium(users_db):
+    users, state = users_db
+    users["u2"]["ai_settings"] = {"preferred_model": "gemini-3.1-pro-preview", "temperature": 0.3}
+    state["current"] = "u2"
+    data = client.get("/api/v1/settings/ai").json()
+    assert data["preferred_model"] == "gemini-4-helium"
+    assert data["temperature"] == 0.3
 
 
 def test_quota_error_maps_to_429(user_model):
@@ -365,6 +374,6 @@ def test_legacy_retired_model_migrates_and_falls_back_on_404(tmp_path, monkeypat
         provider.client.models.generate_content.side_effect = fake_gen
         res = provider.generate_json("Create lore")
         assert res == {"backstory": "Recovered hero lore."}
-        assert seen_models == ["gemini-3.5-flash", "gemini-3.6-flash"]
+        assert seen_models == ["gemini-3.5-flash", "gemini-3.8-flash"]
     finally:
         set_user_ai_settings(None)

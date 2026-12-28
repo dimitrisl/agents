@@ -11,6 +11,28 @@
                     "min": 1,
                     "from": 7
                 }
+            },
+            {
+                "id": "arcane_jolt",
+                "name": "Arcane Jolt",
+                "subclass": "battle smith",
+                "recharge": "long",
+                "max": {
+                    "ability": "INT",
+                    "min": 1,
+                    "from": 9
+                }
+            },
+            {
+                "id": "spell_storing_item",
+                "name": "Spell-Storing Item",
+                "recharge": "long",
+                "max": {
+                    "ability": "INT",
+                    "multiplier": 2,
+                    "min": 2,
+                    "from": 11
+                }
             }
         ],
         "barbarian": [
@@ -163,6 +185,20 @@
                     "per_level": 1,
                     "from": 2
                 }
+            },
+            {
+                "id": "wholeness_of_body",
+                "name": "Wholeness of Body",
+                "subclass": "open hand",
+                "recharge": "long",
+                "max": {
+                    "steps": [
+                        [
+                            6,
+                            1
+                        ]
+                    ]
+                }
             }
         ],
         "paladin": [
@@ -200,6 +236,16 @@
                         ]
                     ]
                 }
+            },
+            {
+                "id": "cleansing_touch",
+                "name": "Cleansing Touch",
+                "recharge": "long",
+                "max": {
+                    "ability": "CHA",
+                    "min": 1,
+                    "from": 14
+                }
             }
         ],
         "sorcerer": [
@@ -214,6 +260,20 @@
                 "max": {
                     "per_level": 1,
                     "from": 2
+                }
+            },
+            {
+                "id": "wholeness_of_body",
+                "name": "Wholeness of Body",
+                "subclass": "open hand",
+                "recharge": "long",
+                "max": {
+                    "steps": [
+                        [
+                            6,
+                            1
+                        ]
+                    ]
                 }
             }
         ],
@@ -233,6 +293,86 @@
             }
         ],
         "warlock": [
+            {
+                "id": "dark_ones_own_luck",
+                "name": "Dark One's Own Luck",
+                "subclass": "fiend",
+                "recharge": "short",
+                "max": {
+                    "steps": [
+                        [
+                            6,
+                            1
+                        ]
+                    ]
+                }
+            },
+            {
+                "id": "hurl_through_hell",
+                "name": "Hurl Through Hell",
+                "subclass": "fiend",
+                "recharge": "long",
+                "max": {
+                    "steps": [
+                        [
+                            14,
+                            1
+                        ]
+                    ]
+                }
+            },
+            {
+                "id": "mystic_arcanum_6",
+                "name": "Mystic Arcanum (6th-Level)",
+                "recharge": "long",
+                "max": {
+                    "steps": [
+                        [
+                            11,
+                            1
+                        ]
+                    ]
+                }
+            },
+            {
+                "id": "mystic_arcanum_7",
+                "name": "Mystic Arcanum (7th-Level)",
+                "recharge": "long",
+                "max": {
+                    "steps": [
+                        [
+                            13,
+                            1
+                        ]
+                    ]
+                }
+            },
+            {
+                "id": "mystic_arcanum_8",
+                "name": "Mystic Arcanum (8th-Level)",
+                "recharge": "long",
+                "max": {
+                    "steps": [
+                        [
+                            15,
+                            1
+                        ]
+                    ]
+                }
+            },
+            {
+                "id": "mystic_arcanum_9",
+                "name": "Mystic Arcanum (9th-Level)",
+                "recharge": "long",
+                "max": {
+                    "steps": [
+                        [
+                            17,
+                            1
+                        ]
+                    ]
+                }
+            },
             {
                 "id": "eldritch_master",
                 "name": "Eldritch Master",
@@ -258,6 +398,28 @@
                     "ability": "INT",
                     "min": 1,
                     "from": 7
+                }
+            },
+            {
+                "id": "arcane_jolt",
+                "name": "Arcane Jolt",
+                "subclass": "battle smith",
+                "recharge": "long",
+                "max": {
+                    "ability": "INT",
+                    "min": 1,
+                    "from": 9
+                }
+            },
+            {
+                "id": "spell_storing_item",
+                "name": "Spell-Storing Item",
+                "recharge": "long",
+                "max": {
+                    "ability": "INT",
+                    "multiplier": 2,
+                    "min": 2,
+                    "from": 11
                 }
             }
         ],
@@ -429,6 +591,20 @@
                     "per_level": 1,
                     "from": 2
                 }
+            },
+            {
+                "id": "wholeness_of_body",
+                "name": "Wholeness of Body",
+                "subclass": "open hand",
+                "recharge": "long",
+                "max": {
+                    "steps": [
+                        [
+                            6,
+                            1
+                        ]
+                    ]
+                }
             }
         ],
         "paladin": [
@@ -524,6 +700,20 @@
                 "max": {
                     "per_level": 1,
                     "from": 2
+                }
+            },
+            {
+                "id": "wholeness_of_body",
+                "name": "Wholeness of Body",
+                "subclass": "open hand",
+                "recharge": "long",
+                "max": {
+                    "steps": [
+                        [
+                            6,
+                            1
+                        ]
+                    ]
                 }
             }
         ],

@@ -29,6 +29,7 @@ def test_stats_facade_reexports_match_canonical_symbols():
         ("_merge_homebrew_items", core._merge_homebrew_items),
         ("_merge_homebrew_weapons", core._merge_homebrew_weapons),
         ("get_modifier", core.get_modifier),
+        ("normalize_feature_key", core.normalize_feature_key),
         ("_get_known_cantrips_for_edition", core._get_known_cantrips_for_edition),
         ("calculate_proficiency_bonus", core.calculate_proficiency_bonus),
         ("strip_derived_character_fields", core.strip_derived_character_fields),

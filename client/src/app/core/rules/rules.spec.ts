@@ -1671,5 +1671,26 @@ describe('DM Controls, 2014 vs 2024 Exhaustion Parity, Roll Modes & Passive Perc
       });
       expect(hasRemarkableAthlete(legacyChamp)).toBe(true);
     });
+
+    it('grants all-saving-throw proficiency for both 2014 Diamond Soul and 2024 Disciplined Survivor', () => {
+      const monk2014 = hero({
+        char_class: 'Monk',
+        char_level: 10,
+        dnd_edition: '2014 Edition',
+        saving_throws: ['STR', 'DEX'],
+        features_traits: [{ name: 'Diamond Soul', description: 'All saves.' }],
+      });
+      const monk2024 = hero({
+        char_class: 'Monk',
+        char_level: 10,
+        dnd_edition: '2024 Revision (5.5e)',
+        saving_throws: ['STR', 'DEX'],
+        features_traits: [{ name: 'Disciplined Survivor', description: 'All saves.' }],
+      });
+      for (const stat of ['STR', 'DEX', 'CON', 'INT', 'WIS', 'CHA']) {
+        expect(isSaveProficient(monk2014, stat)).toBe(true);
+        expect(isSaveProficient(monk2024, stat)).toBe(true);
+      }
+    });
   });
 });
