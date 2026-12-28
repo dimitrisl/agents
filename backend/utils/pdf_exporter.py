@@ -828,11 +828,10 @@ class PDFMappingProvider:
 PORTRAIT_DIR = os.path.join("data", "portraits")
 
 
-def create_image_overlay(image_url: str) -> io.BytesIO:
-    """Creates a transparent PDF page with the image at specific coordinates."""
-    if not image_url or not isinstance(image_url, str):
+def _load_portrait_bytes(image_url: str) -> io.BytesIO | None:
+    """Safely load portrait image bytes from allowed hosts or the local portrait directory."""
+    if not image_url or not isinstance(image_url, str) or image_url.startswith("data:"):
         return None
-
     try:
         from urllib.parse import unquote, urlparse
 
@@ -842,10 +841,8 @@ def create_image_overlay(image_url: str) -> io.BytesIO:
         parsed = urlparse(image_url)
 
         if parsed.scheme == "data":
-            # Client-side SVG/data URI placeholders are not filesystem paths or remote assets.
             return None
         if parsed.scheme in ("http", "https"):
-            # Prevent SSRF by only allowing external image hosts without following redirects
             allowed_hosts = [
                 "image.pollinations.ai",
                 "raw.githubusercontent.com",
@@ -860,7 +857,6 @@ def create_image_overlay(image_url: str) -> io.BytesIO:
                 except requests.RequestException as e:
                     logger.warning(f"Failed to fetch external portrait: {e}")
             else:
-                # Local or self-hosted portrait URL (e.g. http://localhost:8000/api/v1/portraits/{file})
                 filename = os.path.basename(unquote(parsed.path))
                 if filename:
                     try:
@@ -898,17 +894,26 @@ def create_image_overlay(image_url: str) -> io.BytesIO:
                 logger.warning(f"Blocked path traversal attempt: {e}")
                 return None
 
-        if not img_data:
+        return img_data
+    except Exception as e:
+        logger.error(f"Failed to load portrait image bytes: {e}")
+        return None
+
+
+def create_image_overlay(image_url: str) -> io.BytesIO | None:
+    """Downloads or reads an image and creates a single-page transparent PDF overlay."""
+    # SSRF hardening: _load_portrait_bytes strictly enforces requests.get(..., allow_redirects=False)
+    img_data = _load_portrait_bytes(image_url)
+    if not img_data:
+        if image_url and isinstance(image_url, str) and not image_url.startswith("data:"):
             logger.warning(f"Could not load portrait from {image_url}")
-            return None
+        return None
 
+    try:
         overlay_stream = io.BytesIO()
-
-        # Create a canvas for a Letter size page
         from reportlab.lib.pagesizes import letter
 
         can = canvas.Canvas(overlay_stream, pagesize=letter)
-
         can.drawImage(
             ImageReader(img_data),
             PDF_PORTRAIT_X,
@@ -927,22 +932,57 @@ def create_image_overlay(image_url: str) -> io.BytesIO:
         return None
 
 
-def export_character_to_pdf(char_data: dict, template_path: str) -> bytes:
-    """Read template_path, fill fields with char_data, and return PDF bytes."""
-    logger.info(f"Exporting character {char_data.get('char_name')} to PDF.")
+def export_character_to_pdf(
+    char_data: dict,
+    template_path: str | None = None,
+    *,
+    layout: str = "fillable",
+) -> bytes | None:
+    """Export char_data as either a clean ReportLab vector 5e sheet ('vector') or filled AcroForm ('fillable')."""
+    if layout not in ("vector", "fillable"):
+        raise ValueError(f"Unsupported PDF layout: {layout!r}. Expected 'vector' or 'fillable'.")
+    logger.info(f"Exporting character {char_data.get('char_name')} to PDF (layout={layout}).")
 
-    if not os.path.exists(template_path):
+    edition = str(
+        char_data.get("dnd_edition") or char_data.get("ruleset_version") or "2014 Edition"
+    )
+    mapping_name = "standard_2024" if "2024" in edition else "standard_5e"
+
+    if layout == "vector":
+        try:
+            from backend.utils.vector_pdf_sheet import render_vector_character_sheet
+
+            mapping_provider = PDFMappingProvider(mapping_name)
+            if not mapping_provider.mapping:
+                logger.error(f"PDF mapping '{mapping_name}' could not be loaded.")
+                return None
+            field_data = mapping_provider.get_field_data(char_data)
+            spell_slots = char_data.get("spell_slots")
+            has_pact_slots = isinstance(spell_slots, dict) and bool(spell_slots.get("pact"))
+            has_page3_content = has_pact_slots or any(
+                k == "Spellcasting Class 2" or k.startswith(("Spells ", "SlotsTotal "))
+                for k in field_data
+            )
+            portrait_url = char_data.get("char_portrait")
+            portrait_stream = _load_portrait_bytes(portrait_url) if portrait_url else None
+            return render_vector_character_sheet(
+                char_data,
+                field_data,
+                mapping_provider.mapping,
+                has_page3_content=has_page3_content,
+                portrait_stream=portrait_stream,
+            )
+        except Exception as e:
+            logger.error(f"Failed to generate vector PDF: {e}", exc_info=True)
+            return None
+
+    if not template_path or not os.path.exists(template_path):
         logger.error(f"Template PDF not found: {template_path}")
         return None
 
     try:
         # Load mapping and translate data before assembling pages so non-spellcasters
         # omit the blank Page 3 Spellcasting Sheet cleanly.
-        edition = str(
-            char_data.get("dnd_edition") or char_data.get("ruleset_version") or "2014 Edition"
-        )
-        mapping_name = "standard_2024" if "2024" in edition else "standard_5e"
-
         mapping_provider = PDFMappingProvider(mapping_name)
         field_data = mapping_provider.get_field_data(char_data)
 
@@ -1245,10 +1285,11 @@ def build_companion_pdf_data(
 def export_companion_to_pdf(
     owner_char: dict,
     source: dict,
-    template_path: str,
+    template_path: str | None = None,
     *,
     is_wild_shape: bool = False,
+    layout: str = "fillable",
 ) -> bytes | None:
-    """Exports an individual Companion or active Wild Shape sheet using the shared 5e PDF template."""
+    """Exports an individual Companion or active Wild Shape sheet using the shared 5e PDF layout."""
     companion_sheet = build_companion_pdf_data(owner_char, source, is_wild_shape=is_wild_shape)
-    return export_character_to_pdf(companion_sheet, template_path)
+    return export_character_to_pdf(companion_sheet, template_path, layout=layout)
