@@ -16,6 +16,7 @@ from backend.core.constants import (
 )
 from backend.services.stats.core import (
     GENERIC_CHOICE_PARENT_KEYS,
+    SUBCLASS_QUALIFIED_PARENT_KEYS,
     feature_scaling_base_key,
     feature_scaling_tier_rank,
     split_combined_feature_keys,
@@ -119,8 +120,9 @@ def _dedupe_feature_entries(feats: list) -> list[str]:
 
     cleaned: list[str] = []
     for key, _, _, name_part, formatted in entries:
-        # Drop generic choice placeholder ('Fighting Style') when a concrete choice ('Fighting Style: Archery') is present
-        if key in GENERIC_CHOICE_PARENT_KEYS and any(
+        # Drop generic choice placeholder ('Fighting Style') or bare parent ('Divine Strike', 'Channel Divinity')
+        # when a concrete/subclass-qualified variant is present.
+        if (key in GENERIC_CHOICE_PARENT_KEYS or key in SUBCLASS_QUALIFIED_PARENT_KEYS) and any(
             k.startswith(f"{key} ") for k in all_exact_keys
         ):
             continue
@@ -283,7 +285,6 @@ def _resolve_spellcasting_context(
         and not has_slots
         and not has_leveled_spells
         and not non_aa_prepared
-        and not has_spell_granting_feat
         and _has_subclass(char_data, "arcane archer", min_level=3)
         and cantrip_names.issubset(_ARCANE_ARCHER_UTILITY_CANTRIPS)
         and not character_has_spell_granting_feat(char_data, edition_str)

@@ -38,7 +38,6 @@ CASTER_SUBCLASS_SPECS: tuple[tuple[str, int, str], ...] = (
     ("way of shadow", 3, "WIS"),
     ("warrior of shadow", 3, "WIS"),
     ("path of the wild heart", 3, "WIS"),
-    ("path of the totem warrior", 3, "WIS"),
     ("psi warrior", 18, "INT"),
 )
 
@@ -550,12 +549,15 @@ def run_spellcasting_phase(ctx: SyncContext) -> None:
         ):
             spell_ability = innate_spell_ability
         elif has_any_spells_or_slots or has_spell_granting_feat:
-            mental_stats = {
-                "INT": stats.get("INT", 10),
-                "WIS": stats.get("WIS", 10),
-                "CHA": stats.get("CHA", 10),
-            }
-            spell_ability = max(mental_stats, key=mental_stats.get)
+            if "totem warrior" in subclass_lower or "wild heart" in subclass_lower:
+                spell_ability = "WIS"
+            else:
+                mental_stats = {
+                    "INT": stats.get("INT", 10),
+                    "WIS": stats.get("WIS", 10),
+                    "CHA": stats.get("CHA", 10),
+                }
+                spell_ability = max(mental_stats, key=mental_stats.get)
 
     if spell_ability and spell_ability != "None":
         char_data["spell_ability"] = spell_ability

@@ -320,6 +320,7 @@ def inject_mandatory_character_grants(
 
     from backend.services.stats.core import (
         GENERIC_CHOICE_PARENT_KEYS,
+        SUBCLASS_QUALIFIED_PARENT_KEYS,
         feature_scaling_base_key,
         feature_scaling_tier_rank,
         normalize_feature_key,
@@ -417,11 +418,32 @@ def inject_mandatory_character_grants(
         if not norm:
             return
 
-        # 1. Skip generic choice parent (e.g. 'Fighting Style') if concrete choice ('Fighting Style: Archery') already exists
-        if norm in GENERIC_CHOICE_PARENT_KEYS and any(
+        # 1. Skip generic choice parent (e.g. 'Fighting Style') or bare parent ('Divine Strike', 'Channel Divinity')
+        #    if a concrete/subclass-qualified variant already exists.
+        if (norm in GENERIC_CHOICE_PARENT_KEYS or norm in SUBCLASS_QUALIFIED_PARENT_KEYS) and any(
             ex.startswith(f"{norm} ") for ex in existing_names
         ):
             return
+
+        # 1b. Circle of the Moon overrides base Wild Shape CR cap via Circle Forms
+        base_key = feature_scaling_base_key(clean_name)
+        if base_key == "wild shape" and any("circle forms" in ex for ex in existing_names):
+            return
+        if "circle forms" in norm:
+            features_list[:] = [
+                f
+                for f in features_list
+                if not (
+                    isinstance(f, dict)
+                    and feature_scaling_base_key(f.get("name") or "") == "wild shape"
+                )
+            ]
+            existing_names.clear()
+            existing_names.update(
+                normalize_feature_key(f.get("name") or "")
+                for f in features_list
+                if isinstance(f, dict)
+            )
 
         # 2. Skip combined subclass header ('A & B') when all constituent sub-features are already present
         combined_parts = split_combined_feature_keys(clean_name)
@@ -455,7 +477,6 @@ def inject_mandatory_character_grants(
 
         # 3. Collapse scaling-tier variants (e.g. 'Action Surge' vs 'Action Surge (1 use)',
         #    'Extra Attack' vs 'Extra Attack (2)', 'Indomitable (1 use)' vs 'Indomitable (2 uses)').
-        base_key = feature_scaling_base_key(clean_name)
         new_rank = feature_scaling_tier_rank(clean_name)
         if base_key:
             for entry in features_list:
@@ -815,6 +836,35 @@ def inject_mandatory_character_grants(
                 if _add_skill(str(opt)):
                     added_bonus += 1
 
+        # College of Lore (Bard L3): Bonus Proficiencies grants 3 extra skills of choice
+        if (
+            class_lower == "bard"
+            and "lore" in subclass.lower()
+            and level >= 3
+            and len(skill_profs)
+            < len(bg_mandatory_skills)
+            + len(racial_mandatory_skills)
+            + class_skill_count
+            + bonus_racial_choices
+            + 3
+        ):
+            added_lore = 0
+            for opt in [
+                "Arcana",
+                "History",
+                "Investigation",
+                "Nature",
+                "Perception",
+                "Persuasion",
+                "Stealth",
+                "Insight",
+                "Deception",
+            ]:
+                if added_lore >= 3:
+                    break
+                if _add_skill(opt):
+                    added_lore += 1
+
         char_data["skill_proficiencies"] = skill_profs
 
     # 4. Mandatory 2024 Background Origin Feat, Human Versatile Origin Feat & 2014 Variant Human Bonus Feat
@@ -1005,6 +1055,8 @@ def inject_mandatory_character_grants(
             )
             unlocked_tiers = [i for i in range(1, 10) if max_slots.get(f"level_{i}", 0) > 0]
             if class_lower == "warlock":
+                pact_max_tier = max(unlocked_tiers, default=1)
+                unlocked_tiers = list(range(1, min(5, pact_max_tier) + 1))
                 if level >= 11:
                     unlocked_tiers.append(6)
                 if level >= 13:
@@ -1094,11 +1146,109 @@ def inject_mandatory_character_grants(
                 if cantrips_list:
                     spells_dict["cantrips"] = cantrips_list
 
-                # Fill up to 2 curated spells per unlocked tier that is currently empty
+                # Known-caster leveled spell caps (2014 PHB / 2024 PHB)
+                _KNOWN_SPELLS_TABLES = {
+                    "bard": [
+                        0,
+                        4,
+                        5,
+                        6,
+                        7,
+                        8,
+                        9,
+                        10,
+                        11,
+                        12,
+                        14,
+                        15,
+                        15,
+                        16,
+                        18,
+                        19,
+                        19,
+                        20,
+                        22,
+                        22,
+                        22,
+                    ],
+                    "sorcerer": [
+                        0,
+                        2,
+                        3,
+                        4,
+                        5,
+                        6,
+                        7,
+                        8,
+                        9,
+                        10,
+                        11,
+                        12,
+                        12,
+                        13,
+                        13,
+                        14,
+                        14,
+                        15,
+                        15,
+                        15,
+                        15,
+                    ],
+                    "warlock": [
+                        0,
+                        2,
+                        3,
+                        4,
+                        5,
+                        6,
+                        7,
+                        8,
+                        9,
+                        10,
+                        10,
+                        11,
+                        11,
+                        12,
+                        12,
+                        13,
+                        13,
+                        14,
+                        14,
+                        15,
+                        15,
+                    ],
+                    "ranger": [0, 0, 2, 3, 3, 4, 4, 5, 5, 6, 6, 7, 7, 8, 8, 9, 9, 10, 10, 11, 11],
+                }
+                target_known = None
+                if class_lower in _KNOWN_SPELLS_TABLES:
+                    tbl = _KNOWN_SPELLS_TABLES[class_lower]
+                    target_known = tbl[min(20, max(1, level))]
+                    if class_lower == "bard" and "lore" in sub_low and level >= 6:
+                        target_known += 2
+                    if class_lower == "ranger" and is_2024 and level == 1:
+                        target_known = 2
+
+                def _current_leveled_count(sd: dict) -> int:
+                    cap_tier = 5 if class_lower == "warlock" else 9
+                    return sum(
+                        len(sd.get(f"level_{t}") or [])
+                        for t in range(1, cap_tier + 1)
+                        if isinstance(sd.get(f"level_{t}"), list)
+                    )
+
+                # Fill up to 2 curated spells per unlocked tier that is currently empty (respecting target_known cap)
                 for tier in sorted(set(unlocked_tiers)):
                     tier_key = f"level_{tier}"
                     if spells_dict.get(tier_key):
                         continue
+                    is_arcanum = class_lower == "warlock" and tier >= 6
+                    if target_known is not None and not is_arcanum:
+                        remaining_known = target_known - _current_leveled_count(spells_dict)
+                        if remaining_known <= 0:
+                            continue
+                        per_tier_cap = min(2, remaining_known)
+                    else:
+                        per_tier_cap = 1 if is_arcanum else 2
                     tier_picks: list[str] = []
                     for sp in all_edition_spells:
                         if sp.get("level", 0) != tier:
@@ -1109,12 +1259,48 @@ def inject_mandatory_character_grants(
                             if sname and sname.lower() not in known_lower:
                                 tier_picks.append(sname)
                                 known_lower.add(sname.lower())
-                                if len(tier_picks) >= (
-                                    1 if class_lower == "warlock" and tier >= 6 else 2
-                                ):
+                                if len(tier_picks) >= per_tier_cap:
                                     break
                     if tier_picks:
                         spells_dict[tier_key] = tier_picks
+
+                # If a Known Caster (Bard, Warlock, Ranger) is still short of target_known, top up across unlocked tiers
+                if target_known is not None and _current_leveled_count(spells_dict) < target_known:
+                    max_fill_tier = (
+                        5 if class_lower == "warlock" else max(unlocked_tiers, default=1)
+                    )
+                    for tier in range(min(max_fill_tier, 5), 0, -1):
+                        if _current_leveled_count(spells_dict) >= target_known:
+                            break
+                        if tier not in unlocked_tiers:
+                            continue
+                        tier_key = f"level_{tier}"
+                        bucket = list(spells_dict.get(tier_key) or [])
+                        for sp in all_edition_spells:
+                            if _current_leveled_count(spells_dict) >= target_known:
+                                break
+                            if sp.get("level", 0) != tier:
+                                continue
+                            sp_classes = [str(c).lower() for c in sp.get("classes", [])]
+                            if not sp_classes or spell_cls_low in sp_classes:
+                                sname = sp.get("name", "")
+                                if sname and sname.lower() not in known_lower:
+                                    bucket.append(sname)
+                                    known_lower.add(sname.lower())
+                                    spells_dict[tier_key] = bucket
+
+                # Trim excess starter spells if a Known Caster (e.g. Sorcerer) exceeded target_known
+                if target_known is not None and _current_leveled_count(spells_dict) > target_known:
+                    for tier in range(1, 10):
+                        if _current_leveled_count(spells_dict) <= target_known:
+                            break
+                        tier_key = f"level_{tier}"
+                        bucket = list(spells_dict.get(tier_key) or [])
+                        while (
+                            len(bucket) > 1 and _current_leveled_count(spells_dict) > target_known
+                        ):
+                            bucket.pop()
+                            spells_dict[tier_key] = bucket
 
                 char_data["spells"] = spells_dict
                 from backend.services.stats_service import calculate_max_prepared_spells
@@ -1226,8 +1412,23 @@ def inject_mandatory_character_grants(
                         _grant_innate(str(sp_title))
 
             if innate.get("cantrip_choice") and is_forge and chosen_spells is None:
-                if not (sp_dict.get("cantrips") or []):
+                cantrip_bucket = sp_dict.setdefault("cantrips", [])
+                if not cantrip_bucket:
                     _grant_innate("Prestidigitation")
+                elif class_lower == "wizard":
+                    # High Elf grants +1 Wizard cantrip on top of Wizard's class cantrips
+                    wiz_base_cantrips = 3 if level < 4 else (4 if level < 10 else 5)
+                    if len(cantrip_bucket) <= wiz_base_cantrips:
+                        for cand_c in (
+                            "Prestidigitation",
+                            "Minor Illusion",
+                            "Ray of Frost",
+                            "Mage Hand",
+                            "Light",
+                        ):
+                            if cand_c.lower() not in known_low:
+                                _grant_innate(cand_c)
+                                break
 
     if auto_spells:
         from backend.services.stats_service import cap_prepared_leveled_spells

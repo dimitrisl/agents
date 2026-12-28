@@ -59,9 +59,9 @@ def normalize_feature_key(name: Any) -> str:
 
 _SCALING_TIER_PAREN_RE = re.compile(
     r"\s*\(\s*(?:"
-    r"(\d+)\s*(?:uses?|/rest|/short\s+rest|/long\s+rest|die|dice)"
+    r"(\d+)\s*(?:uses?|/rest|/short\s+rest|/long\s+rest|die|dice|types?|enemies|terrain\s+types?)"
     r"|(two|three|four)\s+uses?"
-    r"|cr\s*(\d+(?:/\d+)?)"
+    r"|cr\s*(\d+(?:/\d+)?)(?:\s+or\s+below)?(?:\s*,\s*[^)]*)?"
     r"|1?d(\d+)"
     r"|(\d+)"
     r")\s*\)\s*$",
@@ -78,6 +78,14 @@ GENERIC_CHOICE_PARENT_KEYS: frozenset[str] = frozenset(
         "pact boon",
         "blessed strikes",
         "elemental fury",
+    }
+)
+
+SUBCLASS_QUALIFIED_PARENT_KEYS: frozenset[str] = frozenset(
+    {
+        "divine strike",
+        "improved critical",
+        "channel divinity",
     }
 )
 

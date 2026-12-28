@@ -473,7 +473,7 @@ def test_innate_and_subclass_always_prepared_spells_sync_idempotently():
     assert pw18["spell_ability"] == "INT"
     assert pw18["spell_save_dc"] == 17  # 8 + 6 PB + 3 INT (NOT CHA DC 18)
 
-    totem_2014 = {
+    totem_2014_empty = {
         "char_name": "Tor",
         "dnd_edition": "2014 Edition",
         "char_class": "Barbarian",
@@ -482,8 +482,15 @@ def test_innate_and_subclass_always_prepared_spells_sync_idempotently():
         "stats": {"STR": 16, "DEX": 14, "CON": 16, "INT": 14, "WIS": 12, "CHA": 10},
         "spells": {},
     }
-    tw14 = sync_character_stats(dict(totem_2014))
-    assert tw14["spell_ability"] == "WIS"
+    tw14_empty = sync_character_stats(dict(totem_2014_empty))
+    assert tw14_empty.get("spell_ability") is None
+
+    totem_2014_ritual = {
+        **totem_2014_empty,
+        "spells": {"level_1": ["Speak with Animals"]},
+    }
+    tw14_ritual = sync_character_stats(dict(totem_2014_ritual))
+    assert tw14_ritual["spell_ability"] == "WIS"
 
 
 @pytest.mark.parametrize("char_class,expected_ab", [("Paladin", "CHA"), ("Ranger", "WIS")])
@@ -1417,3 +1424,148 @@ def test_narud_arcane_archer_fixes_and_code_review_edge_cases():
     ]
     assert (1, "Crossbow Expert") in vh_feat_advs
     assert (4, "Alert") in vh_feat_advs
+
+
+def test_all_13_classes_l15_2014_and_2024_rules_parity():
+    """Verify key cross-class rules fixed by the 13-class Level 15 audit:
+    - Battle Smith Artificer 'Battle Ready' uses INT on magic weapons (2014 & 2024) and tracks Arcane Jolt + Spell-Storing Item.
+    - 2014 Totem Warrior Barbarian (no bonus_spells) omits blank Page 3; 2024 Wild Heart keeps Page 3.
+    - Destroy Undead (CR or below), Wild Shape (CR, no fly/swim), Favored Enemy, Natural Explorer, Divine Strike,
+      Improved Critical, and Channel Divinity collapse cleanly without duplicates.
+    - Lore Bard L15 gets +3 skills (10 total) & 21 spells; Sorcerer caps at 14 class spells; Warlock gets 13 Pact + 3 Arcanum;
+      High Elf Wizard gets 6 cantrips; Open Hand Monk gets Wholeness of Body; Paladin gets Cleansing Touch.
+    """
+    import io
+
+    from pypdf import PdfReader
+
+    from backend.repositories.rules_repository import RulesRepository
+    from backend.services.forge.ai_forge import _enforce_deterministic_forge_stats
+    from backend.services.rules_service import inject_mandatory_character_grants
+    from backend.services.stats.core import feature_scaling_base_key
+    from backend.services.stats_service import sync_character_stats
+    from backend.utils.pdf_exporter import export_character_to_pdf
+
+    repo = RulesRepository()
+
+    def _build_l15(cls: str, sub: str, race: str, bg: str, ed: str, weps=None):
+        c = {
+            "char_name": f"{cls}15",
+            "dnd_edition": ed,
+            "char_class": cls,
+            "subclass": sub,
+            "char_level": 15,
+            "classes": [{"class_name": cls, "level": 15, "subclass": sub}],
+            "race": race,
+            "background": bg,
+            "stats": {"STR": 12, "DEX": 12, "CON": 12, "INT": 12, "WIS": 12, "CHA": 12},
+            "weapons": weps or [],
+            "spells": {},
+        }
+        _enforce_deterministic_forge_stats(c, cls, race, bg, 15, ed, "standard", None, True, repo)
+        c = inject_mandatory_character_grants(c, edition=ed, auto_feats=True, is_forge=True)
+        return sync_character_stats(c)
+
+    # 1. Artificer Battle Smith: Battle Ready uses INT on +1 Longsword in both 2014 & 2024
+    for ed in ("2014 Edition", "2024 Revision (5.5e)"):
+        art = _build_l15(
+            "Artificer",
+            "Battle Smith",
+            "Rock Gnome",
+            "Guild Artisan",
+            ed,
+            weps=[{"name": "Longsword", "damage_dice": "1d8 slashing", "magic_bonus": 1}],
+        )
+        int_mod = (art["stats"]["INT"] - 10) // 2
+        assert art["weapons"][0]["attack_bonus"] == f"+{int_mod + 5 + 1}"
+        assert art["weapons"][0]["damage"] == f"1d8 + {int_mod + 1} slashing"
+        if ed == "2014 Edition":
+            res_names = {r["name"] for r in art["class_resources"]}
+            assert {"Flash of Genius", "Arcane Jolt", "Spell-Storing Item"}.issubset(res_names)
+
+    # 2. 2014 Totem Warrior omits blank Page 3; 2024 Wild Heart keeps Page 3
+    totem14 = _build_l15(
+        "Barbarian", "Path of the Totem Warrior", "Half-Orc", "Outlander", "2014 Edition"
+    )
+    assert totem14.get("spell_ability") is None
+    assert (
+        len(
+            PdfReader(
+                io.BytesIO(
+                    export_character_to_pdf(
+                        totem14, "data/pdf_mappings/5E_CharacterSheet_Fillable.pdf"
+                    )
+                )
+            ).pages
+        )
+        == 2
+    )
+    wild24 = _build_l15(
+        "Barbarian", "Path of the Wild Heart", "Half-Orc", "Outlander", "2024 Revision (5.5e)"
+    )
+    assert wild24.get("spell_ability") == "WIS"
+    assert (
+        len(
+            PdfReader(
+                io.BytesIO(
+                    export_character_to_pdf(
+                        wild24, "data/pdf_mappings/5E_CharacterSheet_Fillable.pdf"
+                    )
+                )
+            ).pages
+        )
+        == 3
+    )
+
+    # 3. Scaling-tier & parent collapse across Cleric, Druid, Fighter, Paladin, Ranger (zero duplicate base keys)
+    for cls, sub, race, bg in [
+        ("Cleric", "Life Domain", "Hill Dwarf", "Acolyte"),
+        ("Druid", "Circle of the Moon", "Wood Elf", "Hermit"),
+        ("Fighter", "Champion", "Variant Human", "Soldier"),
+        ("Paladin", "Oath of Devotion", "Dragonborn", "Noble"),
+        ("Ranger", "Hunter", "Wood Elf", "Outlander"),
+    ]:
+        built = _build_l15(cls, sub, race, bg, "2014 Edition")
+        bases = [
+            feature_scaling_base_key(f.get("name"))
+            for f in built["features_traits"]
+            if isinstance(f, dict)
+        ]
+        dups = [b for b in bases if b and bases.count(b) > 1]
+        assert not dups, f"{cls} has duplicate feature base keys: {dups}"
+
+    # 4. Lore Bard (10 skills, 21 spells), Warlock (13 Pact + 3 Arcanum + Fiend resources),
+    #    Sorcerer (14 class spells + 2 Tiefling = 16), High Elf Wizard (6 cantrips),
+    #    Open Hand Monk (Wholeness of Body), Devotion Paladin (Cleansing Touch)
+    bard = _build_l15("Bard", "College of Lore", "Half-Elf", "Entertainer", "2014 Edition")
+    assert len(bard["skill_proficiencies"]) == 10
+    assert sum(len(bard["spells"].get(f"level_{t}") or []) for t in range(1, 10)) == 21
+
+    warlock = _build_l15("Warlock", "The Fiend", "Tiefling", "Charlatan", "2014 Edition")
+    assert (
+        sum(len(warlock["spells"].get(f"level_{t}") or []) for t in range(1, 6)) == 15
+    )  # 13 + 2 racial
+    assert sum(len(warlock["spells"].get(f"level_{t}") or []) for t in range(6, 9)) == 3
+    w_res = {r["name"] for r in warlock["class_resources"]}
+    assert {
+        "Dark One's Own Luck",
+        "Hurl Through Hell",
+        "Mystic Arcanum (6th-Level)",
+        "Mystic Arcanum (7th-Level)",
+        "Mystic Arcanum (8th-Level)",
+    }.issubset(w_res)
+    assert "Mystic Arcanum (9th-Level)" not in w_res
+
+    sorc = _build_l15("Sorcerer", "Draconic Bloodline", "Tiefling", "Charlatan", "2014 Edition")
+    assert (
+        sum(len(sorc["spells"].get(f"level_{t}") or []) for t in range(1, 10)) == 16
+    )  # 14 + 2 racial
+
+    wiz = _build_l15("Wizard", "School of Evocation", "High Elf", "Sage", "2014 Edition")
+    assert len(wiz["spells"].get("cantrips") or []) == 6
+
+    monk = _build_l15("Monk", "Way of the Open Hand", "Variant Human", "Hermit", "2014 Edition")
+    assert "Wholeness of Body" in {r["name"] for r in monk["class_resources"]}
+
+    paladin = _build_l15("Paladin", "Oath of Devotion", "Dragonborn", "Noble", "2014 Edition")
+    assert "Cleansing Touch" in {r["name"] for r in paladin["class_resources"]}

@@ -315,4 +315,22 @@ describe('Weapon Bonus Calculations and Breakdown', () => {
     expect(calculateWeaponBreakdown(flatInline, monk15_2024).damage.dice).toBe('1d10');
     expect(calculateWeaponBreakdown(flatInline, monk15_2024).damage.damageType).toBe('bludgeoning');
   });
+
+  it('uses INT for magic weapons when Battle Smith Artificer has Battle Ready', () => {
+    const battleSmith: CharacterSchema = {
+      ...uladBhor,
+      char_class: 'Artificer',
+      subclass: 'Battle Smith',
+      char_level: 15,
+      proficiency_bonus: 5,
+      dnd_edition: '2014 Edition',
+      stats: { STR: 8, DEX: 14, CON: 16, INT: 20, WIS: 12, CHA: 10 },
+      features_traits: [{ name: 'Battle Ready', description: 'Use INT for magic weapon attacks and damage.' }],
+    };
+    const magicSword: Weapon = { name: 'Longsword', attack_bonus: '+0', damage_dice: '1d8 slashing', magic_bonus: 1 };
+    const breakdown = calculateWeaponBreakdown(magicSword, battleSmith);
+    expect(breakdown.attack.statName).toBe('INT');
+    expect(breakdown.attack.total).toBe(11); // 5 INT + 5 PB + 1 magic
+    expect(breakdown.damage.totalBonus).toBe(6); // 5 INT + 1 magic
+  });
 });

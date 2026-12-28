@@ -247,6 +247,22 @@ def calculate_weapon_stats(
     # Magic bonus from weapon or weapon name (suppressed non-destructively when Athas/Antimagic active)
     magic_bonus = 0 if suppress_magic_items else raw_magic_bonus
 
+    # Battle Smith Artificer (Battle Ready): magic weapons may use INT instead of STR/DEX
+    has_battle_ready = any(
+        "battle ready" in (f if isinstance(f, str) else str(f.get("name") or "")).lower()
+        for f in (features_traits or [])
+        if isinstance(f, (str, dict))
+    )
+    is_magic_weapon = (
+        raw_magic_bonus > 0
+        or "magic" in str(weapon.get("properties") or "").lower()
+        or "magic" in str(weapon.get("description") or "").lower()
+    )
+    if not ability_override and has_battle_ready and is_magic_weapon:
+        int_mod = get_modifier(stats.get("INT", 10))
+        if int_mod > mod:
+            mod = int_mod
+
     # Fighting styles, Invocations & proficiency
     has_archery = False
     has_dueling = False

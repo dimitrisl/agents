@@ -113,14 +113,33 @@ export function resolveWeaponStat(weapon: Weapon, char?: CharacterSchema | null)
   const isRanged = range.includes('/') || isStrictRanged;
   const isFinesse = props.includes('finesse') || /rapier|scimitar|dagger|shortsword|whip|dart/.test(name);
 
+  const hasBattleReady = (char?.features_traits || []).some((f) =>
+    (typeof f === 'string' ? f : f.name || '').toLowerCase().includes('battle ready'),
+  );
+  const isMagicWeapon =
+    extractMagicBonus(weapon) > 0 ||
+    props.includes('magic') ||
+    (weapon.description || '').toLowerCase().includes('magic');
+
   if (isStrictRanged || (isRanged && !props.includes('thrown'))) {
+    if (hasBattleReady && isMagicWeapon && char?.stats && (char.stats.INT ?? 10) > (char.stats.DEX ?? 10)) {
+      return 'INT';
+    }
     return 'DEX';
   }
 
   if ((isFinesse || (activeMartialArtsDie(char) !== null && isMonkWeapon(weapon, char))) && char?.stats) {
     const str = char.stats.STR ?? 10;
     const dex = char.stats.DEX ?? 10;
-    return dex >= str ? 'DEX' : 'STR';
+    const best = dex >= str ? 'DEX' : 'STR';
+    if (hasBattleReady && isMagicWeapon && (char.stats.INT ?? 10) > (char.stats[best] ?? 10)) {
+      return 'INT';
+    }
+    return best;
+  }
+
+  if (hasBattleReady && isMagicWeapon && char?.stats && (char.stats.INT ?? 10) > (char.stats.STR ?? 10)) {
+    return 'INT';
   }
 
   return 'STR';
