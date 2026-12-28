@@ -147,3 +147,147 @@ describe('RulesComponent — Build Advisor Chat', () => {
     expect(component.advisorDraft).toBe('Will this retry cleanly?');
   });
 });
+
+describe('RulesComponent — Build Inspector', () => {
+  let fixture: ComponentFixture<RulesComponent>;
+  let component: RulesComponent;
+  let httpMock: HttpTestingController;
+
+  const ulad2014: CharacterSchema = {
+    char_id: 'ulad-1',
+    char_name: 'Ulad Bhor',
+    char_class: 'Ranger',
+    char_level: 11,
+    race: 'Human',
+    background: 'Outlander',
+    dnd_edition: '2014 Edition',
+    stats: { STR: 12, DEX: 18, CON: 14, INT: 10, WIS: 16, CHA: 10 },
+  } as CharacterSchema;
+
+  const hero2024: CharacterSchema = {
+    char_id: 'hero-2024',
+    char_name: 'Kaelen',
+    char_class: 'Fighter',
+    char_level: 15,
+    race: 'Human',
+    background: 'Soldier',
+    dnd_edition: '2024 Revision (5.5e)',
+    stats: { STR: 20, DEX: 14, CON: 16, INT: 10, WIS: 10, CHA: 10 },
+  } as CharacterSchema;
+
+  const activeCharSig = signal<CharacterSchema | null>(ulad2014);
+  const mockCharState = {
+    characters: signal<CharacterSchema[]>([ulad2014, hero2024]),
+    activeCharacter: activeCharSig,
+    dndEdition: signal<string>('2014 Edition'),
+    loadCharacters: jest.fn(),
+  };
+
+  const mockToast = {
+    showMessage: jest.fn(),
+  };
+
+  beforeEach(async () => {
+    activeCharSig.set(ulad2014);
+    mockToast.showMessage.mockClear();
+    await TestBed.configureTestingModule({
+      imports: [RulesComponent],
+      providers: [
+        provideHttpClient(),
+        provideHttpClientTesting(),
+        { provide: CharacterStateService, useValue: mockCharState },
+        { provide: RollToastService, useValue: mockToast },
+      ],
+    }).compileComponents();
+
+    fixture = TestBed.createComponent(RulesComponent);
+    component = fixture.componentInstance;
+    component.activeTab = 'validate';
+    httpMock = TestBed.inject(HttpTestingController);
+    fixture.detectChanges();
+  });
+
+  afterEach(() => {
+    httpMock.verify();
+  });
+
+  it('displays Passed state when backend returns is_valid=true with no issues', () => {
+    component.validateActiveHero();
+
+    const req = httpMock.expectOne(`${environment.apiBaseUrl}/rules/validate`);
+    expect(req.request.method).toBe('POST');
+    req.flush({
+      validation_result: {
+        is_valid: true,
+        issues: [],
+        suggestions: [],
+        corrections: {},
+      },
+    });
+
+    fixture.detectChanges();
+    const text = fixture.nativeElement.textContent as string;
+    expect(component.validationResult?.is_valid).toBe(true);
+    expect(text).toContain('✓ Passed');
+    expect(text).toContain('Build passed all 5e / 5.5e rules audits');
+    expect(text).not.toContain('Build audit discrepancies detected');
+    expect(mockToast.showMessage).toHaveBeenCalledWith(
+      '🛡️ BUILD AUDIT COMPLETE',
+      'Audit status for Ulad Bhor: PASSED'
+    );
+  });
+
+  it('lists every discrepancy and advisory suggestion when backend returns issues (2024 hero)', () => {
+    activeCharSig.set(hero2024);
+    fixture.detectChanges();
+
+    component.validateActiveHero();
+
+    const req = httpMock.expectOne(`${environment.apiBaseUrl}/rules/validate`);
+    req.flush({
+      validation_result: {
+        is_valid: false,
+        issues: [
+          'STR ability score (22) exceeds the standard 20 cap without a magic item.',
+          'Equipped Heavy Armor requires proficiency.',
+        ],
+        suggestions: ['Plate armor recommends at least 15 STR to avoid a -10 ft speed penalty.'],
+        corrections: {},
+      },
+    });
+
+    fixture.detectChanges();
+    const text = fixture.nativeElement.textContent as string;
+    expect(component.validationResult?.is_valid).toBe(false);
+    expect(text).toContain('⚠ Discrepancies');
+    expect(text).toContain('Build audit discrepancies detected');
+    expect(text).toContain('(2)');
+    expect(text).toContain('STR ability score (22) exceeds the standard 20 cap without a magic item.');
+    expect(text).toContain('Equipped Heavy Armor requires proficiency.');
+    expect(text).toContain('Advisory notes & recommendations');
+    expect(text).toContain('Plate armor recommends at least 15 STR to avoid a -10 ft speed penalty.');
+    expect(mockToast.showMessage).toHaveBeenCalledWith(
+      '🛡️ BUILD AUDIT COMPLETE',
+      'Audit status for Kaelen: DISCREPANCIES DETECTED (2)'
+    );
+  });
+
+  it('renders advisory suggestions even when build passes audit cleanly', () => {
+    component.validateActiveHero();
+
+    const req = httpMock.expectOne(`${environment.apiBaseUrl}/rules/validate`);
+    req.flush({
+      validation_result: {
+        is_valid: true,
+        issues: [],
+        suggestions: ['Consider raising DEX to 20 at your next ASI.'],
+        corrections: {},
+      },
+    });
+
+    fixture.detectChanges();
+    const text = fixture.nativeElement.textContent as string;
+    expect(text).toContain('✓ Passed');
+    expect(text).toContain('Consider raising DEX to 20 at your next ASI.');
+  });
+});

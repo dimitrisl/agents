@@ -324,12 +324,11 @@
                     </button>
                   </div>
 
-                  <p
-                    *ngIf="!charState.activeCharacter()"
-                    class="text-label text-muted"
-                  >
-                    Select a hero in the Player Dashboard to enable the audit.
-                  </p>
+                  @if (!charState.activeCharacter()) {
+                    <p class="text-label text-muted">
+                      Select a hero in the Player Dashboard to enable the audit.
+                    </p>
+                  }
                 </div>
               </section>
 
@@ -352,17 +351,26 @@
                   <header
                     class="flex flex-wrap items-center justify-between gap-3 bg-tile px-4 py-3"
                   >
-                    <h3
-                      id="rules-audit-result"
-                      class="min-w-0 font-display text-title text-ink"
-                    >
-                      Audit Result
-                    </h3>
+                    <div class="min-w-0">
+                      <h3
+                        id="rules-audit-result"
+                        class="min-w-0 font-display text-title text-ink"
+                      >
+                        Audit Result
+                      </h3>
+                      @if (auditedTargetLabel) {
+                        <p class="mt-0.5 truncate text-label text-muted">
+                          {{ auditedTargetLabel }}
+                        </p>
+                      }
+                    </div>
                     <forge-badge
-                      [tone]="validationResult.valid ? 'success' : 'danger'"
+                      [tone]="validationResult.is_valid ? 'success' : 'danger'"
                     >
                       {{
-                        validationResult.valid ? "✓ Passed" : "⚠ Discrepancies"
+                        validationResult.is_valid
+                          ? "✓ Passed"
+                          : "⚠ Discrepancies"
                       }}
                     </forge-badge>
                   </header>
@@ -370,45 +378,78 @@
                   <div
                     class="max-h-[min(34rem,55vh)] overflow-y-auto border-l-2 p-4"
                     [ngClass]="
-                      validationResult.valid ? 'border-emerald' : 'border-red'
+                      validationResult.is_valid
+                        ? 'border-emerald'
+                        : 'border-red'
                     "
                   >
                     <p class="text-body font-bold">
-                      @if (validationResult.valid) {
+                      @if (validationResult.is_valid) {
                         <span class="text-emerald"
                           >✅ Build passed all 5e / 5.5e rules audits</span
                         >
                       } @else {
                         <span class="text-red"
-                          >⚠️ Build audit discrepancies detected</span
+                          >⚠️ Build audit discrepancies detected
+                          @if (validationResult.issues.length > 0) {
+                            ({{ validationResult.issues.length }})
+                          }</span
                         >
                       }
                     </p>
 
-                    @if (validationResult.errors?.length > 0) {
+                    @if (validationResult.issues.length > 0) {
                       <div class="mt-3">
                         <p
                           class="mb-2 text-micro font-semibold uppercase text-muted"
                         >
                           Detected discrepancies
                         </p>
-                        <ul class="flex flex-col gap-1">
-                          <li
-                            *ngFor="let err of validationResult.errors"
-                            class="flex gap-2 text-body text-red"
-                          >
-                            <span aria-hidden="true">⚠️</span>
-                            <span class="min-w-0">{{ err }}</span>
-                          </li>
+                        <ul class="flex flex-col gap-1.5">
+                          @for (
+                            issue of validationResult.issues;
+                            track $index
+                          ) {
+                            <li class="flex gap-2 text-body text-red">
+                              <span aria-hidden="true">⚠️</span>
+                              <span class="min-w-0">{{ issue }}</span>
+                            </li>
+                          }
+                        </ul>
+                      </div>
+                    } @else if (!validationResult.is_valid) {
+                      <p class="mt-3 max-w-3xl text-body text-muted">
+                        Discrepancies were flagged, but no detailed messages
+                        were returned by the rules engine.
+                      </p>
+                    }
+
+                    @if (validationResult.suggestions.length > 0) {
+                      <div class="mt-4">
+                        <p
+                          class="mb-2 text-micro font-semibold uppercase text-muted"
+                        >
+                          Advisory notes &amp; recommendations
+                        </p>
+                        <ul class="flex flex-col gap-1.5">
+                          @for (
+                            suggestion of validationResult.suggestions;
+                            track $index
+                          ) {
+                            <li class="flex gap-2 text-body text-gold">
+                              <span aria-hidden="true">💡</span>
+                              <span class="min-w-0">{{ suggestion }}</span>
+                            </li>
+                          }
                         </ul>
                       </div>
                     }
 
-                    @if (validationResult.valid) {
+                    @if (validationResult.is_valid) {
                       <p class="mt-3 max-w-3xl text-body text-muted">
                         Character statistics, ability bounds (3 to 20),
                         proficiency bonuses and armor class comply with core 5e
-                        specifications.
+                        / 5.5e specifications.
                       </p>
                     }
                   </div>

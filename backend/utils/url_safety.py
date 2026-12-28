@@ -75,6 +75,88 @@ def _is_forbidden_ai_ip(
     return False
 
 
+def is_public_routable_ip(
+    ip_obj: ipaddress.IPv4Address | ipaddress.IPv6Address,
+) -> bool:
+    """Return True only when ip_obj is a globally routable public unicast IP (blocks private/loopback/CGNAT/IMDS)."""
+    if isinstance(ip_obj, ipaddress.IPv6Address):
+        if ip_obj == _AWS_IPV6_METADATA_IP or str(ip_obj).startswith("fd00:ec2:"):
+            return False
+        if ip_obj.ipv4_mapped is not None:
+            ip_obj = ip_obj.ipv4_mapped
+    if _is_forbidden_ai_ip(ip_obj, allow_private=False):
+        return False
+    return bool(ip_obj.is_global)
+
+
+def validate_public_image_url(raw_url: Optional[str]) -> str:
+    """Strictly validate an external HTTP(S) image URL against SSRF (fail-closed DNS + public IP enforcement)."""
+    cleaned = str(raw_url or "").strip()
+    if not cleaned:
+        raise ValueError("Image URL is empty.")
+    if len(cleaned) > 2048:
+        raise ValueError("Image URL exceeds maximum length (2048 characters).")
+    if "\\" in cleaned or re.search(r"[\x00-\x1f\x7f\s]", cleaned):
+        raise ValueError("Invalid characters in image URL.")
+
+    parsed = urlparse(cleaned)
+    scheme = parsed.scheme.lower()
+    if scheme not in ("http", "https"):
+        raise ValueError("Image URL must use http:// or https://.")
+    if parsed.username is not None or parsed.password is not None:
+        raise ValueError("Image URL must not embed credentials.")
+    if not parsed.netloc or not parsed.hostname:
+        raise ValueError("Image URL must include a valid hostname.")
+
+    try:
+        port = parsed.port
+    except ValueError as exc:
+        raise ValueError("Image URL has an invalid port.") from exc
+    if port not in (None, 80, 443):
+        raise ValueError("Image URL must use standard HTTP/HTTPS ports (80 or 443).")
+
+    host = parsed.hostname.strip().lower().rstrip(".")
+    if (
+        host in _BLOCKED_METADATA_HOSTS
+        or host in ("localhost", "localhost.localdomain")
+        or host.endswith((".internal", ".local", ".localhost"))
+    ):
+        raise ValueError("Image URL host is blocked for security reasons.")
+
+    try:
+        ip_obj = ipaddress.ip_address(host)
+    except ValueError:
+        ip_obj = None
+
+    if ip_obj is not None:
+        if not is_public_routable_ip(ip_obj):
+            raise ValueError("Image URL IP address is not publicly routable.")
+        return cleaned
+
+    try:
+        infos = socket.getaddrinfo(
+            host, port or (443 if scheme == "https" else 80), type=socket.SOCK_STREAM
+        )
+    except socket.gaierror as exc:
+        raise ValueError("Image URL host could not be resolved.") from exc
+
+    resolved_count = 0
+    for info in infos:
+        resolved_ip_raw = info[4][0].split("%", 1)[0]
+        try:
+            resolved_ip = ipaddress.ip_address(resolved_ip_raw)
+        except ValueError:
+            continue
+        resolved_count += 1
+        if not is_public_routable_ip(resolved_ip):
+            raise ValueError("Image URL resolves to a non-public IP address.")
+
+    if resolved_count == 0:
+        raise ValueError("Image URL host resolved to no valid IP addresses.")
+
+    return cleaned
+
+
 def validate_ai_base_url(raw_url: Optional[str], *, allow_local: bool = True) -> str:
     """Validate a user-configured AI provider Base URL against SSRF and unsafe schemes.
 

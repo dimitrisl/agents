@@ -19,14 +19,14 @@
       <span *ngIf="!validationResult.is_valid">⚠️ RULE INCONSISTENCIES OR ISSUES DETECTED</span>
     </div>
 
-    <div *ngIf="validationResult.issues?.length > 0">
+    <div *ngIf="(validationResult.issues?.length ?? 0) > 0">
       <h3 class="mb-2 font-display text-body font-bold text-red">⚠️ Detected Issues:</h3>
       <ul class="list-disc space-y-2 pl-5 text-body text-red">
         <li *ngFor="let issue of validationResult.issues">{{ issue }}</li>
       </ul>
     </div>
 
-    <div *ngIf="validationResult.suggestions?.length > 0">
+    <div *ngIf="(validationResult.suggestions?.length ?? 0) > 0">
       <h3 class="mb-2 font-display text-body font-bold text-gold">💡 Recommendations:</h3>
       <ul class="list-disc space-y-2 pl-5 text-body text-gold">
         <li *ngFor="let suggestion of validationResult.suggestions">{{ suggestion }}</li>

@@ -872,75 +872,213 @@ class PDFMappingProvider:
 
 
 PORTRAIT_DIR = os.path.join("data", "portraits")
+_MAX_PORTRAIT_BYTES = 10 * 1024 * 1024
+_MAX_PORTRAIT_PIXELS = 25_000_000
+
+
+def _normalize_portrait_image_bytes(raw_bytes: bytes) -> io.BytesIO | None:
+    """Validate and normalize portrait image bytes via Pillow (EXIF transpose, WebP/GIF/CMYK safe)."""
+    if not raw_bytes:
+        return None
+    try:
+        from PIL import Image, ImageOps
+
+        with Image.open(io.BytesIO(raw_bytes)) as img:
+            if img.width <= 0 or img.height <= 0:
+                return None
+            if img.width * img.height > _MAX_PORTRAIT_PIXELS:
+                logger.warning(
+                    "Rejected oversized portrait dimensions: %dx%d", img.width, img.height
+                )
+                return None
+            img = ImageOps.exif_transpose(img)
+            has_alpha = img.mode in ("RGBA", "LA", "PA") or (
+                img.mode == "P" and "transparency" in img.info
+            )
+            out = io.BytesIO()
+            if has_alpha:
+                img.convert("RGBA").save(out, format="PNG", optimize=True)
+            else:
+                img.convert("RGB").save(out, format="JPEG", quality=88, optimize=True)
+            out.seek(0)
+            return out
+    except Exception as exc:
+        logger.warning("Rejected unreadable or unsafe portrait image payload: %s", exc)
+        return None
+
+
+def _extract_peer_ip(resp: requests.Response) -> str | None:
+    """Best-effort extraction of connected peer IP from a streamed requests response."""
+    try:
+        raw = getattr(resp, "raw", None)
+        conn = getattr(raw, "_connection", None)
+        sock = getattr(conn, "sock", None)
+        if sock is not None and hasattr(sock, "getpeername"):
+            peer = sock.getpeername()
+            if isinstance(peer, tuple) and peer and isinstance(peer[0], str):
+                return peer[0].split("%", 1)[0]
+    except Exception:
+        pass
+    return None
 
 
 def _load_portrait_bytes(image_url: str) -> io.BytesIO | None:
-    """Safely load portrait image bytes from allowed hosts or the local portrait directory."""
+    """Safely load portrait image bytes from local PORTRAIT_DIR or SSRF-validated public HTTP(S) URLs."""
     if not image_url or not isinstance(image_url, str) or image_url.startswith("data:"):
         return None
     try:
+        import ipaddress
         from urllib.parse import unquote, urlparse
 
+        from backend.utils.image_utils import validate_image_magic_bytes
         from backend.utils.path_safety import safe_path
+        from backend.utils.url_safety import is_public_routable_ip, validate_public_image_url
 
-        img_data = None
         parsed = urlparse(image_url)
+        scheme = (parsed.scheme or "").lower()
 
-        if parsed.scheme == "data":
+        if scheme == "data":
             return None
-        if parsed.scheme in ("http", "https"):
-            allowed_hosts = [
-                "image.pollinations.ai",
-                "raw.githubusercontent.com",
-                "imgur.com",
-                "i.imgur.com",
-            ]
-            if parsed.netloc in allowed_hosts:
-                try:
-                    resp = requests.get(image_url, timeout=10, allow_redirects=False)
-                    if resp.status_code == 200:
-                        img_data = io.BytesIO(resp.content)
-                except requests.RequestException as e:
-                    logger.warning(f"Failed to fetch external portrait: {e}")
-            else:
-                filename = os.path.basename(unquote(parsed.path))
+
+        decoded_path = unquote(parsed.path or "")
+        if ".." in decoded_path or "\\" in decoded_path:
+            logger.warning("Blocked path traversal attempt in portrait URL")
+            return None
+
+        if scheme in ("http", "https"):
+            # 1. Local portrait endpoint URLs (e.g. http://localhost:8000/api/v1/portraits/hero.png)
+            # resolve straight from PORTRAIT_DIR without making a loopback network request.
+            if decoded_path.startswith(("/api/v1/portraits/", "/portraits/")):
+                filename = os.path.basename(decoded_path)
                 if filename:
                     try:
                         target_path = safe_path(
                             os.path.join(PORTRAIT_DIR, filename), scope="portraits"
                         )
-                        if os.path.exists(target_path):
+                        if os.path.isfile(target_path):
                             with open(target_path, "rb") as f:
-                                img_data = io.BytesIO(f.read())
+                                return _normalize_portrait_image_bytes(f.read())
                     except ValueError as e:
                         logger.warning(f"Blocked path traversal attempt: {e}")
                         return None
-                if not img_data:
-                    logger.warning(f"Blocked SSRF attempt for portrait domain: {parsed.netloc}")
-                    return None
-        else:
-            try:
-                raw_filename = unquote(parsed.path) if parsed.path else unquote(image_url)
-                filename = os.path.basename(raw_filename)
-                target_path = None
-                if filename:
-                    try:
-                        target_path = safe_path(
-                            os.path.join(PORTRAIT_DIR, filename), scope="portraits"
-                        )
-                    except ValueError:
-                        pass
-                if not target_path or not os.path.exists(target_path):
-                    target_path = safe_path(unquote(image_url), scope="portraits")
 
-                if target_path and os.path.exists(target_path):
-                    with open(target_path, "rb") as f:
-                        img_data = io.BytesIO(f.read())
+            # 2. Strict SSRF guard for external HTTP(S) portraits (blocks private/loopback/CGNAT/IMDS IPs).
+            try:
+                safe_url = validate_public_image_url(image_url)
             except ValueError as e:
-                logger.warning(f"Blocked path traversal attempt: {e}")
+                logger.warning("Blocked SSRF attempt for portrait domain %s: %s", parsed.netloc, e)
                 return None
 
-        return img_data
+            try:
+                with requests.get(
+                    safe_url,
+                    timeout=10,
+                    allow_redirects=False,
+                    stream=True,
+                    headers={
+                        "User-Agent": "PhyrexianForge-PDFExporter/1.0",
+                        "Accept": "image/*",
+                    },
+                ) as resp:
+                    if resp.status_code != 200:
+                        logger.warning(
+                            "Skipped external portrait (%s): HTTP %s",
+                            parsed.netloc,
+                            resp.status_code,
+                        )
+                        return None
+
+                    peer_ip_raw = _extract_peer_ip(resp)
+                    if peer_ip_raw:
+                        try:
+                            peer_ip = ipaddress.ip_address(peer_ip_raw)
+                        except ValueError:
+                            peer_ip = None
+                        if peer_ip is not None and not is_public_routable_ip(peer_ip):
+                            logger.warning(
+                                "Blocked DNS-rebinding SSRF attempt to peer IP %s", peer_ip_raw
+                            )
+                            return None
+
+                    content_type = (
+                        (resp.headers.get("content-type") or "").split(";", 1)[0].strip().lower()
+                    )
+                    if not content_type.startswith("image/") or content_type == "image/svg+xml":
+                        logger.warning(
+                            "Rejected non-raster portrait content-type %r from %s",
+                            content_type,
+                            parsed.netloc,
+                        )
+                        return None
+
+                    content_length = resp.headers.get("content-length")
+                    if (
+                        content_length
+                        and content_length.isdigit()
+                        and int(content_length) > _MAX_PORTRAIT_BYTES
+                    ):
+                        logger.warning(
+                            "Rejected oversized external portrait (%s bytes)", content_length
+                        )
+                        return None
+
+                    buf = bytearray()
+                    for chunk in resp.iter_content(chunk_size=65536):
+                        if not chunk:
+                            continue
+                        buf.extend(chunk)
+                        if len(buf) > _MAX_PORTRAIT_BYTES:
+                            logger.warning(
+                                "Rejected oversized streamed portrait (>%d bytes)",
+                                _MAX_PORTRAIT_BYTES,
+                            )
+                            return None
+
+                    raw_bytes = bytes(buf)
+                    if not any(
+                        validate_image_magic_bytes(raw_bytes[:16], ext)
+                        for ext in (".png", ".jpg", ".webp", ".gif")
+                    ):
+                        logger.warning(
+                            "Rejected external portrait with invalid image magic bytes from %s",
+                            parsed.netloc,
+                        )
+                        return None
+                    return _normalize_portrait_image_bytes(raw_bytes)
+            except requests.RequestException as e:
+                logger.warning(f"Failed to fetch external portrait: {e}")
+                return None
+
+        if scheme:
+            logger.warning("Blocked unsupported portrait URI scheme: %r", scheme)
+            return None
+
+        # Local relative path (e.g. /api/v1/portraits/hero.png or data/portraits/hero.png)
+        decoded_full = unquote(image_url)
+        if ".." in decoded_full or "\\" in decoded_full:
+            logger.warning("Blocked path traversal attempt in local portrait path")
+            return None
+
+        try:
+            raw_filename = decoded_path if decoded_path else decoded_full
+            filename = os.path.basename(raw_filename)
+            target_path = None
+            if filename:
+                try:
+                    target_path = safe_path(os.path.join(PORTRAIT_DIR, filename), scope="portraits")
+                except ValueError:
+                    pass
+            if not target_path or not os.path.isfile(target_path):
+                target_path = safe_path(decoded_full, scope="portraits")
+
+            if target_path and os.path.isfile(target_path):
+                with open(target_path, "rb") as f:
+                    return _normalize_portrait_image_bytes(f.read())
+        except ValueError as e:
+            logger.warning(f"Blocked path traversal attempt: {e}")
+            return None
+
+        return None
     except Exception as e:
         logger.error(f"Failed to load portrait image bytes: {e}")
         return None

@@ -5,6 +5,10 @@ import { HttpClient } from '@angular/common/http';
 import { CharacterStateService } from '../../core/services/character-state.service';
 import { CharacterSchema } from '../../core/models/character.model';
 import { AdvisorChatMessage, AdvisorChatResponse } from '../../core/models/advisor-chat.model';
+import {
+  RulesValidationResponse,
+  RulesValidationResult,
+} from '../../core/models/rules-validation.model';
 import { formatClassSummary } from '../../core/rules';
 import { RollToastService } from '../../core/services/roll-toast.service';
 import { environment } from '../../../environments/environment';
@@ -64,7 +68,8 @@ export class RulesComponent implements OnInit {
   compareQuery = 'Paladin divine smite';
   compareAnswer = '';
 
-  validationResult: any = null;
+  validationResult: RulesValidationResult | null = null;
+  auditedTargetLabel = '';
 
   // Build Advisor Chat state (persisted locally per character)
   advisorCharId = '';
@@ -253,12 +258,25 @@ export class RulesComponent implements OnInit {
     const char = this.charState.activeCharacter();
     if (!char || this.auditLoading) return;
     this.auditLoading = true;
-    this.http.post<any>(`${environment.apiBaseUrl}/rules/validate`, {
+    const targetLabel = this.auditTargetLabel;
+    this.http.post<RulesValidationResponse>(`${environment.apiBaseUrl}/rules/validate`, {
       character: char
     }).pipe(finalize(() => (this.auditLoading = false))).subscribe({
       next: (res) => {
-        this.validationResult = res.validation_result;
-        const statusText = res.validation_result?.valid ? 'PASSED' : 'DISCREPANCIES DETECTED';
+        const raw = res?.validation_result;
+        const issues = Array.isArray(raw?.issues) ? raw.issues : [];
+        const suggestions = Array.isArray(raw?.suggestions) ? raw.suggestions : [];
+        const isValid = Boolean(raw?.is_valid) && issues.length === 0;
+        this.validationResult = {
+          is_valid: isValid,
+          issues,
+          suggestions,
+          corrections: raw?.corrections,
+        };
+        this.auditedTargetLabel = targetLabel;
+        const statusText = isValid
+          ? 'PASSED'
+          : `DISCREPANCIES DETECTED (${issues.length})`;
         this.rollToast.showMessage('🛡️ BUILD AUDIT COMPLETE', `Audit status for ${char.char_name}: ${statusText}`);
       },
       error: (err) => this.reportFailure('🛡️ AUDIT FAILED', `Could not audit ${char.char_name}. Try again.`, err),
