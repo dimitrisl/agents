@@ -4,10 +4,13 @@ from typing import Any, Dict, List, Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from fastapi.concurrency import run_in_threadpool
+from motor.motor_asyncio import AsyncIOMotorDatabase
 from pydantic import BaseModel
 
 from backend.core.constants import EDITION_2014, EDITION_2024
 from backend.core.schemas import (
+    AdvisorChatRequest,
+    AdvisorChatResponse,
     BackgroundSchema,
     ClassScalingResponse,
     CombatProfileRequest,
@@ -23,7 +26,10 @@ from backend.core.schemas import (
 )
 from backend.repositories.rules_repository import RulesRepository
 from backend.services.rules_service import (
+    advise_character_chat,
     autofix_character_build,
+    build_character_advisor_snapshot,
+    build_party_ally_summary,
     compare_rules,
     query_rules,
 )
@@ -87,6 +93,81 @@ async def compare_rule_editions(
 ):
     comparison = await run_in_threadpool(compare_rules, payload.query)
     return {"comparison_markdown": comparison}
+
+
+@router.post("/advisor-chat", response_model=AdvisorChatResponse)
+@limiter.limit(settings.AI_RATE_LIMIT)
+async def character_advisor_chat(
+    request: Request,
+    payload: AdvisorChatRequest,
+    current_user: dict = Depends(get_current_user),
+    db: AsyncIOMotorDatabase = Depends(get_database),
+):
+    """Multi-turn AI build/item/feat/spell advisor grounded in an owned character and optional verified party allies."""
+    user_id = current_user.get("id")
+    char_doc: Optional[Dict[str, Any]] = None
+    character_used: Optional[str] = None
+    edition_used = payload.edition or EDITION_2014
+
+    if payload.char_id:
+        char_doc = await db["characters"].find_one(
+            {"char_id": payload.char_id, "owner_id": user_id}
+        )
+        if not char_doc:
+            raise HTTPException(status_code=404, detail="Character not found")
+        char_doc.pop("_id", None)
+        character_used = str(char_doc.get("char_name") or payload.char_id)
+        edition_used = str(
+            char_doc.get("dnd_edition")
+            or char_doc.get("ruleset_version")
+            or payload.edition
+            or EDITION_2014
+        )
+
+    party_included = False
+    party_allies: List[str] = []
+    party_summaries: List[str] = []
+
+    if payload.include_party and char_doc:
+        campaign_name = str(char_doc.get("active_campaign") or "").strip()
+        if campaign_name and user_id:
+            camp_doc = await db["campaigns"].find_one({"campaign_name": campaign_name})
+            member_doc = await db["campaign_members"].find_one(
+                {"campaign_id": campaign_name, "user_id": user_id}
+            )
+            is_dm = bool(camp_doc and camp_doc.get("owner_id") == user_id)
+            if member_doc or is_dm:
+                ally_docs = (
+                    await db["characters"]
+                    .find({"active_campaign": campaign_name, "is_npc": {"$ne": True}})
+                    .to_list(length=20)
+                )
+                for ally in ally_docs:
+                    if ally.get("char_id") == payload.char_id:
+                        continue
+                    ally_name, ally_line = build_party_ally_summary(ally)
+                    party_allies.append(ally_name)
+                    party_summaries.append(ally_line)
+                party_included = len(party_summaries) > 0
+
+    def _run_advisor() -> str:
+        snapshot = build_character_advisor_snapshot(char_doc) if char_doc else None
+        msg_dicts = [{"role": m.role, "content": m.content} for m in payload.messages]
+        return advise_character_chat(
+            msg_dicts,
+            edition=edition_used,
+            character_snapshot=snapshot,
+            party_summaries=party_summaries if party_included else None,
+        )
+
+    reply = await run_in_threadpool(_run_advisor)
+    return {
+        "reply_markdown": reply,
+        "character_used": character_used,
+        "edition_used": edition_used,
+        "party_included": party_included,
+        "party_allies": party_allies,
+    }
 
 
 @router.post("/validate", response_model=RulesValidationResponse)

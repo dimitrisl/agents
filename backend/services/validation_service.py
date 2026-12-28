@@ -10,6 +10,7 @@ logger = logging.getLogger("DnDAssistant.ValidationService")
 SUBCLASS_MIN_LEVEL = 3
 
 _FEAT_PREFIX_RE = re.compile(r"^(?:origin\s+)?feat:\s*", flags=re.IGNORECASE)
+_FEAT_PAREN_RE = re.compile(r"^(?:origin\s+)?feat\s*\(([^)]+)\)\s*$", flags=re.IGNORECASE)
 _NON_FEAT_SOURCES = {"race", "species", "class", "subclass", "background"}
 
 
@@ -23,10 +24,14 @@ def stat_choice_keys_for(choice_key: str) -> tuple[str, str]:
 
 
 def normalize_feat_name(raw_name: str | None) -> str:
-    """Strip common UI/audit prefixes ('Feat:', 'Origin Feat:') and normalize casing."""
+    """Strip common UI/audit prefixes ('Feat:', 'Origin Feat:', 'Origin Feat (Tough)') and normalize casing."""
     if not raw_name:
         return ""
-    return _FEAT_PREFIX_RE.sub("", str(raw_name).strip()).strip().lower()
+    s = str(raw_name).strip()
+    m = _FEAT_PAREN_RE.match(s)
+    if m:
+        return m.group(1).strip().lower()
+    return _FEAT_PREFIX_RE.sub("", s).strip().lower()
 
 
 def is_feat_repeatable(feat_data: Dict[str, Any] | None, canonical_name: str = "") -> bool:
@@ -48,7 +53,7 @@ def resolve_known_feat(
         return None
 
     low = clean.lower()
-    has_feat_prefix = bool(_FEAT_PREFIX_RE.match(low))
+    has_feat_prefix = bool(_FEAT_PREFIX_RE.match(low) or _FEAT_PAREN_RE.match(low))
     src_low = str(source or "").strip().lower()
 
     # Protect racial/class/background traits (e.g. Halfling 'Lucky', Half-Orc 'Menacing')

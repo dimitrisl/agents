@@ -1,3 +1,4 @@
+import copy
 import functools
 import json
 import logging
@@ -36,6 +37,177 @@ def query_rules(query: str, edition: str = EDITION_2014) -> str:
 def compare_rules(query: str) -> str:
     """Uses AI to compare 2014 and 2024 rules."""
     prompt = RULE_COMPARISON_PROMPT.format(query=query)
+    return generate_ai_response(prompt)
+
+
+def _format_classes_brief(char_data: dict) -> str:
+    classes = char_data.get("classes") or []
+    if isinstance(classes, list) and classes:
+        parts = []
+        for entry in classes:
+            if isinstance(entry, dict):
+                cname = str(entry.get("class_name") or "").strip()
+                clvl = entry.get("level") or 1
+                csub = str(entry.get("subclass") or "").strip()
+                if cname:
+                    parts.append(f"{cname} {clvl}" + (f" ({csub})" if csub else ""))
+        if parts:
+            return " / ".join(parts)
+    cname = str(char_data.get("char_class") or "Adventurer").strip()
+    clvl = char_data.get("char_level") or 1
+    csub = str(char_data.get("subclass") or "").strip()
+    return f"{cname} {clvl}" + (f" ({csub})" if csub else "")
+
+
+def build_character_advisor_snapshot(char_data: dict) -> str:
+    """Build a compact, rules-synced character sheet snapshot for the AI Build Advisor."""
+    from backend.services.stats_service import sync_character_stats
+
+    synced = sync_character_stats(copy.deepcopy(char_data))
+    edition = str(
+        synced.get("dnd_edition") or synced.get("ruleset_version") or EDITION_2014
+    ).strip()
+    stats = synced.get("stats") or {}
+    stats_str = ", ".join(
+        f"{k} {stats.get(k, 10)}" for k in ("STR", "DEX", "CON", "INT", "WIS", "CHA")
+    )
+    saves = ", ".join(synced.get("saving_throws") or []) or "None"
+    skills = ", ".join(synced.get("skill_proficiencies") or []) or "None"
+    expertise = ", ".join(synced.get("skill_expertise") or [])
+    weapons = [
+        f"{w.get('name', '?')} ({w.get('attack_bonus', '')} / {w.get('damage', w.get('damage_dice', ''))})".strip()
+        for w in (synced.get("weapons") or [])[:6]
+        if isinstance(w, dict) and w.get("name")
+    ]
+    equipped = []
+    attuned_count = 0
+    for eq in synced.get("equipment") or []:
+        if isinstance(eq, dict) and eq.get("name"):
+            if eq.get("attuned"):
+                attuned_count += 1
+            if eq.get("equipped") or eq.get("attuned"):
+                tag = " [Attuned]" if eq.get("attuned") else ""
+                equipped.append(f"{eq['name']}{tag}")
+    feats = [
+        str(adv.get("name") or "").strip()
+        for adv in (synced.get("advancements") or [])
+        if isinstance(adv, dict) and adv.get("name")
+    ]
+    features = [
+        str((ft.get("name") if isinstance(ft, dict) else ft) or "").strip()
+        for ft in (synced.get("features_traits") or [])[:25]
+        if (ft.get("name") if isinstance(ft, dict) else ft)
+    ]
+
+    spells_dict = synced.get("spells") if isinstance(synced.get("spells"), dict) else {}
+    spell_bits: list[str] = []
+    for k in ("cantrips", *(f"level_{i}" for i in range(1, 10))):
+        lst = spells_dict.get(k) or []
+        if isinstance(lst, list) and lst:
+            names = [str(s.get("name") if isinstance(s, dict) else s).strip() for s in lst if s]
+            if names:
+                label = "Cantrips" if k == "cantrips" else f"L{k.split('_')[1]}"
+                spell_bits.append(f"{label}: {', '.join(names[:10])}")
+
+    lines = [
+        f"Name: {synced.get('char_name', 'Hero')} | Edition: {edition}",
+        f"Class/Level: {_format_classes_brief(synced)} | Species/Race: {synced.get('race', 'Unknown')} | Background: {synced.get('background', 'Unknown')}",
+        f"Stats: {stats_str} | PB: +{synced.get('proficiency_bonus', 2)}",
+        f"AC: {synced.get('armor_class', 10)} | HP Max: {synced.get('hp_max', 10)} | Speed: {synced.get('speed', 30)} ft | Initiative: {synced.get('initiative_modifier', 0):+d}",
+        f"Saving Throw Proficiencies: {saves}",
+        f"Skills: {skills}" + (f" | Expertise: {expertise}" if expertise else ""),
+        f"Weapons: {', '.join(weapons) or 'None'}",
+        f"Equipped/Attuned Gear ({attuned_count} attuned): {', '.join(equipped[:12]) or 'None'}",
+    ]
+    if feats:
+        lines.append(f"Feats/ASIs: {', '.join(feats[:12])}")
+    if synced.get("spell_ability") or spell_bits:
+        lines.append(
+            f"Spellcasting: {synced.get('spell_ability') or 'None'} | DC {synced.get('spell_save_dc') or '—'} | Atk {synced.get('spell_attack_bonus') or '—'}"
+        )
+    if spell_bits:
+        lines.append("Spells: " + " ; ".join(spell_bits))
+    if features:
+        lines.append(f"Key Features: {', '.join(features[:20])}")
+    return "\n".join(lines)
+
+
+def build_party_ally_summary(ally_doc: dict) -> tuple[str, str]:
+    """Return (display_name, public_summary_line) for a non-NPC party PC without leaking private/DM data."""
+    name = str(ally_doc.get("char_name") or "Ally").strip()
+    cls_str = _format_classes_brief(ally_doc)
+    race = str(ally_doc.get("race") or "").strip()
+    ac = ally_doc.get("armor_class")
+    hp_max = ally_doc.get("hp_max")
+    weapons = [
+        str(w.get("name") or "").strip()
+        for w in (ally_doc.get("weapons") or [])[:3]
+        if isinstance(w, dict) and w.get("name")
+    ]
+    spells_dict = ally_doc.get("spells") if isinstance(ally_doc.get("spells"), dict) else {}
+    notable_spells: list[str] = []
+    for lvl in range(9, 0, -1):
+        for s in (spells_dict.get(f"level_{lvl}") or [])[:3]:
+            s_name = str(s.get("name") if isinstance(s, dict) else s).strip()
+            if s_name and len(notable_spells) < 8:
+                notable_spells.append(s_name)
+
+    parts = [f"{name} — {cls_str}"]
+    if race:
+        parts[0] += f" ({race})"
+    if ac is not None or hp_max is not None:
+        parts.append(
+            f"AC {ac if ac is not None else '?'}, HP {hp_max if hp_max is not None else '?'}"
+        )
+    if weapons:
+        parts.append(f"Weapons: {', '.join(weapons)}")
+    if notable_spells:
+        parts.append(f"Notable Spells: {', '.join(notable_spells)}")
+    return name, " | ".join(parts)
+
+
+def advise_character_chat(
+    messages: list[dict],
+    *,
+    edition: str = EDITION_2014,
+    character_snapshot: str | None = None,
+    party_summaries: list[str] | None = None,
+) -> str:
+    """Answer multi-turn D&D build/item/feat/spell strategy questions grounded in character & optional party context."""
+    trimmed = messages[-12:]
+    transcript_lines = []
+    for msg in trimmed:
+        role_lbl = "PLAYER" if msg.get("role") == "user" else "ADVISOR"
+        transcript_lines.append(f"{role_lbl}: {str(msg.get('content') or '').strip()}")
+    transcript = "\n\n".join(transcript_lines)
+
+    char_block = (
+        f"## ACTIVE CHARACTER SHEET\n{character_snapshot}"
+        if character_snapshot
+        else "## ACTIVE CHARACTER SHEET\nNo specific character selected (answer as general D&D rules/build advice)."
+    )
+    party_block = (
+        "## PARTY COMPOSITION (OTHER PCs IN THE SAME CAMPAIGN)\n"
+        + "\n".join(f"- {line}" for line in party_summaries)
+        if party_summaries
+        else "## PARTY COMPOSITION\nNot included (evaluate solo without assuming party roles)."
+    )
+
+    prompt = (
+        f"You are an expert D&D {edition} Rules Lawyer and Build Strategist for Phyrexian Forge.\n"
+        "Respond in the SAME language as the player's latest message (e.g. Greek if they write in Greek/Greeklish, English if in English).\n"
+        "Strictly follow the active D&D edition rules (never confuse 2014 5e and 2024 5.5e mechanics).\n\n"
+        "When the player asks whether an item, feat, spell, multiclass dip, or tactic is worth taking:\n"
+        "1. Give a clear verdict up front.\n"
+        "2. Explain **What You Gain** (concrete synergy with their exact stats, class features, weapons, and spells).\n"
+        "3. Explain **What You Lose / Trade-offs** (opportunity cost vs ASI/other feats, action/bonus-action economy, concentration conflicts, attunement slots).\n"
+        "4. If PARTY COMPOSITION is provided, explicitly evaluate **Party Synergy** (overlap, combos, or gaps covered for their allies).\n"
+        "Keep the response structured, practical, and concise with clear Markdown formatting.\n\n"
+        f"{char_block}\n\n"
+        f"{party_block}\n\n"
+        f"## CONVERSATION HISTORY\n{transcript}\n\n"
+        "ADVISOR:"
+    )
     return generate_ai_response(prompt)
 
 
@@ -735,7 +907,7 @@ def inject_mandatory_character_grants(
                         s_name = str(entry.get("name") or "").strip()
                         hint = str(entry.get("hint") or "").strip()
                         notation = str(best_step.get("notation") or "").strip()
-                        s_desc = f"{hint} ({notation})".strip(" ()") if notation else hint
+                        s_desc = f"{hint} ({notation})".strip() if notation else hint
                         _add_feature(s_name, s_desc, "Subclass")
 
                 # Queue Domain/Oath/Circle/Patron bonus spells so base-class auto-spells seed first
@@ -768,6 +940,13 @@ def inject_mandatory_character_grants(
                 f"Tool Proficiency granted by {bg_label} background: {', '.join(bg_valid_tools)}.",
                 "Background",
             )
+            existing_tools = list(char_data.get("tool_proficiencies") or [])
+            seen_tools = {str(t).strip().lower() for t in existing_tools if str(t).strip()}
+            for t_name in bg_valid_tools:
+                if t_name.lower() not in seen_tools:
+                    existing_tools.append(t_name)
+                    seen_tools.add(t_name.lower())
+            char_data["tool_proficiencies"] = existing_tools
 
     # Merge mandatory Background & Racial skill proficiencies on character forge (or initial sync with explicit background)
     if is_forge:
@@ -1313,22 +1492,33 @@ def inject_mandatory_character_grants(
                     stats=char_data.get("stats") or {},
                     edition=edition_str,
                 )
-                prepared = list(char_data.get("prepared_spells") or [])
-                leveled_seeded = 0
-                for s_key, s_list in spells_dict.items():
-                    if not isinstance(s_list, list):
-                        continue
-                    for s_name in s_list:
-                        if (
-                            s_key != "cantrips"
-                            and prep_cap is not None
-                            and leveled_seeded >= prep_cap
-                        ):
-                            continue
-                        if s_name not in prepared:
-                            prepared.append(s_name)
-                        if s_key != "cantrips":
-                            leveled_seeded += 1
+                prepared = [
+                    s
+                    for s in (char_data.get("prepared_spells") or [])
+                    if s not in (spells_dict.get("cantrips") or [])
+                ]
+                seen_prep = {str(s).strip().lower() for s in prepared}
+                # Seed leveled spells round-robin from highest tier down so L6-L8 spells are never starved
+                tier_lists = [
+                    spells_dict.get(f"level_{lvl}") or []
+                    for lvl in range(9, 0, -1)
+                    if isinstance(spells_dict.get(f"level_{lvl}"), list)
+                    and spells_dict.get(f"level_{lvl}")
+                ]
+                leveled_seeded = len(prepared)
+                if tier_lists:
+                    max_len = max(len(tl) for tl in tier_lists)
+                    for idx in range(max_len):
+                        for tl in tier_lists:
+                            if idx >= len(tl):
+                                continue
+                            s_name = tl[idx]
+                            if prep_cap is not None and leveled_seeded >= prep_cap:
+                                break
+                            if str(s_name).strip().lower() not in seen_prep:
+                                prepared.append(s_name)
+                                seen_prep.add(str(s_name).strip().lower())
+                                leveled_seeded += 1
                 char_data["prepared_spells"] = prepared
 
     # Grant Domain/Oath/Circle/Patron/Specialist bonus spells AFTER base-class auto-spell seeding

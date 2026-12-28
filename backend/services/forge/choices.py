@@ -1,5 +1,6 @@
 """Structured class choice pickers & server-side allow-list validators (2014 & 2024)."""
 
+import re
 from typing import Any
 
 from backend.core.constants import EDITION_2014
@@ -546,3 +547,212 @@ def validate_level_up_structured_choices(
         )
 
     return validated
+
+
+_STAT_WORD_TO_CODE = {
+    "strength": "STR",
+    "dexterity": "DEX",
+    "constitution": "CON",
+    "intelligence": "INT",
+    "wisdom": "WIS",
+    "charisma": "CHA",
+    "str": "STR",
+    "dex": "DEX",
+    "con": "CON",
+    "int": "INT",
+    "wis": "WIS",
+    "cha": "CHA",
+}
+
+
+def apply_manual_advancements(
+    result: dict,
+    *,
+    base_stats: dict,
+    char_class: str,
+    background: str,
+    target_level: int,
+    edition: str,
+    repo,
+    seed_saves_fn,
+    extract_resilient_fn,
+    stat_priority_fn,
+) -> None:
+    """Apply legal AI-generated ASIs and half-feats in `advancements` to stats and saves."""
+    is_2024_ed = "2024" in str(edition or "")
+    stat_cap = 30 if (is_2024_ed and target_level >= 19) else 20
+    cur_stats = dict(result.get("stats") or base_stats)
+    cur_saves = seed_saves_fn(result.get("saving_throws"), char_class, repo, edition)
+    all_rules_feats_low = {f["name"].lower(): f for f in repo.get_all_feats(edition)}
+    bg_origin_low = (
+        str((repo.get_background_data(background, edition) or {}).get("origin_feat") or "")
+        .strip()
+        .lower()
+    )
+    seen_non_rep_feats: set[str] = {bg_origin_low} if bg_origin_low else set()
+    cleaned_advs: list[dict] = []
+
+    for adv in result.get("advancements") or []:
+        if not isinstance(adv, dict):
+            continue
+        try:
+            adv_lvl = int(adv.get("level") or 0)
+        except (TypeError, ValueError):
+            adv_lvl = 0
+        if adv_lvl > target_level:
+            continue
+        adv_type = str(adv.get("type") or "").strip().lower()
+        adv_name = str(adv.get("name") or "").strip()
+        adv_desc = str(adv.get("description") or "").strip()
+        combined_txt = f"{adv_name} {adv_desc}"
+        adv_name_low = adv_name.lower()
+
+        is_asi = (
+            adv_type == "asi"
+            or "ability score improvement" in adv_name_low
+            or bool(
+                re.search(
+                    r"(?:\+[12]\s*(?:str|dex|con|int|wis|cha|strength|dexterity|constitution|intelligence|wisdom|charisma)"
+                    r"|(?:str|dex|con|int|wis|cha|strength|dexterity|constitution|intelligence|wisdom|charisma)\s*\+[12])",
+                    adv_name_low,
+                )
+            )
+        )
+        if is_asi:
+            deltas: list[tuple[str, int]] = []
+            for m in re.finditer(
+                r"(?:\+\s*([12])\s*(strength|dexterity|constitution|intelligence|wisdom|charisma|str|dex|con|int|wis|cha)\b"
+                r"|\b(strength|dexterity|constitution|intelligence|wisdom|charisma|str|dex|con|int|wis|cha)\s*\+\s*([12]))",
+                combined_txt,
+                flags=re.IGNORECASE,
+            ):
+                amt = int(m.group(1) or m.group(4))
+                code = _STAT_WORD_TO_CODE[(m.group(2) or m.group(3)).lower()]
+                deltas.append((code, amt))
+            budget = 2
+            for code, amt in deltas:
+                if budget <= 0:
+                    break
+                take = min(amt, budget)
+                cur_val = int(cur_stats.get(code, 10))
+                if cur_val < stat_cap:
+                    cur_stats[code] = min(stat_cap, cur_val + take)
+                    budget -= take
+            cleaned_advs.append(adv)
+            continue
+
+        base_feat_name = re.sub(r"\s*\([^)]*\)\s*$", "", adv_name).strip().lower()
+        if base_feat_name == "resilient":
+            res_code = extract_resilient_fn(combined_txt)
+            if res_code and res_code in cur_saves:
+                continue
+            if res_code:
+                cur_saves.append(res_code)
+                cur_stats[res_code] = min(stat_cap, int(cur_stats.get(res_code, 10)) + 1)
+            cleaned_advs.append(adv)
+            continue
+
+        if base_feat_name in seen_non_rep_feats and base_feat_name not in (
+            "ability score improvement",
+            "elemental adept",
+            "skilled",
+        ):
+            continue
+        if base_feat_name:
+            seen_non_rep_feats.add(base_feat_name)
+
+        feat_meta = all_rules_feats_low.get(adv_name_low) or all_rules_feats_low.get(base_feat_name)
+        feat_cat = str((feat_meta or {}).get("category") or "").lower()
+        is_half_feat = (is_2024_ed and "origin" not in feat_cat) or (
+            base_feat_name
+            in (
+                "fey touched",
+                "shadow touched",
+                "heavy armor master",
+                "resilient",
+                "skill expert",
+                "telekinetic",
+                "telepathic",
+                "observant",
+                "keen mind",
+                "actor",
+                "athlete",
+                "durable",
+                "lightly armored",
+                "moderately armored",
+                "tavern brawler",
+                "weapon master",
+            )
+        )
+        if is_half_feat:
+            m_stat = re.search(
+                r"\b(strength|dexterity|constitution|intelligence|wisdom|charisma|str|dex|con|int|wis|cha)\b",
+                combined_txt,
+                flags=re.IGNORECASE,
+            )
+            stat_code = (
+                _STAT_WORD_TO_CODE[m_stat.group(1).lower()]
+                if m_stat
+                else stat_priority_fn(char_class, repo, edition)[0]
+            )
+            cur_stats[stat_code] = min(stat_cap, int(cur_stats.get(stat_code, 10)) + 1)
+
+        cleaned_advs.append(adv)
+
+    result["stats"] = cur_stats
+    result["saving_throws"] = cur_saves
+    result["advancements"] = cleaned_advs
+
+
+def ensure_class_skill_expertise(
+    result: dict, *, char_class: str, target_level: int, edition: str
+) -> None:
+    """Deterministically populate missing class Expertise entitlements (Rogue, Bard, 2024 Ranger/Wizard)."""
+    is_2024_ed = "2024" in str(edition or "")
+    cls_low = str(char_class or "").strip().lower()
+    exp_target = 0
+    exp_candidates: list[str] | None = None
+    if cls_low == "rogue":
+        exp_target = 4 if target_level >= 6 else 2
+    elif cls_low == "bard":
+        if is_2024_ed:
+            exp_target = 4 if target_level >= 9 else (2 if target_level >= 2 else 0)
+        else:
+            exp_target = 4 if target_level >= 10 else (2 if target_level >= 3 else 0)
+    elif cls_low == "ranger" and is_2024_ed:
+        exp_target = 3 if target_level >= 9 else (1 if target_level >= 2 else 0)
+    elif cls_low == "wizard" and is_2024_ed and target_level >= 2:
+        exp_target = 1
+        exp_candidates = ["Arcana", "History", "Investigation", "Medicine", "Nature", "Religion"]
+
+    if exp_target <= 0:
+        return
+
+    cur_exp = [str(s).strip() for s in (result.get("skill_expertise") or []) if str(s).strip()]
+    seen_exp = {s.lower() for s in cur_exp}
+    profs_list = [
+        str(s).strip() for s in (result.get("skill_proficiencies") or []) if str(s).strip()
+    ]
+    exp_prose = " ".join(
+        str((ft.get("description") if isinstance(ft, dict) else "") or "")
+        for ft in (result.get("features_traits") or [])
+        if any(
+            kw in str((ft.get("name") if isinstance(ft, dict) else ft) or "").lower()
+            for kw in ("expertise", "deft explorer", "scholar")
+        )
+    ).lower()
+    pool = (
+        [s for s in profs_list if s in exp_candidates]
+        if exp_candidates is not None
+        else list(profs_list)
+    )
+    prioritized = [s for s in pool if s.lower() in exp_prose] + [
+        s for s in pool if s.lower() not in exp_prose
+    ]
+    for sk in prioritized:
+        if len(cur_exp) >= exp_target:
+            break
+        if sk.lower() not in seen_exp:
+            cur_exp.append(sk)
+            seen_exp.add(sk.lower())
+    result["skill_expertise"] = cur_exp

@@ -16,6 +16,10 @@ __pycache__/
 client/ui-refactor/
 data/*
 !data/rules/
+!data/pdf_mappings/
+data/pdf_mappings/*
+!data/pdf_mappings/*.json
+!data/pdf_mappings/dragon_crest.png
 app_debug.log
 
 # Temporary scratch files

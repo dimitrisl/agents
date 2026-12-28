@@ -1,0 +1,231 @@
+<div class="flex min-w-0 flex-col gap-4 p-4">
+  <section
+    class="overflow-hidden rounded-xl bg-panel"
+    aria-labelledby="advisor-chat-heading"
+  >
+    <header
+      class="flex flex-wrap items-center justify-between gap-3 bg-tile px-4 py-3"
+    >
+      <div class="flex min-w-0 items-center gap-3">
+        <span
+          class="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-accent/12 text-label text-accent"
+          aria-hidden="true"
+        >
+          💬
+        </span>
+        <h2
+          id="advisor-chat-heading"
+          class="min-w-0 font-display text-title text-ink"
+        >
+          Character &amp; Party Build Advisor
+        </h2>
+      </div>
+
+      <div class="flex flex-wrap items-center gap-2">
+        <forge-badge tone="accent">{{ activeEditionShort }} Rules</forge-badge>
+        @if (messages.length > 0) {
+          <button
+            forgeButton
+            variant="ghost"
+            size="sm"
+            type="button"
+            [disabled]="loading"
+            (click)="clearChat.emit()"
+          >
+            Clear Chat
+          </button>
+        }
+      </div>
+    </header>
+
+    <div class="flex flex-col gap-3 p-4">
+      <div class="grid grid-cols-1 gap-3 lg:grid-cols-12 lg:items-end">
+        <div class="flex flex-col gap-1.5 lg:col-span-7">
+          <label
+            for="advisor-character-select"
+            class="block text-label font-semibold text-muted"
+          >
+            Select Hero
+          </label>
+          <select
+            forgeSelect
+            id="advisor-character-select"
+            [ngModel]="selectedCharId"
+            (ngModelChange)="selectedCharIdChange.emit($event)"
+          >
+            <option value="">No character (General D&amp;D advice)</option>
+            @for (hero of characters; track hero.char_id) {
+              <option [value]="hero.char_id">
+                {{ formatHeroOption(hero) }}
+              </option>
+            }
+          </select>
+        </div>
+
+        <div
+          class="flex items-center justify-between gap-3 rounded-lg border border-hairline bg-tile px-3 py-2.5 lg:col-span-5"
+        >
+          <div class="min-w-0">
+            <p class="text-label font-semibold text-ink">
+              Include Party Context
+            </p>
+            @if (hasCampaign) {
+              <p class="truncate text-micro text-muted">
+                Campaign: {{ selectedCharacter?.active_campaign }}
+              </p>
+            } @else {
+              <p class="text-micro text-muted">
+                {{
+                  selectedCharacter
+                    ? 'Solo hero — not in an active campaign'
+                    : 'Select a campaign hero to include allies'
+                }}
+              </p>
+            }
+          </div>
+
+          @if (hasCampaign) {
+            <forge-toggle
+              [checked]="includeParty"
+              ariaLabel="Include party members in AI build advice"
+              (checkedChange)="includePartyChange.emit($event)"
+            />
+          } @else {
+            <forge-badge tone="muted">Solo</forge-badge>
+          }
+        </div>
+      </div>
+
+      <div class="flex flex-wrap items-center gap-2">
+        <span class="text-micro font-semibold uppercase text-muted">
+          Quick Ideas:
+        </span>
+        @for (prompt of quickPrompts; track prompt) {
+          <button
+            forgeButton
+            variant="ghost"
+            size="sm"
+            type="button"
+            class="text-left"
+            [disabled]="loading"
+            (click)="usePrompt.emit(prompt)"
+          >
+            {{ prompt }}
+          </button>
+        }
+      </div>
+    </div>
+  </section>
+
+  @if (messages.length === 0 && !loading) {
+    <forge-empty-state
+      icon="💬"
+      title="Ask about any item, feat, spell, or combo"
+      description="Pick a hero above and ask whether a magic item, feat, spell, or multiclass dip is worth it — including what you gain, what you lose, and how it fits your party."
+    />
+  } @else {
+    <section
+      class="flex max-h-[min(34rem,56vh)] flex-col gap-3 overflow-y-auto rounded-xl bg-panel p-4"
+      aria-label="Advisor conversation"
+    >
+      @for (msg of messages; track $index) {
+        @if (msg.role === 'user') {
+          <div class="flex justify-end">
+            <div
+              class="max-w-2xl rounded-xl border border-accent/30 bg-accent/12 px-4 py-3 text-body text-ink"
+            >
+              <p class="mb-1 text-micro font-semibold uppercase text-accent">
+                You
+              </p>
+              <p class="whitespace-pre-wrap">{{ msg.content }}</p>
+            </div>
+          </div>
+        } @else {
+          <div class="flex justify-start">
+            <div
+              class="w-full max-w-3xl overflow-hidden rounded-xl border border-hairline bg-tile"
+            >
+              <header
+                class="flex flex-wrap items-center justify-between gap-2 border-b border-hairline px-4 py-2"
+              >
+                <span class="text-micro font-semibold uppercase text-muted">
+                  🔮 Build Advisor
+                </span>
+                <div class="flex flex-wrap items-center gap-1.5">
+                  @if (msg.editionUsed) {
+                    <forge-badge tone="muted">
+                      {{ msg.editionUsed.includes('2024') ? '2024' : '2014' }}
+                    </forge-badge>
+                  }
+                  @if (msg.partyIncluded && msg.partyAllies && msg.partyAllies.length > 0) {
+                    <forge-badge tone="accent">
+                      Party: {{ msg.partyAllies.join(', ') }}
+                    </forge-badge>
+                  }
+                </div>
+              </header>
+              <div class="p-4">
+                <forge-markdown class="max-w-3xl" [content]="msg.content" />
+              </div>
+            </div>
+          </div>
+        }
+      }
+
+      @if (loading) {
+        <div
+          class="flex flex-col gap-2 rounded-xl border border-hairline bg-tile p-4"
+          aria-busy="true"
+        >
+          <div class="flex items-center gap-2 text-label text-muted">
+            <forge-spinner size="sm" label="Analyzing build and synergies" />
+            <span>
+              {{
+                hasCampaign && includeParty
+                  ? 'Analyzing hero sheet & party synergies…'
+                  : 'Analyzing hero build…'
+              }}
+            </span>
+          </div>
+          <forge-skeleton [lines]="4" />
+        </div>
+      }
+    </section>
+  }
+
+  <section class="rounded-xl bg-panel p-4">
+    <label
+      for="advisor-chat-input"
+      class="mb-2 block text-label font-semibold text-muted"
+    >
+      Your question
+    </label>
+    <div class="flex flex-col gap-3 sm:flex-row sm:items-end">
+      <textarea
+        forgeTextarea
+        id="advisor-chat-input"
+        rows="2"
+        class="min-w-0 flex-1"
+        [ngModel]="draft"
+        (ngModelChange)="draftChange.emit($event)"
+        (keydown)="onKeydown($event)"
+        placeholder="e.g. Αξίζει να πάρω War Caster ή +2 INT; Τι κερδίζω και τι χάνω με το party μου;"
+      ></textarea>
+      <button
+        forgeButton
+        variant="primary"
+        type="button"
+        class="shrink-0"
+        [loading]="loading"
+        [disabled]="loading || !draft.trim()"
+        (click)="send.emit()"
+      >
+        Ask Advisor
+      </button>
+    </div>
+    <p class="mt-2 text-micro text-muted">
+      Press Enter to send (Shift+Enter for a new line). History is saved locally
+      per character.
+    </p>
+  </section>
+</div>

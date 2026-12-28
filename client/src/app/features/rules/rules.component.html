@@ -138,6 +138,30 @@
             </div>
           }
 
+          @if (activeTab === "advisor") {
+            <div
+              role="tabpanel"
+              [attr.aria-labelledby]="'rules-tabs-tab-' + activeTab"
+            >
+              <app-advisor-chat-panel
+                [characters]="charState.characters()"
+                [selectedCharId]="advisorCharId"
+                [selectedCharacter]="selectedAdvisorCharacter"
+                [includeParty]="advisorIncludeParty"
+                [messages]="advisorMessages"
+                [draft]="advisorDraft"
+                [loading]="advisorLoading"
+                [editionShort]="editionShort"
+                (selectedCharIdChange)="onAdvisorCharChange($event)"
+                (includePartyChange)="advisorIncludeParty = $event"
+                (draftChange)="advisorDraft = $event"
+                (send)="sendAdvisorMessage()"
+                (usePrompt)="onUseAdvisorPrompt($event)"
+                (clearChat)="clearAdvisorChat()"
+              />
+            </div>
+          }
+
           @if (activeTab === "compare") {
             <div
               class="flex min-w-0 flex-col gap-4 p-4"

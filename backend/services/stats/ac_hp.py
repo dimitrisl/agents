@@ -354,10 +354,12 @@ def calculate_ac(
         for f in features:
             if not f or not isinstance(f, dict):
                 continue
-            name_lower = (f.get("name") or "").lower()
-            if "defense" in name_lower and (
-                "fighting style" in name_lower or name_lower.strip() == "defense"
-            ):
+            name_lower = (f.get("name") or "").lower().strip()
+            desc_lower = (f.get("description") or "").lower()
+            if (
+                "defense" in name_lower
+                and ("fighting style" in name_lower or name_lower == "defense")
+            ) or (name_lower == "fighting style" and "defense" in desc_lower):
                 defense_bonus = 1
                 bonus_ac += 1
                 break

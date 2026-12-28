@@ -258,18 +258,21 @@ def _parse_item_name(raw_name: str) -> Tuple[str, int]:
     """Normalises an equipment name for catalog lookup and reads its magic bonus.
 
     "Studded Leather Armor +1 (13 + Dex)" -> ("studded leather", 1)
+    "Half Plate Armor (+1 Infused: Enhanced Defense)" -> ("half plate", 1)
+    "Infused Splint Armor" -> ("splint", 0)
     "Wand of the War Mage (+2)" -> ("wand of the war mage", 2)
     "Shield +2" -> ("shield", 2); "Leather Armor" -> ("leather", 0)
-    Notes containing letters in parentheses are ignored, so "(+2 DEX)" is never read as a bonus.
+    Notes containing stat abbreviations like "(+2 DEX)" are ignored.
     """
     text = (raw_name or "").lower()
-    # Promote bare bonus parentheticals like "(+2)" while keeping "(+2 DEX)" ignored
-    text = re.sub(r"\(\s*\+\s*([1-3])\s*\)", r" +\1 ", text)
+    # Promote bare bonus parentheticals like "(+2)" or infusion bonuses like "(+1 infused: ...)"
+    # while keeping ability notes like "(+2 dex)" ignored.
+    text = re.sub(r"\(\s*\+\s*([1-3])\s*(?:infused[^)]*)?\)", r" +\1 ", text)
     name = re.sub(r"\([^)]*\)", " ", text)
     magic = re.search(r"\+\s*([1-3])\b", name)
     name = re.sub(r"\+\s*\d+", " ", name)
     name = re.sub(r"[(),]", " ", name)
-    name = re.sub(r"\barmou?r\b", " ", name)
+    name = re.sub(r"\b(?:armou?r|infused)\b", " ", name)
     return re.sub(r"\s+", " ", name).strip(), int(magic.group(1)) if magic else 0
 
 
@@ -338,5 +341,8 @@ def _is_shield_item(raw_name: str, item_data: Optional[Dict[str, Any]] = None) -
     if name in ("shield", "wooden shield", "steel shield", "buckler", "tower shield"):
         return True
     if re.match(r"^shield(\s*,\s*|\s+)\+[1-3]$", name):
+        return True
+    norm_name, _ = _parse_item_name(raw_name)
+    if norm_name in ("shield", "wooden shield", "steel shield", "buckler", "tower shield"):
         return True
     return False

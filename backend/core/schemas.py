@@ -1051,6 +1051,26 @@ class RulesCompareResponse(BaseModel):
     comparison_markdown: str
 
 
+class AdvisorChatMessage(BaseModel):
+    role: Literal["user", "assistant"]
+    content: str = Field(..., min_length=1, max_length=3000)
+
+
+class AdvisorChatRequest(BaseModel):
+    char_id: Optional[str] = Field(default=None, max_length=100)
+    include_party: bool = False
+    edition: str = "2014 Edition"
+    messages: List[AdvisorChatMessage] = Field(..., min_length=1, max_length=20)
+
+
+class AdvisorChatResponse(BaseModel):
+    reply_markdown: str
+    character_used: Optional[str] = None
+    edition_used: str
+    party_included: bool = False
+    party_allies: List[str] = Field(default_factory=list)
+
+
 class RulesValidationResult(BaseModel):
     is_valid: bool
     issues: List[str]
