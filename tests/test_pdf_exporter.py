@@ -1613,3 +1613,340 @@ def test_all_13_classes_l15_2014_and_2024_rules_parity(tmp_path):
 
     paladin = _build_l15("Paladin", "Oath of Devotion", "Dragonborn", "Noble", "2014 Edition")
     assert "Cleansing Touch" in {r["name"] for r in paladin["class_resources"]}
+
+
+@pytest.mark.parametrize("edition", ["2014 Edition", "2024 Revision (5.5e)"])
+def test_vector_pdf_sheet_exporter_non_caster_caster_and_overflow(edition):
+    """Verify Clean Vector 5e/2024 PDF layout:
+    - Non-caster Monk exports 2 pages with selectable text, edition-accurate labels, and no blank Page 3.
+    - Spellcaster Cleric exports 3 pages with Spell Save DC, Slots, and prepared spells.
+    - Long feature lists reflow across Page 2's full 2-column width and overflow cleanly with edition label.
+    """
+    import io
+
+    import pdfplumber
+
+    from backend.services.stats_service import sync_character_stats
+
+    is_2024 = "2024" in edition
+    monk = sync_character_stats(
+        {
+            "char_name": "Azrael",
+            "dnd_edition": edition,
+            "char_class": "Monk",
+            "subclass": "Warrior of the Open Hand" if is_2024 else "Way of the Open Hand",
+            "char_level": 15,
+            "race": "Human",
+            "background": "Hermit",
+            "stats": {"STR": 10, "DEX": 20, "CON": 14, "INT": 8, "WIS": 20, "CHA": 10},
+            "weapons": [{"name": "Unarmed Strike", "damage_dice": "1d4 bludgeoning"}],
+        }
+    )
+    monk_pdf = export_character_to_pdf(monk, layout="vector")
+    assert monk_pdf and len(monk_pdf) > 2000
+    with pdfplumber.open(io.BytesIO(monk_pdf)) as pdf:
+        assert len(pdf.pages) == 2
+        p1_text = pdf.pages[0].extract_text() or ""
+        assert "Azrael" in p1_text
+        assert "20" in p1_text  # Unarmored Defense AC = 10 + 5 DEX + 5 WIS
+        assert "+5" in p1_text  # PB / DEX mod
+        if is_2024:
+            assert "SPECIES" in p1_text
+            assert "HEROIC INSPIRATION" in p1_text
+            assert "1d10" in p1_text
+        else:
+            assert "RACE" in p1_text
+            assert "INSPIRATION" in p1_text
+            assert "HEROIC INSPIRATION" not in p1_text
+            assert "1d8" in p1_text
+
+    cleric = sync_character_stats(
+        {
+            "char_name": "Elowen",
+            "dnd_edition": edition,
+            "char_class": "Cleric",
+            "subclass": "Life Domain",
+            "char_level": 5,
+            "stats": {"STR": 14, "DEX": 10, "CON": 14, "INT": 10, "WIS": 18, "CHA": 12},
+            "spells": {"cantrips": ["Sacred Flame"], "level_1": ["Bless"], "level_2": ["Aid"]},
+        }
+    )
+    cleric_pdf = export_character_to_pdf(cleric, layout="vector")
+    assert cleric_pdf
+    with pdfplumber.open(io.BytesIO(cleric_pdf)) as pdf:
+        assert len(pdf.pages) == 3
+        p3_text = pdf.pages[2].extract_text() or ""
+        assert "Sacred Flame" in p3_text
+        assert "Bless" in p3_text
+        assert "Aid" in p3_text
+
+    # Overflow continuation test: Page 2 Additional Features & Traits must reflow across wide box (>430pt)
+    long_monk = dict(monk)
+    long_monk["features_traits"] = [
+        {"name": f"Discipline {i}", "description": "Detailed martial technique " * 14}
+        for i in range(1, 26)
+    ]
+    overflow_pdf = export_character_to_pdf(long_monk, layout="vector")
+    with pdfplumber.open(io.BytesIO(overflow_pdf)) as pdf:
+        assert len(pdf.pages) >= 3
+        p2_words = pdf.pages[1].extract_words()
+        # Wide box on Page 2 spans x=[222..583]; reflowed text must extend well past 430pt
+        wide_words = [w for w in p2_words if w["top"] > 310 and w["bottom"] < 650 and w["x1"] > 430]
+        assert wide_words, "Page 2 Additional Features & Traits did not reflow across full width"
+        p3_text = pdf.pages[2].extract_text() or ""
+        expected_fmt = "Clean Vector 5.5e (2024)" if is_2024 else "Clean Vector 5e"
+        assert expected_fmt in p3_text
+        all_txt = "\n".join(p.extract_text() or "" for p in pdf.pages)
+        assert "Discipline 25" in all_txt
+
+
+def test_vector_pdf_sheet_companion_multiclass_pact_and_guards(monkeypatch):
+    """Verify companion skills/Hit Dice, multiclass spent HD + Death Saves, Warlock Pact slots,
+    large spellbook overflow indicator, corrupted portrait fallback, DoS page cap, and fail-closed guards.
+    """
+    import io
+
+    import pdfplumber
+
+    from backend.services.stats_service import sync_character_stats
+    from backend.utils.pdf_exporter import export_companion_to_pdf
+    from backend.utils.vector_pdf_sheet import MAX_OVERFLOW_PAGES, render_vector_character_sheet
+
+    # 1. Companion / Wild Shape derives skills from stats and does not fabricate '1d8' Hit Dice
+    owner = sync_character_stats(
+        {
+            "char_name": "Sylva",
+            "dnd_edition": "2024 Revision (5.5e)",
+            "char_class": "Druid",
+            "char_level": 8,
+            "stats": {"STR": 10, "DEX": 14, "CON": 14, "INT": 12, "WIS": 18, "CHA": 10},
+        }
+    )
+    beast = {
+        "name": "Dire Wolf",
+        "kind": "wild_shape",
+        "creature_type": "Beast",
+        "ac": 14,
+        "hp_max": 37,
+        "hp_current": 37,
+        "speed": "50 ft.",
+        "stats": {"STR": 17, "DEX": 15, "CON": 15, "INT": 3, "WIS": 12, "CHA": 7},
+        "attacks": [
+            {
+                "name": "Bite",
+                "kind": "attack",
+                "attack_bonus": 5,
+                "damage": "2d6+3",
+                "damage_type": "piercing",
+            }
+        ],
+    }
+    comp_pdf = export_companion_to_pdf(owner, beast, is_wild_shape=False, layout="vector")
+    assert comp_pdf
+    with pdfplumber.open(io.BytesIO(comp_pdf)) as pdf:
+        p1_text = pdf.pages[0].extract_text() or ""
+        assert "+3 Athletics (Str)" in p1_text
+        assert "-4 Arcana (Int)" in p1_text
+        assert "1d8" not in p1_text
+
+    # 2. 3-class multiclass: banner, spent Hit Dice, live Death Saves, Hit Dice width fit
+    multi = sync_character_stats(
+        {
+            "char_name": "Vex",
+            "dnd_edition": "2014 Edition",
+            "char_class": "Fighter",
+            "char_level": 15,
+            "classes": [
+                {"class_name": "Fighter", "level": 10},
+                {"class_name": "Wizard", "level": 3},
+                {"class_name": "Rogue", "level": 2},
+            ],
+            "hit_dice": "10d10, 3d6, 2d8",
+            "hit_dice_used_by_size": {"d10": 2, "d6": 1},
+            "death_saves": {"successes": 2, "failures": 1},
+            "skill_expertise": ["Stealth"],
+            "stats": {"STR": 16, "DEX": 18, "CON": 14, "INT": 14, "WIS": 10, "CHA": 10},
+        }
+    )
+    multi_pdf = export_character_to_pdf(multi, layout="vector")
+    assert multi_pdf
+    with pdfplumber.open(io.BytesIO(multi_pdf)) as pdf:
+        p1_text = pdf.pages[0].extract_text() or ""
+        assert "Fighter 10 / Wizard 3 / Rogue 2" in p1_text
+        assert "8d10" in p1_text
+        # Verify Hit Dice Total text stays inside Hit Dice box right edge (~303pt)
+        hd_words = [w for w in pdf.pages[0].extract_words() if "10d10" in w["text"]]
+        assert hd_words and all(w["x1"] <= 303.0 for w in hd_words)
+
+    # 3. Multiclass Sorcerer 5 / Warlock 5: Pact Magic slots + >12 L1 spells indicator
+    sorlock = sync_character_stats(
+        {
+            "char_name": "Malakor",
+            "dnd_edition": "2014 Edition",
+            "char_class": "Sorcerer",
+            "char_level": 10,
+            "classes": [
+                {"class_name": "Sorcerer", "level": 5},
+                {"class_name": "Warlock", "level": 5},
+            ],
+            "stats": {"STR": 8, "DEX": 14, "CON": 14, "INT": 10, "WIS": 12, "CHA": 20},
+            "spell_slots": {
+                "level_1": {"max": 4, "used": 1},
+                "level_3": {"max": 2, "used": 0},
+                "pact": {"level": 3, "max": 2, "used": 1},
+            },
+            "spells": {
+                "cantrips": [f"Cantrip {i}" for i in range(1, 11)],
+                "level_1": [f"Arcane Bolt {i}" for i in range(1, 17)],
+            },
+        }
+    )
+    sorlock_pdf = export_character_to_pdf(sorlock, layout="vector")
+    assert sorlock_pdf
+    with pdfplumber.open(io.BytesIO(sorlock_pdf)) as pdf:
+        assert len(pdf.pages) == 3
+        p3_text = pdf.pages[2].extract_text() or ""
+        assert "PACT" in p3_text
+        assert "more prepared/known" in p3_text
+
+    # 4. DoS overflow page cap & corrupted portrait stream fallback
+    huge = dict(owner)
+    huge["features_traits"] = [
+        {"name": f"Epic {i}", "description": "Very long lore text " * 50} for i in range(1, 120)
+    ]
+    mp = PDFMappingProvider("standard_2024")
+    huge_pdf = render_vector_character_sheet(
+        huge,
+        mp.get_field_data(huge),
+        mp.mapping,
+        has_page3_content=False,
+        portrait_stream=io.BytesIO(b"not-a-valid-image"),
+    )
+    with pdfplumber.open(io.BytesIO(huge_pdf)) as pdf:
+        assert len(pdf.pages) <= 2 + MAX_OVERFLOW_PAGES
+        p2_text = pdf.pages[1].extract_text() or ""
+        assert "[Character Portrait]" in p2_text
+        last_text = pdf.pages[-1].extract_text() or ""
+        assert "truncated" in last_text.lower()
+
+    # 5. Fail-closed on missing mapping & reject invalid layout
+    with pytest.raises(ValueError, match="Unsupported PDF layout"):
+        export_character_to_pdf(owner, layout="bogus")
+
+    monkeypatch.setattr(PDFMappingProvider, "_load_mapping", lambda self: {})
+    assert export_character_to_pdf(owner, layout="vector") is None
+
+
+def test_export_pdf_router_layout_query_param(monkeypatch):
+    """Verify character, companion, and wild-shape /export-pdf endpoints default to vector,
+    forward layout=fillable cleanly, and reject invalid layout with 422.
+    """
+    import io
+
+    import pdfplumber
+    from fastapi.testclient import TestClient
+    from pypdf import PdfReader
+
+    from server.db_async import get_database
+    from server.dependencies.auth import get_current_user
+    from server.main import app
+    from server.rate_limiter import limiter
+
+    char_doc = {
+        "char_id": "vec-router-1",
+        "owner_id": "u-vec",
+        "char_name": "Kaelen",
+        "dnd_edition": "2024 Revision (5.5e)",
+        "char_class": "Fighter",
+        "char_level": 5,
+        "race": "Human",
+        "background": "Soldier",
+        "inspiration": True,
+        "stats": {"STR": 16, "DEX": 14, "CON": 14, "INT": 10, "WIS": 12, "CHA": 10},
+        "wild_shape": {
+            "active": True,
+            "beast_name": "Brown Bear",
+            "beast_hp": 34,
+            "beast_hp_max": 34,
+            "beast_ac": 11,
+            "beast_speed": "40 ft.",
+            "beast_stats": {"STR": 19, "DEX": 10, "CON": 16, "INT": 2, "WIS": 13, "CHA": 7},
+            "beast_attacks": [],
+        },
+        "companions": [
+            {
+                "id": "comp-1",
+                "name": "Fenris",
+                "kind": "familiar",
+                "creature_type": "Beast",
+                "ac": 13,
+                "hp_max": 20,
+                "hp_current": 20,
+                "speed": "40 ft.",
+                "stats": {"STR": 14, "DEX": 15, "CON": 12, "INT": 4, "WIS": 12, "CHA": 6},
+                "attacks": [],
+            }
+        ],
+    }
+
+    class _FakeColl:
+        async def find_one(self, query):
+            if query.get("char_id") == "vec-router-1" or query.get("id") == "comp-1":
+                return (
+                    dict(char_doc["companions"][0])
+                    if query.get("id") == "comp-1"
+                    else dict(char_doc)
+                )
+            return None
+
+    class _FakeDB:
+        def __getitem__(self, name):
+            return _FakeColl()
+
+    orig = app.dependency_overrides.copy()
+    app.dependency_overrides[get_database] = lambda: _FakeDB()
+    app.dependency_overrides[get_current_user] = lambda: {"id": "u-vec", "username": "player"}
+    try:
+        client = TestClient(app)
+        # 1. Default (vector) returns clean non-AcroForm PDF with selectable 2024 text
+        r_vec = client.post("/api/v1/characters/vec-router-1/export-pdf")
+        assert r_vec.status_code == 200
+        assert r_vec.headers["content-type"] == "application/pdf"
+        assert r_vec.content.startswith(b"%PDF")
+        assert not PdfReader(io.BytesIO(r_vec.content)).get_fields()
+        with pdfplumber.open(io.BytesIO(r_vec.content)) as pdf:
+            p1_txt = pdf.pages[0].extract_text() or ""
+            assert "Kaelen" in p1_txt
+            assert "SPECIES" in p1_txt
+            assert "HEROIC INSPIRATION" in p1_txt
+
+        # 2. Companion & Wild Shape default vector endpoints work cleanly
+        r_comp = client.post("/api/v1/characters/vec-router-1/companions/comp-1/export-pdf")
+        assert r_comp.status_code == 200
+        assert r_comp.content.startswith(b"%PDF")
+        r_ws = client.post("/api/v1/characters/vec-router-1/wild-shape/export-pdf")
+        assert r_ws.status_code == 200
+        assert r_ws.content.startswith(b"%PDF")
+
+        # 3. Explicit ?layout=fillable forwards layout='fillable'
+        seen_layouts = []
+
+        def _fake_export(char_data, template_path=None, *, layout="fillable"):
+            seen_layouts.append(layout)
+            return b"%PDF-1.4\n%%EOF\n"
+
+        monkeypatch.setattr("server.routers.character_router.export_character_to_pdf", _fake_export)
+        r_fill = client.post("/api/v1/characters/vec-router-1/export-pdf?layout=fillable")
+        assert r_fill.status_code == 200
+        assert seen_layouts == ["fillable"]
+
+        # 4. Invalid layout returns 422 on all 3 endpoints
+        for url in (
+            "/api/v1/characters/vec-router-1/export-pdf?layout=invalid",
+            "/api/v1/characters/vec-router-1/companions/comp-1/export-pdf?layout=invalid",
+            "/api/v1/characters/vec-router-1/wild-shape/export-pdf?layout=invalid",
+        ):
+            assert client.post(url).status_code == 422
+    finally:
+        app.dependency_overrides = orig
+        limiter.reset()

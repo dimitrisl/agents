@@ -7,7 +7,7 @@ import re
 import urllib.parse
 import uuid
 from functools import partial
-from typing import Dict, List, Optional
+from typing import Dict, List, Literal, Optional
 
 from fastapi import (
     APIRouter,
@@ -15,6 +15,7 @@ from fastapi import (
     File,
     Form,
     HTTPException,
+    Query,
     Request,
     UploadFile,
     status,
@@ -1113,15 +1114,19 @@ def _safe_pdf_filename(raw: str, suffix: str) -> str:
 async def export_pdf(
     request: Request,
     char_id: str,
+    layout: Literal["vector", "fillable"] = Query("vector"),
     current_user: dict = Depends(get_current_user),
     db: AsyncIOMotorDatabase = Depends(get_database),
 ):
     char_dict = await _load_synced_owned_character_for_pdf(char_id, current_user, db)
 
     pdf_bytes = await run_in_threadpool(
-        export_character_to_pdf,
-        char_dict,
-        "data/pdf_mappings/5E_CharacterSheet_Fillable.pdf",
+        partial(
+            export_character_to_pdf,
+            char_dict,
+            "data/pdf_mappings/5E_CharacterSheet_Fillable.pdf",
+            layout=layout,
+        )
     )
     if not pdf_bytes:
         raise HTTPException(
@@ -1143,6 +1148,7 @@ async def export_companion_pdf(
     request: Request,
     char_id: str,
     companion_id: str,
+    layout: Literal["vector", "fillable"] = Query("vector"),
     current_user: dict = Depends(get_current_user),
     db: AsyncIOMotorDatabase = Depends(get_database),
 ):
@@ -1162,6 +1168,7 @@ async def export_companion_pdf(
             companion,
             "data/pdf_mappings/5E_CharacterSheet_Fillable.pdf",
             is_wild_shape=False,
+            layout=layout,
         )
     )
     if not pdf_bytes:
@@ -1183,6 +1190,7 @@ async def export_companion_pdf(
 async def export_wild_shape_pdf(
     request: Request,
     char_id: str,
+    layout: Literal["vector", "fillable"] = Query("vector"),
     current_user: dict = Depends(get_current_user),
     db: AsyncIOMotorDatabase = Depends(get_database),
 ):
@@ -1201,6 +1209,7 @@ async def export_wild_shape_pdf(
             ws,
             "data/pdf_mappings/5E_CharacterSheet_Fillable.pdf",
             is_wild_shape=True,
+            layout=layout,
         )
     )
     if not pdf_bytes:

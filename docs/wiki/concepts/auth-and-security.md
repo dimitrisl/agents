@@ -68,9 +68,10 @@ Security in **Phyrexian Forge** relies on standard JWT bearer tokens, database-b
 - API responses only return boolean/masked indicators (`has_keys`, `key_hints`, `has_anthropic_key`, `anthropic_key_hint`), never echoing raw or encrypted keys back to clients.
 - `validate_ai_base_url()` enforces strict `http://`/`https://` schemes without embedded credentials/queries/fragments and unconditionally blocks cloud metadata/link-local targets (`169.254.0.0/16`, `metadata.google.internal`, `100.100.100.200`, `0.0.0.0`), while permitting localhost & LAN LLM endpoints only when `settings.ALLOW_LOCAL_AI_ENDPOINTS` is `True` (set `False` in [`docker-compose.yml`](../../../docker-compose.yml)).
 
-### 6. SSRF Protection in PDF Export (`backend/utils/pdf_exporter.py`)
-- When fetching external character portraits for PDF sheet export, `requests.get` strictly enforces `allow_redirects=False` and a 5-second timeout.
+### 6. SSRF & DoS Protection in PDF Export (`backend/utils/pdf_exporter.py`, `backend/utils/vector_pdf_sheet.py`)
+- When fetching external character portraits for PDF sheet export (`_load_portrait_bytes`), `requests.get` strictly enforces hardcoded `allow_redirects=False` and a 10-second timeout against an explicit host allowlist.
 - This prevents Server-Side Request Forgery (SSRF) via open redirectors attempting to pivot to internal link-local or cloud metadata endpoints (`169.254.169.254`).
+- Vector PDF overflow continuation pages are bounded by `MAX_OVERFLOW_PAGES = 10` (emitting a truncation notice if exceeded) to prevent unbounded worker CPU/memory exhaustion, and missing PDF mapping files fail closed (`None`) rather than returning fabricated defaults.
 
 ### 7. Dice Expression Computational DoS Guard (`backend/services/dice_service.py`)
 - Protects the asynchronous event loop against CPU exhaustion from unbounded dice roll expressions (e.g. `100000d100000`):
