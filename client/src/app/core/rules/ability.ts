@@ -175,12 +175,13 @@ export function isSaveProficient(
   );
   if (normalizedSaves.has(code)) return true;
 
-  // Monk 14+ Diamond Soul grants proficiency in all saving throws
+  // Monk 14+ Diamond Soul (2014) / Disciplined Survivor (2024) grants proficiency in all saving throws
   const hasDiamondSoul =
     classLevelFor(char, 'monk') >= 14 ||
-    (char.features_traits || []).some((f) =>
-      (typeof f === 'string' ? f : f.name || '').toLowerCase().includes('diamond soul')
-    );
+    (char.features_traits || []).some((f) => {
+      const name = (typeof f === 'string' ? f : f.name || '').toLowerCase();
+      return name.includes('diamond soul') || name.includes('disciplined survivor');
+    });
   if (hasDiamondSoul) return true;
 
   // Rogue 15+ Slippery Mind grants WIS (and CHA in 2024 Revision) saving throw proficiency

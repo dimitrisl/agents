@@ -83,11 +83,11 @@
     },
     "save_checks": {
         "STR": "Check Box 11",
-        "DEX": "Check Box 12",
-        "CON": "Check Box 13",
-        "INT": "Check Box 14",
-        "WIS": "Check Box 15",
-        "CHA": "Check Box 16"
+        "DEX": "Check Box 18",
+        "CON": "Check Box 19",
+        "INT": "Check Box 20",
+        "WIS": "Check Box 21",
+        "CHA": "Check Box 22"
     },
     "personality": {
         "PersonalityTraits ": "personality_traits",
@@ -98,7 +98,8 @@
     "blocks": {
         "Equipment": "Equipment",
         "Features and Traits": "Features and Traits",
-        "Proficiencies and Languages": "Proficiencies and Languages"
+        "Additional Features and Traits": "Feat+Traits",
+        "Proficiencies and Languages": "ProficienciesLang"
     },
     "weapons": [
         {

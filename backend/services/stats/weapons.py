@@ -251,6 +251,7 @@ def calculate_weapon_stats(
     has_archery = False
     has_dueling = False
     has_agonizing_blast = False
+    has_enhanced_unarmed = False
     if features_traits:
         for f in features_traits:
             if not isinstance(f, (str, dict)):
@@ -266,6 +267,15 @@ def calculate_weapon_stats(
                 has_dueling = True
             if "agonizing blast" in f_name:
                 has_agonizing_blast = True
+            if (
+                "unarmed fighting" in f_name
+                or "unarmed fighting" in f_desc
+                or re.search(
+                    r"\b(?:cat['’]s claws|claws|talons|hungry jaws|horns|hooves|natural weapons?)\b",
+                    f_name,
+                )
+            ):
+                has_enhanced_unarmed = True
 
     archery_bonus = 2 if (has_archery and is_ranged) else 0
     # RAW: Dueling requires wielding a melee weapon in one hand (not unarmed strikes).
@@ -317,15 +327,30 @@ def calculate_weapon_stats(
     if not damage_raw:
         damage_raw = "1d4"
     dice_match = re.match(r"^\s*(\d+d\d+)", damage_raw or "", re.I)
-    if dice_match:
-        dice_part = dice_match.group(1)
+    flat_unarmed_match = (
+        re.match(
+            r"^\s*1(?:\s*[+-]\s*\d+)?(?:\s+([a-zA-Z][a-zA-Z\s]*?))?(?:\s*[+-]\s*\d+)?\s*$",
+            damage_raw or "",
+        )
+        if (not dice_match and use_martial_arts and is_unarmed and martial_arts_die)
+        else None
+    )
+    if dice_match or flat_unarmed_match:
+        dice_part = dice_match.group(1) if dice_match else martial_arts_die
         if use_martial_arts and is_monk_weapon and martial_arts_die:
             ma_match = re.match(r"^\s*1d(\d+)", martial_arts_die, re.I)
             cur_match = re.match(r"^\s*1d(\d+)", dice_part, re.I)
-            if ma_match and cur_match and int(ma_match.group(1)) > int(cur_match.group(1)):
-                dice_part = f"1d{ma_match.group(1)}"
-        type_match = re.search(r"([a-zA-Z][a-zA-Z\s]*)$", damage_raw)
-        dmg_type = type_match.group(1).strip() if type_match else ""
+            if ma_match and cur_match:
+                if (is_unarmed and not has_enhanced_unarmed) or int(ma_match.group(1)) > int(
+                    cur_match.group(1)
+                ):
+                    dice_part = f"1d{ma_match.group(1)}"
+        if flat_unarmed_match:
+            dmg_type = (flat_unarmed_match.group(1) or "").strip()
+        else:
+            cleaned_dmg = re.sub(r"\s*[+-]\s*\d+\s*$", "", damage_raw)
+            type_match = re.search(r"([a-zA-Z][a-zA-Z\s]*)$", cleaned_dmg)
+            dmg_type = type_match.group(1).strip() if type_match else ""
 
         bow_bonus = (
             int(bow_damage_bonus or 0)

@@ -14,7 +14,20 @@ from backend.core.constants import (
     PDF_PORTRAIT_X,
     PDF_PORTRAIT_Y,
 )
+from backend.services.stats.core import (
+    GENERIC_CHOICE_PARENT_KEYS,
+    feature_scaling_base_key,
+    feature_scaling_tier_rank,
+    split_combined_feature_keys,
+)
+from backend.services.stats.sync_spellcasting import (
+    STANDARD_SPELL_ABILITIES,
+    character_has_spell_granting_feat,
+    class_casts_spells,
+    resolve_caster_subclass_ability,
+)
 from backend.services.stats_service import get_modifier as calculate_modifier
+from backend.services.stats_service import normalize_feature_key
 
 logger = logging.getLogger("DnDAssistant.PDFExporter")
 
@@ -33,6 +46,268 @@ def _format_companion_attack_summary(atk: dict) -> str:
 
 def format_mod(mod: int) -> str:
     return f"+{mod}" if mod >= 0 else str(mod)
+
+
+_SAVE_ALIAS_MAP = {
+    "STRENGTH": "STR",
+    "DEXTERITY": "DEX",
+    "CONSTITUTION": "CON",
+    "INTELLIGENCE": "INT",
+    "WISDOM": "WIS",
+    "CHARISMA": "CHA",
+}
+
+# Narrow weapon fields in WotC 5E_CharacterSheet_Fillable.pdf ship with fixed 12pt /DA,
+# clipping names like "Quarterstaff" / "Unarmed Strike" and damage like "1d8 + 5 bludgeoning".
+_AUTO_FIT_WEAPON_FIELDS = frozenset(
+    {
+        "Wpn Name",
+        "Wpn Name 2",
+        "Wpn Name 3",
+        "Wpn1 Damage",
+        "Wpn2 Damage ",
+        "Wpn3 Damage ",
+    }
+)
+
+_PAGE1_FEATURES_CHAR_BUDGET = 1850
+_VALID_STAT_CODES = frozenset({"STR", "DEX", "CON", "INT", "WIS", "CHA"})
+_ARCANE_ARCHER_UTILITY_CANTRIPS = frozenset({"prestidigitation", "druidcraft"})
+
+
+def _dedupe_feature_entries(feats: list) -> list[str]:
+    """Format and deduplicate features_traits (collapsing hyphen/case, scaling-tier, generic choice, and combined duplicates)."""
+    # entries: (exact_key, base_key, rank, name_only, formatted)
+    entries: list[tuple[str, str, float, str, str]] = []
+    index_by_base: dict[str, int] = {}
+
+    for f in feats or []:
+        if isinstance(f, str):
+            raw = f.strip()
+            if not raw:
+                continue
+            name_part = raw.split(":", 1)[0].strip()
+            key = normalize_feature_key(name_part)
+            base_key = feature_scaling_base_key(name_part) or key
+            rank = feature_scaling_tier_rank(name_part)
+            formatted = raw
+        elif isinstance(f, dict):
+            f_name = str(f.get("name") or "").strip()
+            f_desc = str(f.get("description") or "").strip()
+            if not f_name and not f_desc:
+                continue
+            name_part = f_name or f_desc
+            key = normalize_feature_key(name_part)
+            base_key = feature_scaling_base_key(name_part) or key
+            rank = feature_scaling_tier_rank(name_part)
+            formatted = f"{f_name}: {f_desc}" if f_desc else f_name
+        else:
+            continue
+
+        if base_key and base_key in index_by_base:
+            prev_idx = index_by_base[base_key]
+            _, _, prev_rank, _, prev_fmt = entries[prev_idx]
+            if rank > prev_rank or (rank == prev_rank and len(formatted) > len(prev_fmt)):
+                entries[prev_idx] = (key, base_key, rank, name_part, formatted)
+        else:
+            if base_key:
+                index_by_base[base_key] = len(entries)
+            entries.append((key, base_key, rank, name_part, formatted))
+
+    all_exact_keys = {e[0] for e in entries if e[0]}
+    all_base_keys = {e[1] for e in entries if e[1]}
+
+    cleaned: list[str] = []
+    for key, _, _, name_part, formatted in entries:
+        # Drop generic choice placeholder ('Fighting Style') when a concrete choice ('Fighting Style: Archery') is present
+        if key in GENERIC_CHOICE_PARENT_KEYS and any(
+            k.startswith(f"{key} ") for k in all_exact_keys
+        ):
+            continue
+        # Drop combined subclass header ('Arcane Archer Lore & Arcane Shot') when all component features exist
+        parts = split_combined_feature_keys(name_part)
+        if parts and all(p in all_exact_keys or p in all_base_keys for p in parts):
+            continue
+        cleaned.append(formatted)
+
+    return cleaned
+
+
+def _has_subclass(char_data: dict, target_sub: str, min_level: int = 3) -> bool:
+    target = target_sub.strip().lower()
+    classes = char_data.get("classes") or []
+    char_class = (
+        str(char_data.get("char_class") or char_data.get("class_name") or "").strip().lower()
+    )
+    top_sub = str(char_data.get("subclass") or "").strip().lower()
+    if isinstance(classes, list) and classes:
+        for entry in classes:
+            if not isinstance(entry, dict):
+                continue
+            cname = str(entry.get("class_name") or "").strip().lower()
+            try:
+                clvl = int(entry.get("level") or 0)
+            except (ValueError, TypeError):
+                clvl = 0
+            sub = str(entry.get("subclass") or "").strip().lower()
+            if not sub and cname == char_class:
+                sub = top_sub
+            if clvl >= min_level and target in sub:
+                return True
+        return False
+    try:
+        top_lvl = int(char_data.get("char_level") or 1)
+    except (ValueError, TypeError):
+        top_lvl = 1
+    return top_lvl >= min_level and target in top_sub
+
+
+def _get_class_level(char_data: dict, target_class: str) -> int:
+    target = target_class.strip().lower()
+    classes = char_data.get("classes") or []
+    total = 0
+    if isinstance(classes, list) and classes:
+        for entry in classes:
+            if (
+                isinstance(entry, dict)
+                and str(entry.get("class_name") or "").strip().lower() == target
+            ):
+                try:
+                    total += int(entry.get("level") or 0)
+                except (ValueError, TypeError):
+                    pass
+    if total == 0:
+        primary = (
+            str(char_data.get("char_class") or char_data.get("class_name") or "").strip().lower()
+        )
+        if primary == target:
+            try:
+                total = int(char_data.get("char_level") or 1)
+            except (ValueError, TypeError):
+                total = 1
+    return total
+
+
+def _resolve_spellcasting_context(
+    char_data: dict,
+    char_spells: dict,
+    char_slots: dict,
+    prepared_spells: set[str],
+    always_prepared_spells: set[str],
+) -> tuple[bool, str, str | None]:
+    """Return (has_spellcasting, display_class, spell_ability) for PDF output."""
+    has_spells = any(isinstance(v, list) and len(v) > 0 for v in (char_spells or {}).values())
+    has_slots = any(
+        (isinstance(v, dict) and int(v.get("max", 0) or 0) > 0) or (isinstance(v, int) and v > 0)
+        for v in (char_slots or {}).values()
+    )
+    has_prepared = bool(prepared_spells or always_prepared_spells)
+
+    classes = char_data.get("classes") or []
+    char_class = str(char_data.get("char_class") or char_data.get("class_name") or "").strip()
+    top_subclass = str(char_data.get("subclass") or "").strip()
+    edition_str = str(
+        char_data.get("dnd_edition") or char_data.get("ruleset_version") or "2014 Edition"
+    )
+    is_2024_sheet = "2024" in edition_str
+
+    caster_class_name = ""
+    inferred_ability: str | None = None
+
+    has_explicit_classes = isinstance(classes, list) and len(classes) > 0
+    if has_explicit_classes:
+        parsed_classes: list[tuple[str, str, int, str]] = []
+        for entry in classes:
+            if not isinstance(entry, dict):
+                continue
+            cname = str(entry.get("class_name") or "").strip()
+            clow = cname.lower()
+            try:
+                clvl = int(entry.get("level") or 0)
+            except (ValueError, TypeError):
+                clvl = 0
+            raw_entry_sub = str(entry.get("subclass") or "").strip()
+            if not raw_entry_sub and clow == char_class.lower():
+                raw_entry_sub = top_subclass
+            parsed_classes.append((cname, clow, clvl, raw_entry_sub))
+
+        # Pass 1: Mirror sync_spellcasting.py by prioritizing standard casting classes over subclass casters.
+        for cname, clow, clvl, _ in parsed_classes:
+            if class_casts_spells(clow, clvl, is_2024_sheet):
+                caster_class_name = cname
+                inferred_ability = STANDARD_SPELL_ABILITIES[clow]
+                break
+
+        # Pass 2: Fall back to unlocked caster subclasses (Eldritch Knight, Wild Heart, Psi Warrior L18, etc.).
+        if not inferred_ability:
+            for cname, _, clvl, raw_entry_sub in parsed_classes:
+                sub_ab = resolve_caster_subclass_ability(raw_entry_sub, clvl)
+                if sub_ab:
+                    caster_class_name = cname or char_class
+                    inferred_ability = sub_ab
+                    break
+
+    if not inferred_ability and not has_explicit_classes:
+        try:
+            top_lvl = int(char_data.get("char_level") or 1)
+        except (ValueError, TypeError):
+            top_lvl = 1
+        if class_casts_spells(char_class.lower(), top_lvl, is_2024_sheet):
+            caster_class_name = char_class
+            inferred_ability = STANDARD_SPELL_ABILITIES[char_class.lower()]
+        else:
+            sub_ab = resolve_caster_subclass_ability(top_subclass, top_lvl)
+            if sub_ab:
+                caster_class_name = char_class
+                inferred_ability = sub_ab
+
+    has_spell_granting_feat = False
+    if not (inferred_ability or has_spells or has_slots or has_prepared):
+        has_spell_granting_feat = character_has_spell_granting_feat(char_data, edition_str)
+
+    # Arcane Archer (2014) grants only 1 utility cantrip (Prestidigitation/Druidcraft) and Arcane Shot DC
+    # without Spellcasting or spell slots — omit the blank Page 3 Spellcasting Sheet when cantrip-only.
+    has_leveled_spells = any(
+        isinstance(v, list) and len(v) > 0
+        for k, v in (char_spells or {}).items()
+        if k != "cantrips"
+    )
+    cantrip_names = {
+        str((s.get("name") if isinstance(s, dict) else s) or "").strip().lower()
+        for s in (char_spells or {}).get("cantrips", [])
+        if s
+    }
+    non_aa_prepared = (prepared_spells | always_prepared_spells) - _ARCANE_ARCHER_UTILITY_CANTRIPS
+    if (
+        not inferred_ability
+        and not has_slots
+        and not has_leveled_spells
+        and not non_aa_prepared
+        and not has_spell_granting_feat
+        and _has_subclass(char_data, "arcane archer", min_level=3)
+        and cantrip_names.issubset(_ARCANE_ARCHER_UTILITY_CANTRIPS)
+        and not character_has_spell_granting_feat(char_data, edition_str)
+    ):
+        return False, "", None
+
+    has_spellcasting = bool(
+        inferred_ability or has_spells or has_slots or has_prepared or has_spell_granting_feat
+    )
+    if not has_spellcasting:
+        return False, "", None
+
+    raw_ab = str(char_data.get("spell_ability") or "").strip().upper()
+    explicit_ab = _SAVE_ALIAS_MAP.get(raw_ab, raw_ab)
+    if explicit_ab in _VALID_STAT_CODES:
+        resolved_ab = explicit_ab
+    elif inferred_ability:
+        resolved_ab = inferred_ability
+    else:
+        stats = char_data.get("stats") or {}
+        mental = {k: int(stats.get(k, 10) or 10) for k in ("INT", "WIS", "CHA")}
+        resolved_ab = max(mental, key=mental.get)
+
+    return True, caster_class_name or char_class, resolved_ab
 
 
 class PDFMappingProvider:
@@ -89,7 +364,7 @@ class PDFMappingProvider:
                 init_mod = calculate_modifier(stats.get("DEX", 10))
             field_data["Initiative"] = format_mod(int(init_mod))
 
-        if char_data.get("_is_companion_sheet") and char_data.get("hp_current") is not None:
+        if char_data.get("hp_current") is not None:
             field_data["HPCurrent"] = str(char_data["hp_current"])
         if int(char_data.get("hp_temp") or 0) > 0:
             field_data["HPTemp"] = str(int(char_data["hp_temp"]))
@@ -104,10 +379,16 @@ class PDFMappingProvider:
         skill_checks_map = {k.strip(): v for k, v in self.mapping.get("skill_checks", {}).items()}
         for skill_name, pdf_key in self.mapping.get("skills", {}).items():
             clean_skill = skill_name.strip()
-            if clean_skill in char_skills:
-                field_data[pdf_key] = str(char_skills[clean_skill])
-            elif skill_name in char_skills:
-                field_data[pdf_key] = str(char_skills[skill_name])
+            raw_skill_val = (
+                char_skills[clean_skill]
+                if clean_skill in char_skills
+                else char_skills.get(skill_name)
+            )
+            if raw_skill_val is not None:
+                try:
+                    field_data[pdf_key] = format_mod(int(raw_skill_val))
+                except (ValueError, TypeError):
+                    field_data[pdf_key] = str(raw_skill_val)
 
             check_pdf_key = skill_checks_map.get(clean_skill)
             if check_pdf_key:
@@ -116,14 +397,20 @@ class PDFMappingProvider:
                 field_data[check_pdf_key] = "Yes" if is_prof else "/Off"
 
         # 5. Saving Throws
-        char_saves = char_data.get("saving_throws", [])
+        raw_char_saves = char_data.get("saving_throws", []) or []
+        char_saves: set[str] = set()
+        for s in raw_char_saves:
+            s_up = str(s or "").strip().upper()
+            s_code = _SAVE_ALIAS_MAP.get(s_up, s_up[:3] if len(s_up) > 3 else s_up)
+            if s_code in ("STR", "DEX", "CON", "INT", "WIS", "CHA"):
+                char_saves.add(s_code)
         save_values = char_data.get("saving_throw_values") or {}
         for stat, pdf_key in self.mapping.get("saving_throws", {}).items():
             if stat in save_values:
                 field_data[pdf_key] = format_mod(int(save_values[stat]))
-            elif stat in char_saves:
+            else:
                 val = stats.get(stat, 10)
-                mod = calculate_modifier(val) + prof_bonus
+                mod = calculate_modifier(val) + (prof_bonus if stat in char_saves else 0)
                 field_data[pdf_key] = format_mod(mod)
 
             check_pdf_key = self.mapping.get("save_checks", {}).get(stat)
@@ -171,13 +458,29 @@ class PDFMappingProvider:
 
             field_data[blocks["Equipment"]] = "\n".join(equip_strings)
 
+        currency = char_data.get("currency")
+        if isinstance(currency, dict):
+            for c_key, pdf_key in (
+                ("cp", "CP"),
+                ("sp", "SP"),
+                ("ep", "EP"),
+                ("gp", "GP"),
+                ("pp", "PP"),
+            ):
+                try:
+                    c_val = int(currency.get(c_key) or 0)
+                except (ValueError, TypeError):
+                    c_val = 0
+                if c_val > 0:
+                    field_data[pdf_key] = str(c_val)
+
         if "Features and Traits" in blocks:
             feats = char_data.get("features_traits", [])
-            ft_strings = []
+            header_strings = []
 
             subclass_val = char_data.get("subclass")
             if subclass_val:
-                ft_strings.append(f"SUBCLASS: {subclass_val}")
+                header_strings.append(f"SUBCLASS: {subclass_val}")
 
             resources = char_data.get("class_resources") or []
             if resources:
@@ -188,7 +491,7 @@ class PDFMappingProvider:
                             f"{r['name']} ({r.get('current', r.get('max', 0))}/{r.get('max', 0)})"
                         )
                 if res_parts:
-                    ft_strings.append(f"CLASS RESOURCES: {', '.join(res_parts)}")
+                    header_strings.append(f"CLASS RESOURCES: {', '.join(res_parts)}")
 
             species_traits = char_data.get("species_traits") or []
             if species_traits:
@@ -199,23 +502,44 @@ class PDFMappingProvider:
                     elif isinstance(st, dict) and st.get("name"):
                         sp_parts.append(f"{st['name']}: {st.get('description', '')}")
                 if sp_parts:
-                    ft_strings.append("SPECIES TRAITS: " + " | ".join(sp_parts))
+                    header_strings.append("SPECIES TRAITS: " + " | ".join(sp_parts))
 
             # 2024 Weapon Masteries section
             masteries = char_data.get("weapon_masteries", [])
             if masteries:
-                ft_strings.append(f"WEAPON MASTERIES (2024): {', '.join(masteries)}")
+                header_strings.append(f"WEAPON MASTERIES (2024): {', '.join(masteries)}")
 
-            if ft_strings:
-                ft_strings.append("")
+            deduped_feats = _dedupe_feature_entries(feats)
+            all_lines = list(header_strings)
+            if all_lines and deduped_feats:
+                all_lines.append("")
+            all_lines.extend(deduped_feats)
 
-            for f in feats:
-                if isinstance(f, str):
-                    ft_strings.append(f)
-                elif isinstance(f, dict):
-                    ft_strings.append(f"{f.get('name', '')}: {f.get('description', '')}")
-
-            field_data[blocks["Features and Traits"]] = "\n".join(ft_strings)
+            full_features_text = "\n".join(all_lines)
+            overflow_field = blocks.get("Additional Features and Traits")
+            if overflow_field and len(full_features_text) > _PAGE1_FEATURES_CHAR_BUDGET:
+                page1_lines = list(header_strings)
+                if page1_lines and deduped_feats:
+                    page1_lines.append("")
+                current_len = sum(len(line) + 1 for line in page1_lines)
+                page2_lines: list[str] = []
+                overflowing = False
+                for idx, entry_line in enumerate(deduped_feats):
+                    if not overflowing and (
+                        idx == 0 or current_len + len(entry_line) + 1 <= _PAGE1_FEATURES_CHAR_BUDGET
+                    ):
+                        page1_lines.append(entry_line)
+                        current_len += len(entry_line) + 1
+                    else:
+                        overflowing = True
+                        page2_lines.append(entry_line)
+                if page2_lines:
+                    page1_lines.append("")
+                    page1_lines.append("(Continued on Page 2 — Additional Features & Traits)")
+                    field_data[overflow_field] = "\n".join(page2_lines)
+                field_data[blocks["Features and Traits"]] = "\n".join(page1_lines)
+            else:
+                field_data[blocks["Features and Traits"]] = full_features_text
 
         if "Proficiencies and Languages" in blocks:
             langs = char_data.get("languages", [])
@@ -285,64 +609,69 @@ class PDFMappingProvider:
         manual_prepared = prepared_spells - always_prepared_spells
         spell_mapping = self.mapping.get("spells", {})
         spell_checks = self.mapping.get("spell_checks", {})
-
-        for lvl, pdf_keys in spell_mapping.items():
-            if lvl in char_spells:
-                s_list = char_spells[lvl]
-                for i, spell in enumerate(s_list):
-                    if i < len(pdf_keys):
-                        s_name = spell.get("name", "") if isinstance(spell, dict) else str(spell)
-                        pdf_key = pdf_keys[i]
-                        field_data[pdf_key] = s_name
-
-                        cb_key = spell_checks.get(pdf_key)
-                        if cb_key:
-                            # If explicitly in prepared_spells/always_prepared_spells or no explicit manual prepared set
-                            # (for known casters like Ranger, Bard, Sorcerer, all known spells are prepared)
-                            s_low = s_name.strip().lower()
-                            is_prep = (
-                                True
-                                if not manual_prepared
-                                else (s_low in prepared_spells or s_low in always_prepared_spells)
-                            )
-                            field_data[cb_key] = "Yes" if is_prep else "/Off"
-
         slot_totals = self.mapping.get("slot_totals", {})
         char_slots = char_data.get("spell_slots", {})
-        for lvl_key, pdf_field in slot_totals.items():
-            slot_info = char_slots.get(lvl_key)
-            if isinstance(slot_info, dict):
-                max_val = slot_info.get("max", 0)
-                used_val = slot_info.get("used", 0)
-                if max_val > 0:
-                    field_data[pdf_field] = str(max_val)
-                    rem_field = pdf_field.replace("SlotsTotal", "SlotsRemaining")
-                    field_data[rem_field] = str(max_val - used_val)
-            elif isinstance(slot_info, int) and slot_info > 0:
-                field_data[pdf_field] = str(slot_info)
 
-        # 10. Spellcasting Stats
+        # 10. Spellcasting Stats (only populated for actual spellcasters — never pollute Page 3 for non-casters)
         is_companion_sheet = bool(char_data.get("_is_companion_sheet"))
-        char_class = char_data.get("char_class") or char_data.get("class_name") or ""
         spellcasting = self.mapping.get("spellcasting", {})
-        spell_ability_map = {
-            "Wizard": "INT",
-            "Artificer": "INT",
-            "Cleric": "WIS",
-            "Druid": "WIS",
-            "Ranger": "WIS",
-            "Paladin": "CHA",
-            "Sorcerer": "CHA",
-            "Warlock": "CHA",
-            "Bard": "CHA",
-        }
-        spell_stat = char_data.get("spell_ability", spell_ability_map.get(char_class, "INT"))
-        spell_mod = calculate_modifier(stats.get(spell_stat, 10))
-        spell_dc = char_data.get("spell_save_dc", 8 + spell_mod + prof_bonus)
-        spell_atk = char_data.get("spell_attack_bonus", format_mod(spell_mod + prof_bonus))
+        has_spellcasting, caster_class_label, spell_stat = _resolve_spellcasting_context(
+            char_data, char_spells, char_slots, prepared_spells, always_prepared_spells
+        )
 
-        if not is_companion_sheet:
-            field_data[spellcasting["class"]] = char_class
+        if has_spellcasting and not is_companion_sheet:
+            for lvl, pdf_keys in spell_mapping.items():
+                if lvl in char_spells:
+                    s_list = char_spells[lvl]
+                    for i, spell in enumerate(s_list):
+                        if i < len(pdf_keys):
+                            s_name = (
+                                spell.get("name", "") if isinstance(spell, dict) else str(spell)
+                            )
+                            pdf_key = pdf_keys[i]
+                            field_data[pdf_key] = s_name
+
+                            cb_key = spell_checks.get(pdf_key)
+                            if cb_key:
+                                # If explicitly in prepared_spells/always_prepared_spells or no explicit manual prepared set
+                                # (for known casters like Ranger, Bard, Sorcerer, all known spells are prepared)
+                                s_low = s_name.strip().lower()
+                                is_prep = (
+                                    True
+                                    if not manual_prepared
+                                    else (
+                                        s_low in prepared_spells or s_low in always_prepared_spells
+                                    )
+                                )
+                                field_data[cb_key] = "Yes" if is_prep else "/Off"
+
+            for lvl_key, pdf_field in slot_totals.items():
+                slot_info = char_slots.get(lvl_key)
+                if isinstance(slot_info, dict):
+                    max_val = slot_info.get("max", 0)
+                    used_val = slot_info.get("used", 0)
+                    if max_val > 0:
+                        field_data[pdf_field] = str(max_val)
+                        rem_field = pdf_field.replace("SlotsTotal", "SlotsRemaining")
+                        field_data[rem_field] = str(max_val - used_val)
+                elif isinstance(slot_info, int) and slot_info > 0:
+                    field_data[pdf_field] = str(slot_info)
+
+        spell_dc = None
+        spell_atk = None
+        if has_spellcasting and spell_stat and not is_companion_sheet:
+            spell_mod = calculate_modifier(stats.get(spell_stat, 10))
+            raw_dc = char_data.get("spell_save_dc")
+            raw_atk = char_data.get("spell_attack_bonus")
+            spell_dc = raw_dc if raw_dc not in (None, "") else (8 + spell_mod + prof_bonus)
+            if raw_atk not in (None, ""):
+                try:
+                    spell_atk = format_mod(int(str(raw_atk).replace("+", "").strip()))
+                except (ValueError, TypeError):
+                    spell_atk = str(raw_atk)
+            else:
+                spell_atk = format_mod(spell_mod + prof_bonus)
+            field_data[spellcasting["class"]] = caster_class_label
             field_data[spellcasting["ability"]] = spell_stat
             field_data[spellcasting["dc"]] = str(spell_dc)
             field_data[spellcasting["bonus"]] = str(spell_atk)
@@ -356,13 +685,43 @@ class PDFMappingProvider:
                 w_dmg = extra_w.get("damage", "")
                 atk_spell_lines.append(f"{w_name}: {w_atk} ({w_dmg})")
 
-        if spell_stat and not is_companion_sheet:
+        if has_spellcasting and spell_stat and not is_companion_sheet:
             atk_spell_lines.append(
-                f"Spellcasting: {char_class} ({spell_stat}) | DC {spell_dc} | Atk {spell_atk}"
+                f"Spellcasting: {caster_class_label} ({spell_stat}) | DC {spell_dc} | Atk {spell_atk}"
             )
+
+        if not is_companion_sheet:
+            monk_lvl = _get_class_level(char_data, "monk")
+            if monk_lvl >= 1:
+                is_2024_sheet = "2024" in str(
+                    char_data.get("dnd_edition") or char_data.get("ruleset_version") or ""
+                )
+                ma_die = (
+                    (
+                        "1d12"
+                        if monk_lvl >= 17
+                        else ("1d10" if monk_lvl >= 11 else ("1d8" if monk_lvl >= 5 else "1d6"))
+                    )
+                    if is_2024_sheet
+                    else (
+                        "1d10"
+                        if monk_lvl >= 17
+                        else ("1d8" if monk_lvl >= 11 else ("1d6" if monk_lvl >= 5 else "1d4"))
+                    )
+                )
+                if monk_lvl >= 2:
+                    ki_dc = 8 + calculate_modifier(stats.get("WIS", 10)) + int(prof_bonus or 2)
+                    dc_label = "Focus Save DC" if is_2024_sheet else "Ki Save DC"
+                    atk_spell_lines.append(f"{dc_label}: {ki_dc} (WIS) | Martial Arts: {ma_die}")
+                else:
+                    atk_spell_lines.append(f"Martial Arts: {ma_die}")
+            if _has_subclass(char_data, "arcane archer", min_level=3):
+                aa_dc = 8 + calculate_modifier(stats.get("INT", 10)) + int(prof_bonus or 2)
+                atk_spell_lines.append(f"Arcane Shot Save DC: {aa_dc} (INT)")
 
         # Highlight key combat/subclass traits
         combat_traits = []
+        seen_combat_keys: set[str] = set()
         for feat in char_data.get("features_traits", []):
             f_name = feat.get("name", "") if isinstance(feat, dict) else str(feat)
             f_lower = f_name.lower()
@@ -379,9 +738,17 @@ class PDFMappingProvider:
                     "rage",
                     "favored enemy",
                     "archery",
+                    "flurry of blows",
+                    "stunning strike",
+                    "open hand technique",
+                    "deflect missiles",
+                    "deflect attacks",
                 ]
             ):
-                combat_traits.append(f_name)
+                c_key = feature_scaling_base_key(f_name) or normalize_feature_key(f_name)
+                if c_key not in seen_combat_keys:
+                    seen_combat_keys.add(c_key)
+                    combat_traits.append(f_name)
         if combat_traits:
             atk_spell_lines.append("Features: " + ", ".join(combat_traits))
 
@@ -568,9 +935,27 @@ def export_character_to_pdf(char_data: dict, template_path: str) -> bytes:
         return None
 
     try:
+        # Load mapping and translate data before assembling pages so non-spellcasters
+        # omit the blank Page 3 Spellcasting Sheet cleanly.
+        edition = str(
+            char_data.get("dnd_edition") or char_data.get("ruleset_version") or "2014 Edition"
+        )
+        mapping_name = "standard_2024" if "2024" in edition else "standard_5e"
+
+        mapping_provider = PDFMappingProvider(mapping_name)
+        field_data = mapping_provider.get_field_data(char_data)
+
+        has_page3_content = any(
+            k == "Spellcasting Class 2" or k.startswith(("Spells ", "SlotsTotal "))
+            for k in field_data
+        )
+
         reader = PdfReader(template_path)
         writer = PdfWriter()
-        writer.append(reader)
+        if not has_page3_content and len(reader.pages) >= 3:
+            writer.append(reader, pages=[0, 1])
+        else:
+            writer.append(reader)
 
         # Set NeedAppearances to True to ensure the viewer renders the form fields
         try:
@@ -589,15 +974,6 @@ def export_character_to_pdf(char_data: dict, template_path: str) -> bytes:
         except Exception as e:
             logger.warning(f"Failed to set NeedAppearances: {e}")
 
-        # Load mapping and translate data
-        edition = char_data.get("dnd_edition", "2014 Edition")
-        mapping_name = "standard_5e"
-        if "2024" in edition:
-            mapping_name = "standard_2024"
-
-        mapping_provider = PDFMappingProvider(mapping_name)
-        field_data = mapping_provider.get_field_data(char_data)
-
         # 11. Final preparation of field data for pypdf
         # Checkboxes need NameObjects starting with /
         final_field_data = {}
@@ -614,6 +990,16 @@ def export_character_to_pdf(char_data: dict, template_path: str) -> bytes:
 
         # Fill fields
         for page in writer.pages:
+            # Switch fixed 12pt /DA on narrow weapon name/damage fields to auto-fit (0 Tf)
+            # before generating appearances so text like "Quarterstaff" / "1d8 + 5 bludgeoning" never clips.
+            if "/Annots" in page:
+                for annot in page["/Annots"]:
+                    obj = annot.get_object()
+                    if "/T" in obj and str(obj["/T"]) in _AUTO_FIT_WEAPON_FIELDS:
+                        obj.update(
+                            {generic.NameObject("/DA"): generic.TextStringObject("/Helv 0 Tf 0 g")}
+                        )
+
             writer.update_page_form_field_values(page, final_field_data)
 
             # CRITICAL: Manually sync the Appearance State (/AS) for checkboxes

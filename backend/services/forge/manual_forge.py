@@ -25,7 +25,11 @@ from backend.services.rules_service import (
     autofix_character_build,
     inject_mandatory_character_grants,
 )
-from backend.services.stats_service import strip_derived_character_fields, sync_character_stats
+from backend.services.stats_service import (
+    normalize_feature_key,
+    strip_derived_character_fields,
+    sync_character_stats,
+)
 from backend.services.validation_service import deterministic_validate_build
 
 
@@ -155,13 +159,14 @@ def forge_character_manual(
         )
 
     existing_feat_names = {
-        str((f.get("name") if isinstance(f, dict) else f) or "").strip().lower()
+        normalize_feature_key((f.get("name") if isinstance(f, dict) else f) or "")
         for f in (result.get("features_traits") or [])
     }
     for feat in all_static_features:
-        if feat.get("name", "").lower() not in existing_feat_names:
+        f_key = normalize_feature_key(feat.get("name", ""))
+        if f_key and f_key not in existing_feat_names:
             result.setdefault("features_traits", []).append(feat)
-            existing_feat_names.add(feat.get("name", "").lower())
+            existing_feat_names.add(f_key)
 
     if validated_class_choices:
         chosen_names_low = {c["name"].strip().lower() for c in validated_class_choices}
@@ -204,13 +209,14 @@ def forge_character_manual(
                 pruned_ft.append(ft)
             result["features_traits"] = pruned_ft
             existing_feat_names = {
-                str((f.get("name") if isinstance(f, dict) else f) or "").strip().lower()
+                normalize_feature_key((f.get("name") if isinstance(f, dict) else f) or "")
                 for f in result["features_traits"]
             }
 
         for choice_entry in validated_class_choices:
             clean_choice = choice_entry["name"]
-            if clean_choice.lower() not in existing_feat_names:
+            c_key = normalize_feature_key(clean_choice)
+            if c_key and c_key not in existing_feat_names:
                 result.setdefault("features_traits", []).append(
                     {
                         "name": clean_choice,
@@ -219,7 +225,7 @@ def forge_character_manual(
                         "source": "Class",
                     }
                 )
-                existing_feat_names.add(clean_choice.lower())
+                existing_feat_names.add(c_key)
 
     if chosen_spells is not None:
         all_rules_spells = {

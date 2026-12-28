@@ -1,6 +1,7 @@
 import json
 import logging
 import os
+import re
 import threading
 from collections import OrderedDict
 from typing import Any, Dict, Optional, Type
@@ -22,14 +23,42 @@ from backend.core.providers.llm_provider import LLMProvider
 logger = logging.getLogger("DnDAssistant.GeminiProvider")
 
 
+_TRANSIENT_OVERLOAD_TOKENS = (
+    "high demand",
+    "deadline_exceeded",
+    "timed out",
+    "timeout",
+    "status.unavailable",
+    "unavailable:",
+)
+
+_PERMANENT_NOT_FOUND_TOKENS = ("not_found", "not found", "no longer available")
+
+
+def _is_not_found_error(error_msg: str) -> bool:
+    low = error_msg.lower()
+    return bool(re.search(r"\b404\b", error_msg)) or any(
+        tok in low for tok in _PERMANENT_NOT_FOUND_TOKENS
+    )
+
+
+def _is_transient_overload_error(error_msg: str) -> bool:
+    if _is_not_found_error(error_msg):
+        return False
+    low = error_msg.lower()
+    return bool(re.search(r"\b50[34]\b", error_msg)) or any(
+        tok in low for tok in _TRANSIENT_OVERLOAD_TOKENS
+    )
+
+
 def _raise_for_quota(error_msg: str) -> None:
-    """Free-tier keys hit per-minute/per-day limits or transient 503 overload; surface them cleanly."""
-    if "503" in error_msg or "high demand" in error_msg.lower():
+    """Free-tier keys hit per-minute/per-day limits or transient 503/504 overload; surface them cleanly."""
+    if _is_transient_overload_error(error_msg):
         raise HTTPException(
             status_code=503,
             detail="The AI is currently experiencing high demand. Please wait a few seconds and try again.",
         )
-    if "429" in error_msg or "RESOURCE_EXHAUSTED" in error_msg:
+    if re.search(r"\b429\b", error_msg) or "resource_exhausted" in error_msg.lower():
         raise HTTPException(
             status_code=429,
             detail="AI quota reached (free tier limit). Please wait a minute and try again.",
@@ -37,8 +66,9 @@ def _raise_for_quota(error_msg: str) -> None:
 
 
 _FALLBACK_FLASH_CANDIDATES = (
-    "gemini-3.5-flash",
+    "gemini-3.8-flash",
     "gemini-3.6-flash",
+    "gemini-3.5-flash",
     "gemini-3.5-flash-lite",
 )
 
@@ -46,11 +76,11 @@ _FALLBACK_FLASH_CANDIDATES = (
 def _should_retry_with_fallback(model_name: str, error_msg: str) -> bool:
     """Return True when a retired/overloaded/rate-limited model error warrants trying a Flash fallback."""
     low = error_msg.lower()
-    if "404" in error_msg or "not_found" in low or "no longer available" in low:
+    if _is_not_found_error(error_msg):
         return True
-    if "503" in error_msg or "high demand" in low or "unavailable" in low:
+    if _is_transient_overload_error(error_msg):
         return True
-    if "429" in error_msg or "resource_exhausted" in low:
+    if re.search(r"\b429\b", error_msg) or "resource_exhausted" in low:
         return True
     return False
 
@@ -87,7 +117,7 @@ class GeminiProvider(LLMProvider):
         preferred = resolve_gemini_model_id(preferred)
 
         if use_pro and not is_free_tier_model(preferred):
-            return resolve_gemini_model_id(ai_settings.get("pro_model", "gemini-3.1-pro-preview"))
+            return resolve_gemini_model_id(ai_settings.get("pro_model", "gemini-4-helium"))
 
         # Free-tier models are used as-is: the model list lookup below would
         # spend an extra request of the free quota on every call.
@@ -143,9 +173,10 @@ class GeminiProvider(LLMProvider):
                 last_exc = e
                 err_str = str(e)
                 err_low = err_str.lower()
-                if any(
-                    tok in err_low
-                    for tok in ("503", "429", "high demand", "unavailable", "resource_exhausted")
+                if (
+                    _is_transient_overload_error(err_str)
+                    or bool(re.search(r"\b429\b", err_str))
+                    or "resource_exhausted" in err_low
                 ):
                     transient_exc = transient_exc or e
                 has_next = idx + 1 < len(candidates)
@@ -154,9 +185,7 @@ class GeminiProvider(LLMProvider):
                         f"Gemini model '{candidate}' failed ({e}); retrying with fallback '{candidates[idx + 1]}'."
                     )
                     continue
-                if transient_exc is not None and any(
-                    tok in err_low for tok in ("404", "not_found", "no longer available")
-                ):
+                if transient_exc is not None and _is_not_found_error(err_str):
                     raise transient_exc
                 raise
         if transient_exc is not None:

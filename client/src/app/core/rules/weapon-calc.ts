@@ -332,12 +332,24 @@ export function calculateWeaponBreakdown(weapon: Weapon, char?: CharacterSchema 
   if (maDie && isMonkWeapon(weapon, char)) {
     const maM = /^1d(\d+)/.exec(maDie);
     const curM = /^1d(\d+)/.exec(baseDice);
-    if (maM && curM && Number(maM[1]) > Number(curM[1])) {
+    const isUnarmed = (weapon.name || '').toLowerCase().includes('unarmed');
+    const naturalWeaponRe = /\b(?:cat['’]s claws|claws|talons|hungry jaws|horns|hooves|natural weapons?)\b/;
+    const hasEnhancedUnarmed = (char?.features_traits || []).some((f) => {
+      const fName = (typeof f === 'string' ? f : f.name || '').toLowerCase();
+      const fDesc = (typeof f === 'string' ? '' : f.description || '').toLowerCase();
+      return (
+        fName.includes('unarmed fighting') ||
+        fDesc.includes('unarmed fighting') ||
+        naturalWeaponRe.test(fName)
+      );
+    });
+    if (maM && curM && ((isUnarmed && !hasEnhancedUnarmed) || Number(maM[1]) > Number(curM[1]))) {
       baseDice = `1d${maM[1]}`;
     }
   }
 
-  const typeMatch = /\d\s*([a-zA-Z][a-zA-Z ]*)$/.exec(rawDice);
+  const cleanedRawDice = rawDice.replace(/\s*[+-]\s*\d+\s*$/, '');
+  const typeMatch = /\d\s*([a-zA-Z][a-zA-Z ]*)$/.exec(cleanedRawDice);
   const damageType = weapon.damage_type || (typeMatch ? typeMatch[1].trim() : '');
 
   const totalDamageBonus =

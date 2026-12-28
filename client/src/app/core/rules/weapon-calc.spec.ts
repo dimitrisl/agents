@@ -270,4 +270,49 @@ describe('Weapon Bonus Calculations and Breakdown', () => {
     expect(scimBreakdown.damage.dice).toBe('1d8'); // 2024 L5 Monk Martial Arts die scales Light Martial weapon
     expect(scimBreakdown.damage.fightingStyleBonus).toBe(2);
   });
+
+  it('snaps non-custom Monk Unarmed Strike to exact edition Martial Arts die (2014 L15=1d8, 2024 L15=1d10)', () => {
+    const monk15_2014: CharacterSchema = {
+      ...uladBhor,
+      char_class: 'Monk',
+      char_level: 15,
+      classes: [{ class_name: 'Monk', level: 15 }],
+      dnd_edition: '2014 Edition',
+      stats: { STR: 10, DEX: 20, CON: 15, INT: 8, WIS: 20, CHA: 8 },
+      equipment: [],
+      features_traits: [],
+    };
+    const hallucinatedUnarmed: Weapon = { name: 'Unarmed Strike', attack_bonus: '+10', damage_dice: '1d10 bludgeoning' };
+    expect(calculateWeaponBreakdown(hallucinatedUnarmed, monk15_2014).damage.dice).toBe('1d8');
+
+    const monk15_2024: CharacterSchema = { ...monk15_2014, dnd_edition: '2024 Revision (5.5e)' };
+    expect(calculateWeaponBreakdown(hallucinatedUnarmed, monk15_2024).damage.dice).toBe('1d10');
+
+    // Unarmed Fighting Style preserves legal 1d8 unarmed strike on a 2014 L2 Monk (1d4 Martial Arts die)
+    const brawlerMonk2: CharacterSchema = {
+      ...monk15_2014,
+      char_level: 2,
+      classes: [{ class_name: 'Monk', level: 2 }],
+      features_traits: [{ name: 'Fighting Style: Unarmed Fighting', description: 'Unarmed strikes deal 1d8.' }],
+    };
+    const d8Unarmed: Weapon = { name: 'Unarmed Strike', attack_bonus: '+5', damage_dice: '1d8 bludgeoning' };
+    expect(calculateWeaponBreakdown(d8Unarmed, brawlerMonk2).damage.dice).toBe('1d8');
+
+    // 'Crown of Thorns' must not false-match 'horns', and multi-dice unarmed (2d10) is never downgraded
+    const thornsMonk: CharacterSchema = {
+      ...monk15_2014,
+      features_traits: [{ name: 'Crown of Thorns', description: 'Decorative crown.' }],
+    };
+    expect(calculateWeaponBreakdown(hallucinatedUnarmed, thornsMonk).damage.dice).toBe('1d8');
+    const multiDieUnarmed: Weapon = { name: 'Unarmed Strike', attack_bonus: '+10', damage_dice: '2d10 force' };
+    expect(calculateWeaponBreakdown(multiDieUnarmed, thornsMonk).damage.dice).toBe('2d10');
+
+    // Flat unarmed strikes with existing bonus or inline +N preserve damageType and match backend Martial Arts die
+    const flatWithBonus: Weapon = { name: 'Unarmed Strike', attack_bonus: '+5', damage: '1 bludgeoning +3' };
+    const flatInline: Weapon = { name: 'Unarmed Strike', attack_bonus: '+5', damage: '1 + 3 bludgeoning' };
+    expect(calculateWeaponBreakdown(flatWithBonus, monk15_2014).damage.dice).toBe('1d8');
+    expect(calculateWeaponBreakdown(flatWithBonus, monk15_2014).damage.damageType).toBe('bludgeoning');
+    expect(calculateWeaponBreakdown(flatInline, monk15_2024).damage.dice).toBe('1d10');
+    expect(calculateWeaponBreakdown(flatInline, monk15_2024).damage.damageType).toBe('bludgeoning');
+  });
 });

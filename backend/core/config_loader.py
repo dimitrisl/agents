@@ -79,8 +79,28 @@ AVAILABLE_MODELS = {
         "provider": "gemini",
         "free_tier": False,
     },
-    "gemini-3.1-pro-preview": {
-        "label": "Gemini 3.1 Pro (Deep Reasoning)",
+    "gemini-3.8-flash": {
+        "label": "Gemini 3.8 Flash (Latest Fast)",
+        "provider": "gemini",
+        "free_tier": False,
+    },
+    "gemini-4-hydrogen": {
+        "label": "Gemini 4 Hydrogen (Balanced)",
+        "provider": "gemini",
+        "free_tier": False,
+    },
+    "gemini-4-helium": {
+        "label": "Gemini 4 Helium (Deep Reasoning)",
+        "provider": "gemini",
+        "free_tier": False,
+    },
+    "gemini-4-carbon": {
+        "label": "Gemini 4 Carbon (Advanced)",
+        "provider": "gemini",
+        "free_tier": False,
+    },
+    "gemini-4-neon": {
+        "label": "Gemini 4 Neon (Flagship)",
         "provider": "gemini",
         "free_tier": False,
     },
@@ -127,12 +147,14 @@ DEFAULT_GEMINI_MODEL = "gemini-3.5-flash"
 # to active replacements so existing users never hit silent 404 model failures.
 LEGACY_GEMINI_MODEL_ALIASES = {
     "gemini-1.5-flash": "gemini-3.5-flash",
-    "gemini-1.5-pro": "gemini-3.1-pro-preview",
+    "gemini-1.5-pro": "gemini-4-helium",
     "gemini-2.0-flash": "gemini-3.5-flash",
     "gemini-2.5-flash": "gemini-3.5-flash",
     "gemini-2.5-flash-lite": "gemini-3.5-flash-lite",
-    "gemini-2.5-pro": "gemini-3.1-pro-preview",
+    "gemini-2.5-pro": "gemini-4-helium",
     "gemini-3-flash-preview": "gemini-3.5-flash",
+    "gemini-3.1-pro-preview": "gemini-4-helium",
+    "gemini-4-argon": "gemini-4-helium",
 }
 
 
@@ -241,8 +263,8 @@ def get_user_api_key(provider: str) -> Optional[str]:
 DEFAULT_CONFIG = {
     "ai_settings": {
         "preferred_model": "gemini-3.5-flash",
-        "fallback_model": "gemini-3.6-flash",
-        "pro_model": "gemini-3.1-pro-preview",
+        "fallback_model": "gemini-3.8-flash",
+        "pro_model": "gemini-4-helium",
         "temperature": 0.7,
     },
     "app_settings": {"debug_mode": False, "portrait_dir": "data/portraits"},
