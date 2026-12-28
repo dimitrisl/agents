@@ -2,6 +2,7 @@ import { CharacterSchema } from '../models/character.model';
 import {
   abilityModifier,
   abilityScore,
+  classLevelFor,
   effectiveExhaustionLevel,
   equipmentAbilityCheckBonus,
   exhaustionD20Penalty,
@@ -104,6 +105,18 @@ export function hasInitiativeAdvantage(char: CharacterSchema | null | undefined)
   if (!char) return false;
   if (char.initiative_advantage) return true;
   if (is2024Edition(char) && hasRemarkableAthlete(char)) return true;
+  if (is2024Edition(char)) {
+    const subLow = String(char.subclass || '').toLowerCase();
+    const isAssassin =
+      (classLevelFor(char, 'rogue') >= 3 && subLow.includes('assassin')) ||
+      (char.classes || []).some(
+        (c) =>
+          String(c?.class_name || '').toLowerCase() === 'rogue' &&
+          String(c?.subclass || '').toLowerCase().includes('assassin') &&
+          Number(c?.level || 0) >= 3
+      );
+    if (isAssassin) return true;
+  }
   if (!char.magic_items_suppressed) {
     const maxAttuned = maxAttunementSlots(char);
     let attunedCount = 0;

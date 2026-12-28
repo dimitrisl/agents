@@ -1950,3 +1950,158 @@ def test_export_pdf_router_layout_query_param(monkeypatch):
     finally:
         app.dependency_overrides = orig
         limiter.reset()
+
+
+@pytest.mark.parametrize("edition", ["2014 Edition", "2024 Revision (5.5e)"])
+def test_l15_all_classes_audit_regression_fixes(edition, monkeypatch):
+    """Regression suite covering systemic L15 rules & PDF parity fixes across 2014 and 2024."""
+    import io
+
+    import pdfplumber
+    from fastapi import HTTPException
+
+    from backend.services.forge.manual_forge import forge_character_manual
+    from backend.services.stats_service import sync_character_stats
+
+    is_2024 = "2024" in edition
+
+    # 1. Gloom Stalker L7 Iron Mind (WIS save) + L3 Dread Ambusher (+WIS Init) + 2024 Roving (+10 ft)
+    gloom = sync_character_stats(
+        {
+            "char_name": "Kael",
+            "dnd_edition": edition,
+            "char_class": "Ranger",
+            "subclass": "Gloom Stalker",
+            "char_level": 15,
+            "race": "Elf" if is_2024 else "Wood Elf",
+            "stats": {"STR": 10, "DEX": 18, "CON": 14, "INT": 10, "WIS": 16, "CHA": 10},
+            "saving_throws": ["STR", "DEX"],
+            "equipment": [{"name": "Studded Leather Armor", "equipped": True}],
+        }
+    )
+    assert "WIS" in gloom["saving_throws"]
+    assert gloom["saving_throw_values"]["WIS"] == 8  # +3 WIS + 5 PB
+    assert gloom["initiative_modifier"] == 7  # +4 DEX + 3 WIS
+    if is_2024:
+        assert gloom["speed"] == 40  # 30 base + 10 Roving
+
+    # 2. 2024 Assassin Init Advantage & Weapon Mastery cap (3rd weapon not tagged)
+    rogue = sync_character_stats(
+        {
+            "char_name": "Vex",
+            "dnd_edition": edition,
+            "char_class": "Rogue",
+            "subclass": "Assassin",
+            "char_level": 15,
+            "stats": {"STR": 8, "DEX": 18, "CON": 14, "INT": 12, "WIS": 12, "CHA": 12},
+            "weapons": [
+                {"name": "Dagger", "damage_dice": "1d4 piercing"},
+                {"name": "Shortbow", "damage_dice": "1d6 piercing"},
+                {"name": "Shortsword", "damage_dice": "1d6 piercing"},
+            ],
+        }
+    )
+    if is_2024:
+        assert rogue["initiative_advantage"] is True
+        assert len(rogue.get("weapon_masteries") or []) == 2
+        mastery_tagged = [
+            w for w in rogue["weapons"] if "mastery" in str(w.get("properties") or "").lower()
+        ]
+        assert len(mastery_tagged) == 2
+
+    # 3. Infused Armor + Infused Shield AC, Paladin Defense in description, Origin Feat (Tough) +30 HP
+    art = sync_character_stats(
+        {
+            "char_name": "Tink",
+            "dnd_edition": edition,
+            "char_class": "Artificer",
+            "subclass": "Battle Smith",
+            "char_level": 15,
+            "stats": {"STR": 10, "DEX": 14, "CON": 14, "INT": 18, "WIS": 10, "CHA": 10},
+            "equipment": [
+                {"name": "Half Plate Armor (+1 Infused: Enhanced Defense)", "equipped": True},
+                {"name": "Shield (+1 Infused: Repulsion Shield)", "equipped": True},
+            ],
+            "features_traits": [
+                {"name": "Origin Feat (Tough)", "source": "Farmer", "description": "+2 HP/level"},
+                {
+                    "name": "Fighting Style",
+                    "source": "Class",
+                    "description": "You adopt Defense (+1 AC while wearing armor).",
+                },
+            ],
+        }
+    )
+    assert art["armor_class"] == 22  # Half Plate 15 + 1 + DEX 2 + Shield 2 + 1 + Defense 1
+    assert art["feat_hp_bonus"] == 30
+    assert art["hp_max"] == 138  # 108 base + 30 Tough
+
+    # 4. Battle Master Superiority Dice (6, short) + 2024 Monk Wholeness of Body WIS mod
+    bm = sync_character_stats(
+        {
+            "char_name": "Garrick",
+            "dnd_edition": edition,
+            "char_class": "Fighter",
+            "subclass": "Battle Master",
+            "char_level": 15,
+            "stats": {"STR": 18, "DEX": 14, "CON": 14, "INT": 10, "WIS": 12, "CHA": 10},
+        }
+    )
+    res_map = {r["name"]: r for r in bm["class_resources"]}
+    assert "Superiority Dice" in res_map
+    assert res_map["Superiority Dice"]["max"] == 6
+    assert res_map["Superiority Dice"]["recharge"] == "short"
+
+    monk = sync_character_stats(
+        {
+            "char_name": "Kira",
+            "dnd_edition": edition,
+            "char_class": "Monk",
+            "subclass": "Warrior of the Open Hand" if is_2024 else "Way of the Open Hand",
+            "char_level": 15,
+            "stats": {"STR": 10, "DEX": 18, "CON": 14, "INT": 10, "WIS": 18, "CHA": 10},
+        }
+    )
+    m_res = {r["name"]: r for r in monk["class_resources"]}
+    assert m_res["Wholeness of Body"]["max"] == (4 if is_2024 else 1)
+
+    # 5. Barbarian Totem Warrior exports 2-page PDF without Spellcasting Page 3
+    barb = sync_character_stats(
+        {
+            "char_name": "Grog",
+            "dnd_edition": edition,
+            "char_class": "Barbarian",
+            "subclass": "Path of the Totem Warrior",
+            "char_level": 15,
+            "stats": {"STR": 18, "DEX": 14, "CON": 16, "INT": 8, "WIS": 12, "CHA": 10},
+            "spells": {"level_1": ["Speak with Animals"], "level_2": ["Beast Sense"]},
+        }
+    )
+    barb_pdf = export_character_to_pdf(barb, layout="vector")
+    assert barb_pdf
+    with pdfplumber.open(io.BytesIO(barb_pdf)) as pdf:
+        assert len(pdf.pages) == 2
+
+    # 6. forge_character_manual falls back deterministically on HTTP 503 and seeds class expertise
+    def _raise_503(_prompt):
+        raise HTTPException(status_code=503, detail="The AI is currently experiencing high demand.")
+
+    monkeypatch.setattr("backend.services.forge.manual_forge.generate_ai_json", _raise_503)
+    built_rogue = forge_character_manual(
+        target_level=15,
+        race="Halfling" if is_2024 else "Lightfoot Halfling",
+        char_class="Rogue",
+        background="Criminal",
+        subclass="Assassin",
+        alignment="Neutral",
+        gender="Neutral",
+        name="Shadow",
+        base_stats={"STR": 8, "DEX": 16, "CON": 14, "INT": 12, "WIS": 12, "CHA": 12},
+        skill_proficiencies=["Acrobatics", "Deception", "Perception", "Stealth"],
+        saving_throws=[],
+        spell_ability=None,
+        concept="Level 15 Assassin",
+        edition=edition,
+    )
+    assert len(built_rogue["skill_expertise"]) == 4
+    assert built_rogue["tool_proficiencies"]

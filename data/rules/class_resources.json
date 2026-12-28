@@ -171,6 +171,28 @@
                         ]
                     ]
                 }
+            },
+            {
+                "id": "superiority_dice",
+                "name": "Superiority Dice",
+                "subclass": "battle master",
+                "recharge": "short",
+                "max": {
+                    "steps": [
+                        [
+                            3,
+                            4
+                        ],
+                        [
+                            7,
+                            5
+                        ],
+                        [
+                            15,
+                            6
+                        ]
+                    ]
+                }
             }
         ],
         "monk": [
@@ -575,6 +597,28 @@
                         ]
                     ]
                 }
+            },
+            {
+                "id": "superiority_dice",
+                "name": "Superiority Dice",
+                "subclass": "battle master",
+                "recharge": "short",
+                "max": {
+                    "steps": [
+                        [
+                            3,
+                            4
+                        ],
+                        [
+                            7,
+                            5
+                        ],
+                        [
+                            15,
+                            6
+                        ]
+                    ]
+                }
             }
         ],
         "monk": [
@@ -598,12 +642,9 @@
                 "subclass": "open hand",
                 "recharge": "long",
                 "max": {
-                    "steps": [
-                        [
-                            6,
-                            1
-                        ]
-                    ]
+                    "ability": "WIS",
+                    "min": 1,
+                    "from": 6
                 }
             }
         ],

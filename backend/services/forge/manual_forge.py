@@ -114,7 +114,17 @@ def forge_character_manual(
         concept=concept,
         custom_preferences_instruction=custom_pref_inst,
     )
-    result = resolve_generate_ai_json(generate_ai_json)(prompt)
+    try:
+        result = resolve_generate_ai_json(generate_ai_json)(prompt)
+    except Exception as exc:
+        status_code = getattr(exc, "status_code", None)
+        if status_code in (429, 500, 502, 503, 504) or "high demand" in str(exc).lower():
+            logger.warning(
+                f"AI JSON generation transiently unavailable ({exc}); falling back to deterministic manual build."
+            )
+            result = None
+        else:
+            raise
     if not isinstance(result, dict) or not result:
         logger.warning(
             "AI JSON generation returned None in manual forge. Generating default fallback character."
@@ -146,6 +156,37 @@ def forge_character_manual(
     if "custom" in str(result.get("background", "")).lower():
         pass
 
+    # Prune known future-level leaks and 2014-only features on 2024 builds before merging static grants
+    is_2024_ed = "2024" in str(edition or "")
+    cls_low = str(char_class or "").strip().lower()
+    _2014_ONLY_ON_2024 = {
+        "song of rest",
+        "destroy undead",
+        "ki-empowered strikes",
+        "purity of body",
+        "tranquility",
+        "blindsense",
+        "land's stride",
+        "divine health",
+        "cleansing touch",
+        "dwarven combat training",
+        "shelter of the faithful",
+        "military rank",
+        "discovery",
+    }
+    pruned_ai_feats = []
+    for ft in result.get("features_traits") or []:
+        ft_name = str((ft.get("name") if isinstance(ft, dict) else ft) or "").strip()
+        ft_low = ft_name.lower()
+        if cls_low == "druid" and target_level < 18 and "timeless body" in ft_low:
+            continue
+        if cls_low == "sorcerer" and target_level < 18 and "draconic presence" in ft_low:
+            continue
+        if is_2024_ed and any(bad in ft_low for bad in _2014_ONLY_ON_2024):
+            continue
+        pruned_ai_feats.append(ft)
+    result["features_traits"] = pruned_ai_feats
+
     # Add missing static class & subclass features (Bug 7 + L15+ concrete subclass resolution)
     all_static_features = []
     for lvl in range(1, target_level + 1):
@@ -158,15 +199,30 @@ def forge_character_manual(
             )
         )
 
-    existing_feat_names = {
-        normalize_feature_key((f.get("name") if isinstance(f, dict) else f) or "")
-        for f in (result.get("features_traits") or [])
-    }
+    # Canonical static features supersede AI-generated features with the same normalized key
+    static_by_key: dict[str, dict] = {}
     for feat in all_static_features:
         f_key = normalize_feature_key(feat.get("name", ""))
-        if f_key and f_key not in existing_feat_names:
-            result.setdefault("features_traits", []).append(feat)
-            existing_feat_names.add(f_key)
+        if f_key:
+            static_by_key[f_key] = feat
+
+    merged_ft = []
+    seen_ft_keys: set[str] = set()
+    for ft in result.get("features_traits") or []:
+        f_key = normalize_feature_key((ft.get("name") if isinstance(ft, dict) else ft) or "")
+        if f_key in static_by_key:
+            if f_key not in seen_ft_keys:
+                merged_ft.append(static_by_key[f_key])
+                seen_ft_keys.add(f_key)
+        else:
+            merged_ft.append(ft)
+            if f_key:
+                seen_ft_keys.add(f_key)
+    for f_key, feat in static_by_key.items():
+        if f_key not in seen_ft_keys:
+            merged_ft.append(feat)
+            seen_ft_keys.add(f_key)
+    result["features_traits"] = merged_ft
 
     if validated_class_choices:
         chosen_names_low = {c["name"].strip().lower() for c in validated_class_choices}
@@ -253,15 +309,82 @@ def forge_character_manual(
         result["spells"] = {}
         result["prepared_spells"] = []
     else:
-        # Flatten spells into prepared_spells for the UI
-        spells_dict = result.get("spells", {})
-        prepared = result.get("prepared_spells", [])
-        if isinstance(spells_dict, dict):
-            for lvl, spell_list in spells_dict.items():
-                if isinstance(spell_list, list):
-                    for spell_name in spell_list:
-                        if spell_name not in prepared:
-                            prepared.append(spell_name)
+        # Re-bucket LLM spells by canonical spell level, cap Warlock Mystic Arcanum to 1/tier,
+        # strip hallucinated spells on non-casters without Magic Initiate / racial spells,
+        # and populate prepared_spells with leveled spells ONLY (never cantrips).
+        all_rules_spells = {
+            s["name"].strip().lower().replace("\u2019", "'").replace("\u2018", "'"): s
+            for s in repo.get_all_spells(edition)
+        }
+        raw_spells = result.get("spells", {})
+        rebucketed: dict[str, list[str]] = {}
+        if isinstance(raw_spells, dict):
+            for lvl_k, spell_list in raw_spells.items():
+                if not isinstance(spell_list, list):
+                    continue
+                for spell_name in spell_list:
+                    sp_str = str(spell_name or "").strip()
+                    if not sp_str:
+                        continue
+                    sp_lookup = sp_str.lower().replace("\u2019", "'").replace("\u2018", "'")
+                    sp_meta = all_rules_spells.get(sp_lookup)
+                    if sp_meta is not None:
+                        canon_lvl = int(sp_meta.get("level", 0) or 0)
+                        dest_key = "cantrips" if canon_lvl == 0 else f"level_{canon_lvl}"
+                        canon_name = sp_meta["name"]
+                    else:
+                        dest_key = lvl_k
+                        canon_name = sp_str
+                    bucket = rebucketed.setdefault(dest_key, [])
+                    if canon_name not in bucket:
+                        bucket.append(canon_name)
+
+        # Warlock Mystic Arcanum: strictly 1 spell per unlocked tier (L11->6, L13->7, L15->8, L17->9)
+        if cls_low == "warlock":
+            arcanum_unlocks = {6: 11, 7: 13, 8: 15, 9: 17}
+            for arc_lvl, min_lvl in arcanum_unlocks.items():
+                ak = f"level_{arc_lvl}"
+                if ak in rebucketed:
+                    if target_level < min_lvl:
+                        del rebucketed[ak]
+                    else:
+                        rebucketed[ak] = rebucketed[ak][:1]
+
+        # Pure non-casters with non-spell backgrounds (e.g. 2024 Hermit Monk) must not keep hallucinated spells
+        sub_low_sp = str(subclass or "").strip().lower()
+        is_pure_noncaster = cls_low in ("barbarian", "fighter", "monk", "rogue") and not any(
+            k in sub_low_sp for k in ("eldritch knight", "arcane trickster", "four elements")
+        )
+        bg_data_sp = repo.get_background_data(background, edition) or {}
+        bg_origin_feat = str(bg_data_sp.get("origin_feat") or "").strip().lower()
+        has_magic_init = "magic initiate" in bg_origin_feat
+        race_low_sp = str(race or "").strip().lower()
+        has_innate_race_spells = any(
+            r_tok in race_low_sp
+            for r_tok in ("tiefling", "elf", "drow", "gnome", "aasimar", "gith")
+        )
+        if is_pure_noncaster and not has_magic_init and not has_innate_race_spells:
+            rebucketed = {}
+            result["spell_ability"] = None
+            result["features_traits"] = [
+                ft
+                for ft in (result.get("features_traits") or [])
+                if "magic initiate"
+                not in str((ft.get("name") if isinstance(ft, dict) else ft) or "").lower()
+            ]
+
+        result["spells"] = rebucketed
+        prepared = [
+            s
+            for s in (result.get("prepared_spells") or [])
+            if s not in (rebucketed.get("cantrips") or [])
+        ]
+        seen_prep = {str(s).strip().lower() for s in prepared}
+        for lvl_num in range(9, 0, -1):
+            for spell_name in rebucketed.get(f"level_{lvl_num}", []):
+                if spell_name.lower() not in seen_prep:
+                    prepared.append(spell_name)
+                    seen_prep.add(spell_name.lower())
         result["prepared_spells"] = prepared
 
     if chosen_feats is not None:
@@ -329,6 +452,24 @@ def forge_character_manual(
                 if not (isinstance(f, dict) and f.get("name", "").lower().startswith("feat:"))
             ]
 
+    # Apply AI-generated advancements (ASIs & half-feats) to stats and features_traits
+    # when chosen_feats was not explicitly provided so Level 4/6/8/10/12/14 boosts take effect.
+    if chosen_feats is None and auto_feats and isinstance(result.get("advancements"), list):
+        from backend.services.forge.choices import apply_manual_advancements
+
+        apply_manual_advancements(
+            result,
+            base_stats=base_stats,
+            char_class=char_class,
+            background=background,
+            target_level=target_level,
+            edition=edition,
+            repo=repo,
+            seed_saves_fn=_seed_class_saving_throws,
+            extract_resilient_fn=_extract_resilient_stat,
+            stat_priority_fn=_get_class_stat_priority,
+        )
+
     if chosen_equipment is not None:
         result["equipment"] = [{"name": it, "equipped": True} for it in chosen_equipment]
 
@@ -342,6 +483,12 @@ def forge_character_manual(
         chosen_feats=chosen_feats,
         chosen_spells=chosen_spells,
         chosen_equipment=chosen_equipment,
+    )
+
+    from backend.services.forge.choices import ensure_class_skill_expertise
+
+    ensure_class_skill_expertise(
+        result, char_class=char_class, target_level=target_level, edition=edition
     )
 
     # Synchronize derived stats (HP, AC, Proficiency, etc.)

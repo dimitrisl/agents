@@ -232,7 +232,8 @@ def _normalize_logical_lines(paragraphs: list[str]) -> list[str]:
             logical.append("")
         else:
             for sub in sub_lines:
-                logical.append(sub.strip())
+                cleaned = re.sub(r"\*\*([^*]+)\*\*", r"\1", sub).strip()
+                logical.append(cleaned)
     return logical
 
 
@@ -380,20 +381,28 @@ def _compute_remaining_hit_dice(char_data: dict[str, Any], hd_total: str) -> str
     return ", ".join(rem_parts)
 
 
+_DRAGON_CREST_PATH = os.path.normpath(
+    os.path.join(os.path.dirname(__file__), "..", "..", "data", "pdf_mappings", "dragon_crest.png")
+)
+
+
 def _draw_banner(
     c: canvas.Canvas,
     title_text: str,
     fields: list[tuple[str, str]],
     name_label: str = "Character Name",
+    *,
+    show_crest: bool = False,
+    crest_subtitle: str = "5E CHARACTER SHEET",
 ) -> float:
     font, font_b, serif_b = _resolve_fonts()
     top_y = PAGE_H - MARGIN
-    banner_h = 62
+    banner_h = 74 if show_crest else 62
     y0 = top_y - banner_h
 
     name_w = 204
     ny = y0 + 10
-    nh = banner_h - 18
+    nh = 40 if show_crest else (banner_h - 18)
     c.saveState()
     c.setFillColor(PANEL_BG)
     c.setStrokeColor(INK)
@@ -410,10 +419,35 @@ def _draw_banner(
     c.restoreState()
 
     _draw_5e_box(c, MARGIN, ny, name_w, nh, fill=colors.white, cut=5, stroke_w=1.2, double=True)
+
+    if show_crest:
+        crest_y = ny + nh - 2.5
+        if os.path.exists(_DRAGON_CREST_PATH):
+            try:
+                c.drawImage(
+                    ImageReader(_DRAGON_CREST_PATH),
+                    MARGIN + 2,
+                    crest_y,
+                    width=66,
+                    height=34,
+                    preserveAspectRatio=True,
+                    mask="auto",
+                )
+            except Exception as exc:
+                logger.warning(f"Failed to render dragon crest: {exc}")
+        c.saveState()
+        c.setFont(serif_b, 9.8)
+        c.setFillColor(INK)
+        c.drawString(MARGIN + 71, ny + nh + 13, "PHYREXIAN FORGE")
+        c.setFont(font_b, 5.4)
+        c.setFillColor(DARK_GRAY)
+        c.drawString(MARGIN + 71, ny + nh + 5.5, crest_subtitle.upper())
+        c.restoreState()
+
     _draw_fit_string(
         c,
         MARGIN + 10,
-        ny + 16,
+        ny + (14 if show_crest else 16),
         title_text,
         font=serif_b,
         max_size=14.0,
@@ -428,10 +462,11 @@ def _draw_banner(
 
     gx = MARGIN + name_w + 10
     gw = PAGE_W - MARGIN - gx
-    _draw_5e_box(c, gx, y0, gw, banner_h, fill=colors.white, cut=7, stroke_w=1.0, double=True)
+    grid_h = 62
+    _draw_5e_box(c, gx, y0, gw, grid_h, fill=colors.white, cut=7, stroke_w=1.0, double=True)
 
     col_w = gw / 3
-    row_h = banner_h / 2
+    row_h = grid_h / 2
     c.saveState()
     c.setStrokeColor(MUTED)
     c.setLineWidth(0.55)
@@ -629,6 +664,8 @@ def _build_page1(
             ("Alignment", str(field_data.get("Alignment", "") or "")),
             ("Experience Points", xp_str),
         ],
+        show_crest=True,
+        crest_subtitle="5.5E (2024) CHARACTER SHEET" if is_2024 else "5E CHARACTER SHEET",
     )
 
     col_gap = 9

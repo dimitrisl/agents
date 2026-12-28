@@ -1,13 +1,16 @@
-import { Component } from '@angular/core';
+import { Component, OnInit } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { HttpClient } from '@angular/common/http';
 import { CharacterStateService } from '../../core/services/character-state.service';
+import { CharacterSchema } from '../../core/models/character.model';
+import { AdvisorChatMessage, AdvisorChatResponse } from '../../core/models/advisor-chat.model';
 import { formatClassSummary } from '../../core/rules';
 import { RollToastService } from '../../core/services/roll-toast.service';
 import { environment } from '../../../environments/environment';
 import { isReportedGlobally } from '../../core/interceptors/error.interceptor';
 import { finalize } from 'rxjs';
+import { AdvisorChatPanelComponent } from './advisor-chat-panel/advisor-chat-panel.component';
 import {
   ForgeBadgeComponent,
   ForgeButtonDirective,
@@ -22,6 +25,8 @@ import {
   ForgeMarkdownComponent,
 } from '../../shared/ui';
 
+const ADVISOR_STORAGE_KEY = 'phyrexian_forge_advisor_chat_v1';
+
 @Component({
   selector: 'app-rules',
   standalone: true,
@@ -29,6 +34,7 @@ import {
     ForgeMarkdownComponent,
     CommonModule,
     FormsModule,
+    AdvisorChatPanelComponent,
     ForgeBadgeComponent,
     ForgeButtonDirective,
     ForgeCardComponent,
@@ -42,11 +48,12 @@ import {
   templateUrl: './rules.component.html',
   styleUrl: './rules.component.css',
 })
-export class RulesComponent {
-  activeTab: 'oracle' | 'compare' | 'validate' = 'oracle';
+export class RulesComponent implements OnInit {
+  activeTab: 'oracle' | 'advisor' | 'compare' | 'validate' = 'oracle';
 
   readonly rulesTabs: ForgeTab[] = [
     { id: 'oracle', label: '🔮 Rules Oracle' },
+    { id: 'advisor', label: '💬 Build Advisor' },
     { id: 'compare', label: '⚖️ Edition Comparator' },
     { id: 'validate', label: '🛡️ Build Inspector' },
   ];
@@ -59,6 +66,13 @@ export class RulesComponent {
 
   validationResult: any = null;
 
+  // Build Advisor Chat state (persisted locally per character)
+  advisorCharId = '';
+  advisorIncludeParty = true;
+  advisorDraft = '';
+  advisorLoading = false;
+  private advisorThreads: Record<string, AdvisorChatMessage[]> = {};
+
   // AI calls take seconds; these drive the button spinners and answer skeletons,
   // and stop a second click (or Enter) from firing a duplicate, billed request.
   oracleLoading = false;
@@ -70,6 +84,125 @@ export class RulesComponent {
     public charState: CharacterStateService,
     private rollToast: RollToastService
   ) {}
+
+  ngOnInit(): void {
+    this.loadAdvisorThreads();
+    const active = this.charState.activeCharacter();
+    if (active?.char_id) {
+      this.advisorCharId = active.char_id;
+    }
+    if (this.charState.characters().length === 0) {
+      this.charState.loadCharacters();
+    }
+  }
+
+  get selectedAdvisorCharacter(): CharacterSchema | null {
+    if (!this.advisorCharId) return null;
+    const fromList = this.charState
+      .characters()
+      .find((c) => c.char_id === this.advisorCharId);
+    if (fromList) return fromList;
+    const active = this.charState.activeCharacter();
+    return active?.char_id === this.advisorCharId ? active : null;
+  }
+
+  get advisorMessages(): AdvisorChatMessage[] {
+    const key = this.advisorCharId || '__general__';
+    return this.advisorThreads[key] || [];
+  }
+
+  onAdvisorCharChange(charId: string): void {
+    this.advisorCharId = charId || '';
+  }
+
+  onUseAdvisorPrompt(prompt: string): void {
+    this.advisorDraft = prompt;
+    this.sendAdvisorMessage();
+  }
+
+  clearAdvisorChat(): void {
+    if (this.advisorLoading) return;
+    const key = this.advisorCharId || '__general__';
+    this.advisorThreads = { ...this.advisorThreads, [key]: [] };
+    this.saveAdvisorThreads();
+  }
+
+  sendAdvisorMessage(): void {
+    const content = this.advisorDraft.trim();
+    if (!content || this.advisorLoading) return;
+
+    const char = this.selectedAdvisorCharacter;
+    const threadKey = char?.char_id || '__general__';
+    const previous = this.advisorThreads[threadKey] || [];
+    const userMsg: AdvisorChatMessage = { role: 'user', content };
+    const updated = [...previous, userMsg].slice(-20);
+
+    this.advisorThreads = { ...this.advisorThreads, [threadKey]: updated };
+    this.advisorDraft = '';
+    this.advisorLoading = true;
+
+    const payloadMessages = updated
+      .slice(-12)
+      .map((m) => ({ role: m.role, content: m.content }));
+
+    this.http
+      .post<AdvisorChatResponse>(`${environment.apiBaseUrl}/rules/advisor-chat`, {
+        char_id: char?.char_id || null,
+        include_party: Boolean(char?.active_campaign && this.advisorIncludeParty),
+        edition: char?.dnd_edition || this.charState.dndEdition(),
+        messages: payloadMessages,
+      })
+      .pipe(finalize(() => (this.advisorLoading = false)))
+      .subscribe({
+        next: (res) => {
+          const assistantMsg: AdvisorChatMessage = {
+            role: 'assistant',
+            content: res.reply_markdown,
+            partyAllies: res.party_allies || [],
+            partyIncluded: Boolean(res.party_included),
+            editionUsed: res.edition_used,
+          };
+          const current = this.advisorThreads[threadKey] || updated;
+          this.advisorThreads = {
+            ...this.advisorThreads,
+            [threadKey]: [...current, assistantMsg].slice(-20),
+          };
+          this.saveAdvisorThreads();
+        },
+        error: (err) => {
+          // Restore previous thread and draft so the user can retry cleanly
+          this.advisorThreads = { ...this.advisorThreads, [threadKey]: previous };
+          this.advisorDraft = content;
+          this.reportFailure(
+            '💬 ADVISOR UNAVAILABLE',
+            'The Build Advisor could not respond. Try again.',
+            err
+          );
+        },
+      });
+  }
+
+  private loadAdvisorThreads(): void {
+    try {
+      const raw = localStorage.getItem(ADVISOR_STORAGE_KEY);
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        if (parsed && typeof parsed === 'object') {
+          this.advisorThreads = parsed;
+        }
+      }
+    } catch {
+      this.advisorThreads = {};
+    }
+  }
+
+  private saveAdvisorThreads(): void {
+    try {
+      localStorage.setItem(ADVISOR_STORAGE_KEY, JSON.stringify(this.advisorThreads));
+    } catch {
+      // Ignore storage quota errors gracefully
+    }
+  }
 
   // --- Reference side panel (presentation only, derived from existing state) ---
 

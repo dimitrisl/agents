@@ -78,8 +78,8 @@ _ARCANE_ARCHER_UTILITY_CANTRIPS = frozenset({"prestidigitation", "druidcraft"})
 
 def _dedupe_feature_entries(feats: list) -> list[str]:
     """Format and deduplicate features_traits (collapsing hyphen/case, scaling-tier, generic choice, and combined duplicates)."""
-    # entries: (exact_key, base_key, rank, name_only, formatted)
-    entries: list[tuple[str, str, float, str, str]] = []
+    # entries: (exact_key, base_key, rank, name_only, formatted, is_canonical)
+    entries: list[tuple[str, str, float, str, str, bool]] = []
     index_by_base: dict[str, int] = {}
 
     for f in feats or []:
@@ -91,6 +91,7 @@ def _dedupe_feature_entries(feats: list) -> list[str]:
             key = normalize_feature_key(name_part)
             base_key = feature_scaling_base_key(name_part) or key
             rank = feature_scaling_tier_rank(name_part)
+            is_canonical = False
             formatted = raw
         elif isinstance(f, dict):
             f_name = str(f.get("name") or "").strip()
@@ -101,35 +102,52 @@ def _dedupe_feature_entries(feats: list) -> list[str]:
             key = normalize_feature_key(name_part)
             base_key = feature_scaling_base_key(name_part) or key
             rank = feature_scaling_tier_rank(name_part)
+            src_low = str(f.get("source") or "").strip().lower()
+            is_canonical = src_low in ("class", "subclass", "species", "race", "background", "feat")
             formatted = f"{f_name}: {f_desc}" if f_desc else f_name
         else:
             continue
 
         if base_key and base_key in index_by_base:
             prev_idx = index_by_base[base_key]
-            _, _, prev_rank, _, prev_fmt = entries[prev_idx]
-            if rank > prev_rank or (rank == prev_rank and len(formatted) > len(prev_fmt)):
-                entries[prev_idx] = (key, base_key, rank, name_part, formatted)
+            _, _, prev_rank, _, prev_fmt, prev_canon = entries[prev_idx]
+            if (
+                rank > prev_rank
+                or (rank == prev_rank and is_canonical and not prev_canon)
+                or (
+                    rank == prev_rank
+                    and is_canonical == prev_canon
+                    and len(formatted) > len(prev_fmt)
+                )
+            ):
+                entries[prev_idx] = (key, base_key, rank, name_part, formatted, is_canonical)
         else:
             if base_key:
                 index_by_base[base_key] = len(entries)
-            entries.append((key, base_key, rank, name_part, formatted))
+            entries.append((key, base_key, rank, name_part, formatted, is_canonical))
 
     all_exact_keys = {e[0] for e in entries if e[0]}
     all_base_keys = {e[1] for e in entries if e[1]}
+    canonical_component_keys = {e[0] for e in entries if e[0] and e[5]} | {
+        e[1] for e in entries if e[1] and e[5]
+    }
 
     cleaned: list[str] = []
-    for key, _, _, name_part, formatted in entries:
+    for key, _, _, name_part, formatted, is_canonical in entries:
         # Drop generic choice placeholder ('Fighting Style') or bare parent ('Divine Strike', 'Channel Divinity')
         # when a concrete/subclass-qualified variant is present.
         if (key in GENERIC_CHOICE_PARENT_KEYS or key in SUBCLASS_QUALIFIED_PARENT_KEYS) and any(
             k.startswith(f"{key} ") for k in all_exact_keys
         ):
             continue
-        # Drop combined subclass header ('Arcane Archer Lore & Arcane Shot') when all component features exist
+        # Drop combined subclass header ('Arcane Archer Lore & Arcane Shot') only when all component features
+        # exist with at least equal canonical authority (never drop a canonical 2024 entry in favor of AI text).
         parts = split_combined_feature_keys(name_part)
-        if parts and all(p in all_exact_keys or p in all_base_keys for p in parts):
-            continue
+        if parts:
+            if is_canonical and all(p in canonical_component_keys for p in parts):
+                continue
+            if not is_canonical and all(p in all_exact_keys or p in all_base_keys for p in parts):
+                continue
         cleaned.append(formatted)
 
     return cleaned
@@ -287,6 +305,28 @@ def _resolve_spellcasting_context(
         and not non_aa_prepared
         and _has_subclass(char_data, "arcane archer", min_level=3)
         and cantrip_names.issubset(_ARCANE_ARCHER_UTILITY_CANTRIPS)
+        and not character_has_spell_granting_feat(char_data, edition_str)
+    ):
+        return False, "", None
+
+    # Barbarian Totem Warrior / Wild Heart ritual-only traits do not warrant a Spellcasting Page 3
+    _totem_rituals = {"speak with animals", "beast sense", "commune with nature"}
+    all_listed_spells = {
+        str((s.get("name") if isinstance(s, dict) else s) or "").strip().lower()
+        for v in (char_spells or {}).values()
+        if isinstance(v, list)
+        for s in v
+        if s
+    }
+    if (
+        not inferred_ability
+        and not has_slots
+        and (
+            _has_subclass(char_data, "totem warrior", min_level=3)
+            or _has_subclass(char_data, "wild heart", min_level=3)
+        )
+        and all_listed_spells.issubset(_totem_rituals)
+        and (prepared_spells | always_prepared_spells).issubset(_totem_rituals)
         and not character_has_spell_granting_feat(char_data, edition_str)
     ):
         return False, "", None
@@ -545,11 +585,17 @@ class PDFMappingProvider:
         if "Proficiencies and Languages" in blocks:
             langs = char_data.get("languages", [])
             tools = char_data.get("tool_proficiencies", [])
+            armors = char_data.get("armor_proficiencies", [])
+            weapons_p = char_data.get("weapon_proficiencies", [])
             combined = []
             if langs:
                 combined.append(f"Languages: {', '.join(langs)}")
             if tools:
                 combined.append(f"Tools: {', '.join(tools)}")
+            if armors:
+                combined.append(f"Armor: {', '.join(dict.fromkeys(str(a) for a in armors))}")
+            if weapons_p:
+                combined.append(f"Weapons: {', '.join(dict.fromkeys(str(w) for w in weapons_p))}")
 
             field_data[blocks["Proficiencies and Languages"]] = "\n".join(combined)
 

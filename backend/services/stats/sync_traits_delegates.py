@@ -1,5 +1,7 @@
 """Phase E of character stat sync: 2024 Masteries/Fighter features, defenses, resources/inv/companions, and L6 death."""
 
+import re
+
 from backend.services.condition_rules import compute_damage_defense_state
 from backend.services.stats.core import _get_known_cantrips_for_edition, _merge_homebrew_weapons
 from backend.services.stats.sync_context import SyncContext
@@ -91,6 +93,11 @@ def run_traits_delegates_phase(ctx: SyncContext) -> None:
                         merged_masteries.append(m_string)
 
             char_data["weapon_masteries"] = merged_masteries[:target_masteries_count]
+            chosen_mastery_weapons: set[str] = set()
+            for m_str in char_data["weapon_masteries"]:
+                m_match = re.search(r"\(([^)]+)\)", str(m_str))
+                if m_match:
+                    chosen_mastery_weapons.add(m_match.group(1).strip().lower())
 
             for w in char_data.get("weapons", []):
                 if isinstance(w, dict):
@@ -103,7 +110,12 @@ def run_traits_delegates_phase(ctx: SyncContext) -> None:
                     )
                     if "mastery" not in props.lower():
                         w_data = get_base_weapon(w_name, all_weapons)
-                        if w_data and "mastery" in w_data:
+                        if (
+                            w_data
+                            and "mastery" in w_data
+                            and str(w_data.get("name") or "").strip().lower()
+                            in chosen_mastery_weapons
+                        ):
                             w["properties"] = f"{props}, Mastery: {w_data['mastery']}".strip(", ")
 
         # C. 2024 Fighter Class Features (Tactical Mind & Tactical Shift)
@@ -242,6 +254,12 @@ def run_traits_delegates_phase(ctx: SyncContext) -> None:
             if adv_txt not in save_advs:
                 save_advs.append(adv_txt)
         if "war caster" in fn or "eldritch mind" in fn:
+            adv_txt = "Advantage on CON saves to maintain Concentration"
+            if adv_txt not in save_advs:
+                save_advs.append(adv_txt)
+
+    for adv in char_data.get("advancements", []) or []:
+        if isinstance(adv, dict) and "war caster" in str(adv.get("name") or "").lower():
             adv_txt = "Advantage on CON saves to maintain Concentration"
             if adv_txt not in save_advs:
                 save_advs.append(adv_txt)
