@@ -374,6 +374,8 @@ def collect_always_prepared_spells(
                 _add_if_leveled("Divine Smite")
             if cls_low == "paladin" and sc_lvl >= 5:
                 _add_if_leveled("Find Steed")
+            if cls_low == "warlock" and sc_lvl >= 9:
+                _add_if_leveled("Contact Other Plane")
             if cls_low == "bard" and sc_lvl >= 20:
                 _add_if_leveled("Power Word Heal")
                 _add_if_leveled("Power Word Kill")
@@ -462,10 +464,47 @@ def collect_always_prepared_spells(
     return collected
 
 
+def warlock_mystic_arcanum_spell_keys(
+    char_data: Dict[str, Any],
+    classes: List[Dict[str, Any]] | None = None,
+    char_class: Optional[str] = None,
+) -> set[str]:
+    """Return normalized spell names that are Warlock Mystic Arcanum (6th–9th level, not prepared Pact spells)."""
+    entries = classes if classes is not None else (char_data.get("classes") or [])
+    warlock_lvl = 0
+    full_caster_lvl = 0
+    for c in entries:
+        if not isinstance(c, dict):
+            continue
+        cn = str(c.get("class_name") or "").strip().lower()
+        cl = int(c.get("level") or 0)
+        if cn == "warlock":
+            warlock_lvl += cl
+        elif cn in ("bard", "cleric", "druid", "sorcerer", "wizard"):
+            full_caster_lvl += cl
+    if (
+        warlock_lvl == 0
+        and str(char_class or char_data.get("char_class") or "").strip().lower() == "warlock"
+    ):
+        warlock_lvl = int(char_data.get("char_level") or 1)
+    if warlock_lvl < 11 or full_caster_lvl >= 11:
+        return set()
+    spells_dict = char_data.get("spells") or {}
+    if not isinstance(spells_dict, dict):
+        return set()
+    keys: set[str] = set()
+    for tier in (6, 7, 8, 9):
+        for raw_sp in spells_dict.get(f"level_{tier}") or []:
+            k = _norm_spell_key(_extract_spell_name(raw_sp))
+            if k:
+                keys.add(k)
+    return keys
+
+
 def cap_prepared_leveled_spells(
     char_data: Dict[str, Any], edition: str, repo: Any = None
 ) -> List[str]:
-    """Keep cantrips and always-prepared spells intact while capping daily prepared leveled spells."""
+    """Keep always-prepared spells intact, strip cantrips/Mystic Arcanum, and cap daily prepared leveled spells."""
     if repo is None:
         from backend.repositories.rules_repository import RulesRepository
 
@@ -500,6 +539,9 @@ def cap_prepared_leveled_spells(
             repo=repo,
         )
     }
+    arcanum_keys = warlock_mystic_arcanum_spell_keys(
+        char_data, classes=classes, char_class=char_class
+    )
     spells_dict = char_data.get("spells") or {}
     cantrip_keys = {
         _norm_spell_key(_extract_spell_name(c))
@@ -518,7 +560,10 @@ def cap_prepared_leveled_spells(
         key = _norm_spell_key(name)
         if not key or key in seen_all:
             continue
-        if key in cantrip_keys or key in always_keys:
+        # Never keep cantrips or Warlock Mystic Arcanum in prepared_spells
+        if key in cantrip_keys or key in arcanum_keys:
+            continue
+        if key in always_keys:
             capped.append(name)
             seen_all.add(key)
             continue

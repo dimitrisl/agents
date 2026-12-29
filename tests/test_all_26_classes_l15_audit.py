@@ -1,0 +1,1079 @@
+"""
+Permanent full-matrix L1 -> L15 regression suite covering all 13 D&D classes across both
+2014 Edition and 2024 Revision (5.5e), plus Direct L15 manual forge, Hexblade/Pact of the Blade,
+Witch Sight, Tiefling lineage resistances, 2024 Warlock resources, Multiclassing & L19-L20 Capstones.
+"""
+
+from unittest.mock import patch
+
+import mongomock
+import pytest
+from fastapi.testclient import TestClient
+
+from backend.core.constants import EDITION_2014, EDITION_2024
+from backend.services.forge.manual_forge import process_character_update
+from backend.services.stats.spellcasting import warlock_mystic_arcanum_spell_keys
+from backend.services.validation_service import collect_build_suggestions
+from server.db_async import get_database
+from server.dependencies.auth import get_current_user
+from server.main import app, limiter
+
+
+class _AsyncResult:
+    def __init__(self, deleted_count=0, modified_count=0):
+        self.deleted_count = deleted_count
+        self.modified_count = modified_count
+
+
+class _AsyncCollection:
+    def __init__(self, coll):
+        self._coll = coll
+
+    async def find_one(self, query, *args, **kwargs):
+        return self._coll.find_one(query, *args, **kwargs)
+
+    async def insert_one(self, doc, *args, **kwargs):
+        return self._coll.insert_one(doc, *args, **kwargs)
+
+    async def update_one(self, query, update, *args, **kwargs):
+        res = self._coll.update_one(query, update, *args, **kwargs)
+        return _AsyncResult(modified_count=res.modified_count)
+
+    async def find_one_and_update(self, query, update, *args, **kwargs):
+        return self._coll.find_one_and_update(query, update, *args, **kwargs)
+
+    async def delete_one(self, query, *args, **kwargs):
+        res = self._coll.delete_one(query, *args, **kwargs)
+        return _AsyncResult(deleted_count=res.deleted_count)
+
+    async def replace_one(self, query, doc, *args, **kwargs):
+        res = self._coll.replace_one(query, doc, *args, **kwargs)
+        return _AsyncResult(modified_count=res.modified_count)
+
+    def find(self, query, *args, **kwargs):
+        cursor = self._coll.find(query, *args, **kwargs)
+
+        class _AsyncCursor:
+            def __init__(self, items):
+                self._items = list(items)
+                self._idx = 0
+
+            async def to_list(self, length=None):
+                return self._items
+
+            def __aiter__(self):
+                self._idx = 0
+                return self
+
+            async def __anext__(self):
+                if self._idx >= len(self._items):
+                    raise StopAsyncIteration
+                item = self._items[self._idx]
+                self._idx += 1
+                return item
+
+        return _AsyncCursor(cursor)
+
+
+class _AsyncDB:
+    def __init__(self, db):
+        self._db = db
+
+    def __getitem__(self, name):
+        return _AsyncCollection(self._db[name])
+
+
+def _make_client(mdb):
+    orig_overrides = dict(app.dependency_overrides)
+    orig_limiter = limiter.enabled
+    limiter.enabled = False
+    app.dependency_overrides[get_current_user] = lambda: {
+        "id": "audit_26_user",
+        "username": "audit_26",
+        "name": "Audit 26",
+        "role": "player",
+        "is_admin": False,
+    }
+    app.dependency_overrides[get_database] = lambda: _AsyncDB(mdb)
+    return TestClient(app), orig_overrides, orig_limiter
+
+
+FULL_SLOTS_15 = {
+    "level_1": 4,
+    "level_2": 3,
+    "level_3": 3,
+    "level_4": 3,
+    "level_5": 2,
+    "level_6": 1,
+    "level_7": 1,
+    "level_8": 1,
+}
+HALF_SLOTS_15 = {"level_1": 4, "level_2": 3, "level_3": 3, "level_4": 2}
+THIRD_SLOTS_15 = {"level_1": 4, "level_2": 3, "level_3": 2}
+PACT_SLOTS_15 = {"level_5": 3}
+
+HIT_DIE = {
+    "Artificer": 8,
+    "Barbarian": 12,
+    "Bard": 8,
+    "Cleric": 8,
+    "Druid": 8,
+    "Fighter": 10,
+    "Monk": 8,
+    "Paladin": 10,
+    "Ranger": 10,
+    "Rogue": 8,
+    "Sorcerer": 6,
+    "Warlock": 8,
+    "Wizard": 6,
+}
+
+ALL_26_BUILDS = [
+    # ---- 2014 EDITION ----
+    {
+        "key": "2014_Artificer",
+        "edition": EDITION_2014,
+        "char_class": "Artificer",
+        "subclass": "Battle Smith",
+        "subclass_level": 3,
+        "race": "Rock Gnome",
+        "background": "Guild Artisan",
+        "stats": {"STR": 10, "DEX": 14, "CON": 15, "INT": 16, "WIS": 12, "CHA": 8},
+        "skills": ["Arcana", "Investigation", "Insight", "Persuasion"],
+        "asi_plan": {
+            4: ("+2 to one Stat", "INT"),
+            8: ("+2 to one Stat", "INT"),
+            12: ("Resilient", "WIS"),
+        },
+        "l1_choices": [],
+        "expected_slots": HALF_SLOTS_15,
+        "expected_saves": {"CON", "INT", "WIS"},
+        "expected_speed": 25,
+        "expected_resources": ["Flash of Genius", "Arcane Jolt", "Spell-Storing Item"],
+    },
+    {
+        "key": "2014_Barbarian",
+        "edition": EDITION_2014,
+        "char_class": "Barbarian",
+        "subclass": "Path of the Totem Warrior",
+        "subclass_level": 3,
+        "race": "Half-Orc",
+        "background": "Outlander",
+        "stats": {"STR": 17, "DEX": 14, "CON": 16, "INT": 8, "WIS": 12, "CHA": 10},
+        "skills": ["Athletics", "Intimidation", "Survival", "Perception"],
+        "asi_plan": {
+            4: ("+1 to two Stats", ("STR", "CON")),
+            8: ("+2 to one Stat", "STR"),
+            12: ("+2 to one Stat", "CON"),
+        },
+        "l1_choices": [],
+        "expected_slots": {},
+        "expected_saves": {"STR", "CON"},
+        "expected_speed": 40,
+        "expected_resources": ["Rage", "Relentless Endurance"],
+    },
+    {
+        "key": "2014_Bard",
+        "edition": EDITION_2014,
+        "char_class": "Bard",
+        "subclass": "College of Lore",
+        "subclass_level": 3,
+        "race": "Half-Elf",
+        "background": "Entertainer",
+        "stats": {"STR": 8, "DEX": 14, "CON": 14, "INT": 12, "WIS": 12, "CHA": 17},
+        "skills": ["Performance", "Acrobatics", "Persuasion", "Deception", "Stealth"],
+        "asi_plan": {
+            4: ("+1 to two Stats", ("CHA", "DEX")),
+            8: ("+2 to one Stat", "CHA"),
+            12: ("Resilient", "CON"),
+        },
+        "l1_choices": [],
+        "expected_slots": FULL_SLOTS_15,
+        "expected_saves": {"DEX", "CHA", "CON"},
+        "expected_speed": 30,
+        "expected_resources": ["Bardic Inspiration"],
+    },
+    {
+        "key": "2014_Cleric",
+        "edition": EDITION_2014,
+        "char_class": "Cleric",
+        "subclass": "Life Domain",
+        "subclass_level": 1,
+        "race": "Hill Dwarf",
+        "background": "Acolyte",
+        "stats": {"STR": 15, "DEX": 10, "CON": 16, "INT": 10, "WIS": 16, "CHA": 8},
+        "skills": ["Insight", "Religion", "Medicine", "Persuasion"],
+        "asi_plan": {
+            4: ("+2 to one Stat", "WIS"),
+            8: ("+2 to one Stat", "WIS"),
+            12: ("War Caster", None),
+        },
+        "l1_choices": [],
+        "expected_slots": FULL_SLOTS_15,
+        "expected_saves": {"WIS", "CHA"},
+        "expected_speed": 25,
+        "hp_bonus_per_level": 1,
+        "expected_resources": ["Channel Divinity"],
+    },
+    {
+        "key": "2014_Druid",
+        "edition": EDITION_2014,
+        "char_class": "Druid",
+        "subclass": "Circle of the Land",
+        "subclass_level": 2,
+        "race": "Wood Elf",
+        "background": "Hermit",
+        "stats": {"STR": 8, "DEX": 14, "CON": 15, "INT": 12, "WIS": 16, "CHA": 10},
+        "skills": ["Nature", "Survival", "Medicine", "Religion"],
+        "asi_plan": {
+            4: ("+2 to one Stat", "WIS"),
+            8: ("+2 to one Stat", "WIS"),
+            12: ("Resilient", "CON"),
+        },
+        "l1_choices": [],
+        "expected_slots": FULL_SLOTS_15,
+        "expected_saves": {"INT", "WIS", "CON"},
+        "expected_speed": 35,
+        "expected_resources": ["Wild Shape", "Natural Recovery"],
+    },
+    {
+        "key": "2014_Fighter",
+        "edition": EDITION_2014,
+        "char_class": "Fighter",
+        "subclass": "Eldritch Knight",
+        "subclass_level": 3,
+        "race": "Mountain Dwarf",
+        "background": "Soldier",
+        "stats": {"STR": 17, "DEX": 12, "CON": 16, "INT": 14, "WIS": 10, "CHA": 8},
+        "skills": ["Athletics", "Intimidation", "Perception", "Survival"],
+        "asi_plan": {
+            4: ("+1 to two Stats", ("STR", "INT")),
+            6: ("+2 to one Stat", "STR"),
+            8: ("+2 to one Stat", "CON"),
+            12: ("+2 to one Stat", "INT"),
+            14: ("Tough", None),
+        },
+        "l1_choices": ["Fighting Style: Defense"],
+        "expected_slots": THIRD_SLOTS_15,
+        "expected_saves": {"STR", "CON"},
+        "expected_speed": 25,
+        "tough": True,
+        "expected_resources": ["Second Wind", "Action Surge", "Indomitable"],
+    },
+    {
+        "key": "2014_Monk",
+        "edition": EDITION_2014,
+        "char_class": "Monk",
+        "subclass": "Way of the Open Hand",
+        "subclass_level": 3,
+        "race": "Variant Human",
+        "background": "Hermit",
+        "stats": {"STR": 8, "DEX": 16, "CON": 14, "INT": 10, "WIS": 16, "CHA": 10},
+        "skills": ["Acrobatics", "Stealth", "Medicine", "Religion", "Perception"],
+        "asi_plan": {
+            4: ("+2 to one Stat", "DEX"),
+            8: ("+2 to one Stat", "DEX"),
+            12: ("+2 to one Stat", "WIS"),
+        },
+        "l1_choices": [],
+        "expected_slots": {},
+        "expected_saves": {"STR", "DEX", "CON", "INT", "WIS", "CHA"},
+        "expected_speed": 55,
+        "expected_resources": ["Ki Points", "Wholeness of Body"],
+    },
+    {
+        "key": "2014_Paladin",
+        "edition": EDITION_2014,
+        "char_class": "Paladin",
+        "subclass": "Oath of Devotion",
+        "subclass_level": 3,
+        "race": "Dragonborn",
+        "background": "Noble",
+        "stats": {"STR": 16, "DEX": 10, "CON": 14, "INT": 8, "WIS": 12, "CHA": 16},
+        "skills": ["Athletics", "Intimidation", "History", "Persuasion"],
+        "asi_plan": {
+            4: ("+2 to one Stat", "CHA"),
+            8: ("+2 to one Stat", "CHA"),
+            12: ("+2 to one Stat", "STR"),
+        },
+        "l1_choices": [],
+        "expected_slots": HALF_SLOTS_15,
+        "expected_saves": {"WIS", "CHA"},
+        "expected_speed": 30,
+        "expected_resources": [
+            "Lay on Hands",
+            "Divine Sense",
+            "Channel Divinity",
+            "Cleansing Touch",
+        ],
+    },
+    {
+        "key": "2014_Ranger",
+        "edition": EDITION_2014,
+        "char_class": "Ranger",
+        "subclass": "Gloom Stalker",
+        "subclass_level": 3,
+        "race": "Wood Elf",
+        "background": "Outlander",
+        "stats": {"STR": 10, "DEX": 16, "CON": 14, "INT": 10, "WIS": 16, "CHA": 8},
+        "skills": ["Stealth", "Perception", "Survival", "Athletics", "Nature"],
+        "asi_plan": {
+            4: ("+2 to one Stat", "DEX"),
+            8: ("+2 to one Stat", "DEX"),
+            12: ("+2 to one Stat", "WIS"),
+        },
+        "l1_choices": [],
+        "expected_slots": HALF_SLOTS_15,
+        "expected_saves": {"STR", "DEX", "WIS"},
+        "expected_speed": 35,
+        "expected_resources": [],
+    },
+    {
+        "key": "2014_Rogue",
+        "edition": EDITION_2014,
+        "char_class": "Rogue",
+        "subclass": "Arcane Trickster",
+        "subclass_level": 3,
+        "race": "Lightfoot Halfling",
+        "background": "Criminal",
+        "stats": {"STR": 8, "DEX": 17, "CON": 14, "INT": 14, "WIS": 12, "CHA": 10},
+        "skills": [
+            "Stealth",
+            "Sleight of Hand",
+            "Acrobatics",
+            "Investigation",
+            "Deception",
+            "Perception",
+        ],
+        "asi_plan": {
+            4: ("+1 to two Stats", ("DEX", "INT")),
+            8: ("+2 to one Stat", "DEX"),
+            10: ("+2 to one Stat", "INT"),
+            12: ("+2 to one Stat", "CON"),
+        },
+        "l1_choices": [],
+        "expected_slots": THIRD_SLOTS_15,
+        "expected_saves": {"DEX", "INT", "WIS"},
+        "expected_speed": 25,
+        "expected_resources": [],
+    },
+    {
+        "key": "2014_Sorcerer",
+        "edition": EDITION_2014,
+        "char_class": "Sorcerer",
+        "subclass": "Draconic Bloodline",
+        "subclass_level": 1,
+        "race": "High Elf",
+        "background": "Sage",
+        "stats": {"STR": 8, "DEX": 14, "CON": 14, "INT": 12, "WIS": 12, "CHA": 16},
+        "skills": ["Arcana", "History", "Deception", "Persuasion"],
+        "asi_plan": {
+            4: ("+2 to one Stat", "CHA"),
+            8: ("+2 to one Stat", "CHA"),
+            12: ("+2 to one Stat", "CON"),
+        },
+        "l1_choices": [],
+        "expected_slots": FULL_SLOTS_15,
+        "expected_saves": {"CON", "CHA"},
+        "expected_speed": 30,
+        "hp_bonus_per_level": 1,
+        "expected_resources": ["Sorcery Points"],
+    },
+    {
+        "key": "2014_Warlock",
+        "edition": EDITION_2014,
+        "char_class": "Warlock",
+        "subclass": "The Hexblade",
+        "subclass_level": 1,
+        "race": "Tiefling",
+        "background": "Charlatan",
+        "stats": {"STR": 8, "DEX": 14, "CON": 15, "INT": 10, "WIS": 12, "CHA": 17},
+        "skills": ["Arcana", "Intimidation", "Deception", "Sleight of Hand"],
+        "asi_plan": {
+            4: ("+1 to two Stats", ("CHA", "CON")),
+            8: ("+2 to one Stat", "CHA"),
+            12: ("War Caster", None),
+        },
+        "l1_choices": [],
+        "expected_slots": PACT_SLOTS_15,
+        "expected_saves": {"WIS", "CHA"},
+        "expected_speed": 30,
+        "expected_resources": [
+            "Mystic Arcanum (6th-Level)",
+            "Mystic Arcanum (7th-Level)",
+            "Mystic Arcanum (8th-Level)",
+        ],
+    },
+    {
+        "key": "2014_Wizard",
+        "edition": EDITION_2014,
+        "char_class": "Wizard",
+        "subclass": "School of Abjuration",
+        "subclass_level": 2,
+        "race": "Forest Gnome",
+        "background": "Sage",
+        "stats": {"STR": 8, "DEX": 14, "CON": 15, "INT": 17, "WIS": 12, "CHA": 10},
+        "skills": ["Arcana", "History", "Investigation", "Insight"],
+        "asi_plan": {
+            4: ("+1 to two Stats", ("INT", "CON")),
+            8: ("+2 to one Stat", "INT"),
+            12: ("War Caster", None),
+        },
+        "l1_choices": [],
+        "expected_slots": FULL_SLOTS_15,
+        "expected_saves": {"INT", "WIS"},
+        "expected_speed": 25,
+        "expected_resources": ["Arcane Recovery"],
+    },
+    # ---- 2024 REVISION (5.5e) ----
+    {
+        "key": "2024_Artificer",
+        "edition": EDITION_2024,
+        "char_class": "Artificer",
+        "subclass": "Armorer",
+        "subclass_level": 3,
+        "race": "Warforged",
+        "background": "Artisan",
+        "stats": {"STR": 10, "DEX": 14, "CON": 15, "INT": 17, "WIS": 12, "CHA": 8},
+        "skills": ["Arcana", "History", "Investigation", "Persuasion"],
+        "asi_plan": {
+            4: ("War Caster", "INT"),
+            8: ("+2 to one Stat", "INT"),
+            12: ("Resilient", "CON"),
+        },
+        "l1_choices": [],
+        "expected_slots": HALF_SLOTS_15,
+        "expected_saves": {"CON", "INT"},
+        "expected_speed": 30,
+        "expected_resources": ["Flash of Genius", "Spell-Storing Item"],
+    },
+    {
+        "key": "2024_Barbarian",
+        "edition": EDITION_2024,
+        "char_class": "Barbarian",
+        "subclass": "Path of the World Tree",
+        "subclass_level": 3,
+        "race": "Goliath",
+        "background": "Soldier",
+        "stats": {"STR": 17, "DEX": 14, "CON": 16, "INT": 8, "WIS": 12, "CHA": 10},
+        "skills": ["Athletics", "Intimidation", "Survival", "Perception"],
+        "asi_plan": {
+            4: ("+1 to two Stats", ("STR", "CON")),
+            8: ("+2 to one Stat", "STR"),
+            12: ("+2 to one Stat", "CON"),
+        },
+        "l1_choices": [],
+        "expected_slots": {},
+        "expected_saves": {"STR", "CON"},
+        "expected_speed": 45,
+        "expected_masteries": 4,
+        "expected_resources": ["Rage"],
+    },
+    {
+        "key": "2024_Bard",
+        "edition": EDITION_2024,
+        "char_class": "Bard",
+        "subclass": "College of Dance",
+        "subclass_level": 3,
+        "race": "Human",
+        "background": "Entertainer",
+        "stats": {"STR": 8, "DEX": 16, "CON": 14, "INT": 10, "WIS": 12, "CHA": 16},
+        "skills": ["Acrobatics", "Performance", "Persuasion", "Deception", "Stealth"],
+        "asi_plan": {
+            4: ("+2 to one Stat", "CHA"),
+            8: ("+2 to one Stat", "CHA"),
+            12: ("+2 to one Stat", "DEX"),
+        },
+        "l1_choices": [],
+        "expected_slots": FULL_SLOTS_15,
+        "expected_saves": {"DEX", "CHA"},
+        "expected_speed": 30,
+        "expected_resources": ["Bardic Inspiration"],
+    },
+    {
+        "key": "2024_Cleric",
+        "edition": EDITION_2024,
+        "char_class": "Cleric",
+        "subclass": "War Domain",
+        "subclass_level": 3,
+        "race": "Dwarf",
+        "background": "Acolyte",
+        "stats": {"STR": 15, "DEX": 10, "CON": 16, "INT": 10, "WIS": 17, "CHA": 8},
+        "skills": ["Insight", "Religion", "Medicine", "Persuasion"],
+        "asi_plan": {
+            4: ("War Caster", "WIS"),
+            8: ("+2 to one Stat", "WIS"),
+            12: ("Resilient", "CON"),
+        },
+        "l1_choices": ["Divine Order: Protector"],
+        "expected_slots": FULL_SLOTS_15,
+        "expected_saves": {"WIS", "CHA", "CON"},
+        "expected_speed": 30,
+        "hp_bonus_per_level": 1,
+        "expected_resources": ["Channel Divinity"],
+    },
+    {
+        "key": "2024_Druid",
+        "edition": EDITION_2024,
+        "char_class": "Druid",
+        "subclass": "Circle of the Moon",
+        "subclass_level": 3,
+        "race": "Elf",
+        "background": "Guide",
+        "stats": {"STR": 8, "DEX": 14, "CON": 15, "INT": 12, "WIS": 17, "CHA": 10},
+        "skills": ["Stealth", "Survival", "Nature", "Medicine"],
+        "asi_plan": {
+            4: ("War Caster", "WIS"),
+            8: ("+2 to one Stat", "WIS"),
+            12: ("Resilient", "CON"),
+        },
+        "l1_choices": ["Primal Order: Magician"],
+        "expected_slots": FULL_SLOTS_15,
+        "expected_saves": {"INT", "WIS", "CON"},
+        "expected_speed": 30,
+        "expected_resources": ["Wild Shape"],
+    },
+    {
+        "key": "2024_Fighter",
+        "edition": EDITION_2024,
+        "char_class": "Fighter",
+        "subclass": "Eldritch Knight",
+        "subclass_level": 3,
+        "race": "Dragonborn",
+        "background": "Guard",
+        "stats": {"STR": 17, "DEX": 12, "CON": 16, "INT": 14, "WIS": 10, "CHA": 8},
+        "skills": ["Athletics", "Perception", "Intimidation", "History"],
+        "asi_plan": {
+            4: ("+1 to two Stats", ("STR", "INT")),
+            6: ("+2 to one Stat", "STR"),
+            8: ("+2 to one Stat", "CON"),
+            12: ("+2 to one Stat", "INT"),
+            14: ("Resilient", "WIS"),
+        },
+        "l1_choices": ["Fighting Style: Defense"],
+        "expected_slots": THIRD_SLOTS_15,
+        "expected_saves": {"STR", "CON", "WIS"},
+        "expected_speed": 30,
+        "expected_masteries": 5,
+        "expected_resources": ["Second Wind", "Action Surge", "Indomitable"],
+    },
+    {
+        "key": "2024_Monk",
+        "edition": EDITION_2024,
+        "char_class": "Monk",
+        "subclass": "Warrior of Shadow",
+        "subclass_level": 3,
+        "race": "Orc",
+        "background": "Sailor",
+        "stats": {"STR": 8, "DEX": 17, "CON": 14, "INT": 10, "WIS": 16, "CHA": 10},
+        "skills": ["Acrobatics", "Perception", "Stealth", "Insight"],
+        "asi_plan": {
+            4: ("+1 to two Stats", ("DEX", "WIS")),
+            8: ("+2 to one Stat", "DEX"),
+            12: ("+2 to one Stat", "WIS"),
+        },
+        "l1_choices": [],
+        "expected_slots": {},
+        "expected_saves": {"STR", "DEX", "CON", "INT", "WIS", "CHA"},
+        "expected_speed": 55,
+        "expected_resources": ["Focus Points", "Relentless Endurance"],
+    },
+    {
+        "key": "2024_Paladin",
+        "edition": EDITION_2024,
+        "char_class": "Paladin",
+        "subclass": "Oath of Vengeance",
+        "subclass_level": 3,
+        "race": "Aasimar",
+        "background": "Noble",
+        "stats": {"STR": 16, "DEX": 10, "CON": 14, "INT": 8, "WIS": 12, "CHA": 17},
+        "skills": ["History", "Persuasion", "Athletics", "Intimidation"],
+        "asi_plan": {
+            4: ("War Caster", "CHA"),
+            8: ("+2 to one Stat", "CHA"),
+            12: ("+2 to one Stat", "STR"),
+        },
+        "l1_choices": [],
+        "expected_slots": HALF_SLOTS_15,
+        "expected_saves": {"WIS", "CHA"},
+        "expected_speed": 30,
+        "expected_masteries": 2,
+        "expected_resources": ["Lay on Hands", "Channel Divinity"],
+    },
+    {
+        "key": "2024_Ranger",
+        "edition": EDITION_2024,
+        "char_class": "Ranger",
+        "subclass": "Hunter",
+        "subclass_level": 3,
+        "race": "Halfling",
+        "background": "Guide",
+        "stats": {"STR": 10, "DEX": 17, "CON": 14, "INT": 10, "WIS": 16, "CHA": 8},
+        "skills": ["Stealth", "Survival", "Perception", "Nature", "Athletics"],
+        "asi_plan": {
+            4: ("+1 to two Stats", ("DEX", "WIS")),
+            8: ("+2 to one Stat", "DEX"),
+            12: ("+2 to one Stat", "WIS"),
+        },
+        "l1_choices": [],
+        "expected_slots": HALF_SLOTS_15,
+        "expected_saves": {"STR", "DEX"},
+        "expected_speed": 40,
+        "expected_masteries": 2,
+        "expected_resources": ["Favored Enemy"],
+    },
+    {
+        "key": "2024_Rogue",
+        "edition": EDITION_2024,
+        "char_class": "Rogue",
+        "subclass": "Arcane Trickster",
+        "subclass_level": 3,
+        "race": "Gnome",
+        "background": "Criminal",
+        "stats": {"STR": 8, "DEX": 17, "CON": 14, "INT": 15, "WIS": 12, "CHA": 10},
+        "skills": [
+            "Sleight of Hand",
+            "Stealth",
+            "Acrobatics",
+            "Investigation",
+            "Deception",
+            "Perception",
+        ],
+        "asi_plan": {
+            4: ("+1 to two Stats", ("DEX", "INT")),
+            8: ("+2 to one Stat", "DEX"),
+            10: ("+2 to one Stat", "INT"),
+            12: ("+2 to one Stat", "CON"),
+        },
+        "l1_choices": [],
+        "expected_slots": THIRD_SLOTS_15,
+        "expected_saves": {"DEX", "INT", "WIS", "CHA"},
+        "expected_speed": 30,
+        "expected_masteries": 2,
+        "expected_resources": [],
+    },
+    {
+        "key": "2024_Sorcerer",
+        "edition": EDITION_2024,
+        "char_class": "Sorcerer",
+        "subclass": "Draconic Sorcery",
+        "subclass_level": 3,
+        "race": "Tiefling",
+        "background": "Merchant",
+        "stats": {"STR": 8, "DEX": 14, "CON": 14, "INT": 10, "WIS": 12, "CHA": 17},
+        "skills": ["Animal Handling", "Persuasion", "Arcana", "Deception"],
+        "asi_plan": {
+            4: ("War Caster", "CHA"),
+            8: ("+2 to one Stat", "CHA"),
+            12: ("+2 to one Stat", "CON"),
+        },
+        "l1_choices": [],
+        "expected_slots": FULL_SLOTS_15,
+        "expected_saves": {"CON", "CHA"},
+        "expected_speed": 30,
+        "hp_bonus_per_level": 1,
+        "expected_resources": ["Innate Sorcery", "Sorcery Points"],
+    },
+    {
+        "key": "2024_Warlock",
+        "edition": EDITION_2024,
+        "char_class": "Warlock",
+        "subclass": "Fiend Patron",
+        "subclass_level": 3,
+        "race": "Tiefling",
+        "background": "Charlatan",
+        "stats": {"STR": 8, "DEX": 13, "CON": 15, "INT": 10, "WIS": 12, "CHA": 17},
+        "skills": ["Arcana", "Intimidation", "Deception", "Sleight of Hand"],
+        "asi_plan": {
+            4: ("War Caster", "CHA"),
+            8: ("Resilient", "CON"),
+            12: ("+2 to one Stat", "CHA"),
+        },
+        "l1_choices": ["Pact of the Blade"],
+        "expected_slots": PACT_SLOTS_15,
+        "expected_saves": {"WIS", "CHA", "CON"},
+        "expected_speed": 30,
+        "expected_resources": [
+            "Magical Cunning",
+            "Dark One's Own Luck",
+            "Contact Patron",
+            "Hurl Through Hell",
+            "Mystic Arcanum (6th-Level)",
+            "Mystic Arcanum (7th-Level)",
+            "Mystic Arcanum (8th-Level)",
+        ],
+    },
+    {
+        "key": "2024_Wizard",
+        "edition": EDITION_2024,
+        "char_class": "Wizard",
+        "subclass": "Evoker",
+        "subclass_level": 3,
+        "race": "Elf",
+        "background": "Sage",
+        "stats": {"STR": 8, "DEX": 14, "CON": 15, "INT": 17, "WIS": 12, "CHA": 10},
+        "skills": ["Arcana", "History", "Investigation", "Insight"],
+        "asi_plan": {
+            4: ("War Caster", "INT"),
+            8: ("+2 to one Stat", "INT"),
+            12: ("Resilient", "CON"),
+        },
+        "l1_choices": [],
+        "expected_slots": FULL_SLOTS_15,
+        "expected_saves": {"INT", "WIS", "CON"},
+        "expected_speed": 30,
+        "expected_resources": ["Arcane Recovery"],
+    },
+]
+
+
+@pytest.mark.parametrize("build", ALL_26_BUILDS, ids=[b["key"] for b in ALL_26_BUILDS])
+def test_all_26_classes_l1_to_l15_progression(build):
+    """Every 2014 & 2024 class reaches L15 cleanly with RAW HP, saves, slots, prepared cap, resources, and spells."""
+    mdb = mongomock.MongoClient()[f"audit_{build['key']}"]
+    client, orig_ov, orig_lim = _make_client(mdb)
+    try:
+        with patch("backend.services.forge.manual_forge.generate_ai_json", return_value=None):
+            cls = build["char_class"]
+            sub = build["subclass"]
+            ed = build["edition"]
+            l1_payload = {
+                "target_level": 1,
+                "race": build["race"],
+                "char_class": cls,
+                "background": build["background"],
+                "subclass": sub if build["subclass_level"] == 1 else "",
+                "alignment": "Neutral",
+                "gender": "Other",
+                "name": f"Hero_{build['key']}",
+                "base_stats": dict(build["stats"]),
+                "skill_proficiencies": list(build["skills"]),
+                "concept": f"Regression {build['key']}",
+                "edition": ed,
+                "auto_spells": True,
+                "auto_feats": False,
+            }
+            if build["l1_choices"]:
+                l1_payload["chosen_class_choices"] = list(build["l1_choices"])
+
+            r1 = client.post("/api/v1/forge/enrich-manual", json=l1_payload)
+            assert r1.status_code == 200, f"{build['key']} L1 enrich failed: {r1.text}"
+            rs = client.post("/api/v1/characters", json=r1.json())
+            assert rs.status_code in (200, 201), rs.text
+            char = rs.json()
+            cid = char["char_id"]
+
+            asi_levels_seen = []
+            for tgt_lvl in range(2, 16):
+                ran = client.post(
+                    "/api/v1/forge/level-up-analysis",
+                    json={"character": char, "user_choices": {"level_up_class": cls}},
+                )
+                assert ran.status_code == 200, (
+                    f"{build['key']} L{tgt_lvl} analysis failed: {ran.text}"
+                )
+                an = ran.json()
+                user_choices = {"level_up_class": cls, "hp_method": "average"}
+                picked: dict[str, set[str]] = {}
+
+                for idx, ch in enumerate(an.get("choices_required") or []):
+                    ct = ch["type"]
+                    opts = ch.get("options") or []
+                    if not opts:
+                        continue
+                    ckey = f"{ct}_{idx}"
+                    bk = (
+                        "expertise"
+                        if ct.startswith("expertise")
+                        else ("spell_secret" if ct.startswith("spell_secret") else ct)
+                    )
+                    used = picked.setdefault(bk, set())
+
+                    if ct == "subclass":
+                        match = next((o for o in opts if o.lower() == sub.lower()), None)
+                        assert match, (
+                            f"{build['key']} L{tgt_lvl} missing subclass {sub!r} in {opts}"
+                        )
+                        user_choices[ckey] = match
+                    elif ct == "feat":
+                        asi_levels_seen.append(tgt_lvl)
+                        fname, fstat = build["asi_plan"][tgt_lvl]
+                        match = next((o for o in opts if o.lower() == fname.lower()), None)
+                        assert match, f"{build['key']} L{tgt_lvl} missing feat {fname!r}"
+                        user_choices[ckey] = match
+                        if isinstance(fstat, tuple):
+                            user_choices[f"feat_stat1_{idx}"] = fstat[0]
+                            user_choices[f"feat_stat2_{idx}"] = fstat[1]
+                        elif fstat is not None:
+                            user_choices[f"feat_stat1_{idx}"] = fstat
+                    else:
+                        pick = next((o for o in opts if o.lower() not in used), opts[0])
+                        used.add(pick.lower())
+                        user_choices[ckey] = pick
+
+                rap = client.post(
+                    "/api/v1/forge/level-up-apply",
+                    json={"character_id": cid, "analysis": an, "user_choices": user_choices},
+                )
+                assert rap.status_code == 200, f"{build['key']} L{tgt_lvl} apply failed: {rap.text}"
+                char = rap.json()
+
+            # 1. Level, PB, and RAW ASI schedule
+            assert char["char_level"] == 15
+            assert char["proficiency_bonus"] == 5
+            expected_asis = (
+                [4, 6, 8, 12, 14]
+                if cls == "Fighter"
+                else ([4, 8, 10, 12] if cls == "Rogue" else [4, 8, 12])
+            )
+            assert asi_levels_seen == expected_asis
+
+            # 2. Exact RAW HP (including retroactive CON, racial/subclass +1/lvl, Tough)
+            hd = HIT_DIE[cls]
+            con_mod = (char["stats"]["CON"] - 10) // 2
+            exp_hp = (
+                hd + 14 * ((hd // 2) + 1) + 15 * con_mod + 15 * build.get("hp_bonus_per_level", 0)
+            )
+            if build.get("tough"):
+                exp_hp += 30
+            assert char["hp_max"] == exp_hp
+
+            # 3. Saving throws, Speed, 2024 Masteries
+            assert build["expected_saves"].issubset(set(char.get("saving_throws") or []))
+            assert char["speed"] == build["expected_speed"]
+            if "expected_masteries" in build:
+                assert len(char.get("weapon_masteries") or []) == build["expected_masteries"]
+
+            # 4. Spell slots
+            got_slots = {
+                k: v["max"]
+                for k, v in (char.get("spell_slots") or {}).items()
+                if isinstance(v, dict) and v.get("max", 0) > 0
+            }
+            assert got_slots == build["expected_slots"]
+
+            # 5. Prepared spell cap, zero leaked cantrips, zero invisible always-prepared spells
+            spells_dict = char.get("spells") or {}
+            cantrips_low = {str(c).strip().lower() for c in (spells_dict.get("cantrips") or [])}
+            prep = char.get("prepared_spells") or []
+            always_low = {
+                str(a).strip().lower() for a in (char.get("always_prepared_spells") or [])
+            }
+            arcanum_low = warlock_mystic_arcanum_spell_keys(char)
+            assert not [s for s in prep if str(s).strip().lower() in cantrips_low]
+            if char.get("max_prepared_spells") is not None:
+                manual_prep = [
+                    s
+                    for s in prep
+                    if str(s).strip().lower() not in always_low
+                    and str(s).strip().lower() not in cantrips_low
+                    and str(s).strip().lower() not in arcanum_low
+                ]
+                assert len(manual_prep) <= char["max_prepared_spells"]
+
+            all_known_low = {
+                str(sp).strip().lower()
+                for lv in spells_dict.values()
+                if isinstance(lv, list)
+                for sp in lv
+            }
+            missing_always = [
+                sp
+                for sp in (char.get("always_prepared_spells") or [])
+                if str(sp).strip().lower() not in all_known_low
+            ]
+            assert missing_always == []
+
+            # 6. Expected class resources
+            res_low = [str(r.get("name", "")).lower() for r in (char.get("class_resources") or [])]
+            for req_r in build["expected_resources"]:
+                assert any(req_r.lower() in rn for rn in res_low), (
+                    f"{build['key']} missing {req_r!r} in {res_low}"
+                )
+
+            # 7. Class-specific regression invariants
+            if cls == "Monk":
+                unarmed = next(
+                    (
+                        w
+                        for w in (char.get("weapons") or [])
+                        if "unarmed" in (w.get("name") or "").lower()
+                    ),
+                    None,
+                )
+                assert unarmed is not None
+                exp_ma = "1d10" if "2024" in ed else "1d8"
+                assert exp_ma in str(unarmed.get("damage_dice") or "")
+            if build["key"] == "2024_Bard":
+                assert char["armor_class"] == 10 + ((char["stats"]["DEX"] - 10) // 2) + (
+                    (char["stats"]["CHA"] - 10) // 2
+                )
+            if build["key"] == "2024_Cleric":
+                assert any("120" in s for s in (char.get("senses") or []))
+            if build["key"] in ("2024_Sorcerer", "2024_Warlock"):
+                assert "Fire" in (char.get("damage_resistances") or [])
+    finally:
+        app.dependency_overrides = orig_ov
+        limiter.enabled = orig_lim
+
+
+def test_hexblade_2014_and_pact_of_blade_2024_cha_weapons():
+    """2014 Hexblade and 2024 Pact of the Blade use CHA for melee weapons (and 2024 grants proficiency)."""
+    hexblade = process_character_update(
+        {
+            "char_id": "hex14",
+            "char_name": "Hex",
+            "char_class": "Warlock",
+            "subclass": "The Hexblade",
+            "char_level": 15,
+            "classes": [{"class_name": "Warlock", "level": 15, "subclass": "The Hexblade"}],
+            "race": "Tiefling",
+            "background": "Charlatan",
+            "dnd_edition": EDITION_2014,
+            "stats": {"STR": 8, "DEX": 14, "CON": 16, "INT": 10, "WIS": 12, "CHA": 20},
+            "weapons": [
+                {"name": "Longsword", "damage_dice": "1d8", "damage_type": "slashing"},
+                {"name": "Greatsword", "damage_dice": "2d6", "properties": "Heavy, Two-Handed"},
+            ],
+        }
+    )
+    ls14 = next(w for w in hexblade["weapons"] if w["name"] == "Longsword")
+    gs14 = next(w for w in hexblade["weapons"] if w["name"] == "Greatsword")
+    assert ls14["proficient"] is True
+    assert ls14["attack_bonus"] == "+10"
+    assert ls14["damage_bonus"] == "+5"
+    # Without Pact of the Blade, Two-Handed Greatsword uses STR (-1) + PB (+5) = +4
+    assert gs14["attack_bonus"] == "+4"
+
+    bladelock24 = process_character_update(
+        {
+            "char_id": "blade24",
+            "char_name": "Blade",
+            "char_class": "Warlock",
+            "subclass": "Fiend Patron",
+            "char_level": 15,
+            "classes": [{"class_name": "Warlock", "level": 15, "subclass": "Fiend Patron"}],
+            "race": "Tiefling",
+            "background": "Charlatan",
+            "dnd_edition": EDITION_2024,
+            "stats": {"STR": 8, "DEX": 13, "CON": 16, "INT": 10, "WIS": 12, "CHA": 20},
+            "features_traits": [
+                {
+                    "name": "Pact of the Blade",
+                    "description": "Use CHA for Pact Weapon attacks.",
+                    "source": "Class",
+                },
+                {
+                    "name": "Witch Sight",
+                    "description": "You have Truesight with a range of 30 feet.",
+                    "source": "Class",
+                },
+            ],
+            "weapons": [
+                {
+                    "name": "Longsword (Pact Weapon)",
+                    "damage_dice": "1d8",
+                    "damage_type": "slashing",
+                },
+            ],
+        }
+    )
+    ls24 = bladelock24["weapons"][0]
+    assert ls24["proficient"] is True
+    assert ls24["attack_bonus"] == "+10"
+    assert ls24["damage_bonus"] == "+5"
+    assert "Truesight 30 ft." in bladelock24["senses"]
+
+
+def test_direct_l15_manual_forge_chosen_feats_chosen_spells_and_class_choices():
+    """Direct L15 enrich-manual handles chosen_class_choices (no 500), chosen_feats stat/HP bumps, and Armor of Agathys L1 bucketing."""
+    mdb = mongomock.MongoClient()["audit_direct_l15"]
+    client, orig_ov, orig_lim = _make_client(mdb)
+    try:
+        with patch("backend.services.forge.manual_forge.generate_ai_json", return_value=None):
+            resp = client.post(
+                "/api/v1/forge/enrich-manual",
+                json={
+                    "target_level": 15,
+                    "race": "Tiefling",
+                    "char_class": "Warlock",
+                    "background": "Charlatan",
+                    "subclass": "Fiend Patron",
+                    "name": "DirectBlade",
+                    "base_stats": {"STR": 8, "DEX": 13, "CON": 15, "INT": 10, "WIS": 12, "CHA": 17},
+                    "skill_proficiencies": [
+                        "Arcana",
+                        "Intimidation",
+                        "Deception",
+                        "Sleight of Hand",
+                    ],
+                    "edition": EDITION_2024,
+                    "auto_spells": False,
+                    "auto_feats": False,
+                    "chosen_spells": ["Eldritch Blast", "Armor of Agathys", "Hex"],
+                    "chosen_feats": ["Skilled", "War Caster", "Resilient (CON)", "+2 CHA"],
+                    "chosen_class_choices": ["Pact of the Blade", "Witch Sight"],
+                },
+            )
+            assert resp.status_code == 200, resp.text
+            hero = resp.json()
+            assert hero["stats"]["CHA"] == 20
+            assert hero["stats"]["CON"] == 16
+            assert hero["hp_max"] == 123
+            assert "CON" in hero["saving_throws"]
+            assert "Armor of Agathys" in hero["spells"]["level_1"]
+            assert "Armor of Agathys" not in hero["spells"].get("cantrips", [])
+            assert "Eldritch Blast" not in hero["prepared_spells"]
+            assert "Truesight 30 ft." in hero["senses"]
+            assert "Fire" in hero["damage_resistances"]
+            assert any(a["type"] == "ASI" and "+2 CHA" in a["name"] for a in hero["advancements"])
+    finally:
+        app.dependency_overrides = orig_ov
+        limiter.enabled = orig_lim
+
+
+def test_2024_warlock_subclass_resources_tiefling_lineages_and_validator_cap_notice():
+    """Verify 2024 Archfey/Celestial resources, Abyssal/Chthonic Tiefling resistances, and validator prepared-spell cap notice."""
+    archfey = process_character_update(
+        {
+            "char_id": "arch24",
+            "char_name": "Fey",
+            "char_class": "Warlock",
+            "subclass": "Archfey Patron",
+            "char_level": 15,
+            "classes": [{"class_name": "Warlock", "level": 15, "subclass": "Archfey Patron"}],
+            "race": "Tiefling (Abyssal)",
+            "background": "Charlatan",
+            "dnd_edition": EDITION_2024,
+            "stats": {"STR": 8, "DEX": 14, "CON": 14, "INT": 10, "WIS": 12, "CHA": 20},
+        }
+    )
+    arch_res = {r["name"]: r["max"] for r in archfey["class_resources"]}
+    assert arch_res["Steps of the Fey"] == 5
+    assert arch_res["Contact Patron"] == 1
+    assert arch_res["Mystic Arcanum (8th-Level)"] == 1
+    assert archfey["damage_resistances"] == ["Poison"]
+
+    celestial = process_character_update(
+        {
+            "char_id": "cel24",
+            "char_name": "Cel",
+            "char_class": "Warlock",
+            "subclass": "Celestial Patron",
+            "char_level": 15,
+            "classes": [{"class_name": "Warlock", "level": 15, "subclass": "Celestial Patron"}],
+            "race": "Tiefling (Chthonic)",
+            "background": "Acolyte",
+            "dnd_edition": EDITION_2024,
+            "stats": {"STR": 8, "DEX": 14, "CON": 14, "INT": 10, "WIS": 12, "CHA": 20},
+        }
+    )
+    cel_res = {r["name"]: r["max"] for r in celestial["class_resources"]}
+    assert cel_res["Healing Light (d6s)"] == 16  # 1 + Warlock level (15)
+    assert celestial["damage_resistances"] == ["Necrotic"]
+
+    # Validator surfaces a notice when prepared_spells exceed max_prepared_spells
+    over_prep = dict(celestial)
+    over_prep["prepared_spells"] = [f"Spell {i}" for i in range(20)]
+    notices = collect_build_suggestions(over_prep)
+    assert any("exceed your maximum prepared spell limit" in n for n in notices)

@@ -104,6 +104,8 @@ def calculate_weapon_stats(
     weapon_proficiencies: Optional[set[str] | list[str]] = None,
     bow_damage_bonus: int = 0,
     is_2024: bool = False,
+    classes: Optional[List[Dict[str, Any]]] = None,
+    subclass: Optional[str] = None,
 ) -> Dict[str, Any]:
     """Calculates attack bonus and damage modifier for a weapon."""
     weapon = copy.copy(weapon)
@@ -263,6 +265,40 @@ def calculate_weapon_stats(
         if int_mod > mod:
             mod = int_mod
 
+    # 2014 Hexblade (Hex Warrior) & 2024 Warlock (Pact of the Blade): melee weapons use CHA
+    has_pact_of_the_blade = any(
+        "pact of the blade" in (f if isinstance(f, str) else str(f.get("name") or "")).lower()
+        for f in (features_traits or [])
+        if isinstance(f, (str, dict))
+    )
+    has_hex_warrior = (
+        "hexblade" in str(subclass or "").lower()
+        or any(
+            isinstance(c, dict)
+            and str(c.get("class_name") or "").strip().lower() == "warlock"
+            and "hexblade" in str(c.get("subclass") or "").lower()
+            for c in (classes or [])
+        )
+        or any(
+            "hex warrior" in (f if isinstance(f, str) else str(f.get("name") or "")).lower()
+            for f in (features_traits or [])
+            if isinstance(f, (str, dict))
+        )
+    )
+    is_pact_blade_2024_weapon = (
+        is_2024 and has_pact_of_the_blade and not is_ranged and not is_unarmed
+    )
+    is_hex_warrior_weapon = (
+        has_hex_warrior
+        and not is_ranged
+        and not is_unarmed
+        and (not is_two_handed or has_pact_of_the_blade)
+    )
+    if not ability_override and (is_pact_blade_2024_weapon or is_hex_warrior_weapon):
+        cha_mod = get_modifier(stats.get("CHA", 10))
+        if cha_mod > mod:
+            mod = cha_mod
+
     # Fighting styles, Invocations & proficiency
     has_archery = False
     has_dueling = False
@@ -299,7 +335,10 @@ def calculate_weapon_stats(
         2 if (has_dueling and not is_ranged and not is_two_handed and not is_unarmed) else 0
     )
 
-    if weapon_proficiencies is not None:
+    if is_pact_blade_2024_weapon:
+        is_proficient = True
+        weapon["proficient"] = True
+    elif weapon_proficiencies is not None:
         is_proficient = is_weapon_proficient(
             weapon,
             weapon_proficiencies,

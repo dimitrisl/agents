@@ -468,15 +468,41 @@ export function maxPreparedSpells(char: CharacterSchema | null | undefined): num
   return hasPrepared ? total : null;
 }
 
-/** Counts daily prepared leveled spells excluding cantrips and locked always-prepared spells. */
+function warlockMysticArcanumSpellKeys(char: CharacterSchema | null | undefined): Set<string> {
+  const keys = new Set<string>();
+  if (!char?.spells) return keys;
+  let warlockLvl = 0;
+  let fullCasterLvl = 0;
+  if (char.classes && char.classes.length > 0) {
+    for (const c of char.classes) {
+      const cn = (c.class_name || '').trim().toLowerCase();
+      const cl = Number(c.level || 0);
+      if (cn === 'warlock') warlockLvl += cl;
+      else if (['bard', 'cleric', 'druid', 'sorcerer', 'wizard'].includes(cn)) fullCasterLvl += cl;
+    }
+  } else if ((char.char_class || '').trim().toLowerCase() === 'warlock') {
+    warlockLvl = Number(char.char_level || 1);
+  }
+  if (warlockLvl < 11 || fullCasterLvl >= 11) return keys;
+  for (const tier of ['level_6', 'level_7', 'level_8', 'level_9'] as const) {
+    for (const sp of char.spells[tier] || []) {
+      const k = normalizeSpellKey(sp);
+      if (k) keys.add(k);
+    }
+  }
+  return keys;
+}
+
+/** Counts daily prepared leveled spells excluding cantrips, Mystic Arcanum, and locked always-prepared spells. */
 export function preparedSpellsCount(char: CharacterSchema | null | undefined): number {
   if (!char?.prepared_spells?.length) return 0;
   const cantrips = new Set((char.spells?.cantrips || []).map((s) => normalizeSpellKey(s)));
   const always = new Set((char.always_prepared_spells || []).map((s) => normalizeSpellKey(s)));
+  const arcanum = warlockMysticArcanumSpellKeys(char);
   const unique = new Set<string>();
   for (const s of char.prepared_spells) {
     const key = normalizeSpellKey(s);
-    if (!key || cantrips.has(key) || always.has(key)) continue;
+    if (!key || cantrips.has(key) || always.has(key) || arcanum.has(key)) continue;
     unique.add(key);
   }
   return unique.size;

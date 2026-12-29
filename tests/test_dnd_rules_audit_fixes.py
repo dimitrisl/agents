@@ -261,13 +261,15 @@ def test_forge_character_manual_explicit_choices():
     # Verify skills
     assert set(["Arcana", "Investigation", "History"]).issubset(set(result["skill_proficiencies"]))
 
-    # Verify spells
+    # Verify spells (cantrips stay in spells.cantrips, never counted in leveled prepared_spells)
     assert "Fire Bolt" in result["spells"].get("cantrips", [])
     assert "Mage Hand" in result["spells"].get("cantrips", [])
     assert "Shield" in result["spells"].get("level_1", [])
     assert "Misty Step" in result["spells"].get("level_2", [])
-    assert "Fire Bolt" in result["prepared_spells"]
+    assert "Fire Bolt" not in result["prepared_spells"]
+    assert "Mage Hand" not in result["prepared_spells"]
     assert "Shield" in result["prepared_spells"]
+    assert "Misty Step" in result["prepared_spells"]
 
     # Verify feats
     advancement_names = [a.get("name") for a in result.get("advancements", [])]

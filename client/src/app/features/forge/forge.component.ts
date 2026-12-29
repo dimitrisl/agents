@@ -198,7 +198,7 @@ export class ForgeComponent implements OnInit, OnDestroy {
     'Fighter': ['Battle Master', 'Champion', 'Eldritch Knight', 'Psi Warrior'],
     'Monk': ['Warrior of Mercy', 'Warrior of Shadow', 'Warrior of the Elements', 'Warrior of the Open Hand'],
     'Paladin': ['Oath of Devotion', 'Oath of Glory', 'Oath of the Ancients', 'Oath of Vengeance'],
-    'Ranger': ['Beast Master', 'Fey Wanderer', 'Gloom Stalker', 'Hunter'],
+    'Ranger': ['Beast Master', 'Fey Wanderer', 'Gloom Stalker', 'Hunter', 'Horizon Walker'],
     'Rogue': ['Arcane Trickster', 'Assassin', 'Soulknife', 'Thief'],
     'Sorcerer': ['Aberrant Sorcery', 'Clockwork Sorcery', 'Draconic Sorcery', 'Wild Magic Sorcery'],
     'Warlock': ['Archfey Patron', 'Celestial Patron', 'Fiend Patron', 'Great Old One Patron'],
@@ -721,7 +721,7 @@ export class ForgeComponent implements OnInit, OnDestroy {
 
   get bgOptions(): string[] {
     return this.is2024
-      ? ['Acolyte', 'Artisan', 'Charlatan', 'Criminal', 'Entertainer', 'Farmer', 'Guard', 'Guide', 'Hermit', 'Noble', 'Sage', 'Sailor', 'Scribe', 'Soldier', 'Wayfarer', 'Custom Background']
+      ? ['Acolyte', 'Artisan', 'Charlatan', 'Criminal', 'Entertainer', 'Farmer', 'Guard', 'Guide', 'Hermit', 'Merchant', 'Noble', 'Sage', 'Sailor', 'Scribe', 'Soldier', 'Wayfarer', 'Custom Background']
       : ['Acolyte', 'Charlatan', 'Criminal', 'Entertainer', 'Folk Hero', 'Guild Artisan', 'Hermit', 'Noble', 'Outlander', 'Sage', 'Sailor', 'Soldier', 'Urchin', 'Custom Background'];
   }
 

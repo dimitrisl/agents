@@ -223,6 +223,10 @@ def forge_character_manual(
             merged_ft.append(feat)
             seen_ft_keys.add(f_key)
     result["features_traits"] = merged_ft
+    existing_feat_names = {
+        normalize_feature_key((f.get("name") if isinstance(f, dict) else f) or "")
+        for f in result["features_traits"]
+    }
 
     if validated_class_choices:
         chosen_names_low = {c["name"].strip().lower() for c in validated_class_choices}
@@ -293,16 +297,30 @@ def forge_character_manual(
             for s in repo.get_all_spells(edition)
             if isinstance(s, dict) and s.get("name")
         }
+        other_edition = "2014 Edition" if "2024" in str(edition or "") else "2024 Revision (5.5e)"
+        fallback_rules_spells = {
+            str(s.get("name") or "")
+            .strip()
+            .lower()
+            .replace("\u2019", "'")
+            .replace("\u2018", "'"): s
+            for s in repo.get_all_spells(other_edition)
+            if isinstance(s, dict) and s.get("name")
+        }
         spells_dict: dict[str, list[str]] = {}
         prepared: list[str] = []
         for s_name in chosen_spells:
             s_key = str(s_name or "").strip().lower().replace("\u2019", "'").replace("\u2018", "'")
-            s_data = all_rules_spells.get(s_key)
-            lvl = s_data.get("level", 0) if s_data else 0
+            s_data = all_rules_spells.get(s_key) or fallback_rules_spells.get(s_key)
+            # Default unknown custom spells to Level 1 rather than silently demoting them to Cantrips.
+            lvl = int(s_data.get("level", 1)) if s_data and s_data.get("level") is not None else 1
             lvl_key = "cantrips" if lvl == 0 else f"level_{lvl}"
             clean_name = s_data["name"] if s_data else s_name
-            spells_dict.setdefault(lvl_key, []).append(clean_name)
-            prepared.append(clean_name)
+            bucket = spells_dict.setdefault(lvl_key, [])
+            if clean_name not in bucket:
+                bucket.append(clean_name)
+            if lvl > 0 and clean_name not in prepared:
+                prepared.append(clean_name)
         result["spells"] = spells_dict
         result["prepared_spells"] = prepared
     elif not auto_spells:
@@ -391,26 +409,94 @@ def forge_character_manual(
         all_rules_feats = {f["name"].lower(): f for f in repo.get_all_feats(edition)}
         advancements = []
         feat_traits = []
+        cur_stats = dict(result.get("stats") or base_stats)
+        is_2024_ed = "2024" in str(edition or "")
+        priority_order = _get_class_stat_priority(char_class, repo, edition)
+        _stat_word_map = {
+            "str": "STR",
+            "strength": "STR",
+            "dex": "DEX",
+            "dexterity": "DEX",
+            "con": "CON",
+            "constitution": "CON",
+            "int": "INT",
+            "intelligence": "INT",
+            "wis": "WIS",
+            "wisdom": "WIS",
+            "cha": "CHA",
+            "charisma": "CHA",
+        }
+
+        def _trunc_desc(text: str, limit: int = 200) -> str:
+            t = str(text or "").strip()
+            if len(t) <= limit:
+                return t
+            cut = t[:limit].rsplit(" ", 1)[0].rstrip(" ,;:-")
+            return f"{cut}..." if cut else t[:limit]
+
+        def _bump_manual_stat(stat_code: str, amount: int, cap: int = 20) -> None:
+            cur_v = int(cur_stats.get(stat_code, 10) or 10)
+            cur_stats[stat_code] = max(cur_v, min(cap, cur_v + amount))
+
         for f_name in chosen_feats:
             f_clean = str(f_name or "").strip()
+            if not f_clean:
+                continue
+            # Handle explicit generic ASI strings (e.g. "+2 CHA", "+1 STR, +1 CON", "ASI: +2 INT")
+            asi_matches = list(
+                re.finditer(
+                    r"(?:\+\s*([12])\s*(strength|dexterity|constitution|intelligence|wisdom|charisma|str|dex|con|int|wis|cha)\b"
+                    r"|\b(strength|dexterity|constitution|intelligence|wisdom|charisma|str|dex|con|int|wis|cha)\s*\+\s*([12]))",
+                    f_clean,
+                    flags=re.IGNORECASE,
+                )
+            )
             f_base = re.sub(r"\s*\([^)]*\)\s*$", "", f_clean).strip()
             f_data = all_rules_feats.get(f_clean.lower()) or all_rules_feats.get(f_base.lower())
+            if asi_matches and f_data is None:
+                budget = 2
+                applied_parts: list[str] = []
+                for m in asi_matches:
+                    if budget <= 0:
+                        break
+                    amt = min(int(m.group(1) or m.group(4)), budget)
+                    code = _stat_word_map[(m.group(2) or m.group(3)).lower()]
+                    _bump_manual_stat(code, amt, cap=20)
+                    budget -= amt
+                    applied_parts.append(f"+{amt} {code}")
+                advancements.append(
+                    {
+                        "level": min(target_level, 4),
+                        "type": "ASI",
+                        "name": ", ".join(applied_parts) or f_clean,
+                        "description": f"Ability Score Improvement ({', '.join(applied_parts) or f_clean}).",
+                    }
+                )
+                continue
+
             name = f_data["name"] if f_data else f_clean
             desc = f_data.get("description", "") if f_data else ""
             category = f_data.get("category", "General Feats") if f_data else "General Feats"
             cat_low = category.lower()
+            is_epic_boon = (
+                is_2024_ed
+                and target_level >= 19
+                and ("epic boon" in cat_low or name.lower().startswith("boon of "))
+            )
+            feat_cap = 30 if is_epic_boon else 20
             if "origin" in cat_low:
                 adv_level = 1
             elif "epic boon" in cat_low:
                 adv_level = 19
             else:
-                adv_level = 4
+                adv_level = min(target_level, 4)
+
             advancements.append(
                 {
                     "level": adv_level,
                     "type": "Feat",
                     "name": name,
-                    "description": desc[:200],
+                    "description": _trunc_desc(desc, 200),
                 }
             )
             feat_traits.append(
@@ -420,14 +506,15 @@ def forge_character_manual(
                     "source": "Feat",
                 }
             )
-            # Seed starting class saves when omitted before appending Resilient's save proficiency
+
+            # Apply catalog static stat_bonus and half-feat stat choice (including Resilient)
+            chosen_save: str | None = None
             if name.lower() == "resilient":
                 cur_saves = _seed_class_saving_throws(
                     result.get("saving_throws"), char_class, repo, edition
                 )
                 chosen_save = _extract_resilient_stat(f_clean)
                 if not chosen_save:
-                    priority_order = _get_class_stat_priority(char_class, repo, edition)
                     for cand_s in ["CON", "WIS", "DEX", *priority_order, *_STAT_KEYS]:
                         if cand_s not in cur_saves:
                             chosen_save = cand_s
@@ -435,6 +522,45 @@ def forge_character_manual(
                 if chosen_save and chosen_save not in cur_saves:
                     cur_saves.append(chosen_save)
                 result["saving_throws"] = cur_saves
+
+            if f_data:
+                for sk, bv in (f_data.get("stat_bonus") or {}).items():
+                    if bv and int(bv) > 0:
+                        _bump_manual_stat(str(sk).upper()[:3], int(bv), cap=feat_cap)
+                if f_data.get("has_stat_choice"):
+                    explicit_st = chosen_save or _extract_resilient_stat(f_clean)
+                    allowed_opts = [
+                        str(o).upper()[:3]
+                        for o in (f_data.get("stat_choice_options") or [])
+                        if str(o).strip()
+                    ]
+                    pick_st = None
+                    if explicit_st and (not allowed_opts or explicit_st in allowed_opts):
+                        pick_st = explicit_st
+                    else:
+                        cand_pool = [
+                            s for s in priority_order if not allowed_opts or s in allowed_opts
+                        ]
+                        cand_pool.extend(
+                            s for s in (allowed_opts or _STAT_KEYS) if s not in cand_pool
+                        )
+                        # Prefer odd score below cap, else first score below cap, else first candidate
+                        pick_st = next(
+                            (
+                                s
+                                for s in cand_pool
+                                if int(cur_stats.get(s, 10)) < feat_cap
+                                and int(cur_stats.get(s, 10)) % 2 == 1
+                            ),
+                            None,
+                        ) or next(
+                            (s for s in cand_pool if int(cur_stats.get(s, 10)) < feat_cap),
+                            cand_pool[0] if cand_pool else None,
+                        )
+                    if pick_st:
+                        _bump_manual_stat(pick_st, 1, cap=feat_cap)
+
+        result["stats"] = cur_stats
         result["advancements"] = advancements
         existing_traits = [
             f

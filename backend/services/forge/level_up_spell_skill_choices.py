@@ -4,11 +4,92 @@ from typing import Any
 
 from backend.services.forge.core import _norm_spell_key
 from backend.services.forge.spell_swaps import get_spell_swap_candidates
+from backend.services.stats.spellcasting import (
+    _2024_PREPARED_TABLES,
+    calculate_max_prepared_spells,
+)
 from backend.services.stats_service import calculate_max_spell_slots
 from backend.services.validation_service import (
     get_multiclass_instrument_options,
     get_multiclass_skill_options,
 )
+
+# Official 2014 PHB Spells Known tables (index = level - 1) for Known spellcasters
+_2014_SPELLS_KNOWN_TABLES: dict[str, tuple[int, ...]] = {
+    "bard": (4, 5, 6, 7, 8, 9, 10, 11, 12, 14, 15, 15, 16, 18, 19, 19, 20, 22, 22, 22),
+    "sorcerer": (2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 12, 13, 13, 14, 14, 15, 15, 15, 15),
+    "warlock": (2, 3, 4, 5, 6, 7, 8, 9, 10, 10, 11, 11, 12, 12, 13, 13, 14, 14, 15, 15),
+    "ranger": (0, 2, 3, 3, 4, 4, 5, 5, 6, 6, 7, 7, 8, 8, 9, 9, 10, 10, 11, 11),
+    "eldritch_knight": (0, 0, 3, 4, 4, 4, 5, 6, 6, 7, 8, 8, 9, 10, 10, 11, 11, 11, 12, 13),
+    "arcane_trickster": (0, 0, 3, 4, 4, 4, 5, 6, 6, 7, 8, 8, 9, 10, 10, 11, 11, 11, 12, 13),
+}
+
+
+def _should_prompt_new_leveled_spell(
+    c_lower: str,
+    sub_lower: str,
+    prev_level: int,
+    target_level: int,
+    is_2024: bool,
+    stats: dict,
+    edition: str,
+    max_spell_level: int,
+    prev_max_spell_level: int,
+) -> bool:
+    """Return True iff advancing prev_level -> target_level entitles a new leveled spell pick."""
+    if max_spell_level < 1:
+        return False
+    table_key = c_lower
+    if c_lower == "fighter" and "eldritch knight" in sub_lower:
+        table_key = "eldritch_knight"
+    elif c_lower == "rogue" and "arcane trickster" in sub_lower:
+        table_key = "arcane_trickster"
+
+    # Wizards always add spells to their spellbook on every Wizard level-up (capped at prepare time)
+    if table_key == "wizard":
+        return True
+
+    t_idx = max(0, min(19, target_level - 1))
+    p_idx = max(0, min(19, prev_level - 1)) if prev_level >= 1 else -1
+
+    if is_2024:
+        tbl = _2024_PREPARED_TABLES.get(table_key)
+        if tbl is not None:
+            prev_cnt = tbl[p_idx] if p_idx >= 0 else 0
+            new_cnt = tbl[t_idx]
+            return new_cnt > prev_cnt
+        return True
+
+    # 2014 Known casters follow PHB Spells Known tables
+    if table_key in _2014_SPELLS_KNOWN_TABLES:
+        tbl14 = _2014_SPELLS_KNOWN_TABLES[table_key]
+        prev_cnt = tbl14[p_idx] if p_idx >= 0 else 0
+        new_cnt = tbl14[t_idx]
+        return new_cnt > prev_cnt
+
+    # 2014 Prepared casters (Cleric, Druid, Paladin, Artificer): prompt when prepared cap grows
+    # or a brand-new spell slot tier unlocks (or first casting level).
+    if prev_level <= 0 or max_spell_level > prev_max_spell_level:
+        return True
+    prev_cap = calculate_max_prepared_spells(
+        [{"class_name": c_lower, "level": prev_level, "subclass": sub_lower}],
+        c_lower,
+        sub_lower,
+        prev_level,
+        stats,
+        edition,
+    )
+    new_cap = calculate_max_prepared_spells(
+        [{"class_name": c_lower, "level": target_level, "subclass": sub_lower}],
+        c_lower,
+        sub_lower,
+        target_level,
+        stats,
+        edition,
+    )
+    if prev_cap is not None and new_cap is not None:
+        return new_cap > prev_cap
+    return True
 
 
 def _append_spell_and_skill_choices(
@@ -235,14 +316,39 @@ def _append_spell_and_skill_choices(
                 }
             )
         elif max_spell_level >= 1 and spells:
-            choices.append(
-                {
-                    "type": "spell",
-                    "label": f"Learn/Prepare a {spell_list_class.title()} Spell",
-                    "options": spells,
-                    "ai_recommendation": ai_spell_rec,
-                }
+            prev_slots = (
+                calculate_max_spell_slots(
+                    char_class,
+                    class_current_level,
+                    current_subclass or subclass_to_use,
+                    edition=edition,
+                )
+                if class_current_level >= 1
+                else {}
             )
+            prev_max_spell_level = 0
+            for i in range(1, 10):
+                if prev_slots.get(f"level_{i}", 0) > 0:
+                    prev_max_spell_level = i
+            if _should_prompt_new_leveled_spell(
+                c_lower=c_lower,
+                sub_lower=sub_lower,
+                prev_level=class_current_level,
+                target_level=target_level,
+                is_2024=is_2024_edition,
+                stats=char_data.get("stats") or {},
+                edition=edition,
+                max_spell_level=max_spell_level,
+                prev_max_spell_level=prev_max_spell_level,
+            ):
+                choices.append(
+                    {
+                        "type": "spell",
+                        "label": f"Learn/Prepare a {spell_list_class.title()} Spell",
+                        "options": spells,
+                        "ai_recommendation": ai_spell_rec,
+                    }
+                )
 
         if max_spell_level >= 1 and spells:
             replaceable_spells, _ = get_spell_swap_candidates(

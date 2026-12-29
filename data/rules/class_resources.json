@@ -283,20 +283,6 @@
                     "per_level": 1,
                     "from": 2
                 }
-            },
-            {
-                "id": "wholeness_of_body",
-                "name": "Wholeness of Body",
-                "subclass": "open hand",
-                "recharge": "long",
-                "max": {
-                    "steps": [
-                        [
-                            6,
-                            1
-                        ]
-                    ]
-                }
             }
         ],
         "wizard": [
@@ -742,20 +728,6 @@
                     "per_level": 1,
                     "from": 2
                 }
-            },
-            {
-                "id": "wholeness_of_body",
-                "name": "Wholeness of Body",
-                "subclass": "open hand",
-                "recharge": "long",
-                "max": {
-                    "steps": [
-                        [
-                            6,
-                            1
-                        ]
-                    ]
-                }
             }
         ],
         "warlock": [
@@ -770,6 +742,121 @@
                     "steps": [
                         [
                             2,
+                            1
+                        ]
+                    ]
+                }
+            },
+            {
+                "id": "steps_of_the_fey",
+                "name": "Steps of the Fey",
+                "subclass": "archfey",
+                "recharge": "long",
+                "max": {
+                    "ability": "CHA",
+                    "min": 1,
+                    "from": 3
+                }
+            },
+            {
+                "id": "healing_light",
+                "name": "Healing Light (d6s)",
+                "aliases": [
+                    "healing light"
+                ],
+                "subclass": "celestial",
+                "recharge": "long",
+                "max": {
+                    "per_level": 1,
+                    "plus": 1,
+                    "from": 3
+                }
+            },
+            {
+                "id": "dark_ones_own_luck",
+                "name": "Dark One's Own Luck",
+                "subclass": "fiend",
+                "recharge": "long",
+                "max": {
+                    "ability": "CHA",
+                    "min": 1,
+                    "from": 6
+                }
+            },
+            {
+                "id": "contact_patron",
+                "name": "Contact Patron",
+                "recharge": "long",
+                "max": {
+                    "steps": [
+                        [
+                            9,
+                            1
+                        ]
+                    ]
+                }
+            },
+            {
+                "id": "mystic_arcanum_6",
+                "name": "Mystic Arcanum (6th-Level)",
+                "recharge": "long",
+                "max": {
+                    "steps": [
+                        [
+                            11,
+                            1
+                        ]
+                    ]
+                }
+            },
+            {
+                "id": "mystic_arcanum_7",
+                "name": "Mystic Arcanum (7th-Level)",
+                "recharge": "long",
+                "max": {
+                    "steps": [
+                        [
+                            13,
+                            1
+                        ]
+                    ]
+                }
+            },
+            {
+                "id": "hurl_through_hell",
+                "name": "Hurl Through Hell",
+                "subclass": "fiend",
+                "recharge": "long",
+                "max": {
+                    "steps": [
+                        [
+                            14,
+                            1
+                        ]
+                    ]
+                }
+            },
+            {
+                "id": "mystic_arcanum_8",
+                "name": "Mystic Arcanum (8th-Level)",
+                "recharge": "long",
+                "max": {
+                    "steps": [
+                        [
+                            15,
+                            1
+                        ]
+                    ]
+                }
+            },
+            {
+                "id": "mystic_arcanum_9",
+                "name": "Mystic Arcanum (9th-Level)",
+                "recharge": "long",
+                "max": {
+                    "steps": [
+                        [
+                            17,
                             1
                         ]
                     ]

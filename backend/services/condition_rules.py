@@ -340,7 +340,7 @@ def compute_damage_defense_state(
     resistances_list = [
         str(r).strip()
         for r in ((race_meta or {}).get("damage_resistances") or [])
-        if str(r).strip()
+        if str(r).strip() and "element" not in str(r).lower() and "ancestry" not in str(r).lower()
     ]
     immunities_list = [
         str(r).strip() for r in ((race_meta or {}).get("damage_immunities") or []) if str(r).strip()
@@ -350,6 +350,35 @@ def compute_damage_defense_state(
     race_low = str(char_data.get("race") or "").strip().lower()
     if "warforged" in race_low and "Poison" not in resistances_list:
         resistances_list.append("Poison")
+
+    # 2024 Tiefling Fiendish Legacy lineage resistance (Abyssal=Poison, Chthonic=Necrotic, Infernal/default=Fire)
+    if is_2024 and "tiefling" in race_low:
+        lineage_hint = race_low
+        for f in ft_entries:
+            fn = str((f.get("name") if isinstance(f, dict) else f) or "").strip().lower()
+            fd = str((f.get("description") if isinstance(f, dict) else "") or "").strip().lower()
+            if "abyssal" in fn or "chthonic" in fn or "infernal" in fn:
+                lineage_hint += f" {fn}"
+            elif fd and "choose " not in fd and ("abyssal" in fd or "chthonic" in fd):
+                lineage_hint += f" {fd}"
+        if (
+            "abyssal" in lineage_hint
+            and "chthonic" not in lineage_hint
+            and "infernal" not in lineage_hint
+        ):
+            resistances_list = [r for r in resistances_list if r.lower() != "fire"]
+            if "Poison" not in resistances_list:
+                resistances_list.append("Poison")
+        elif (
+            "chthonic" in lineage_hint
+            and "abyssal" not in lineage_hint
+            and "infernal" not in lineage_hint
+        ):
+            resistances_list = [r for r in resistances_list if r.lower() != "fire"]
+            if "Necrotic" not in resistances_list:
+                resistances_list.append("Necrotic")
+        elif "Fire" not in resistances_list:
+            resistances_list.append("Fire")
 
     for f in ft_entries:
         fn = str((f.get("name") if isinstance(f, dict) else f) or "").strip().lower()

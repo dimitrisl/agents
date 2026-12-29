@@ -9614,5 +9614,78 @@
     "higherLevelSlot": "Use the spell slot level wherever spell level appears in the spirit's stat block.",
     "castingTime": "1 action",
     "edition": "2014"
+  },
+  {
+    "name": "Toll the Dead",
+    "level": 0,
+    "school": "necromancy",
+    "classes": [
+      "cleric",
+      "warlock",
+      "wizard"
+    ],
+    "actionType": "action",
+    "concentration": false,
+    "ritual": false,
+    "range": "60 feet",
+    "components": [
+      "v",
+      "s"
+    ],
+    "material": null,
+    "duration": "Instantaneous",
+    "description": "You point at one creature you can see within range, and the sound of a dolorous bell fills the air around it for a moment. The target must succeed on a Wisdom saving throw or take 1d8 necrotic damage (1d12 if missing any of its hit points). Damage increases by one die at 5th, 11th, and 17th level.",
+    "higherLevelSlot": null,
+    "castingTime": "1 action",
+    "edition": "2014"
+  },
+  {
+    "name": "Psychic Lance",
+    "level": 4,
+    "school": "enchantment",
+    "classes": [
+      "bard",
+      "sorcerer",
+      "warlock",
+      "wizard"
+    ],
+    "actionType": "action",
+    "concentration": false,
+    "ritual": false,
+    "range": "120 feet",
+    "components": [
+      "v"
+    ],
+    "material": null,
+    "duration": "Instantaneous",
+    "description": "You unleash a shimmering lance of psychic power at a creature within range. The target must make an Intelligence saving throw, taking 7d6 psychic damage and becoming incapacitated until the start of your next turn on a failed save, or half as much damage on a success.",
+    "higherLevelSlot": "The damage increases by 1d6 for each slot level above 4th.",
+    "castingTime": "1 action",
+    "edition": "2014"
+  },
+  {
+    "name": "Synaptic Static",
+    "level": 5,
+    "school": "enchantment",
+    "classes": [
+      "bard",
+      "sorcerer",
+      "warlock",
+      "wizard"
+    ],
+    "actionType": "action",
+    "concentration": false,
+    "ritual": false,
+    "range": "120 feet",
+    "components": [
+      "v",
+      "s"
+    ],
+    "material": null,
+    "duration": "Instantaneous",
+    "description": "You choose a point within range and cause psychic energy to explode there. Each creature in a 20-foot-radius sphere must make an Intelligence saving throw, taking 8d6 psychic damage on a failed save or half on a success. On a failure, a target with Intelligence 3+ subtracts 1d6 from attack rolls, ability checks, and Concentration saves for 1 minute (repeating the save at the end of each turn).",
+    "higherLevelSlot": null,
+    "castingTime": "1 action",
+    "edition": "2014"
   }
 ]

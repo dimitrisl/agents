@@ -64,9 +64,7 @@
         "senses": [
             "Darkvision 60 ft."
         ],
-        "damage_resistances": [
-            "Draconic Ancestry Element"
-        ]
+        "damage_resistances": []
     },
     {
         "name": "Dwarf",
@@ -95,7 +93,7 @@
         "size": "Medium",
         "speed": 30,
         "senses": [
-            "Darkvision 60 ft."
+            "Darkvision 120 ft."
         ],
         "damage_resistances": [
             "Poison"
@@ -320,7 +318,7 @@
             "Darkvision 60 ft."
         ],
         "damage_resistances": [
-            "Fiendish Legacy Element (e.g. Fire)"
+            "Fire"
         ],
         "lineage_spells": {
             "abyssal": {

@@ -888,13 +888,58 @@ async def apply_level_up(
                 canon_norm = _norm_sp(canonical_name)
                 if not any(_norm_sp(s) == canon_norm for s in target_list):
                     target_list.append(canonical_name)
-                if spell_level and spell_level > 0:
+                # Warlock Mystic Arcanum (L6-L9) is a 1/Long Rest feature, never a prepared Pact Magic spell
+                is_mystic_arcanum = "mystic arcanum" in choice_label.lower() or (
+                    target_class.strip().lower() == "warlock"
+                    and spell_level is not None
+                    and spell_level >= 6
+                )
+                if spell_level and spell_level > 0 and not is_mystic_arcanum:
                     prepared_list = char_doc.get("prepared_spells")
                     if not isinstance(prepared_list, list):
                         prepared_list = []
                         char_doc["prepared_spells"] = prepared_list
                     if not any(_norm_sp(s) == canon_norm for s in prepared_list):
-                        prepared_list.append(canonical_name)
+                        from backend.services.stats.spellcasting import (
+                            calculate_max_prepared_spells,
+                            collect_always_prepared_spells,
+                            warlock_mystic_arcanum_spell_keys,
+                        )
+
+                        prep_cap = calculate_max_prepared_spells(
+                            classes=char_doc.get("classes") or [],
+                            char_class=char_doc.get("char_class"),
+                            subclass=char_doc.get("subclass"),
+                            level=int(char_doc.get("char_level") or 1),
+                            stats=char_doc.get("stats") or {},
+                            edition=edition,
+                        )
+                        if prep_cap is None:
+                            prepared_list.append(canonical_name)
+                        else:
+                            always_set = {
+                                _norm_sp(a)
+                                for a in collect_always_prepared_spells(
+                                    char_data=char_doc,
+                                    classes=char_doc.get("classes") or [],
+                                    char_class=char_doc.get("char_class"),
+                                    subclass=char_doc.get("subclass"),
+                                    level=int(char_doc.get("char_level") or 1),
+                                    edition=edition,
+                                    repo=rules_repo,
+                                )
+                            }
+                            arcanum_set = warlock_mystic_arcanum_spell_keys(char_doc)
+                            cantrip_set = {_norm_sp(c) for c in (spells_dict.get("cantrips") or [])}
+                            cur_manual_prep = sum(
+                                1
+                                for sp_p in prepared_list
+                                if _norm_sp(sp_p) not in always_set
+                                and _norm_sp(sp_p) not in arcanum_set
+                                and _norm_sp(sp_p) not in cantrip_set
+                            )
+                            if canon_norm in always_set or cur_manual_prep < prep_cap:
+                                prepared_list.append(canonical_name)
             elif choice_type == "feat" or "feat" in choice_label.lower():
                 feat_selections_count += 1
                 if feat_selections_count > auth_feat_slots:
@@ -930,6 +975,14 @@ async def apply_level_up(
                             detail=f"{stat1} is already at the Ability Score Improvement cap (20). Choose a different ability score.",
                         )
                     _bump_stat(stat1, 2, cap_override=20)
+                    char_doc.setdefault("advancements", []).append(
+                        {
+                            "level": char_doc["char_level"],
+                            "type": "ASI",
+                            "name": f"+2 {stat1}",
+                            "description": f"Ability Score Improvement (+2 {stat1}).",
+                        }
+                    )
                 elif choice_val == "+1 to two Stats":
                     stat1_key, stat2_key = stat_choice_keys_for(choice_key)
                     stat1 = _norm_stat(payload.user_choices.get(stat1_key))
@@ -952,6 +1005,14 @@ async def apply_level_up(
                             )
                     _bump_stat(stat1, 1, cap_override=20)
                     _bump_stat(stat2, 1, cap_override=20)
+                    char_doc.setdefault("advancements", []).append(
+                        {
+                            "level": char_doc["char_level"],
+                            "type": "ASI",
+                            "name": f"+1 {stat1}, +1 {stat2}",
+                            "description": f"Ability Score Improvement (+1 {stat1}, +1 {stat2}).",
+                        }
+                    )
                 else:
                     resolved = resolve_known_feat(str(choice_val), feat_lookup, source="Feat")
                     canon_name, feat_data = (
@@ -1028,12 +1089,16 @@ async def apply_level_up(
                         {"name": canon_name, "description": feat_desc, "source": "Feat"}
                     )
                     if canon_low != "ability score improvement":
+                        clean_desc = str(feat_desc or "").strip()
+                        if len(clean_desc) > 200:
+                            cut = clean_desc[:200].rsplit(" ", 1)[0].rstrip(" ,;:-")
+                            clean_desc = f"{cut}..." if cut else clean_desc[:200]
                         char_doc.setdefault("advancements", []).append(
                             {
                                 "level": char_doc["char_level"],
                                 "type": "Feat",
                                 "name": canon_name,
-                                "description": feat_desc[:200],
+                                "description": clean_desc,
                             }
                         )
             elif (
@@ -1214,6 +1279,30 @@ async def apply_level_up(
         grant_subclass_bonus_spells(
             char_doc, target_class, chosen_subclass, new_class_level, edition
         )
+
+    # Inject newly unlocked racial innate/lineage spells (e.g. Tiefling L3/L5) and 2024 base-class always-prepared spells
+    from backend.services.rules_service import inject_unlocked_innate_and_base_always_spells
+
+    inject_unlocked_innate_and_base_always_spells(char_doc, edition, repo=RulesRepository())
+
+    # 2024 College of Dance Bard (Dazzling Footwork): unequip mundane starting Leather Armor on L3 unlock
+    # when unarmored AC (10 + DEX + CHA) exceeds Leather Armor (11 + DEX).
+    if (
+        is_2024_edition
+        and target_class.strip().lower() == "bard"
+        and chosen_subclass
+        and "college of dance" in chosen_subclass.lower()
+        and new_class_level == 3
+    ):
+        stats_now = char_doc.get("stats") or {}
+        cha_m = (int(stats_now.get("CHA", 10) or 10) - 10) // 2
+        if 10 + cha_m > 11:
+            for eq in char_doc.get("equipment") or []:
+                if isinstance(eq, dict) and str(eq.get("name") or "").strip().lower() in (
+                    "leather armor",
+                    "leather",
+                ):
+                    eq["equipped"] = False
 
     # Sync stats deterministically
 

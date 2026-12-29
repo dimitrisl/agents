@@ -8547,5 +8547,126 @@
     "higherLevelSlot": null,
     "castingTime": "1 action",
     "edition": "2024"
+  },
+  {
+    "name": "Armor of Agathys",
+    "level": 1,
+    "school": "abjuration",
+    "classes": [
+      "warlock"
+    ],
+    "actionType": "bonus_action",
+    "concentration": false,
+    "ritual": false,
+    "range": "Self",
+    "components": [
+      "v",
+      "s",
+      "m"
+    ],
+    "material": "a shard of blue glass",
+    "duration": "1 hour",
+    "description": "Protective magical frost surrounds you. You gain 5 Temporary Hit Points. If a creature hits you with a melee attack roll before the spell ends, the creature takes 5 Cold damage. The spell ends early if you have no Temporary Hit Points.",
+    "higherLevelSlot": "The Temporary Hit Points and the Cold damage both increase by 5 for each spell slot level above 1.",
+    "castingTime": "1 bonus action",
+    "edition": "2024"
+  },
+  {
+    "name": "Absorb Elements",
+    "level": 1,
+    "school": "abjuration",
+    "classes": [
+      "artificer",
+      "druid",
+      "ranger",
+      "sorcerer",
+      "wizard"
+    ],
+    "actionType": "reaction",
+    "concentration": false,
+    "ritual": false,
+    "range": "Self",
+    "components": [
+      "s"
+    ],
+    "material": null,
+    "duration": "1 round",
+    "description": "The spell captures some of the incoming energy, lessening its effect on you and storing it for your next melee attack. You have Resistance to the triggering Acid, Cold, Fire, Lightning, or Thunder damage type until the start of your next turn. The first time you hit with a melee attack on your next turn, the target takes an extra 1d6 damage of the triggering type.",
+    "higherLevelSlot": "The extra damage increases by 1d6 for each spell slot level above 1.",
+    "castingTime": "1 reaction",
+    "edition": "2024"
+  },
+  {
+    "name": "Toll the Dead",
+    "level": 0,
+    "school": "necromancy",
+    "classes": [
+      "cleric",
+      "warlock",
+      "wizard"
+    ],
+    "actionType": "action",
+    "concentration": false,
+    "ritual": false,
+    "range": "60 feet",
+    "components": [
+      "v",
+      "s"
+    ],
+    "material": null,
+    "duration": "Instantaneous",
+    "description": "You point at one creature you can see within range, and the single chime of a dolorous bell is audible within 10 feet of the target. The target must succeed on a Wisdom saving throw or take 1d8 Necrotic damage, or 1d12 Necrotic damage if it is missing any of its Hit Points. Damage increases by one die at levels 5, 11, and 17.",
+    "higherLevelSlot": null,
+    "castingTime": "1 action",
+    "edition": "2024"
+  },
+  {
+    "name": "Psychic Lance",
+    "level": 4,
+    "school": "enchantment",
+    "classes": [
+      "bard",
+      "sorcerer",
+      "warlock",
+      "wizard"
+    ],
+    "actionType": "action",
+    "concentration": false,
+    "ritual": false,
+    "range": "120 feet",
+    "components": [
+      "v"
+    ],
+    "material": null,
+    "duration": "Instantaneous",
+    "description": "You unleash a shimmering lance of psychic power from your forehead at a creature within range. The target must make an Intelligence saving throw. On a failed save, it takes 7d6 Psychic damage and is Incapacitated until the start of your next turn. On a successful save, it takes half as much damage and isn't Incapacitated.",
+    "higherLevelSlot": "The damage increases by 1d6 for each spell slot level above 4.",
+    "castingTime": "1 action",
+    "edition": "2024"
+  },
+  {
+    "name": "Synaptic Static",
+    "level": 5,
+    "school": "enchantment",
+    "classes": [
+      "bard",
+      "sorcerer",
+      "warlock",
+      "wizard"
+    ],
+    "actionType": "action",
+    "concentration": false,
+    "ritual": false,
+    "range": "120 feet",
+    "components": [
+      "v",
+      "s"
+    ],
+    "material": null,
+    "duration": "Instantaneous",
+    "description": "You cause psychic energy to erupt at a point within range. Each creature in a 20-foot-radius Sphere centered on that point must make an Intelligence saving throw, taking 8d6 Psychic damage on a failed save or half as much on a success. On a failed save, a creature with Intelligence 3 or higher also has muddled thoughts for 1 minute, subtracting 1d6 from attack rolls, ability checks, and Concentration saves (repeating the save at the end of each of its turns).",
+    "higherLevelSlot": null,
+    "castingTime": "1 action",
+    "edition": "2024"
   }
 ]

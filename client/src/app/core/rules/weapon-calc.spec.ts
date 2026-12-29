@@ -333,4 +333,54 @@ describe('Weapon Bonus Calculations and Breakdown', () => {
     expect(breakdown.attack.total).toBe(11); // 5 INT + 5 PB + 1 magic
     expect(breakdown.damage.totalBonus).toBe(6); // 5 INT + 1 magic
   });
+
+  it('uses CHA for 2014 Hexblade (1H melee) and 2024 Pact of the Blade (with proficiency)', () => {
+    const hexblade2014: CharacterSchema = {
+      ...uladBhor,
+      char_class: 'Warlock',
+      subclass: 'The Hexblade',
+      char_level: 15,
+      proficiency_bonus: 5,
+      dnd_edition: '2014 Edition',
+      stats: { STR: 8, DEX: 14, CON: 16, INT: 10, WIS: 12, CHA: 20 },
+      features_traits: [{ name: 'Hex Warrior', description: 'Use CHA for eligible melee weapons.' }],
+    };
+    const longsword: Weapon = { name: 'Longsword', attack_bonus: '+0', damage_dice: '1d8 slashing', proficient: true };
+    const hexBd = calculateWeaponBreakdown(longsword, hexblade2014);
+    expect(hexBd.attack.statName).toBe('CHA');
+    expect(hexBd.attack.total).toBe(10); // 5 CHA + 5 PB
+    expect(hexBd.damage.totalBonus).toBe(5);
+
+    const greatsword: Weapon = {
+      name: 'Greatsword',
+      attack_bonus: '+0',
+      damage_dice: '2d6 slashing',
+      properties: 'Heavy, Two-Handed',
+      proficient: true,
+    };
+    // Without Pact of the Blade, Two-Handed weapons cannot use Hex Warrior CHA
+    expect(calculateWeaponBreakdown(greatsword, hexblade2014).attack.statName).toBe('STR');
+
+    const bladelock2024: CharacterSchema = {
+      ...uladBhor,
+      char_class: 'Warlock',
+      subclass: 'Fiend Patron',
+      char_level: 15,
+      proficiency_bonus: 5,
+      dnd_edition: '2024 Revision (5.5e)',
+      stats: { STR: 8, DEX: 13, CON: 16, INT: 10, WIS: 12, CHA: 20 },
+      features_traits: [{ name: 'Pact of the Blade', description: 'Bond a melee Pact Weapon using CHA.' }],
+    };
+    const pactSword: Weapon = {
+      name: 'Longsword (Pact Weapon)',
+      attack_bonus: '+0',
+      damage_dice: '1d8 slashing',
+      proficient: false,
+    };
+    const pactBd = calculateWeaponBreakdown(pactSword, bladelock2024);
+    expect(pactBd.attack.statName).toBe('CHA');
+    expect(pactBd.attack.proficient).toBe(true);
+    expect(pactBd.attack.total).toBe(10);
+    expect(pactBd.damage.totalBonus).toBe(5);
+  });
 });
