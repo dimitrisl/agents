@@ -439,8 +439,9 @@ def run_checks_combat_phase(ctx: SyncContext) -> None:
                 use_martial_arts=use_martial_arts,
                 weapon_proficiencies=weapon_profs,
                 bow_damage_bonus=equip_bow_dmg_bonus,
-                is_2024="2024"
-                in str(char_data.get("dnd_edition") or char_data.get("ruleset_version") or ""),
+                is_2024=is_2024_sheet,
+                classes=classes,
+                subclass=char_data.get("subclass"),
             )
         )
 
@@ -474,8 +475,9 @@ def run_checks_combat_phase(ctx: SyncContext) -> None:
                 use_martial_arts=use_martial_arts,
                 weapon_proficiencies=weapon_profs,
                 bow_damage_bonus=equip_bow_dmg_bonus,
-                is_2024="2024"
-                in str(char_data.get("dnd_edition") or char_data.get("ruleset_version") or ""),
+                is_2024=is_2024_sheet,
+                classes=classes,
+                subclass=char_data.get("subclass"),
             )
             updated_weapons.append(new_w)
 

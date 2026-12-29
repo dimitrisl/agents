@@ -46,6 +46,7 @@ tests/
 ├── test_langchain_universal_engine_204.py     # Issue #204 / Epic #285 Universal LangChain provider routing (Gemini, Anthropic, OpenAI/o3, Groq, Local Ollama, Custom), Pydantic `.with_structured_output()` + fallback, error mapping (400/429/503), SSRF URL validator (`validate_ai_base_url`), `ModuleDocumentStore` PDF chunks, multimodal Vision image blocks, encrypted per-provider `/settings/ai`, and live `/settings/ai/test` probe (mocked, zero external calls)
 ├── test_mechanics*.py                # AC math, spell slots, saving throws, and conditions
 ├── test_dnd_rules_audit_fixes*.py    # 2014 vs. 2024 rule audit verifications
+├── test_all_26_classes_l15_audit.py  # All 13 classes x 2 editions (26 builds) L1->L15 progression, Direct L15 forge, 2014 Hexblade & 2024 Pact of the Blade CHA scaling, Witch Sight Truesight, 2024 Warlock Archfey/Celestial/Fiend resources, Tiefling lineage resistances, delta-gated level-up spell prompts, Mystic Arcanum prepared cap exclusion, and build validator over-cap notice
 ├── test_audit_critical_p0_p1_fixes.py # Regression suite for 17 code review & security audit fixes
 ├── test_pdf_portrait_ssrf.py         # IP-pinned external PDF portrait SSRF/DNS-rebinding, slow-read deadline, local-shadowing, pixel-bomb, and 2014/2024 vector & fillable portrait embedding tests
 ├── test_schemas.py                   # Pydantic boundary validation

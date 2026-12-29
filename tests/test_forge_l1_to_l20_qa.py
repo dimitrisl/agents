@@ -295,7 +295,8 @@ def test_l1_to_l20_progression_artificer_ek_warlock_barbarian_monk(_mock_ai):
         assert len(ek20["spells"]["cantrips"]) == 3
         assert ek20["spells"]["level_4"]
 
-        # 3. 2024 Warlock -> Pact slots at level_5 + 1 Mystic Arcanum per 6..9 + 4 cantrips
+        # 3. 2024 Tiefling Warlock -> Pact slots at level_5 + 1 Mystic Arcanum per 6..9
+        #    + 4 Warlock cantrips + 2 Tiefling Infernal lineage cantrips (Fire Bolt, Thaumaturgy)
         wlk = forge_character_manual(
             1,
             "Tiefling",
@@ -318,7 +319,9 @@ def test_l1_to_l20_progression_artificer_ek_warlock_barbarian_monk(_mock_ai):
         wlk20 = _level_up_to_20(client, mdb, "wlk_2024", "Warlock", "CHA")
         assert wlk20["char_level"] == 20
         assert list(wlk20["spell_slots"].keys()) == ["level_5"]
-        assert len(wlk20["spells"]["cantrips"]) == 4
+        assert "Fire Bolt" in wlk20["spells"]["cantrips"]
+        assert "Thaumaturgy" in wlk20["spells"]["cantrips"]
+        assert len(wlk20["spells"]["cantrips"]) == 6
         for tier in ("level_6", "level_7", "level_8", "level_9"):
             assert len(wlk20["spells"][tier]) == 1
 

@@ -447,6 +447,38 @@ def collect_build_suggestions(
     _, armor_str_notice = get_heavy_armor_strength_penalty(char_data, items_lookup=items_lookup)
     if armor_str_notice and armor_str_notice not in suggestions:
         suggestions.append(armor_str_notice)
+
+    max_prep = char_data.get("max_prepared_spells")
+    prepared_list = char_data.get("prepared_spells") or []
+    if (
+        isinstance(max_prep, int)
+        and max_prep >= 0
+        and isinstance(prepared_list, list)
+        and prepared_list
+    ):
+        from backend.services.stats.spellcasting import warlock_mystic_arcanum_spell_keys
+
+        def _norm_s(val: object) -> str:
+            return str(val or "").strip().lower().replace("\u2019", "'").replace("\u2018", "'")
+
+        always_low = {_norm_s(s) for s in (char_data.get("always_prepared_spells") or []) if s}
+        cantrips_low = {
+            _norm_s(s) for s in ((char_data.get("spells") or {}).get("cantrips") or []) if s
+        }
+        arcanum_low = warlock_mystic_arcanum_spell_keys(char_data)
+        manual_prep_keys = {
+            _norm_s(s)
+            for s in prepared_list
+            if _norm_s(s)
+            and _norm_s(s) not in always_low
+            and _norm_s(s) not in cantrips_low
+            and _norm_s(s) not in arcanum_low
+        }
+        if len(manual_prep_keys) > max_prep:
+            suggestions.append(
+                f"Prepared spells ({len(manual_prep_keys)}) exceed your maximum prepared spell limit ({max_prep})."
+            )
+
     return suggestions
 
 

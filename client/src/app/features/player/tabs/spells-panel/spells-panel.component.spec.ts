@@ -442,6 +442,40 @@ describe('SpellsPanelComponent', () => {
       expect(component.save.emit).not.toHaveBeenCalled();
     });
 
+    it('treats Warlock Mystic Arcanum (L6-L9) as locked/prepared in Spells UI without counting toward prepared cap', () => {
+      const warlock15 = buildPreparedHero({
+        char_class: 'Warlock',
+        char_level: 15,
+        classes: [{ class_name: 'Warlock', level: 15, subclass: 'Fiend Patron' }],
+        dnd_edition: '2024 Revision (5.5e)',
+        spells: {
+          cantrips: ['Eldritch Blast'],
+          level_1: ['Hex', 'Armor of Agathys'],
+          level_6: ['True Seeing'],
+          level_7: ['Forcecage'],
+        },
+        always_prepared_spells: [],
+        prepared_spells: ['Hex', 'Armor of Agathys'],
+      });
+      fixture.componentRef.setInput('char', warlock15);
+      fixture.detectChanges();
+
+      expect(component.isMysticArcanum('True Seeing')).toBe(true);
+      expect(component.isAlwaysPrepared('True Seeing')).toBe(true);
+      expect(component.isPrepared('True Seeing')).toBe(true);
+      expect(component.preparedCount).toBe(2);
+
+      // Visible when filtering to Prepared spells
+      component.selectedFilter.set('prepared');
+      const level6Group = component.filteredSpellGroups.find((g) => g.level === 6);
+      expect(level6Group?.spells).toContain('True Seeing');
+
+      // Clicking togglePrepared shows Mystic Arcanum lock notice and does not mutate prepared_spells
+      jest.spyOn(component.save, 'emit');
+      component.togglePrepared('True Seeing', 6);
+      expect(component.save.emit).not.toHaveBeenCalled();
+    });
+
     it('enforces max_prepared_spells cap when toggling preparation', () => {
       fixture.componentRef.setInput('char', buildPreparedHero());
       fixture.detectChanges();

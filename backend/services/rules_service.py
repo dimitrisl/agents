@@ -290,6 +290,7 @@ _DEFAULT_STARTING_WEAPONS_BY_CLASS: dict[str, list[dict]] = {
         {"name": "Handaxe", "damage_dice": "1d6"},
     ],
     "monk": [
+        {"name": "Unarmed Strike", "damage_dice": "1d4", "damage_type": "bludgeoning"},
         {"name": "Quarterstaff", "damage_dice": "1d6"},
         {"name": "Dagger", "damage_dice": "1d4"},
     ],
@@ -1195,6 +1196,21 @@ def inject_mandatory_character_grants(
                     class_lower, [{"name": "Explorer's Pack", "equipped": False}]
                 )
             ]
+            # 2024 College of Dance Bard (L3+): keep starting Leather Armor unequipped when Dazzling Footwork AC beats it
+            if (
+                is_2024
+                and class_lower == "bard"
+                and level >= 3
+                and "college of dance" in str(char_data.get("subclass") or "").lower()
+            ):
+                cha_score = int((char_data.get("stats") or {}).get("CHA", 10) or 10)
+                if 10 + (cha_score - 10) // 2 > 11:
+                    for item in default_eq:
+                        if str(item.get("name") or "").strip().lower() in (
+                            "leather armor",
+                            "leather",
+                        ):
+                            item["equipped"] = False
             eq_names_lower = {it["name"].lower() for it in default_eq}
             for tool_name in bg_valid_tools:
                 if tool_name.lower() not in eq_names_lower:
@@ -1525,105 +1541,198 @@ def inject_mandatory_character_grants(
     for cname, effective_sub, clvl in pending_subclass_bonus_spells:
         grant_subclass_bonus_spells(char_data, cname, effective_sub, clvl, edition_str, repo=repo)
 
-    # 2024 base-class always-prepared spells (Favored Enemy, Paladin's Smite, Faithful Steed, Words of Creation)
-    if is_2024 and auto_spells:
-        sp_dict = char_data.setdefault("spells", {})
-        prep_list = char_data.setdefault("prepared_spells", [])
-        if isinstance(sp_dict, dict):
-            cls_entries = [
-                (
-                    str((c if isinstance(c, dict) else {}).get("class_name") or "").strip().lower(),
-                    max(1, int((c if isinstance(c, dict) else {}).get("level") or 1)),
-                )
-                for c in (char_data.get("classes") or [])
-                if isinstance(c, dict) and c.get("class_name")
-            ]
-            if not cls_entries and char_class:
-                cls_entries = [(str(char_class).strip().lower(), max(1, int(level or 1)))]
-            base_always_2024 = (
-                ("ranger", 1, "level_1", "Hunter's Mark"),
-                ("paladin", 2, "level_1", "Divine Smite"),
-                ("paladin", 5, "level_2", "Find Steed"),
-                ("bard", 20, "level_9", "Power Word Heal"),
-                ("bard", 20, "level_9", "Power Word Kill"),
-            )
-            for cname_low, clvl in cls_entries:
-                for req_cls, req_lvl, bucket_key, sp_name in base_always_2024:
-                    if cname_low == req_cls and clvl >= req_lvl:
-                        bucket = sp_dict.setdefault(bucket_key, [])
-                        sp_low = sp_name.lower().replace("\u2019", "'")
-                        if not any(
-                            str(x or "").strip().lower().replace("\u2019", "'") == sp_low
-                            for x in bucket
-                        ):
-                            bucket.append(sp_name)
-                        if isinstance(prep_list, list) and not any(
-                            str(x or "").strip().lower().replace("\u2019", "'") == sp_low
-                            for x in prep_list
-                        ):
-                            prep_list.append(sp_name)
-
-        # Populate structured innate racial spells (High Elf cantrip, Drow Magic, Forest Gnome, Tiefling)
-    if auto_spells and race_data and isinstance(race_data.get("innate_spells"), dict):
-        innate = race_data["innate_spells"]
-        sp_dict = char_data.setdefault("spells", {})
-        if isinstance(sp_dict, dict):
-            known_low = {
-                str(s.get("name") if isinstance(s, dict) else s).strip().lower()
-                for lst in sp_dict.values()
-                if isinstance(lst, list)
-                for s in lst
-            }
-            all_ed_spells = repo.get_all_spells(edition_str)
-            sp_lookup = {
-                str(sp.get("name") or "").strip().lower(): (
-                    str(sp.get("name") or "").strip(),
-                    int(sp.get("level", 0) or 0),
-                )
-                for sp in all_ed_spells
-                if isinstance(sp, dict) and sp.get("name")
-            }
-
-            def _grant_innate(sp_title: str) -> None:
-                canon, tier = sp_lookup.get(sp_title.lower(), (sp_title, 1))
-                key = "cantrips" if tier == 0 else f"level_{tier}"
-                lst = sp_dict.setdefault(key, [])
-                if canon.lower() not in known_low:
-                    lst.append(canon)
-                    known_low.add(canon.lower())
-
-            for req_str, sp_list in (innate.get("by_level") or {}).items():
-                try:
-                    req_l = int(req_str)
-                except (TypeError, ValueError):
-                    continue
-                if level >= req_l:
-                    for sp_title in sp_list or []:
-                        _grant_innate(str(sp_title))
-
-            if innate.get("cantrip_choice") and is_forge and chosen_spells is None:
-                cantrip_bucket = sp_dict.setdefault("cantrips", [])
-                if not cantrip_bucket:
-                    _grant_innate("Prestidigitation")
-                elif class_lower == "wizard":
-                    # High Elf grants +1 Wizard cantrip on top of Wizard's class cantrips
-                    wiz_base_cantrips = 3 if level < 4 else (4 if level < 10 else 5)
-                    if len(cantrip_bucket) <= wiz_base_cantrips:
-                        for cand_c in (
-                            "Prestidigitation",
-                            "Minor Illusion",
-                            "Ray of Frost",
-                            "Mage Hand",
-                            "Light",
-                        ):
-                            if cand_c.lower() not in known_low:
-                                _grant_innate(cand_c)
-                                break
+    # 2024 base-class always-prepared spells + racial innate/lineage spells (mandatory grants)
+    inject_unlocked_innate_and_base_always_spells(
+        char_data,
+        edition_str,
+        repo=repo,
+        is_forge=is_forge,
+        chosen_spells=chosen_spells,
+    )
 
     if auto_spells:
         from backend.services.stats_service import cap_prepared_leveled_spells
 
         cap_prepared_leveled_spells(char_data, edition_str, repo=repo)
+
+    return char_data
+
+
+def inject_unlocked_innate_and_base_always_spells(
+    char_data: dict,
+    edition: str,
+    repo=None,
+    *,
+    is_forge: bool = False,
+    chosen_spells: list | None = None,
+) -> dict:
+    """
+    Deterministically populate unlocked 2024 base-class always-prepared spells (Hunter's Mark,
+    Divine Smite, Find Steed, Contact Other Plane, Words of Creation) and unlocked racial
+    `innate_spells` / `lineage_spells` (Tiefling, Elf, Gnome, etc.) into `spells` and
+    `prepared_spells` on both character creation and level-up.
+    """
+    if repo is None:
+        from backend.repositories.rules_repository import RulesRepository
+
+        repo = RulesRepository()
+
+    edition_str = str(
+        edition
+        or char_data.get("dnd_edition")
+        or char_data.get("ruleset_version")
+        or "2014 Edition"
+    )
+    is_2024 = "2024" in edition_str
+    char_class = str(char_data.get("char_class") or "").strip()
+    class_lower = char_class.lower()
+    level = max(1, int(char_data.get("char_level") or 1))
+    sp_dict = char_data.setdefault("spells", {})
+    if not isinstance(sp_dict, dict):
+        return char_data
+    prep_list = char_data.setdefault("prepared_spells", [])
+    if not isinstance(prep_list, list):
+        prep_list = []
+        char_data["prepared_spells"] = prep_list
+
+    def _norm(val: object) -> str:
+        return str(val or "").strip().lower().replace("\u2019", "'").replace("\u2018", "'")
+
+    all_ed_spells = repo.get_all_spells(edition_str) or []
+    other_ed = "2014 Edition" if is_2024 else "2024 Revision (5.5e)"
+    sp_lookup: dict[str, tuple[str, int]] = {}
+    for sp in repo.get_all_spells(other_ed) or []:
+        if isinstance(sp, dict) and sp.get("name"):
+            sp_lookup[_norm(sp["name"])] = (
+                str(sp["name"]).strip(),
+                int(sp.get("level", 0) or 0),
+            )
+    for sp in all_ed_spells:
+        if isinstance(sp, dict) and sp.get("name"):
+            sp_lookup[_norm(sp["name"])] = (
+                str(sp["name"]).strip(),
+                int(sp.get("level", 0) or 0),
+            )
+
+    known_low = {
+        _norm(s.get("name") if isinstance(s, dict) else s)
+        for lst in sp_dict.values()
+        if isinstance(lst, list)
+        for s in lst
+    }
+    prep_low = {_norm(s) for s in prep_list}
+
+    def _grant_spell(sp_title: str, *, mark_prepared: bool = True) -> None:
+        canon, tier = sp_lookup.get(_norm(sp_title), (sp_title, 1))
+        key = "cantrips" if tier == 0 else f"level_{tier}"
+        lst = sp_dict.setdefault(key, [])
+        c_norm = _norm(canon)
+        if c_norm not in known_low:
+            lst.append(canon)
+            known_low.add(c_norm)
+        if mark_prepared and tier > 0 and c_norm not in prep_low:
+            prep_list.append(canon)
+            prep_low.add(c_norm)
+
+    # 1. 2024 base-class always-prepared spells
+    if is_2024:
+        cls_entries = [
+            (
+                str((c if isinstance(c, dict) else {}).get("class_name") or "").strip().lower(),
+                max(1, int((c if isinstance(c, dict) else {}).get("level") or 1)),
+            )
+            for c in (char_data.get("classes") or [])
+            if isinstance(c, dict) and c.get("class_name")
+        ]
+        if not cls_entries and char_class:
+            cls_entries = [(class_lower, level)]
+        base_always_2024 = (
+            ("ranger", 1, "Hunter's Mark"),
+            ("paladin", 2, "Divine Smite"),
+            ("paladin", 5, "Find Steed"),
+            ("warlock", 9, "Contact Other Plane"),
+            ("bard", 20, "Power Word Heal"),
+            ("bard", 20, "Power Word Kill"),
+        )
+        for cname_low, clvl in cls_entries:
+            for req_cls, req_lvl, sp_name in base_always_2024:
+                if cname_low == req_cls and clvl >= req_lvl:
+                    _grant_spell(sp_name, mark_prepared=True)
+
+    # 2. Racial innate_spells (2014) and lineage_spells (2024 Tiefling, Elf, Gnome)
+    race_name = str(char_data.get("race") or "").strip()
+    race_data = repo.get_race_data(race_name, edition_str) if race_name else None
+    if race_name and not (
+        isinstance((race_data or {}).get("innate_spells"), dict)
+        or isinstance((race_data or {}).get("lineage_spells"), dict)
+    ):
+        race_data = repo.get_race_data(race_name, "2014 Edition")
+
+    def _apply_innate_block(block: dict) -> None:
+        for req_str, sp_list in (block.get("by_level") or {}).items():
+            try:
+                req_l = int(req_str)
+            except (TypeError, ValueError):
+                continue
+            if level >= req_l and isinstance(sp_list, list):
+                for sp_title in sp_list:
+                    _grant_spell(str(sp_title), mark_prepared=True)
+        for k, val in block.items():
+            if not isinstance(val, list):
+                continue
+            if str(k).isdigit():
+                if level < int(k):
+                    continue
+            elif not (k == "always" or str(k).startswith("level_")):
+                continue
+            for sp_title in val:
+                _grant_spell(str(sp_title), mark_prepared=True)
+
+    if race_data and isinstance(race_data.get("innate_spells"), dict):
+        innate = race_data["innate_spells"]
+        _apply_innate_block(innate)
+        if innate.get("cantrip_choice") and is_forge and chosen_spells is None:
+            cantrip_bucket = sp_dict.setdefault("cantrips", [])
+            if not cantrip_bucket:
+                _grant_spell("Prestidigitation", mark_prepared=False)
+            elif class_lower == "wizard":
+                wiz_base_cantrips = 3 if level < 4 else (4 if level < 10 else 5)
+                if len(cantrip_bucket) <= wiz_base_cantrips:
+                    for cand_c in (
+                        "Prestidigitation",
+                        "Minor Illusion",
+                        "Ray of Frost",
+                        "Mage Hand",
+                        "Light",
+                    ):
+                        if _norm(cand_c) not in known_low:
+                            _grant_spell(cand_c, mark_prepared=False)
+                            break
+
+    lineage_map = (race_data or {}).get("lineage_spells")
+    if isinstance(lineage_map, dict) and lineage_map:
+        from backend.services.stats.core import resolve_species_lineage
+
+        lineage_entries = {
+            str(k).strip().lower(): blk
+            for k, blk in lineage_map.items()
+            if k != "_default" and isinstance(blk, dict)
+        }
+        canonical_map = {
+            k: str(sorted((str(bk), str(bv)) for bk, bv in blk.items()))
+            for k, blk in lineage_entries.items()
+        }
+        matched_key = resolve_species_lineage(
+            race_name,
+            char_data.get("features_traits") or [],
+            list(lineage_entries.keys()),
+            canonical_map=canonical_map,
+        )
+        matched_lineage = (
+            lineage_entries.get(matched_key) if matched_key else lineage_map.get("_default")
+        )
+        if isinstance(matched_lineage, dict):
+            _apply_innate_block(matched_lineage)
 
     return char_data
 

@@ -7,6 +7,7 @@ from backend.services.stats.core import (
     _is_shield_item,
     _merge_homebrew_items,
     _parse_dm_controls,
+    _parse_item_name,
     calculate_proficiency_bonus,
 )
 from backend.services.stats.sync_context import SyncContext
@@ -148,6 +149,31 @@ def run_normalization_phase(ctx: SyncContext) -> None:
         for f in features_list
     )
 
+    is_2024_ed = "2024" in str(edition or "")
+    bard_level = sum(
+        int(c.get("level", 0) or 0)
+        for c in classes
+        if str(c.get("class_name") or "").strip().lower() == "bard"
+    )
+    has_college_of_dance_unarmored = is_2024_ed and (
+        (
+            bard_level >= 3
+            and (
+                "college of dance" in str(subclass or "").lower()
+                or any(
+                    str(c.get("class_name") or "").strip().lower() == "bard"
+                    and "college of dance" in str(c.get("subclass") or "").lower()
+                    for c in classes
+                )
+            )
+        )
+        or any(
+            "dazzling footwork"
+            in ((f.get("name") or "") if isinstance(f, dict) else str(f or "")).lower()
+            for f in features_list
+        )
+    )
+
     should_auto_equip = (
         not has_any_equipped
         and bool(char_data.get("equipment"))
@@ -159,6 +185,7 @@ def run_normalization_phase(ctx: SyncContext) -> None:
 
         best_armor_idx = None
         best_armor_ac = -1
+        best_armor_req_prof = None
         best_shield_idx = None
 
         for idx, equip in enumerate(char_data["equipment"]):
@@ -211,13 +238,43 @@ def run_normalization_phase(ctx: SyncContext) -> None:
                             base_ac = val
                     except (ValueError, TypeError):
                         pass
-                if base_ac > best_armor_ac:
-                    best_armor_ac = base_ac
+                armor_magic_bonus = 0
+                if not magic_items_suppressed:
+                    _, parsed_magic = _parse_item_name(item_name)
+                    try:
+                        explicit_magic = int(equip.get("magic_bonus", 0) or 0)
+                    except (ValueError, TypeError):
+                        explicit_magic = 0
+                    catalog_magic = int((item_data or {}).get("magic_bonus", 0) or 0)
+                    armor_magic_bonus = max(parsed_magic, explicit_magic, catalog_magic)
+                effective_base_ac = base_ac + armor_magic_bonus
+                if effective_base_ac > best_armor_ac:
+                    best_armor_ac = effective_base_ac
                     best_armor_idx = idx
+                    best_armor_req_prof = req_prof
 
-        if best_armor_idx is not None and not has_monk_unarmored:
+        dance_prefers_unarmored = False
+        if has_college_of_dance_unarmored:
+            dex_mod_norm = (int(stats.get("DEX", 10) or 10) - 10) // 2
+            cha_mod_norm = (int(stats.get("CHA", 10) or 10) - 10) // 2
+            dance_unarmored_ac = 10 + dex_mod_norm + cha_mod_norm
+            if best_armor_idx is not None:
+                if best_armor_req_prof == "heavy armor":
+                    best_armored_ac = best_armor_ac
+                elif best_armor_req_prof == "medium armor":
+                    best_armored_ac = best_armor_ac + min(dex_mod_norm, 2)
+                else:
+                    best_armored_ac = best_armor_ac + dex_mod_norm
+            else:
+                best_armored_ac = 10 + dex_mod_norm
+            if best_shield_idx is not None:
+                best_armored_ac += 2
+            dance_prefers_unarmored = dance_unarmored_ac > best_armored_ac
+
+        skip_auto_equip_armor = has_monk_unarmored or dance_prefers_unarmored
+        if best_armor_idx is not None and not skip_auto_equip_armor:
             char_data["equipment"][best_armor_idx]["equipped"] = True
-        if best_shield_idx is not None and not has_monk_unarmored:
+        if best_shield_idx is not None and not skip_auto_equip_armor:
             char_data["equipment"][best_shield_idx]["equipped"] = True
 
     normalized_ft = []

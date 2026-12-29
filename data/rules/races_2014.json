@@ -481,9 +481,7 @@
         ],
         "size": "Medium",
         "speed": 30,
-        "damage_resistances": [
-            "Draconic Ancestry Element (e.g. Fire)"
-        ]
+        "damage_resistances": []
     },
     {
         "name": "Forest Gnome",

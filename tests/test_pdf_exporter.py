@@ -1812,7 +1812,7 @@ def test_vector_pdf_sheet_companion_multiclass_pact_and_guards(monkeypatch):
     # 4. DoS overflow page cap & corrupted portrait stream fallback
     huge = dict(owner)
     huge["features_traits"] = [
-        {"name": f"Epic {i}", "description": "Very long lore text " * 50} for i in range(1, 120)
+        {"name": f"Epic {i}", "description": "Very long lore text " * 50} for i in range(1, 180)
     ]
     mp = PDFMappingProvider("standard_2024")
     huge_pdf = render_vector_character_sheet(

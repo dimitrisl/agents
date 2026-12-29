@@ -23,6 +23,7 @@ import {
   canCreateSlot,
   isAlwaysPreparedSpell,
   isRitualSpell,
+  isWarlockMysticArcanumSpell,
   knownMetamagic,
   maxPreparedSpells,
   metamagicCost,
@@ -557,8 +558,12 @@ export class SpellsPanelComponent implements OnInit, OnChanges {
     return this.maxPreparedCount !== null || this.editMode;
   }
 
+  isMysticArcanum(spellName: string): boolean {
+    return isWarlockMysticArcanumSpell(this.char, spellName);
+  }
+
   isAlwaysPrepared(spellName: string): boolean {
-    return isAlwaysPreparedSpell(this.char, spellName);
+    return isAlwaysPreparedSpell(this.char, spellName) || this.isMysticArcanum(spellName);
   }
 
   isPrepared(spellName: string): boolean {
@@ -606,6 +611,13 @@ export class SpellsPanelComponent implements OnInit, OnChanges {
   togglePrepared(spellName: string, level: number, event?: Event): void {
     event?.stopPropagation();
     if (level <= 0) return;
+    if (this.isMysticArcanum(spellName)) {
+      this.toast.showMessage(
+        '🔒 MYSTIC ARCANUM',
+        `${spellName} is a Warlock Mystic Arcanum (1/Long Rest) and does not count against your prepared spells limit.`
+      );
+      return;
+    }
     if (this.isAlwaysPrepared(spellName)) {
       this.toast.showMessage(
         '🔒 ALWAYS PREPARED',

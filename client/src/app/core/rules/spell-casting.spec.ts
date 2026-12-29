@@ -5,6 +5,7 @@ import {
   diceForCast,
   isAlwaysPreparedSpell,
   isRitualSpell,
+  isWarlockMysticArcanumSpell,
   maxPreparedSpells,
   preparedSpellsCount,
   RITUAL_SPELLS_2014,
@@ -773,5 +774,27 @@ describe('prepared caps, always-prepared split, and 2014 vs 2024 ritual casting 
         'Detect Magic'
       )
     ).toBe(true);
+  });
+
+  it('excludes Warlock Mystic Arcanum (L6-L9) spells from preparedSpellsCount', () => {
+    const warlock15 = caster({
+      char_class: 'Warlock',
+      char_level: 15,
+      classes: [{ class_name: 'Warlock', level: 15, subclass: 'Fiend Patron' }],
+      dnd_edition: '2024 Revision (5.5e)',
+      spells: {
+        cantrips: ['Eldritch Blast'],
+        level_1: ['Hex', 'Armor of Agathys'],
+        level_6: ['True Seeing'],
+        level_7: ['Forcecage'],
+        level_8: ['Dominate Monster'],
+      },
+      always_prepared_spells: ['Fireball'],
+      prepared_spells: ['Eldritch Blast', 'Hex', 'Armor of Agathys', 'Fireball', 'True Seeing', 'Forcecage', 'Dominate Monster'],
+    });
+    expect(preparedSpellsCount(warlock15)).toBe(2);
+    expect(isWarlockMysticArcanumSpell(warlock15, 'True Seeing')).toBe(true);
+    expect(isWarlockMysticArcanumSpell(warlock15, 'Forcecage')).toBe(true);
+    expect(isWarlockMysticArcanumSpell(warlock15, 'Hex')).toBe(false);
   });
 });

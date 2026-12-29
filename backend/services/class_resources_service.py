@@ -53,7 +53,7 @@ def _pool_max(rule: Dict[str, Any], class_level: int, stats: Dict[str, Any]) -> 
     if "per_level" in spec:
         if class_level < spec.get("from", 1):
             return 0
-        return int(spec["per_level"]) * class_level
+        return int(spec["per_level"]) * class_level + int(spec.get("plus", 0))
     if "steps" in spec:
         reached = [uses for lvl, uses in spec["steps"] if class_level >= lvl]
         return int(reached[-1]) if reached else 0

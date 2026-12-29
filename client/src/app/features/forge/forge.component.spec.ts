@@ -573,5 +573,17 @@ describe('ForgeComponent', () => {
       expect(component.classColors['Artificer']).toBeTruthy();
       expect(component.primaryStatsMap['Artificer']).toEqual(['INT', 'CON']);
     });
+
+    it('includes 2024 Merchant background and Horizon Walker Ranger subclass', () => {
+      if (!component.is2024) {
+        component.toggleEditionAndRefresh();
+        httpMock.expectOne((req) => req.url.includes('/rules/feats')).flush([]);
+        httpMock.expectOne((req) => req.url.includes('/rules/spells')).flush([]);
+        httpMock.expectOne((req) => req.url.includes('/rules/class-choices')).flush({});
+      }
+      expect(component.is2024).toBe(true);
+      expect(component.bgOptions).toContain('Merchant');
+      expect(component.subclassMap2024['Ranger']).toContain('Horizon Walker');
+    });
   });
 });

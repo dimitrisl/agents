@@ -35,7 +35,7 @@
             "features": [
                 {
                     "name": "Eldritch Invocations",
-                    "description": "You gain two Eldritch Invocations of your choice. These include options like Pact of the Blade, Pact of the Chain, and Pact of the Tome, which were previously separate Pact Boon features."
+                    "description": "You gain one Eldritch Invocation of your choice. These include options like Pact of the Blade, Pact of the Chain, and Pact of the Tome, which were previously separate Pact Boon features."
                 },
                 {
                     "name": "Spellcasting (Pact Magic)",
