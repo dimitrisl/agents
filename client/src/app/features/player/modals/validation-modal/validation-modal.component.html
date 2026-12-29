@@ -4,8 +4,8 @@
   </p>
 
   @if (isValidating) {
-    <div class="py-10 text-center">
-      <div class="mb-2 text-display">🔮</div>
+    <div class="flex flex-col items-center gap-3 py-8 text-center" aria-busy="true">
+      <forge-spinner size="md" label="Auditing character statistics, rules, and progression" />
       <p class="font-semibold text-cobalt">Auditing character statistics, rules, and progression...</p>
     </div>
   }
@@ -25,7 +25,7 @@
         }
       </div>
 
-      @if ((validationResult.issues?.length ?? 0) > 0) {
+      @if (validationResult.issues.length > 0) {
         <div>
           <h3 class="mb-2 font-display text-body font-bold text-red">⚠️ Detected Issues:</h3>
           <ul class="list-disc space-y-2 pl-5 text-body text-red">
@@ -34,9 +34,13 @@
             }
           </ul>
         </div>
+      } @else if (!validationResult.is_valid) {
+        <p class="text-body text-muted">
+          Discrepancies were flagged, but no detailed messages were returned by the rules engine.
+        </p>
       }
 
-      @if ((validationResult.suggestions?.length ?? 0) > 0) {
+      @if (validationResult.suggestions.length > 0) {
         <div>
           <h3 class="mb-2 font-display text-body font-bold text-cobalt">💡 Recommendations:</h3>
           <ul class="list-disc space-y-2 pl-5 text-body text-ink">
@@ -47,7 +51,7 @@
         </div>
       }
 
-      @if (validationResult.is_valid && (validationResult.issues?.length ?? 0) === 0) {
+      @if (validationResult.is_valid && validationResult.issues.length === 0) {
         <div class="text-center text-body text-muted">
           All stats, proficiency bonuses, HP, AC, and feats match official D&amp;D rules!
         </div>
@@ -55,11 +59,11 @@
     </div>
   }
 
-  <div class="mt-5 flex flex-col gap-2 sm:flex-row sm:justify-end">
+  <div class="mt-6 flex flex-col gap-2 sm:flex-row sm:justify-end">
     <button forgeButton variant="secondary" type="button" (click)="openChange.emit(false)">Close</button>
     @if (!isValidating) {
-      <button forgeButton variant="primary" type="button" [disabled]="isAutoFixing" (click)="applyAutoFix.emit()">
-        {{ isAutoFixing ? '⚙️ Fixing...' : '🔧 Auto-Fix & Synchronize Sheet' }}
+      <button forgeButton variant="primary" type="button" [loading]="isAutoFixing" (click)="applyAutoFix.emit()">
+        🔧 Auto-Fix &amp; Synchronize Sheet
       </button>
     }
   </div>

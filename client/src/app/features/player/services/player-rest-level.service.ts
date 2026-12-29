@@ -89,6 +89,7 @@ export class PlayerRestLevelService implements OnDestroy {
   isValidating = false;
   isAutoFixing = false;
   validationResult: RulesValidationResult | null = null;
+  private validationReqSeq = 0;
 
   isGeneratingStrategy = signal(false);
   strategyGuideText: string | null = null;
@@ -185,6 +186,7 @@ export class PlayerRestLevelService implements OnDestroy {
     this.levelUpApplyError.set(null);
     this.levelUpAnalysis = null;
     this.levelUpUserChoices = {};
+    this.validationReqSeq++;
     this.showValidationModal.set(false);
     this.isValidating = false;
     this.isAutoFixing = false;
@@ -661,6 +663,7 @@ export class PlayerRestLevelService implements OnDestroy {
     const char = this.charState.activeCharacter();
     if (!char) return;
     const targetCharId = char.char_id;
+    const reqSeq = ++this.validationReqSeq;
     this.isValidating = true;
     this.validationResult = null;
     this.showValidationModal.set(true);
@@ -670,13 +673,24 @@ export class PlayerRestLevelService implements OnDestroy {
       .pipe(takeUntilDestroyed(this.destroyRef))
       .subscribe({
         next: (res) => {
+          if (
+            reqSeq !== this.validationReqSeq ||
+            this.charState.activeCharacter()?.char_id !== targetCharId
+          ) {
+            return;
+          }
           this.isValidating = false;
-          if (this.charState.activeCharacter()?.char_id !== targetCharId) return;
           this.validationResult = normalizeRulesValidationResult(res?.validation_result);
         },
         error: () => {
+          if (
+            reqSeq !== this.validationReqSeq ||
+            this.charState.activeCharacter()?.char_id !== targetCharId
+          ) {
+            return;
+          }
           this.isValidating = false;
-          if (this.charState.activeCharacter()?.char_id !== targetCharId) return;
+          this.showValidationModal.set(false);
           this.rollToast.showMessage('⚠️ VALIDATION FAILED', 'Failed to validate character build.');
         },
       });

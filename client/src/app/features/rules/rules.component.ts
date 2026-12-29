@@ -1,4 +1,5 @@
-import { Component, OnInit } from '@angular/core';
+import { Component, DestroyRef, OnInit, effect } from '@angular/core';
+import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { HttpClient } from '@angular/common/http';
@@ -71,6 +72,8 @@ export class RulesComponent implements OnInit {
 
   validationResult: RulesValidationResult | null = null;
   auditedTargetLabel = '';
+  private validationReqSeq = 0;
+  private lastActiveAuditCharId: string | null = null;
 
   // Build Advisor Chat state (persisted locally per character)
   advisorCharId = '';
@@ -88,8 +91,20 @@ export class RulesComponent implements OnInit {
   constructor(
     private http: HttpClient,
     public charState: CharacterStateService,
-    private rollToast: RollToastService
-  ) {}
+    private rollToast: RollToastService,
+    private destroyRef: DestroyRef
+  ) {
+    effect(() => {
+      const nextId = this.charState.activeCharacter()?.char_id ?? null;
+      if (this.lastActiveAuditCharId !== null && nextId !== this.lastActiveAuditCharId) {
+        this.validationReqSeq++;
+        this.auditLoading = false;
+        this.validationResult = null;
+        this.auditedTargetLabel = '';
+      }
+      this.lastActiveAuditCharId = nextId;
+    });
+  }
 
   ngOnInit(): void {
     this.loadAdvisorThreads();
@@ -258,24 +273,57 @@ export class RulesComponent implements OnInit {
   validateActiveHero() {
     const char = this.charState.activeCharacter();
     if (!char || this.auditLoading) return;
+    const targetCharId = char.char_id;
+    const reqSeq = ++this.validationReqSeq;
     this.auditLoading = true;
     const targetLabel = this.auditTargetLabel;
-    this.http.post<RulesValidationResponse>(`${environment.apiBaseUrl}/rules/validate`, {
-      character: char
-    }).pipe(finalize(() => (this.auditLoading = false))).subscribe({
-      next: (res) => {
-        const normalized = normalizeRulesValidationResult(res?.validation_result);
-        this.validationResult = normalized;
-        this.auditedTargetLabel = targetLabel;
-        const statusText = normalized.is_valid
-          ? 'PASSED'
-          : normalized.issues.length > 0
-            ? `DISCREPANCIES DETECTED (${normalized.issues.length})`
-            : 'DISCREPANCIES DETECTED';
-        this.rollToast.showMessage('🛡️ BUILD AUDIT COMPLETE', `Audit status for ${char.char_name}: ${statusText}`);
-      },
-      error: (err) => this.reportFailure('🛡️ AUDIT FAILED', `Could not audit ${char.char_name}. Try again.`, err),
-    });
+    this.http
+      .post<RulesValidationResponse>(`${environment.apiBaseUrl}/rules/validate`, {
+        character: char,
+      })
+      .pipe(
+        takeUntilDestroyed(this.destroyRef),
+        finalize(() => {
+          if (reqSeq === this.validationReqSeq) {
+            this.auditLoading = false;
+          }
+        })
+      )
+      .subscribe({
+        next: (res) => {
+          if (
+            reqSeq !== this.validationReqSeq ||
+            this.charState.activeCharacter()?.char_id !== targetCharId
+          ) {
+            return;
+          }
+          const normalized = normalizeRulesValidationResult(res?.validation_result);
+          this.validationResult = normalized;
+          this.auditedTargetLabel = targetLabel;
+          const statusText = normalized.is_valid
+            ? 'PASSED'
+            : normalized.issues.length > 0
+              ? `DISCREPANCIES DETECTED (${normalized.issues.length})`
+              : 'DISCREPANCIES DETECTED';
+          this.rollToast.showMessage(
+            '🛡️ BUILD AUDIT COMPLETE',
+            `Audit status for ${char.char_name}: ${statusText}`
+          );
+        },
+        error: (err) => {
+          if (
+            reqSeq !== this.validationReqSeq ||
+            this.charState.activeCharacter()?.char_id !== targetCharId
+          ) {
+            return;
+          }
+          this.reportFailure(
+            '🛡️ AUDIT FAILED',
+            `Could not audit ${char.char_name}. Try again.`,
+            err
+          );
+        },
+      });
   }
 
   private reportFailure(title: string, fallback: string, err: any) {

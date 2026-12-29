@@ -1032,7 +1032,7 @@ def _read_stream_within_deadline(
                 sock.settimeout(remaining)
             except OSError:
                 pass
-        chunk = raw.read1(65536, decode_content=True)
+        chunk = raw.read1(65536, decode_content=False)
         if not chunk:
             break
         if time.monotonic() > deadline:
@@ -1117,6 +1117,15 @@ def _fetch_pinned_portrait_bytes(
                             logger.warning("Blocked non-public portrait peer IP %s", peer_ip_raw)
                             return None
 
+                    content_encoding = (resp.headers.get("content-encoding") or "").strip().lower()
+                    if content_encoding and content_encoding != "identity":
+                        logger.warning(
+                            "Rejected compressed portrait Content-Encoding %r from %s",
+                            content_encoding,
+                            host_header,
+                        )
+                        return None
+
                     content_type = (
                         (resp.headers.get("content-type") or "").split(";", 1)[0].strip().lower()
                     )
@@ -1148,6 +1157,9 @@ def _fetch_pinned_portrait_bytes(
                         )
                         return None
                     return _normalize_portrait_image_bytes(raw_bytes)
+        except requests.exceptions.SSLError as e:
+            logger.warning("TLS verification failed fetching portrait from %s: %s", host_header, e)
+            return None
         except requests.ConnectionError as e:
             logger.warning(
                 "Connection error fetching external portrait from %s via %s: %s",
@@ -1218,10 +1230,15 @@ def _load_portrait_bytes(image_url: str) -> io.BytesIO | None:
                 return None
 
             safe_parsed = urlparse(safe_url)
-            orig_host = (safe_parsed.hostname or "").strip().lower().rstrip(".")
-            return _fetch_pinned_portrait_bytes(
-                safe_url, safe_parsed.netloc, orig_host, resolved_ips
-            )
+            raw_host = (safe_parsed.hostname or "").strip().lower().rstrip(".")
+            try:
+                orig_host = raw_host if ":" in raw_host else raw_host.encode("idna").decode("ascii")
+            except UnicodeError:
+                logger.warning("Rejected invalid IDN portrait hostname")
+                return None
+            host_base = f"[{orig_host}]" if ":" in orig_host else orig_host
+            host_header = f"{host_base}:{safe_parsed.port}" if safe_parsed.port else host_base
+            return _fetch_pinned_portrait_bytes(safe_url, host_header, orig_host, resolved_ips)
 
         if scheme or parsed.netloc:
             logger.warning(
@@ -1267,8 +1284,14 @@ def create_image_overlay(image_url: str) -> io.BytesIO | None:
     # SSRF hardening: _load_portrait_bytes strictly enforces requests.get(..., allow_redirects=False)
     img_data = _load_portrait_bytes(image_url)
     if not img_data:
-        if image_url and isinstance(image_url, str) and not image_url.startswith("data:"):
-            logger.warning(f"Could not load portrait from {image_url}")
+        if image_url and isinstance(image_url, str):
+            cleaned = image_url.strip()
+            if cleaned and not cleaned.lower().startswith("data:"):
+                from urllib.parse import urlparse
+
+                parsed_log = urlparse(cleaned)
+                safe_label = parsed_log.netloc or os.path.basename(parsed_log.path) or "<portrait>"
+                logger.warning("Could not load portrait from %s", safe_label)
         return None
 
     try:

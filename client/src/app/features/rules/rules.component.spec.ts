@@ -314,4 +314,28 @@ describe('RulesComponent — Build Inspector', () => {
       'Audit status for Ulad Bhor: DISCREPANCIES DETECTED'
     );
   });
+
+  it('drops stale validation responses and resets state when active hero switches mid-request', () => {
+    component.validateActiveHero();
+    const req = httpMock.expectOne(`${environment.apiBaseUrl}/rules/validate`);
+
+    // Switch active hero while the audit is still in flight
+    activeCharSig.set(hero2024);
+    fixture.detectChanges();
+    expect(component.auditLoading).toBe(false);
+    expect(component.validationResult).toBeNull();
+
+    req.flush({
+      validation_result: {
+        is_valid: true,
+        issues: [],
+        suggestions: [],
+        corrections: {},
+      },
+    });
+    fixture.detectChanges();
+
+    expect(component.validationResult).toBeNull();
+    expect(mockToast.showMessage).not.toHaveBeenCalled();
+  });
 });

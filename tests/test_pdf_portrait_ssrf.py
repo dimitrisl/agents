@@ -4,6 +4,7 @@ import os
 import socket
 import threading
 import time
+import uuid
 from unittest.mock import MagicMock, patch
 
 import pytest
@@ -15,6 +16,7 @@ from backend.utils.pdf_exporter import (
     PORTRAIT_DIR,
     _extract_peer_ip,
     _fetch_pinned_portrait_bytes,
+    _is_local_app_portrait_host,
     _load_portrait_bytes,
     _normalize_portrait_image_bytes,
     _PinnedIPHTTPAdapter,
@@ -284,6 +286,155 @@ def test_slow_read_drip_server_aborts_within_wall_clock_deadline(chunked: bool, 
         srv.close()
 
 
+def test_gzip_fcomment_slow_drip_rejected_immediately(monkeypatch):
+    """Servers ignoring Accept-Encoding: identity and returning Content-Encoding: gzip must be rejected before body read."""
+    import backend.utils.pdf_exporter as pdf_exp
+
+    monkeypatch.setattr(pdf_exp, "_PORTRAIT_TOTAL_DEADLINE_SECONDS", 1.5)
+    monkeypatch.setattr(pdf_exp, "_PORTRAIT_CONNECT_TIMEOUT", 2.0)
+    monkeypatch.setattr(pdf_exp, "_PORTRAIT_READ_TIMEOUT", 2.0)
+
+    def _gzip_fcomment_drip(srv_sock: socket.socket):
+        try:
+            conn, _ = srv_sock.accept()
+        except OSError:
+            return
+        with conn:
+            try:
+                conn.recv(4096)
+                conn.sendall(
+                    b"HTTP/1.1 200 OK\r\n"
+                    b"Content-Type: image/jpeg\r\n"
+                    b"Content-Encoding: gzip\r\n"
+                    b"Connection: close\r\n\r\n"
+                    b"\x1f\x8b\x08\x10\x00\x00\x00\x00\x00\x03"
+                )
+                for _ in range(15):
+                    conn.sendall(b"A")
+                    time.sleep(0.2)
+            except OSError:
+                pass
+
+    srv = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+    srv.bind(("127.0.0.1", 0))
+    srv.listen(1)
+    port = srv.getsockname()[1]
+    thread = threading.Thread(target=_gzip_fcomment_drip, args=(srv,), daemon=True)
+    thread.start()
+
+    try:
+        t0 = time.monotonic()
+        with patch("backend.utils.url_safety.is_public_routable_ip", return_value=True):
+            result = _fetch_pinned_portrait_bytes(
+                f"http://gzip.example.invalid:{port}/drip.jpg",
+                f"gzip.example.invalid:{port}",
+                "gzip.example.invalid",
+                ["127.0.0.1"],
+            )
+        elapsed = time.monotonic() - t0
+        assert result is None
+        assert elapsed < 0.8, f"gzip response was not rejected before streaming: {elapsed:.2f}s"
+    finally:
+        srv.close()
+
+
+def test_valid_chunked_portrait_downloads_and_normalizes():
+    """Valid Transfer-Encoding: chunked raster images must stream and normalize cleanly via raw.read1(decode_content=False)."""
+    payload = _make_image_bytes("JPEG", size=(64, 80))
+
+    def _chunked_server(srv_sock: socket.socket):
+        try:
+            conn, _ = srv_sock.accept()
+        except OSError:
+            return
+        with conn:
+            try:
+                conn.recv(4096)
+                conn.sendall(
+                    b"HTTP/1.1 200 OK\r\n"
+                    b"Content-Type: image/jpeg\r\n"
+                    b"Transfer-Encoding: chunked\r\n"
+                    b"Connection: close\r\n\r\n"
+                )
+                for i in range(0, len(payload), 256):
+                    part = payload[i : i + 256]
+                    conn.sendall(f"{len(part):x}\r\n".encode() + part + b"\r\n")
+                conn.sendall(b"0\r\n\r\n")
+            except OSError:
+                pass
+
+    srv = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+    srv.bind(("127.0.0.1", 0))
+    srv.listen(1)
+    port = srv.getsockname()[1]
+    thread = threading.Thread(target=_chunked_server, args=(srv,), daemon=True)
+    thread.start()
+
+    try:
+        with patch("backend.utils.url_safety.is_public_routable_ip", return_value=True):
+            stream = _fetch_pinned_portrait_bytes(
+                f"http://chunked.example.invalid:{port}/hero.jpg",
+                f"chunked.example.invalid:{port}",
+                "chunked.example.invalid",
+                ["127.0.0.1"],
+            )
+        assert stream is not None
+        with Image.open(stream) as img:
+            assert img.size == (64, 80)
+    finally:
+        thread.join(timeout=2)
+        srv.close()
+
+
+def test_ssl_error_aborts_immediately_without_retrying_other_ips():
+    """TLS verification failures (SSLError) must abort immediately without retrying remaining pinned IPs."""
+    calls: list[str] = []
+
+    def _raise_ssl(self, url, **kwargs):
+        calls.append(self.adapters["https://"]._pinned_ip)
+        raise requests.exceptions.SSLError("certificate verify failed")
+
+    with (
+        patch(
+            "backend.utils.url_safety.socket.getaddrinfo",
+            side_effect=_fake_getaddrinfo(["151.101.1.140", "151.101.65.140"]),
+        ),
+        patch.object(requests.Session, "get", _raise_ssl),
+    ):
+        assert _load_portrait_bytes("https://badcert.example.com/hero.jpg") is None
+
+    assert calls == ["151.101.1.140"]
+
+
+def test_local_app_portrait_host_recognizes_configured_frontend_url(monkeypatch):
+    from server.config import settings
+
+    monkeypatch.setattr(settings, "FRONTEND_URL", "https://forge.mytabletop.org:8443/app")
+    assert _is_local_app_portrait_host("localhost") is True
+    assert _is_local_app_portrait_host("127.0.0.1") is True
+    assert _is_local_app_portrait_host("forge.mytabletop.org") is True
+    assert _is_local_app_portrait_host("cdn.example.com") is False
+
+
+def test_create_image_overlay_redacts_query_tokens_and_skips_uppercase_data_uri(caplog):
+    """Failure warnings must strip query tokens and skip whitespace/uppercase data: URIs silently."""
+    with caplog.at_level("WARNING"):
+        assert create_image_overlay("  DATA:image/png;base64,AAAA  ") is None
+        assert caplog.text == ""
+
+        with patch(
+            "backend.utils.url_safety.socket.getaddrinfo",
+            side_effect=socket.gaierror("NXDOMAIN"),
+        ):
+            assert (
+                create_image_overlay("https://signed.example.com/hero.jpg?token=SUPER_SECRET_999")
+                is None
+            )
+
+    assert "SUPER_SECRET_999" not in caplog.text
+    assert "signed.example.com" in caplog.text
+
+
 def test_dual_stack_ipv4_fallback_when_ipv6_unreachable():
     """Dual-stack CDNs returning 4+ AAAA records before A must still attempt IPv4 and succeed if IPv6 fails."""
     dns_ips = [
@@ -443,7 +594,7 @@ def test_load_portrait_bytes_rejects_redirects_svg_html_oversized_and_rebinding(
 def test_external_and_protocol_relative_portraits_never_shadow_local_portrait_dir():
     """Neither https://cdn.example.com/portraits/<name> nor //cdn.example.com/portraits/<name> may read local PORTRAIT_DIR."""
     os.makedirs(PORTRAIT_DIR, exist_ok=True)
-    local_fname = "shadow_collision_test_999.png"
+    local_fname = f"shadow_collision_{uuid.uuid4().hex}.png"
     local_path = os.path.join(PORTRAIT_DIR, local_fname)
     Image.new("RGB", (20, 20), color=(255, 0, 0)).save(local_path, format="PNG")
 
