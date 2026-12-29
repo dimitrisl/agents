@@ -276,7 +276,9 @@ export class RulesComponent implements OnInit {
         this.auditedTargetLabel = targetLabel;
         const statusText = isValid
           ? 'PASSED'
-          : `DISCREPANCIES DETECTED (${issues.length})`;
+          : issues.length > 0
+            ? `DISCREPANCIES DETECTED (${issues.length})`
+            : 'DISCREPANCIES DETECTED';
         this.rollToast.showMessage('🛡️ BUILD AUDIT COMPLETE', `Audit status for ${char.char_name}: ${statusText}`);
       },
       error: (err) => this.reportFailure('🛡️ AUDIT FAILED', `Could not audit ${char.char_name}. Try again.`, err),

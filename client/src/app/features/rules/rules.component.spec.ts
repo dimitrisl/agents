@@ -290,4 +290,28 @@ describe('RulesComponent — Build Inspector', () => {
     expect(text).toContain('✓ Passed');
     expect(text).toContain('Consider raising DEX to 20 at your next ASI.');
   });
+
+  it('omits (0) in toast and shows fallback notice when is_valid=false with empty issues', () => {
+    component.validateActiveHero();
+
+    const req = httpMock.expectOne(`${environment.apiBaseUrl}/rules/validate`);
+    req.flush({
+      validation_result: {
+        is_valid: false,
+        issues: [],
+        suggestions: [],
+        corrections: {},
+      },
+    });
+
+    fixture.detectChanges();
+    const text = fixture.nativeElement.textContent as string;
+    expect(component.validationResult?.is_valid).toBe(false);
+    expect(text).toContain('⚠ Discrepancies');
+    expect(text).toContain('no detailed messages were returned');
+    expect(mockToast.showMessage).toHaveBeenCalledWith(
+      '🛡️ BUILD AUDIT COMPLETE',
+      'Audit status for Ulad Bhor: DISCREPANCIES DETECTED'
+    );
+  });
 });

@@ -47,6 +47,7 @@ tests/
 ├── test_mechanics*.py                # AC math, spell slots, saving throws, and conditions
 ├── test_dnd_rules_audit_fixes*.py    # 2014 vs. 2024 rule audit verifications
 ├── test_audit_critical_p0_p1_fixes.py # Regression suite for 17 code review & security audit fixes
+├── test_pdf_portrait_ssrf.py         # IP-pinned external PDF portrait SSRF/DNS-rebinding, slow-read deadline, local-shadowing, pixel-bomb, and 2014/2024 vector & fillable portrait embedding tests
 ├── test_schemas.py                   # Pydantic boundary validation
 └── ...                               # Unit tests for dice, PDF, forge, sessions, and encounters
 

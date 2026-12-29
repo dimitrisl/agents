@@ -359,7 +359,7 @@
                         Audit Result
                       </h3>
                       @if (auditedTargetLabel) {
-                        <p class="mt-0.5 truncate text-label text-muted">
+                        <p class="mt-1 truncate text-label text-muted">
                           {{ auditedTargetLabel }}
                         </p>
                       }
@@ -405,7 +405,7 @@
                         >
                           Detected discrepancies
                         </p>
-                        <ul class="flex flex-col gap-1.5">
+                        <ul class="flex flex-col gap-2">
                           @for (
                             issue of validationResult.issues;
                             track $index
@@ -431,13 +431,15 @@
                         >
                           Advisory notes &amp; recommendations
                         </p>
-                        <ul class="flex flex-col gap-1.5">
+                        <ul class="flex flex-col gap-2">
                           @for (
                             suggestion of validationResult.suggestions;
                             track $index
                           ) {
-                            <li class="flex gap-2 text-body text-gold">
-                              <span aria-hidden="true">💡</span>
+                            <li class="flex gap-2 text-body text-ink">
+                              <span class="text-cobalt" aria-hidden="true"
+                                >💡</span
+                              >
                               <span class="min-w-0">{{ suggestion }}</span>
                             </li>
                           }

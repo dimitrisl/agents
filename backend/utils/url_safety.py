@@ -89,8 +89,13 @@ def is_public_routable_ip(
     return bool(ip_obj.is_global)
 
 
-def validate_public_image_url(raw_url: Optional[str]) -> str:
-    """Strictly validate an external HTTP(S) image URL against SSRF (fail-closed DNS + public IP enforcement)."""
+def resolve_public_image_url(raw_url: Optional[str]) -> tuple[str, list[str]]:
+    """Strictly validate an external HTTP(S) image URL and return (cleaned_url, public_ips).
+
+    Fail-closed DNS resolution ensures every resolved IP is globally routable public
+    unicast so callers can pin TCP connections directly to a validated IP without a
+    second TOCTOU DNS lookup.
+    """
     cleaned = str(raw_url or "").strip()
     if not cleaned:
         raise ValueError("Image URL is empty.")
@@ -131,29 +136,39 @@ def validate_public_image_url(raw_url: Optional[str]) -> str:
     if ip_obj is not None:
         if not is_public_routable_ip(ip_obj):
             raise ValueError("Image URL IP address is not publicly routable.")
-        return cleaned
+        return cleaned, [str(ip_obj)]
 
     try:
         infos = socket.getaddrinfo(
             host, port or (443 if scheme == "https" else 80), type=socket.SOCK_STREAM
         )
-    except socket.gaierror as exc:
+    except (socket.gaierror, UnicodeError, OSError) as exc:
         raise ValueError("Image URL host could not be resolved.") from exc
 
-    resolved_count = 0
+    resolved_ips: list[str] = []
+    seen_ips: set[str] = set()
     for info in infos:
         resolved_ip_raw = info[4][0].split("%", 1)[0]
         try:
             resolved_ip = ipaddress.ip_address(resolved_ip_raw)
         except ValueError:
             continue
-        resolved_count += 1
         if not is_public_routable_ip(resolved_ip):
             raise ValueError("Image URL resolves to a non-public IP address.")
+        ip_str = str(resolved_ip)
+        if ip_str not in seen_ips:
+            seen_ips.add(ip_str)
+            resolved_ips.append(ip_str)
 
-    if resolved_count == 0:
+    if not resolved_ips:
         raise ValueError("Image URL host resolved to no valid IP addresses.")
 
+    return cleaned, resolved_ips
+
+
+def validate_public_image_url(raw_url: Optional[str]) -> str:
+    """Strictly validate an external HTTP(S) image URL against SSRF (fail-closed DNS + public IP enforcement)."""
+    cleaned, _ = resolve_public_image_url(raw_url)
     return cleaned
 
 

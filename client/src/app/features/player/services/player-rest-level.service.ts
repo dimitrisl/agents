@@ -10,6 +10,10 @@ import type {
   LevelUpApplyRequest,
   OfficialSidekickDoc,
 } from '../../../core/models/character.model';
+import type {
+  RulesValidationResponse,
+  RulesValidationResult,
+} from '../../../core/models/rules-validation.model';
 import {
   BeastPreset,
   HitDieOption,
@@ -83,7 +87,7 @@ export class PlayerRestLevelService implements OnDestroy {
   showValidationModal = signal(false);
   isValidating = false;
   isAutoFixing = false;
-  validationResult: any = null;
+  validationResult: RulesValidationResult | null = null;
 
   isGeneratingStrategy = signal(false);
   strategyGuideText: string | null = null;
@@ -660,7 +664,7 @@ export class PlayerRestLevelService implements OnDestroy {
     this.showValidationModal.set(true);
 
     this.http
-      .post<any>(`${environment.apiBaseUrl}/rules/validate`, { character: char })
+      .post<RulesValidationResponse>(`${environment.apiBaseUrl}/rules/validate`, { character: char })
       .pipe(takeUntilDestroyed(this.destroyRef))
       .subscribe({
         next: (res) => {
