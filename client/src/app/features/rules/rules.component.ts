@@ -276,6 +276,8 @@ export class RulesComponent implements OnInit {
     const targetCharId = char.char_id;
     const reqSeq = ++this.validationReqSeq;
     this.auditLoading = true;
+    this.validationResult = null;
+    this.auditedTargetLabel = '';
     const targetLabel = this.auditTargetLabel;
     this.http
       .post<RulesValidationResponse>(`${environment.apiBaseUrl}/rules/validate`, {

@@ -1226,7 +1226,11 @@ def _load_portrait_bytes(image_url: str) -> io.BytesIO | None:
             try:
                 safe_url, resolved_ips = resolve_public_image_url(cleaned_url)
             except ValueError as e:
-                logger.warning("Blocked SSRF attempt for portrait domain %s: %s", parsed.netloc, e)
+                logger.warning(
+                    "Blocked SSRF attempt for portrait domain %s: %s",
+                    parsed.hostname or "<invalid-host>",
+                    e,
+                )
                 return None
 
             safe_parsed = urlparse(safe_url)
@@ -1242,9 +1246,9 @@ def _load_portrait_bytes(image_url: str) -> io.BytesIO | None:
 
         if scheme or parsed.netloc:
             logger.warning(
-                "Blocked unsupported or protocol-relative portrait URI: scheme=%r netloc=%r",
+                "Blocked unsupported or protocol-relative portrait URI: scheme=%r host=%r",
                 scheme,
-                parsed.netloc,
+                parsed.hostname or "<invalid-host>",
             )
             return None
 
@@ -1290,7 +1294,9 @@ def create_image_overlay(image_url: str) -> io.BytesIO | None:
                 from urllib.parse import urlparse
 
                 parsed_log = urlparse(cleaned)
-                safe_label = parsed_log.netloc or os.path.basename(parsed_log.path) or "<portrait>"
+                safe_label = (
+                    parsed_log.hostname or os.path.basename(parsed_log.path) or "<portrait>"
+                )
                 logger.warning("Could not load portrait from %s", safe_label)
         return None
 

@@ -28,7 +28,7 @@
       @if (validationResult.issues.length > 0) {
         <div>
           <h3 class="mb-2 font-display text-body font-bold text-red">⚠️ Detected Issues:</h3>
-          <ul class="list-disc space-y-2 pl-5 text-body text-red">
+          <ul class="list-disc space-y-2 pl-6 text-body text-red">
             @for (issue of validationResult.issues; track $index) {
               <li>{{ issue }}</li>
             }
@@ -43,7 +43,7 @@
       @if (validationResult.suggestions.length > 0) {
         <div>
           <h3 class="mb-2 font-display text-body font-bold text-cobalt">💡 Recommendations:</h3>
-          <ul class="list-disc space-y-2 pl-5 text-body text-ink">
+          <ul class="list-disc space-y-2 pl-6 text-body text-ink">
             @for (suggestion of validationResult.suggestions; track $index) {
               <li>{{ suggestion }}</li>
             }

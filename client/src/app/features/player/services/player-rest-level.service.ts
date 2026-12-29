@@ -682,7 +682,7 @@ export class PlayerRestLevelService implements OnDestroy {
           this.isValidating = false;
           this.validationResult = normalizeRulesValidationResult(res?.validation_result);
         },
-        error: () => {
+        error: (err) => {
           if (
             reqSeq !== this.validationReqSeq ||
             this.charState.activeCharacter()?.char_id !== targetCharId
@@ -691,7 +691,9 @@ export class PlayerRestLevelService implements OnDestroy {
           }
           this.isValidating = false;
           this.showValidationModal.set(false);
-          this.rollToast.showMessage('⚠️ VALIDATION FAILED', 'Failed to validate character build.');
+          if (!isReportedGlobally(err)) {
+            this.rollToast.showMessage('⚠️ VALIDATION FAILED', 'Failed to validate character build.');
+          }
         },
       });
   }

@@ -112,17 +112,27 @@ describe('PlayerRestLevelService — Validation Race & Normalization', () => {
     ]);
   });
 
-  it('closes validation modal and shows toast on validation error', () => {
+  it('closes validation modal on error and suppresses duplicate toast when globally reported', () => {
+    // 400 Bad Request -> not globally reported -> closes modal and shows local toast
     service.onValidateCharacter();
-    const req = http.expectOne(`${environment.apiBaseUrl}/rules/validate`);
+    const req400 = http.expectOne(`${environment.apiBaseUrl}/rules/validate`);
     expect(service.showValidationModal()).toBe(true);
 
-    req.flush({ detail: 'Server error' }, { status: 500, statusText: 'Internal Server Error' });
+    req400.flush({ detail: 'Invalid build payload' }, { status: 400, statusText: 'Bad Request' });
     expect(service.isValidating).toBe(false);
     expect(service.showValidationModal()).toBe(false);
     expect(toastSpy.showMessage).toHaveBeenCalledWith(
       '⚠️ VALIDATION FAILED',
       'Failed to validate character build.'
     );
+
+    // 500 Internal Server Error -> globally reported by error interceptor -> closes modal without duplicate toast
+    toastSpy.showMessage.mockClear();
+    service.onValidateCharacter();
+    const req500 = http.expectOne(`${environment.apiBaseUrl}/rules/validate`);
+    req500.flush({ detail: 'Server error' }, { status: 500, statusText: 'Internal Server Error' });
+    expect(service.isValidating).toBe(false);
+    expect(service.showValidationModal()).toBe(false);
+    expect(toastSpy.showMessage).not.toHaveBeenCalled();
   });
 });

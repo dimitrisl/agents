@@ -430,9 +430,14 @@ def test_create_image_overlay_redacts_query_tokens_and_skips_uppercase_data_uri(
                 create_image_overlay("https://signed.example.com/hero.jpg?token=SUPER_SECRET_999")
                 is None
             )
+            assert (
+                create_image_overlay("https://alice:TOP_SECRET_PW@cdn.example.com/hero.jpg") is None
+            )
 
     assert "SUPER_SECRET_999" not in caplog.text
+    assert "TOP_SECRET_PW" not in caplog.text
     assert "signed.example.com" in caplog.text
+    assert "cdn.example.com" in caplog.text
 
 
 def test_dual_stack_ipv4_fallback_when_ipv6_unreachable():
