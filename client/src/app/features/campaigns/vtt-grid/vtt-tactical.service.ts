@@ -143,7 +143,7 @@ export class VttTacticalService {
     if (event.button !== 0 || opts.rulerMode || opts.fogActive) return;
     const target = event.target as HTMLElement | null;
     if (
-      target?.closest('button, .token-actions') ||
+      target?.closest('button') ||
       (target?.closest('[role="button"]') && !target.closest('[data-annotation-erase]'))
     ) {
       return;

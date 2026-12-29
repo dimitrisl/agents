@@ -340,7 +340,7 @@ def compute_damage_defense_state(
     resistances_list = [
         str(r).strip()
         for r in ((race_meta or {}).get("damage_resistances") or [])
-        if str(r).strip()
+        if str(r).strip() and "element" not in str(r).lower() and "ancestry" not in str(r).lower()
     ]
     immunities_list = [
         str(r).strip() for r in ((race_meta or {}).get("damage_immunities") or []) if str(r).strip()
@@ -350,6 +350,25 @@ def compute_damage_defense_state(
     race_low = str(char_data.get("race") or "").strip().lower()
     if "warforged" in race_low and "Poison" not in resistances_list:
         resistances_list.append("Poison")
+
+    # 2024 Tiefling Fiendish Legacy lineage resistance (Abyssal=Poison, Chthonic=Necrotic, Infernal/default=Fire).
+    # Resolved via shared resolve_species_lineage() so resistances stay 100% synced with lineage spells.
+    if is_2024 and "tiefling" in race_low:
+        from backend.services.stats.core import resolve_species_lineage
+
+        tiefling_lineage = resolve_species_lineage(
+            race_low, ft_entries, ("abyssal", "chthonic", "infernal")
+        )
+        if tiefling_lineage == "abyssal":
+            resistances_list = [r for r in resistances_list if r.lower() != "fire"]
+            if "Poison" not in resistances_list:
+                resistances_list.append("Poison")
+        elif tiefling_lineage == "chthonic":
+            resistances_list = [r for r in resistances_list if r.lower() != "fire"]
+            if "Necrotic" not in resistances_list:
+                resistances_list.append("Necrotic")
+        elif "Fire" not in resistances_list:
+            resistances_list.append("Fire")
 
     for f in ft_entries:
         fn = str((f.get("name") if isinstance(f, dict) else f) or "").strip().lower()
@@ -430,21 +449,6 @@ def compute_damage_defense_state(
         vulnerabilities_list, char_data.get("damage_vulnerabilities"), set()
     )
     return merged_resist, merged_immune, merged_vuln, derived_res, derived_imm
-
-
-def derive_damage_defenses(
-    char_data: Dict[str, Any],
-    race_meta: Optional[Dict[str, Any]] = None,
-    edition: Optional[str] = None,
-) -> Tuple[List[str], List[str], List[str]]:
-    """
-    Compute deterministic `(damage_resistances, damage_immunities, damage_vulnerabilities)`
-    while subtracting previously derived entries before merging custom overrides.
-    """
-    merged_res, merged_imm, merged_vuln, _, _ = compute_damage_defense_state(
-        char_data, race_meta=race_meta, edition=edition
-    )
-    return merged_res, merged_imm, merged_vuln
 
 
 def evaluate_condition_roll_mode(

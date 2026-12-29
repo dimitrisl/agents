@@ -1,4 +1,4 @@
-from backend.services.mechanics_service import (
+from backend.services.stats_service import (
     calculate_ac,
     calculate_hp,
     calculate_proficiency_bonus,

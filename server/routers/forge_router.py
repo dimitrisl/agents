@@ -503,12 +503,18 @@ async def apply_level_up(
                     pre_known_spells_low.add(
                         _norm_auth_spell(sp.get("name") if isinstance(sp, dict) else sp)
                     )
-    auth_expertise_slots = sum(1 for c in auth_choices if c.get("type") == "expertise")
-    allowed_expertise_low = {
-        str(opt).strip().lower()
+
+    def _is_expertise_choice(c: dict) -> bool:
+        ctype = str(c.get("type") or "").strip().lower()
+        return ctype == "expertise" or ctype.startswith("expertise_")
+
+    auth_expertise_slots = sum(1 for c in auth_choices if _is_expertise_choice(c))
+    allowed_expertise_map = {
+        str(opt).strip().lower(): str(opt).strip()
         for c in auth_choices
-        if c.get("type") == "expertise"
+        if _is_expertise_choice(c)
         for opt in (c.get("options") or [])
+        if str(opt).strip()
     }
 
     # Resolve any newly selected subclass before computing HP vitals so unlocks (e.g. 2024 L3 Draconic) match analyze_level_up
@@ -549,6 +555,7 @@ async def apply_level_up(
         edition=edition,
         features=char_doc.get("features_traits", []),
         subclass=chosen_subclass,
+        race=char_doc.get("race"),
     )
     hp_increase = vitals["average_hp_gain"]
     hp_method = str(user_choices.get("hp_method") or "").strip().lower()
@@ -647,12 +654,22 @@ async def apply_level_up(
     def _bump_stat(stat_key: str, amount: int, cap_override: Optional[int] = None) -> None:
         norm_key = _norm_stat(stat_key)
         cap = cap_override if cap_override is not None else stat_cap
-        if norm_key in valid_stat_keys and norm_key in char_doc.get("stats", {}):
-            char_doc["stats"][norm_key] = min(cap, int(char_doc["stats"][norm_key]) + amount)
-            if isinstance(char_doc.get("base_stats"), dict) and norm_key in char_doc["base_stats"]:
-                char_doc["base_stats"][norm_key] = min(
-                    cap, int(char_doc["base_stats"][norm_key]) + amount
-                )
+        if norm_key not in valid_stat_keys:
+            return
+        base_map = char_doc.get("base_stats")
+        stats_map = char_doc.get("stats")
+        eq_map = char_doc.get("equip_stat_bonuses") or {}
+        if isinstance(base_map, dict) and norm_key in base_map and base_map[norm_key] is not None:
+            cur_base = int(base_map[norm_key])
+            # Never lower a stat already above `cap` (e.g. 2024 Epic Boon 21 + general half-feat).
+            new_base = max(cur_base, min(cap, cur_base + amount))
+            base_map[norm_key] = new_base
+            # Keep stats aligned with base_stats + prev equip bonus so sync_normalization preserves new_base.
+            if isinstance(stats_map, dict):
+                stats_map[norm_key] = new_base + int(eq_map.get(norm_key, 0) or 0)
+        elif isinstance(stats_map, dict) and norm_key in stats_map:
+            cur_val = int(stats_map[norm_key])
+            stats_map[norm_key] = max(cur_val, min(cap, cur_val + amount))
 
     # Apply Level 20 Class Stat Capstones deterministically once upon reaching class level 20
     if new_class_level == 20:
@@ -669,22 +686,60 @@ async def apply_level_up(
     # validation matches analyze_level_up's authoritative allow-list and prerequisites.
     pre_features_traits = copy.deepcopy(char_doc.get("features_traits") or [])
 
-    # Inject authoritative automatic features from static RulesRepository only (never trust client list)
+    # Inject authoritative automatic features from static RulesRepository only (never trust client list),
+    # replacing superseded numbered tiers (2014: Extra Attack (2)/(3); 2024: Two/Three Extra Attacks,
+    # Action Surge (two uses), Indomitable (two/three uses)).
     static_auto_features = resolve_level_up_automatic_features(
         target_class, new_class_level, chosen_subclass, edition
     )
+    from backend.services.stats_service import normalize_feature_key
+
+    ft_list = char_doc.setdefault("features_traits", [])
     existing_features = {
-        f.get("name") for f in char_doc.get("features_traits", []) if isinstance(f, dict)
+        normalize_feature_key(f.get("name") or "") for f in ft_list if isinstance(f, dict)
     }
     for feature in static_auto_features:
-        f_name = feature.get("name")
-        if f_name and f_name not in existing_features:
-            char_doc.setdefault("features_traits", []).append(feature)
-            existing_features.add(f_name)
+        f_name = str(feature.get("name") or "").strip()
+        if not f_name:
+            continue
+        f_low = f_name.lower()
+        superseded_prefixes: tuple[str, ...] = ()
+        superseded_exact: set[str] = set()
+        if f_low in ("two extra attacks", "three extra attacks"):
+            superseded_exact = {"extra attack"}
+            superseded_prefixes = ("extra attack (",)
+            if f_low == "three extra attacks":
+                superseded_exact.add("two extra attacks")
+        elif " (" in f_name and f_name.endswith(")"):
+            tier_base = f_name.split(" (", 1)[0].strip().lower()
+            if tier_base in ("action surge", "indomitable", "extra attack"):
+                superseded_exact = {tier_base}
+                superseded_prefixes = (f"{tier_base} (",)
+                if tier_base == "extra attack":
+                    superseded_exact.update({"two extra attacks", "three extra attacks"})
+        if superseded_exact or superseded_prefixes:
+            ft_list[:] = [
+                ef
+                for ef in ft_list
+                if not (
+                    isinstance(ef, dict)
+                    and (
+                        str(ef.get("name") or "").strip().lower() in superseded_exact
+                        or str(ef.get("name") or "").strip().lower().startswith(superseded_prefixes)
+                    )
+                )
+            ]
+            existing_features = {
+                normalize_feature_key(f.get("name") or "") for f in ft_list if isinstance(f, dict)
+            }
+        f_key = normalize_feature_key(f_name)
+        if f_key and f_key not in existing_features:
+            ft_list.append(feature)
+            existing_features.add(f_key)
 
     # Load campaign homebrew once so feat validation & stats sync share the same feat catalog
     from backend.services.homebrew_service import HomebrewService
-    from backend.services.mechanics_service import sync_character_stats
+    from backend.services.stats_service import sync_character_stats
 
     homebrew_service = HomebrewService()
     homebrew_items = await homebrew_service.get_campaign_homebrew(
@@ -704,10 +759,22 @@ async def apply_level_up(
     feat_selections_count = 0
     spell_selections_count = 0
     expertise_selections_count = 0
+    selected_expertise_in_payload: set[str] = set()
     structured_entries: list[tuple[str, str, str]] = []
     selected_spells_in_payload: set[str] = set()
     if payload.user_choices:
-        for choice_key, choice_val in payload.user_choices.items():
+        # Process feat/ASI entries before spell entries so prepared-spell caps reflect newly applied ASI/half-feat stats
+        def _choice_priority(item: tuple[str, Any]) -> int:
+            k = item[0]
+            kp = k.rsplit("_", 1)
+            bt = kp[0] if (len(kp) == 2 and kp[1].isdigit()) else k
+            if bt == "feat":
+                return 0
+            if bt == "spell":
+                return 2
+            return 1
+
+        for choice_key, choice_val in sorted(payload.user_choices.items(), key=_choice_priority):
             if (
                 not choice_val
                 or choice_key
@@ -737,6 +804,8 @@ async def apply_level_up(
                 "maneuver",
                 "infusion",
                 "hunter_choice",
+                "blessed_strikes",
+                "elemental_fury",
             }
 
             # Check the type of choice from the analysis to know how to apply it
@@ -830,12 +899,58 @@ async def apply_level_up(
                 canon_norm = _norm_sp(canonical_name)
                 if not any(_norm_sp(s) == canon_norm for s in target_list):
                     target_list.append(canonical_name)
-                prepared_list = char_doc.get("prepared_spells")
-                if not isinstance(prepared_list, list):
-                    prepared_list = []
-                    char_doc["prepared_spells"] = prepared_list
-                if not any(_norm_sp(s) == canon_norm for s in prepared_list):
-                    prepared_list.append(canonical_name)
+                # Warlock Mystic Arcanum (L6-L9) is a 1/Long Rest feature, never a prepared Pact Magic spell
+                is_mystic_arcanum = "mystic arcanum" in choice_label.lower() or (
+                    target_class.strip().lower() == "warlock"
+                    and spell_level is not None
+                    and spell_level >= 6
+                )
+                if spell_level and spell_level > 0 and not is_mystic_arcanum:
+                    prepared_list = char_doc.get("prepared_spells")
+                    if not isinstance(prepared_list, list):
+                        prepared_list = []
+                        char_doc["prepared_spells"] = prepared_list
+                    if not any(_norm_sp(s) == canon_norm for s in prepared_list):
+                        from backend.services.stats.spellcasting import (
+                            calculate_max_prepared_spells,
+                            collect_always_prepared_spells,
+                            warlock_mystic_arcanum_spell_keys,
+                        )
+
+                        prep_cap = calculate_max_prepared_spells(
+                            classes=char_doc.get("classes") or [],
+                            char_class=char_doc.get("char_class"),
+                            subclass=char_doc.get("subclass"),
+                            level=int(char_doc.get("char_level") or 1),
+                            stats=char_doc.get("stats") or {},
+                            edition=edition,
+                        )
+                        if prep_cap is None:
+                            prepared_list.append(canonical_name)
+                        else:
+                            always_set = {
+                                _norm_sp(a)
+                                for a in collect_always_prepared_spells(
+                                    char_data=char_doc,
+                                    classes=char_doc.get("classes") or [],
+                                    char_class=char_doc.get("char_class"),
+                                    subclass=char_doc.get("subclass"),
+                                    level=int(char_doc.get("char_level") or 1),
+                                    edition=edition,
+                                    repo=rules_repo,
+                                )
+                            }
+                            arcanum_set = warlock_mystic_arcanum_spell_keys(char_doc)
+                            cantrip_set = {_norm_sp(c) for c in (spells_dict.get("cantrips") or [])}
+                            cur_manual_prep = sum(
+                                1
+                                for sp_p in prepared_list
+                                if _norm_sp(sp_p) not in always_set
+                                and _norm_sp(sp_p) not in arcanum_set
+                                and _norm_sp(sp_p) not in cantrip_set
+                            )
+                            if canon_norm in always_set or cur_manual_prep < prep_cap:
+                                prepared_list.append(canonical_name)
             elif choice_type == "feat" or "feat" in choice_label.lower():
                 feat_selections_count += 1
                 if feat_selections_count > auth_feat_slots:
@@ -846,6 +961,17 @@ async def apply_level_up(
                             f"{new_class_level} (maximum {auth_feat_slots} allowed)."
                         ),
                     )
+
+                def _innate_stat(stat_k: str) -> int:
+                    base_map = char_doc.get("base_stats")
+                    if (
+                        isinstance(base_map, dict)
+                        and stat_k in base_map
+                        and base_map[stat_k] is not None
+                    ):
+                        return int(base_map[stat_k])
+                    return int((char_doc.get("stats") or {}).get(stat_k, 10) or 10)
+
                 if choice_val == "+2 to one Stat":
                     stat1_key, _ = stat_choice_keys_for(choice_key)
                     stat1 = _norm_stat(payload.user_choices.get(stat1_key))
@@ -854,7 +980,20 @@ async def apply_level_up(
                             status_code=status.HTTP_400_BAD_REQUEST,
                             detail="Please select a valid ability score for '+2 to one Stat'.",
                         )
-                    _bump_stat(stat1, 2)
+                    if _innate_stat(stat1) >= 20:
+                        raise HTTPException(
+                            status_code=status.HTTP_400_BAD_REQUEST,
+                            detail=f"{stat1} is already at the Ability Score Improvement cap (20). Choose a different ability score.",
+                        )
+                    _bump_stat(stat1, 2, cap_override=20)
+                    char_doc.setdefault("advancements", []).append(
+                        {
+                            "level": char_doc["char_level"],
+                            "type": "ASI",
+                            "name": f"+2 {stat1}",
+                            "description": f"Ability Score Improvement (+2 {stat1}).",
+                        }
+                    )
                 elif choice_val == "+1 to two Stats":
                     stat1_key, stat2_key = stat_choice_keys_for(choice_key)
                     stat1 = _norm_stat(payload.user_choices.get(stat1_key))
@@ -869,8 +1008,22 @@ async def apply_level_up(
                             status_code=status.HTTP_400_BAD_REQUEST,
                             detail="Choose two different ability scores for '+1 to two Stats'.",
                         )
-                    _bump_stat(stat1, 1)
-                    _bump_stat(stat2, 1)
+                    for st_key in (stat1, stat2):
+                        if _innate_stat(st_key) >= 20:
+                            raise HTTPException(
+                                status_code=status.HTTP_400_BAD_REQUEST,
+                                detail=f"{st_key} is already at the Ability Score Improvement cap (20). Choose a different ability score.",
+                            )
+                    _bump_stat(stat1, 1, cap_override=20)
+                    _bump_stat(stat2, 1, cap_override=20)
+                    char_doc.setdefault("advancements", []).append(
+                        {
+                            "level": char_doc["char_level"],
+                            "type": "ASI",
+                            "name": f"+1 {stat1}, +1 {stat2}",
+                            "description": f"Ability Score Improvement (+1 {stat1}, +1 {stat2}).",
+                        }
+                    )
                 else:
                     resolved = resolve_known_feat(str(choice_val), feat_lookup, source="Feat")
                     canon_name, feat_data = (
@@ -893,12 +1046,22 @@ async def apply_level_up(
                     if feat_data:
                         feat_desc = feat_data.get("description", feat_desc)
 
+                        is_epic_boon = (
+                            is_2024_edition
+                            and char_doc["char_level"] >= 19
+                            and (
+                                str(feat_data.get("category") or "").strip().lower() == "epic boon"
+                                or canon_low.startswith("boon of ")
+                            )
+                        )
+                        feat_stat_cap = 30 if is_epic_boon else 20
+
                         # Apply static stat bonuses
                         stat_bonus = feat_data.get("stat_bonus", {})
                         if stat_bonus:
                             for stat, bonus in stat_bonus.items():
                                 if bonus > 0:
-                                    _bump_stat(stat, bonus)
+                                    _bump_stat(stat, bonus, cap_override=feat_stat_cap)
 
                         # Handle stat choice for half-feats cleanly with validation
                         if feat_data.get("has_stat_choice"):
@@ -919,7 +1082,7 @@ async def apply_level_up(
                                     status_code=status.HTTP_400_BAD_REQUEST,
                                     detail=f"Feat '{canon_name}' only allows increasing {', '.join(sorted(allowed_opts))}.",
                                 )
-                            _bump_stat(stat1, 1)
+                            _bump_stat(stat1, 1, cap_override=feat_stat_cap)
                             if canon_low == "resilient":
                                 from backend.services.forge_service import _seed_class_saving_throws
 
@@ -937,15 +1100,23 @@ async def apply_level_up(
                         {"name": canon_name, "description": feat_desc, "source": "Feat"}
                     )
                     if canon_low != "ability score improvement":
+                        clean_desc = str(feat_desc or "").strip()
+                        if len(clean_desc) > 200:
+                            cut = clean_desc[:200].rsplit(" ", 1)[0].rstrip(" ,;:-")
+                            clean_desc = f"{cut}..." if cut else clean_desc[:200]
                         char_doc.setdefault("advancements", []).append(
                             {
                                 "level": char_doc["char_level"],
                                 "type": "Feat",
                                 "name": canon_name,
-                                "description": feat_desc[:200],
+                                "description": clean_desc,
                             }
                         )
-            elif "expertise" in choice_label.lower():
+            elif (
+                choice_type == "expertise"
+                or str(choice_type).startswith("expertise_")
+                or "expertise" in choice_label.lower()
+            ):
                 exp_list = char_doc.setdefault("skill_expertise", [])
                 clean_exp = str(choice_val).strip()
                 expertise_selections_count += 1
@@ -957,15 +1128,22 @@ async def apply_level_up(
                             f"{new_class_level} (maximum {auth_expertise_slots} allowed)."
                         ),
                     )
-                if allowed_expertise_low and clean_exp.lower() not in allowed_expertise_low:
+                if allowed_expertise_map and clean_exp.lower() not in allowed_expertise_map:
                     raise HTTPException(
                         status_code=status.HTTP_400_BAD_REQUEST,
                         detail=f"Skill '{clean_exp}' is not an eligible Expertise choice.",
                     )
-                if clean_exp and not any(
-                    str(s or "").strip().lower() == clean_exp.lower() for s in exp_list
+                if clean_exp.lower() in selected_expertise_in_payload:
+                    raise HTTPException(
+                        status_code=status.HTTP_400_BAD_REQUEST,
+                        detail=f"Duplicate Expertise selection '{clean_exp}'. Choose distinct skills.",
+                    )
+                selected_expertise_in_payload.add(clean_exp.lower())
+                canon_exp = allowed_expertise_map.get(clean_exp.lower(), clean_exp)
+                if canon_exp and not any(
+                    str(s or "").strip().lower() == canon_exp.lower() for s in exp_list
                 ):
-                    exp_list.append(clean_exp)
+                    exp_list.append(canon_exp)
             elif (
                 base_type == "skill"
                 or "skill" in choice_label.lower()
@@ -1078,9 +1256,10 @@ async def apply_level_up(
         except ValueError as e:
             raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(e))
         for feat_entry in validated_structured:
-            if feat_entry["name"] not in existing_features:
+            f_key = normalize_feature_key(feat_entry.get("name") or "")
+            if f_key and f_key not in existing_features:
                 char_doc.setdefault("features_traits", []).append(feat_entry)
-                existing_features.add(feat_entry["name"])
+                existing_features.add(f_key)
 
     # Process optional 1-for-1 leveled spell swap during Level Up
     if payload.user_choices:
@@ -1111,6 +1290,49 @@ async def apply_level_up(
         grant_subclass_bonus_spells(
             char_doc, target_class, chosen_subclass, new_class_level, edition
         )
+
+    # Inject newly unlocked racial innate/lineage spells (e.g. Tiefling L3/L5) and 2024 base-class always-prepared spells
+    from backend.services.rules_service import inject_unlocked_innate_and_base_always_spells
+
+    inject_unlocked_innate_and_base_always_spells(char_doc, edition, repo=RulesRepository())
+
+    # 2024 College of Dance Bard (Dazzling Footwork): unequip mundane starting Leather Armor on L3 unlock
+    # when no shield is equipped and unarmored AC (10 + DEX + CHA) exceeds Leather Armor (11 + DEX).
+    if (
+        is_2024_edition
+        and target_class.strip().lower() == "bard"
+        and chosen_subclass
+        and "college of dance" in chosen_subclass.lower()
+        and new_class_level == 3
+    ):
+        from backend.services.stats.core import _is_shield_item
+
+        eq_list = char_doc.get("equipment") or []
+        has_equipped_shield = any(
+            isinstance(eq, dict)
+            and bool(eq.get("equipped"))
+            and _is_shield_item(str(eq.get("name") or ""), None)
+            for eq in eq_list
+        )
+        stats_now = char_doc.get("stats") or {}
+        cha_m = (int(stats_now.get("CHA", 10) or 10) - 10) // 2
+        if not has_equipped_shield and 10 + cha_m > 11:
+            for eq in eq_list:
+                if not isinstance(eq, dict):
+                    continue
+                eq_name_low = str(eq.get("name") or "").strip().lower()
+                if eq_name_low not in ("leather armor", "leather"):
+                    continue
+                try:
+                    custom_ac = int(eq.get("ac_bonus", 0) or 0)
+                except (TypeError, ValueError):
+                    custom_ac = 0
+                try:
+                    magic_b = int(eq.get("magic_bonus", 0) or 0)
+                except (TypeError, ValueError):
+                    magic_b = 0
+                if custom_ac <= 11 and magic_b <= 0:
+                    eq["equipped"] = False
 
     # Sync stats deterministically
 

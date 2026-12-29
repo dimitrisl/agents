@@ -16,6 +16,10 @@ __pycache__/
 client/ui-refactor/
 data/*
 !data/rules/
+!data/pdf_mappings/
+data/pdf_mappings/*
+!data/pdf_mappings/*.json
+!data/pdf_mappings/dragon_crest.png
 app_debug.log
 
 # Temporary scratch files
@@ -27,14 +31,12 @@ testenv/
 
 # Editor and AI configs
 .cursorrules
-GEMINI.md
 .claude/skills/local-*
 .agents/skills/local-*
 
-# Local dev scratch files
-lala.py
+# Local runtime config & secret tokens
 config.json
-github_token.txt
+*_token.txt
 
 # Raw Bestiary imports & dumps (non-SRD copyrighted content)
 *bestiary-*.json

@@ -29,6 +29,6 @@ if %ERRORLEVEL% EQU 0 (
 start "Phyrexian Forge - FastAPI Backend" cmd /k "cd /d "%~dp0" && poetry run uvicorn server.main:app --reload --port 8000"
 timeout /t 2 /nobreak >nul
 
-echo Starting Angular Client on http://localhost:4200...
+echo Starting Angular Client on http://localhost:4200 (LAN: port 4200)...
 cd "%~dp0client"
-npm start
+npm start -- --host 0.0.0.0

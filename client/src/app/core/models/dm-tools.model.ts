@@ -40,8 +40,3 @@ export interface EncounterResponse {
 export interface NpcResponse {
   npc_markdown: string;
 }
-
-/** `POST /dm/session-prep` → `SessionPrepResponse` */
-export interface SessionPrepResponse {
-  session_markdown: string;
-}

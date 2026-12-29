@@ -1,6 +1,6 @@
 <div class="flex min-w-0 flex-col">
   <div class="flex flex-col gap-4 p-4">
-    <div class="flex flex-col gap-3 2xl:flex-row 2xl:items-center 2xl:justify-between">
+    <div class="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
       <div class="min-w-0">
         <h2 class="font-display text-title text-ink">⚔️ Initiative Combat Tracker</h2>
         <p class="mt-1 text-label text-muted">
@@ -8,7 +8,7 @@
         </p>
       </div>
 
-      <div class="flex flex-wrap gap-2">
+      <div class="flex flex-wrap gap-2 lg:justify-end">
         <button
           forgeButton
           variant="secondary"
@@ -23,23 +23,59 @@
         <button forgeButton variant="secondary" size="sm" type="button" (click)="importParty.emit()">
           👥 Import Party
         </button>
-        <button forgeButton variant="secondary" size="sm" type="button" (click)="rollAll.emit()">
-          🎲 Roll All
-        </button>
-        <button forgeButton variant="secondary" size="sm" type="button" (click)="rollMonstersOnly.emit()">
-          🎲 Roll Monsters Only
-        </button>
-        <button
-          forgeButton
-          variant="secondary"
-          size="sm"
-          type="button"
-          [disabled]="partyMembers.length === 0"
-          title="Ask party members to roll Initiative (digital or physical dice)"
-          (click)="requestInitiative.emit()"
-        >
-          🎲 Request Initiative
-        </button>
+        <div class="relative" data-roll-menu-root>
+          <button
+            #rollMenuTrigger
+            forgeButton
+            variant="secondary"
+            size="sm"
+            type="button"
+            data-testid="initiative-roll-menu-btn"
+            aria-haspopup="menu"
+            [attr.aria-expanded]="rollMenuOpen"
+            aria-controls="initiative-roll-menu"
+            (click)="toggleRollMenu()"
+          >
+            🎲 Roll Initiative ▾
+          </button>
+
+          @if (rollMenuOpen) {
+            <div
+              id="initiative-roll-menu"
+              role="menu"
+              aria-label="Roll initiative options"
+              class="absolute left-0 lg:left-auto lg:right-0 top-full z-30 mt-2 flex w-56 flex-col gap-1 rounded-xl border border-hairline bg-surface p-2 shadow-card backdrop-blur-lg"
+            >
+              <button
+                type="button"
+                role="menuitem"
+                class="flex min-h-9 w-full items-center gap-2 rounded-lg px-3 text-left text-label font-medium text-ink transition-colors hover:bg-tile focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 focus-visible:ring-offset-deep"
+                (click)="triggerRollAction(rollAll)"
+              >
+                <span aria-hidden="true">🎲</span> Roll All
+              </button>
+              <button
+                type="button"
+                role="menuitem"
+                class="flex min-h-9 w-full items-center gap-2 rounded-lg px-3 text-left text-label font-medium text-ink transition-colors hover:bg-tile focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 focus-visible:ring-offset-deep"
+                (click)="triggerRollAction(rollMonstersOnly)"
+              >
+                <span aria-hidden="true">👹</span> Roll Monsters Only
+              </button>
+              <div class="my-1 border-t border-hairline" role="separator"></div>
+              <button
+                type="button"
+                role="menuitem"
+                [disabled]="partyMembers.length === 0"
+                title="Ask party members to roll Initiative (digital or physical dice)"
+                class="flex min-h-9 w-full items-center gap-2 rounded-lg px-3 text-left text-label font-medium text-ink transition-colors hover:bg-tile disabled:cursor-not-allowed disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 focus-visible:ring-offset-deep"
+                (click)="triggerRollAction(requestInitiative)"
+              >
+                <span aria-hidden="true">📣</span> Request Initiative
+              </button>
+            </div>
+          }
+        </div>
       </div>
     </div>
 
@@ -123,8 +159,8 @@
       @if (isAddCombatantOpen) {
 
       <!-- Quick-Add Monster Search Bar -->
-      <div class="border-b border-hairline/70 p-4">
-        <div class="flex flex-col gap-3">
+      <div class="border-b border-hairline/70 px-4 py-3">
+        <div class="flex flex-col gap-2">
           <div class="flex flex-wrap items-center justify-between gap-2">
             <span class="text-label font-semibold text-muted">Quick-Add from Bestiary</span>
 
@@ -219,7 +255,13 @@
                               [tone]="monster.origin === 'official' ? 'accent' : 'muted'"
                               size="sm"
                             >
-                              {{ monster.origin === 'official' ? '🏛️ Official' : '🔒 Mine' }}
+                              {{
+                                monster.origin === 'official'
+                                  ? '🏛️ Official'
+                                  : monster.origin === 'community'
+                                    ? '🌐 3rd-Party'
+                                    : '🔒 Mine'
+                              }}
                             </forge-badge>
                           </div>
                           <div class="text-label text-muted">
@@ -269,13 +311,14 @@
       </div>
 
       <form
-        class="grid grid-cols-1 gap-3 p-4 md:grid-cols-[minmax(0,1fr)_5.5rem_5.5rem_5.5rem_auto] md:items-end"
+        class="grid grid-cols-1 gap-3 px-4 pb-3 pt-1 md:grid-cols-[minmax(0,1fr)_5.5rem_5.5rem_5.5rem_auto] md:items-end"
         (ngSubmit)="onManualCombatantSubmit()"
       >
         <div class="min-w-0">
           <label for="combatant-name" class="mb-2 block text-label font-semibold text-muted">Name</label>
           <input
             forgeInput
+            dense
             id="combatant-name"
             name="combatantName"
             type="text"
@@ -289,6 +332,7 @@
           <label for="combatant-init" class="mb-2 block text-label font-semibold text-muted">Initiative</label>
           <input
             forgeInput
+            dense
             id="combatant-init"
             name="combatantInit"
             type="number"
@@ -301,6 +345,7 @@
           <label for="combatant-hp" class="mb-2 block text-label font-semibold text-muted">HP</label>
           <input
             forgeInput
+            dense
             id="combatant-hp"
             name="combatantHp"
             type="number"
@@ -313,6 +358,7 @@
           <label for="combatant-ac" class="mb-2 block text-label font-semibold text-muted">AC</label>
           <input
             forgeInput
+            dense
             id="combatant-ac"
             name="combatantAc"
             type="number"
@@ -324,6 +370,7 @@
         <button
           forgeButton
           variant="secondary"
+          size="sm"
           type="submit"
           class="w-full md:w-auto"
           [disabled]="!newCombatantName.trim()"
@@ -345,12 +392,12 @@
         <table class="min-w-full border-collapse text-left text-body">
           <thead class="bg-tile text-micro uppercase text-muted">
             <tr>
-              <th scope="col" class="px-3 py-2 font-semibold">Turn</th>
-              <th scope="col" class="px-3 py-2 font-semibold">Combatant</th>
-              <th scope="col" class="px-3 py-2 font-semibold">Initiative</th>
-              <th scope="col" class="px-3 py-2 font-semibold">AC</th>
-              <th scope="col" class="px-3 py-2 font-semibold">HP</th>
-              <th scope="col" class="px-3 py-2 font-semibold">Actions &amp; Info</th>
+              <th scope="col" class="w-8 px-1 py-2 text-center font-semibold">Turn</th>
+              <th scope="col" class="min-w-32 px-2 py-2 font-semibold">Combatant</th>
+              <th scope="col" class="w-14 px-1 py-2 text-center font-semibold">Init</th>
+              <th scope="col" class="w-14 px-1 py-2 text-center font-semibold">AC</th>
+              <th scope="col" class="w-24 px-1 py-2 font-semibold">HP</th>
+              <th scope="col" class="px-1.5 py-2 text-right font-semibold">Actions</th>
             </tr>
           </thead>
           <tbody class="divide-y divide-hairline">
@@ -359,34 +406,35 @@
                 class="transition-colors"
                 [ngClass]="combatant.id === activeCombatantId ? 'bg-accent/6' : 'hover:bg-tile'"
               >
-                <td class="whitespace-nowrap px-3 py-2 align-top">
+                <td class="whitespace-nowrap px-1 py-2 text-center align-middle">
                   @if (combatant.id === activeCombatantId) {
-                    <span class="flex items-center gap-1 font-semibold text-accent">
-                      <span aria-hidden="true">⚔️</span> Current
+                    <span class="inline-flex items-center gap-1 font-semibold text-accent" title="Current turn">
+                      <span aria-hidden="true">⚔️</span>
+                      <span class="sr-only">Current turn</span>
                     </span>
                   } @else {
-                    <span class="text-muted">{{ index + 1 }}</span>
+                    <span class="tabular-nums text-muted">{{ index + 1 }}</span>
                   }
                 </td>
-                <td class="px-3 py-2 align-top">
-                  <div class="flex items-center gap-2">
+                <td class="px-2 py-2 align-middle">
+                  <div class="flex min-w-0 items-center gap-2">
                     @if (portraits.has(combatant.portrait)) {
                       <img
                         [src]="combatant.portrait"
                         (error)="portraits.mark(combatant.portrait)"
                         alt=""
-                        class="h-9 w-9 shrink-0 rounded-full border border-hairline object-cover"
+                        class="h-8 w-8 shrink-0 rounded-full border border-hairline object-cover"
                       />
                     } @else {
                       <div
-                        class="flex h-9 w-9 shrink-0 items-center justify-center rounded-full border border-hairline text-label font-bold uppercase"
+                        class="flex h-8 w-8 shrink-0 items-center justify-center rounded-full border border-hairline text-label font-bold uppercase"
                         [ngClass]="combatant.is_player ? 'bg-accent/15 text-accent border-accent/30' : 'bg-red/15 text-red border-red/30'"
                         aria-hidden="true"
                       >
                         {{ (combatant.name || '?').charAt(0) }}
                       </div>
                     }
-                    <span class="min-w-0 truncate font-semibold text-ink">{{ combatant.name }}</span>
+                    <span class="min-w-0 max-w-36 truncate font-semibold text-ink" [title]="combatant.name">{{ combatant.name }}</span>
                     @if (memberForCombatant(combatant); as pm) {
                       @if ((pm.exhaustion_level ?? 0) >= 6 && !pm.exhaustion_bypass) {
                         <forge-badge tone="danger" size="sm">💀 EXH 6</forge-badge>
@@ -425,38 +473,41 @@
                     </div>
                   }
                 </td>
-                <td class="px-3 py-2 align-top">
+                <td class="whitespace-nowrap px-1 py-2 text-center align-middle">
                   <input
                     #initInput
                     forgeInput
+                    dense
                     type="number"
-                    class="max-w-16 text-center"
+                    class="min-w-13 max-w-13 text-center tabular-nums [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none"
                     [attr.aria-label]="combatant.name + ' initiative'"
                     [value]="combatant.initiative"
                     (change)="onInitInput(combatant, initInput)"
                     (keydown.enter)="onInitInput(combatant, initInput); initInput.blur()"
                   />
                 </td>
-                <td class="px-3 py-2 align-top">
+                <td class="whitespace-nowrap px-1 py-2 text-center align-middle">
                   <input
                     #acInput
                     forgeInput
+                    dense
                     type="number"
-                    class="max-w-16 text-center"
+                    class="min-w-13 max-w-13 text-center tabular-nums [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none"
                     [attr.aria-label]="combatant.name + ' armor class'"
                     [value]="combatant.ac"
                     (change)="onAcInput(combatant, acInput)"
                     (keydown.enter)="onAcInput(combatant, acInput); acInput.blur()"
                   />
                 </td>
-                <td class="px-3 py-2 align-top">
-                  <div class="flex items-center gap-2">
+                <td class="whitespace-nowrap px-1 py-2 align-middle">
+                  <div class="flex items-center gap-1">
                     <input
                       #hpInput
                       forgeInput
+                      dense
                       type="text"
                       inputmode="numeric"
-                      class="max-w-20 text-center"
+                      class="min-w-14 max-w-14 text-center tabular-nums"
                       [attr.aria-label]="combatant.name + ' current hit points'"
                       title="Type HP, -12, +8, or 45-12"
                       [value]="combatant.hp"
@@ -464,7 +515,7 @@
                       (change)="onHpInput(combatant, hpInput)"
                       (keydown.enter)="hpInput.blur()"
                     />
-                    <span class="whitespace-nowrap text-label text-muted">/ {{ combatant.max_hp }}</span>
+                    <span class="whitespace-nowrap text-label tabular-nums text-muted">/ {{ combatant.max_hp }}</span>
                   </div>
 
                   @if (showsDeathSaves(combatant)) {
@@ -527,8 +578,8 @@
                     </div>
                   }
                 </td>
-                <td class="px-3 py-2 align-top">
-                  <div class="flex flex-wrap gap-2">
+                <td class="whitespace-nowrap px-1.5 py-2 text-right align-middle">
+                  <div class="inline-flex flex-nowrap items-center justify-end gap-1">
                     <button
                       forgeButton
                       variant="secondary"
@@ -567,11 +618,13 @@
                       forgeButton
                       variant="danger"
                       size="sm"
+                      iconOnly
                       type="button"
+                      [title]="'Remove ' + combatant.name"
                       [attr.aria-label]="'Remove ' + combatant.name"
                       (click)="removeCombatant.emit(index)"
                     >
-                      <forge-icon name="close" size="xs" /> Remove
+                      <forge-icon name="close" size="sm" />
                     </button>
                   </div>
                 </td>

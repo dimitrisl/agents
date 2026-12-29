@@ -86,7 +86,6 @@ const MONSTER_CRS = [
     HomebrewForgeModalComponent,
   ],
   templateUrl: './homebrew-panel.component.html',
-  styleUrl: './homebrew-panel.component.css',
 })
 export class HomebrewPanelComponent implements OnInit, OnChanges {
   @Input() campaignName: string | null = null;

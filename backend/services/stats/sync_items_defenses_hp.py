@@ -293,6 +293,14 @@ def run_items_defenses_hp_phase(ctx: SyncContext) -> None:
         ),
         0,
     )
+    ranger_level = next(
+        (
+            int(c.get("level") or 0)
+            for c in classes
+            if str(c.get("class_name") or "").lower() == "ranger"
+        ),
+        0,
+    )
     class_speed_bonus = 0
     if monk_level >= 2 and not has_equipped_armor and not has_equipped_shield:
         class_speed_bonus += (
@@ -305,6 +313,8 @@ def run_items_defenses_hp_phase(ctx: SyncContext) -> None:
             )
         )
     if barb_level >= 5 and not has_equipped_heavy_armor:
+        class_speed_bonus += 10
+    if is_2024 and ranger_level >= 6 and not has_equipped_heavy_armor:
         class_speed_bonus += 10
 
     raw_speed = max(
@@ -439,12 +449,17 @@ def run_items_defenses_hp_phase(ctx: SyncContext) -> None:
         for size, count in sorted(hd_counts.items(), key=lambda x: int(x[0]), reverse=True)
     )
 
+    from backend.services.validation_service import get_missing_race_hp_bonus_per_level
+
     features = char_data.get("features_traits", [])
     hp_bonus_per_level, _ = calculate_feature_hp_bonus_per_level(
         features,
         edition=edition,
         homebrew_content=homebrew_content,
         count_draconic=False,
+    )
+    hp_bonus_per_level += get_missing_race_hp_bonus_per_level(
+        char_data.get("race"), features, edition
     )
     flat_feat_hp = calculate_feature_flat_hp_bonus(
         features,

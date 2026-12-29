@@ -398,6 +398,7 @@ export interface LevelUpFeatMetadata {
   stat_bonus: Record<string, number>;
   hp_bonus_per_level: number;
   flat_hp_bonus?: number;
+  category?: string;
 }
 
 export interface LevelUpChoice {

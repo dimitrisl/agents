@@ -175,12 +175,13 @@ export function isSaveProficient(
   );
   if (normalizedSaves.has(code)) return true;
 
-  // Monk 14+ Diamond Soul grants proficiency in all saving throws
+  // Monk 14+ Diamond Soul (2014) / Disciplined Survivor (2024) grants proficiency in all saving throws
   const hasDiamondSoul =
     classLevelFor(char, 'monk') >= 14 ||
-    (char.features_traits || []).some((f) =>
-      (typeof f === 'string' ? f : f.name || '').toLowerCase().includes('diamond soul')
-    );
+    (char.features_traits || []).some((f) => {
+      const name = (typeof f === 'string' ? f : f.name || '').toLowerCase();
+      return name.includes('diamond soul') || name.includes('disciplined survivor');
+    });
   if (hasDiamondSoul) return true;
 
   // Rogue 15+ Slippery Mind grants WIS (and CHA in 2024 Revision) saving throw proficiency
@@ -191,6 +192,23 @@ export function isSaveProficient(
         (typeof f === 'string' ? f : f.name || '').toLowerCase().includes('slippery mind')
       );
     if (hasSlipperyMind) return true;
+  }
+
+  // Gloom Stalker Ranger 7+ Iron Mind grants WIS saving throw proficiency
+  if (code === 'WIS') {
+    const subLow = String(char.subclass || '').toLowerCase();
+    const hasIronMind =
+      (classLevelFor(char, 'ranger') >= 7 && subLow.includes('gloom stalker')) ||
+      (char.classes || []).some(
+        (c) =>
+          String(c?.class_name || '').toLowerCase() === 'ranger' &&
+          String(c?.subclass || '').toLowerCase().includes('gloom stalker') &&
+          Number(c?.level || 0) >= 7
+      ) ||
+      (char.features_traits || []).some((f) =>
+        (typeof f === 'string' ? f : f.name || '').toLowerCase().includes('iron mind')
+      );
+    if (hasIronMind) return true;
   }
 
   return false;

@@ -39,14 +39,19 @@ def has_jack_of_all_trades(char_data: Dict[str, Any]) -> bool:
         fname = ((f.get("name") or "") if isinstance(f, dict) else str(f or "")).lower()
         if "jack of all trades" in fname:
             return True
-    for c in char_data.get("classes", []) or []:
-        c_dict = c if isinstance(c, dict) else (c.model_dump() if hasattr(c, "model_dump") else {})
-        if (c_dict.get("class_name") or "").lower() == "bard":
-            try:
-                if int(c_dict.get("level", 0) or 0) >= 2:
-                    return True
-            except (ValueError, TypeError):
-                pass
+    classes = char_data.get("classes", []) or []
+    if classes:
+        for c in classes:
+            c_dict = (
+                c if isinstance(c, dict) else (c.model_dump() if hasattr(c, "model_dump") else {})
+            )
+            if (c_dict.get("class_name") or "").lower() == "bard":
+                try:
+                    if int(c_dict.get("level", 0) or 0) >= 2:
+                        return True
+                except (ValueError, TypeError):
+                    pass
+        return False
     if (char_data.get("char_class") or "").lower() == "bard":
         try:
             if int(char_data.get("char_level", 1) or 1) >= 2:
@@ -71,16 +76,25 @@ def has_remarkable_athlete(char_data: Dict[str, Any], edition: Optional[str] = N
             return True
     is_2024 = "2024" in str(edition or char_data.get("dnd_edition", ""))
     min_level = 3 if is_2024 else 7
-    for c in char_data.get("classes", []) or []:
-        c_dict = c if isinstance(c, dict) else (c.model_dump() if hasattr(c, "model_dump") else {})
-        if (c_dict.get("class_name") or "").lower() == "fighter" and "champion" in (
-            c_dict.get("subclass") or ""
-        ).lower():
-            try:
-                if int(c_dict.get("level", 0) or 0) >= min_level:
-                    return True
-            except (ValueError, TypeError):
-                pass
+    classes = char_data.get("classes", []) or []
+    if classes:
+        primary_class_low = (char_data.get("char_class") or "").strip().lower()
+        for idx, c in enumerate(classes):
+            c_dict = (
+                c if isinstance(c, dict) else (c.model_dump() if hasattr(c, "model_dump") else {})
+            )
+            c_name_low = (c_dict.get("class_name") or "").lower()
+            is_primary = len(classes) == 1 or (
+                c_name_low == primary_class_low if primary_class_low else idx == 0
+            )
+            sub_val = c_dict.get("subclass") or (char_data.get("subclass") if is_primary else "")
+            if c_name_low == "fighter" and "champion" in (sub_val or "").lower():
+                try:
+                    if int(c_dict.get("level", 0) or 0) >= min_level:
+                        return True
+                except (ValueError, TypeError):
+                    pass
+        return False
     if (char_data.get("char_class") or "").lower() == "fighter" and "champion" in (
         char_data.get("subclass") or ""
     ).lower():

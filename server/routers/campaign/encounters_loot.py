@@ -469,8 +469,19 @@ async def distribute_loot(
 
         char_weapons_to_push: List[Dict[str, Any]] = []
         if char_weapons_base:
+            from backend.repositories.rules_repository import RulesRepository
+            from backend.services.validation_service import get_character_weapon_proficiencies
+
             char_stats = char.get("stats") or {}
             char_prof = char.get("proficiency_bonus") or 2
+            char_edition = char.get("dnd_edition") or char.get("ruleset_version") or "2014 Edition"
+            char_is_2024 = "2024" in str(char_edition)
+            char_w_profs = None
+            if char.get("char_class") or char.get("classes"):
+                char_cls_data = RulesRepository().get_class_progression(
+                    char.get("char_class") or "Fighter", char_edition
+                )
+                char_w_profs = get_character_weapon_proficiencies(char, char_cls_data)
             for w_base in char_weapons_base:
                 w_calc = calculate_weapon_stats(
                     dict(w_base),
@@ -479,6 +490,10 @@ async def distribute_loot(
                     homebrew_content=merged_loot_hb,
                     features_traits=char.get("features_traits", []),
                     suppress_magic_items=bool(char.get("magic_items_suppressed", False)),
+                    weapon_proficiencies=char_w_profs,
+                    is_2024=char_is_2024,
+                    classes=char.get("classes"),
+                    subclass=char.get("subclass"),
                 )
                 apply_character_weapon_modifiers(w_calc, char)
                 w_calc["resolved_weight_lb"] = round(

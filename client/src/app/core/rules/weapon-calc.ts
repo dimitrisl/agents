@@ -95,6 +95,59 @@ function isMonkWeapon(weapon: Weapon, char?: CharacterSchema | null): boolean {
   return /unarmed|quarterstaff|shortsword|spear|dagger|club|mace|sickle|handaxe|light hammer|greatclub/.test(name);
 }
 
+/** True when a 2024 Warlock with Pact of the Blade wields a melee non-unarmed weapon. */
+function isPactBlade2024Weapon(weapon: Weapon, char?: CharacterSchema | null): boolean {
+  if (!char) return false;
+  const is2024 = String(char.dnd_edition || char.ruleset_version || '').includes('2024');
+  if (!is2024) return false;
+  const hasPactBlade = (char.features_traits || []).some((f) =>
+    (typeof f === 'string' ? f : f.name || '').toLowerCase().includes('pact of the blade'),
+  );
+  if (!hasPactBlade) return false;
+  const props = weaponPropertiesText(weapon);
+  const range = (weapon.range || '').toLowerCase();
+  const name = (weapon.name || '').toLowerCase();
+  if (name.includes('unarmed')) return false;
+  const isStrictRanged =
+    props.includes('ammunition') ||
+    /\b(bow|crossbow|sling|dart|blowgun)\b/.test(name) ||
+    /longbow|shortbow/.test(name);
+  const isRanged = isStrictRanged || (range.includes('/') && !props.includes('thrown'));
+  return !isRanged;
+}
+
+/** True when a Hexblade Warlock (Hex Warrior) wields an eligible melee weapon. */
+function isHexWarriorWeapon(weapon: Weapon, char?: CharacterSchema | null): boolean {
+  if (!char) return false;
+  const hasPactBlade = (char.features_traits || []).some((f) =>
+    (typeof f === 'string' ? f : f.name || '').toLowerCase().includes('pact of the blade'),
+  );
+  const hasHexWarrior =
+    String(char.subclass || '').toLowerCase().includes('hexblade') ||
+    (char.classes || []).some(
+      (c) =>
+        String(c.class_name || '').trim().toLowerCase() === 'warlock' &&
+        String(c.subclass || '').toLowerCase().includes('hexblade'),
+    ) ||
+    (char.features_traits || []).some((f) =>
+      (typeof f === 'string' ? f : f.name || '').toLowerCase().includes('hex warrior'),
+    );
+  if (!hasHexWarrior) return false;
+  const props = weaponPropertiesText(weapon);
+  const range = (weapon.range || '').toLowerCase();
+  const name = (weapon.name || '').toLowerCase();
+  if (name.includes('unarmed')) return false;
+  const isStrictRanged =
+    props.includes('ammunition') ||
+    /\b(bow|crossbow|sling|dart|blowgun)\b/.test(name) ||
+    /longbow|shortbow/.test(name);
+  const isRanged = isStrictRanged || (range.includes('/') && !props.includes('thrown'));
+  const isTwoHanded =
+    props.includes('two-handed') ||
+    /\b(greatsword|greataxe|maul|glaive|halberd|pike|greatclub)\b/.test(name);
+  return !isRanged && (!isTwoHanded || hasPactBlade);
+}
+
 /** Determines which ability modifier applies (DEX, STR, etc.). */
 export function resolveWeaponStat(weapon: Weapon, char?: CharacterSchema | null): string {
   if (weapon.ability_modifier) {
@@ -113,17 +166,41 @@ export function resolveWeaponStat(weapon: Weapon, char?: CharacterSchema | null)
   const isRanged = range.includes('/') || isStrictRanged;
   const isFinesse = props.includes('finesse') || /rapier|scimitar|dagger|shortsword|whip|dart/.test(name);
 
-  if (isStrictRanged || (isRanged && !props.includes('thrown'))) {
-    return 'DEX';
-  }
+  const hasBattleReady = (char?.features_traits || []).some((f) =>
+    (typeof f === 'string' ? f : f.name || '').toLowerCase().includes('battle ready'),
+  );
+  const isMagicWeapon =
+    extractMagicBonus(weapon) > 0 ||
+    props.includes('magic') ||
+    (weapon.description || '').toLowerCase().includes('magic');
+  const usesChaMelee = isPactBlade2024Weapon(weapon, char) || isHexWarriorWeapon(weapon, char);
 
-  if ((isFinesse || (activeMartialArtsDie(char) !== null && isMonkWeapon(weapon, char))) && char?.stats) {
+  let chosen: 'STR' | 'DEX' | 'INT' | 'CHA' = 'STR';
+  if (isStrictRanged || (isRanged && !props.includes('thrown'))) {
+    chosen = 'DEX';
+  } else if ((isFinesse || (activeMartialArtsDie(char) !== null && isMonkWeapon(weapon, char))) && char?.stats) {
     const str = char.stats.STR ?? 10;
     const dex = char.stats.DEX ?? 10;
-    return dex >= str ? 'DEX' : 'STR';
+    chosen = dex >= str ? 'DEX' : 'STR';
   }
 
-  return 'STR';
+  if (
+    hasBattleReady &&
+    isMagicWeapon &&
+    char?.stats &&
+    abilityModifier(char.stats.INT ?? 10) > abilityModifier(char.stats[chosen] ?? 10)
+  ) {
+    chosen = 'INT';
+  }
+  if (
+    usesChaMelee &&
+    char?.stats &&
+    abilityModifier(char.stats.CHA ?? 10) > abilityModifier(char.stats[chosen] ?? 10)
+  ) {
+    chosen = 'CHA';
+  }
+
+  return chosen;
 }
 
 /** Checks for Fighting Style: Archery (+2 to ranged attack rolls; never melee thrown weapons). */
@@ -288,7 +365,7 @@ export function calculateWeaponBreakdown(weapon: Weapon, char?: CharacterSchema 
   const statMod = statName === 'NONE' ? 0 : abilityModifier(statScore);
 
   // 2. Proficiency
-  const isProficient = weapon.proficient !== false;
+  const isProficient = weapon.proficient !== false || isPactBlade2024Weapon(weapon, char);
   const profBonus = isProficient ? pb : 0;
 
   // 3. Magic Bonus (non-destructively suppressed when DM activates Athas / Antimagic)
@@ -332,12 +409,24 @@ export function calculateWeaponBreakdown(weapon: Weapon, char?: CharacterSchema 
   if (maDie && isMonkWeapon(weapon, char)) {
     const maM = /^1d(\d+)/.exec(maDie);
     const curM = /^1d(\d+)/.exec(baseDice);
-    if (maM && curM && Number(maM[1]) > Number(curM[1])) {
+    const isUnarmed = (weapon.name || '').toLowerCase().includes('unarmed');
+    const naturalWeaponRe = /\b(?:cat['’]s claws|claws|talons|hungry jaws|horns|hooves|natural weapons?)\b/;
+    const hasEnhancedUnarmed = (char?.features_traits || []).some((f) => {
+      const fName = (typeof f === 'string' ? f : f.name || '').toLowerCase();
+      const fDesc = (typeof f === 'string' ? '' : f.description || '').toLowerCase();
+      return (
+        fName.includes('unarmed fighting') ||
+        fDesc.includes('unarmed fighting') ||
+        naturalWeaponRe.test(fName)
+      );
+    });
+    if (maM && curM && ((isUnarmed && !hasEnhancedUnarmed) || Number(maM[1]) > Number(curM[1]))) {
       baseDice = `1d${maM[1]}`;
     }
   }
 
-  const typeMatch = /\d\s*([a-zA-Z][a-zA-Z ]*)$/.exec(rawDice);
+  const cleanedRawDice = rawDice.replace(/\s*[+-]\s*\d+\s*$/, '');
+  const typeMatch = /\d\s*([a-zA-Z][a-zA-Z ]*)$/.exec(cleanedRawDice);
   const damageType = weapon.damage_type || (typeMatch ? typeMatch[1].trim() : '');
 
   const totalDamageBonus =

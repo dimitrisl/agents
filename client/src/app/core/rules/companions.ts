@@ -1425,45 +1425,6 @@ export function promoteCreatureToSidekick(
   return computeSidekickState(prepped, heroData, undefined, sidekickCatalog);
 }
 
-export function syncCharacterCompanions(
-  char: CharacterSchema,
-  sidekickCatalog?: OfficialSidekickDoc[] | null
-): Companion[] {
-  const list = char.companions || [];
-  if (list.length === 0) return [];
-  const templates = buildCompanionTemplates(char);
-  const byTemplateId = new Map<string, Companion>();
-  for (const t of templates) {
-    if (t.template_id) byTemplateId.set(t.template_id, t);
-  }
-
-  return list.map((comp) => {
-    if (comp.kind === 'sidekick') {
-      return computeSidekickState(comp, char, undefined, sidekickCatalog);
-    }
-    const normalized =
-      comp.sidekick_class || comp.spell_save_dc !== undefined && comp.spell_save_dc !== null
-        ? stripSidekickMetadata(comp)
-        : comp;
-    if (normalized.auto_scale && normalized.template_id && byTemplateId.has(normalized.template_id)) {
-      const scaled = byTemplateId.get(normalized.template_id)!;
-      const oldMax = Math.max(1, normalized.hp_max || scaled.hp_max);
-      const delta = scaled.hp_max - oldMax;
-      return {
-        ...normalized,
-        ac: scaled.ac,
-        hp_max: scaled.hp_max,
-        hp_current: Math.max(0, Math.min(scaled.hp_max, normalized.hp_current + Math.max(0, delta))),
-        speed: scaled.speed,
-        size: scaled.size,
-        attacks: scaled.attacks,
-        traits: scaled.traits,
-      };
-    }
-    return normalized;
-  });
-}
-
 export function toggleSidekickSpellSlot(
   comp: Companion,
   slotLevel: string | number,

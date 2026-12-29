@@ -14,6 +14,7 @@ from backend.services.stats.core import (
     calculate_proficiency_bonus,
     get_modifier,
     logger,
+    normalize_feature_key,
     restore_base_hp_max,
     strip_derived_character_fields,
 )
@@ -76,6 +77,7 @@ __all__ = [
     "has_remarkable_athlete",
     "hydrate_character_spellcasting_and_resources",
     "logger",
+    "normalize_feature_key",
     "restore_base_hp_max",
     "strip_derived_character_fields",
     "sync_character_stats",

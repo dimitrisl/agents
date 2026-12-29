@@ -1,4 +1,4 @@
-@if (displayState()?.is_active) {
+@if (prepOnly ? !!prepScene() : displayState()?.is_active) {
   <div
     class="vtt-container"
     [class.minimized]="isMinimized && !fullscreen"
@@ -58,6 +58,42 @@
       </div>
     }
 
+    <!-- Fog + Dynamic Lighting Conflict Warning Banner -->
+    @if (showFogLightingConflictWarning) {
+      <div
+        class="flex flex-wrap items-center justify-between gap-2 border-b border-gold/40 bg-gold/10 px-3 py-1.5 text-micro"
+        data-testid="vtt-fog-lighting-warning"
+        role="status"
+      >
+        <span class="text-ink">
+          <strong class="text-gold">⚠️ Fog of War is hiding the map:</strong>
+          Manual Fog is ON with 0 revealed cells, so players see a black map even with Dynamic Lighting / Daylight.
+        </span>
+        <div class="flex items-center gap-1.5">
+          <button
+            forgeButton
+            variant="secondary"
+            size="sm"
+            type="button"
+            data-testid="vtt-fog-warning-disable-btn"
+            (click)="toggleFog()"
+          >
+            Turn Off Fog
+          </button>
+          <button
+            forgeButton
+            variant="ghost"
+            size="sm"
+            type="button"
+            data-testid="vtt-fog-warning-reveal-btn"
+            (click)="revealAllFog()"
+          >
+            Reveal All
+          </button>
+        </div>
+      </div>
+    }
+
     <!-- Controls Row 1: Primary Bar (Title, Spawner, Map/Scenes, Zoom, Window Controls) -->
     <div class="vtt-controls bg-panel border-b border-hairline px-3 py-2 flex flex-col gap-2 z-10 relative">
       <div class="flex w-full flex-wrap items-center justify-between gap-2">
@@ -80,13 +116,42 @@
 
           @if (role === 'dm') {
             <div class="flex flex-wrap items-center gap-1.5 border-l border-hairline pl-2">
-              <select #combatantSelect forgeSelect dense inline class="max-w-44" aria-label="Select combatant to add to map">
+              <select
+                forgeSelect
+                dense
+                inline
+                class="max-w-44"
+                aria-label="Select combatant to add to map"
+                [(ngModel)]="selectedCombatantId"
+              >
                 <option value="">-- Combatant --</option>
                 @for (c of combatants; track c.id) {
                   <option [value]="c.id">{{ c.name }}</option>
                 }
               </select>
-              <button forgeButton variant="primary" size="sm" type="button" (click)="addCombatantToken(combatantSelect.value)">+ Token</button>
+              <button
+                forgeButton
+                variant="secondary"
+                tone="accent"
+                size="sm"
+                type="button"
+                [disabled]="!selectedCombatantId"
+                title="Add selected combatant to the battlemap"
+                (click)="addCombatantToken(selectedCombatantId)"
+              >
+                + Token
+              </button>
+              <button
+                forgeButton
+                variant="secondary"
+                size="sm"
+                type="button"
+                data-testid="vtt-open-monster-spawner-btn"
+                title="Spawn enemies directly from Bestiary or Encounter Presets onto this map"
+                (click)="openMonsterSpawnerModal()"
+              >
+                🐉 + Monster / Preset
+              </button>
               @if (unplacedCombatants.length > 0) {
                 <button
                   forgeButton
@@ -101,9 +166,35 @@
                   📍 Place Unplaced ({{ unplacedCombatants.length }})
                 </button>
               }
+              @if (partyTokens.length > 0) {
+                <button
+                  forgeButton
+                  [variant]="areAllPartyTokensSelected ? 'primary' : 'secondary'"
+                  size="sm"
+                  type="button"
+                  data-testid="vtt-select-party-btn"
+                  title="Select all party tokens to drag together as a group (or Shift+Click any tokens)"
+                  (click)="toggleSelectParty()"
+                >
+                  👥 Select Party ({{ partyTokens.length }})
+                </button>
+                <button
+                  forgeButton
+                  [variant]="gatherPartyMode ? 'primary' : 'secondary'"
+                  size="sm"
+                  type="button"
+                  data-testid="vtt-gather-party-btn"
+                  title="Click any spot on the map to gather the party (or selected tokens) in formation"
+                  (click)="toggleGatherPartyMode()"
+                >
+                  📍 Place Party
+                </button>
+              }
             </div>
             <button forgeButton variant="secondary" size="sm" type="button" (click)="changeBackground()">Set Map</button>
-            <button forgeButton variant="secondary" size="sm" type="button" (click)="openSceneModal()">🗺️ Scenes</button>
+            @if (!prepOnly) {
+              <button forgeButton variant="secondary" size="sm" type="button" (click)="openSceneModal()">🗺️ Scenes</button>
+            }
             <button
               forgeButton
               [variant]="displayState()?.fog?.enabled ? 'primary' : 'secondary'"
@@ -166,8 +257,20 @@
               {{ isMinimized ? 'Expand' : 'Minimize' }}
             </button>
           }
-          @if (role === 'dm') {
-            <button forgeButton variant="danger" size="sm" type="button" (click)="closeGrid()">Close Grid</button>
+          @if (role === 'dm' && !prepOnly) {
+            <span class="flex shrink-0 items-center gap-1.5">
+              <span class="mx-1 h-5 w-px bg-hairline" aria-hidden="true"></span>
+              <button
+                forgeButton
+                variant="danger"
+                size="sm"
+                type="button"
+                title="Close VTT battlemap for the party"
+                (click)="closeGrid()"
+              >
+                Close Grid
+              </button>
+            </span>
           }
         </div>
       </div>
@@ -271,68 +374,147 @@
             (vibeChange)="onVibeShift($event)"
           />
 
-          <app-vtt-lighting-toolbar
-            [role]="role"
-            [dynamicLightingEnabled]="!!displayState()?.dynamic_lighting_enabled"
-            [globalDarkness]="!!displayState()?.global_darkness"
-            [lightingTool]="tactical.lightingTool"
-            [wallCount]="(displayState()?.walls || []).length"
-            [isPrepMode]="!!prepScene()"
-            [spawnEnemiesHidden]="scenePrep.spawnEnemiesHidden"
-            [canSetTokenLight]="!!getControlledLightToken()"
-            [tokens]="displayState()?.tokens || []"
-            [selectedTokenId]="getControlledLightToken()?.id || ''"
-            [activeLightPresetId]="getActiveLightPresetId()"
-            [activeDarkvisionFt]="getActiveDarkvisionFt()"
-            (toggleDynamicLighting)="toggleDynamicLighting()"
-            (toggleDarkness)="toggleGlobalDarkness()"
-            (lightingToolChange)="setLightingTool($event)"
-            (clearWalls)="clearWalls()"
-            (spawnEnemiesHiddenChange)="scenePrep.spawnEnemiesHidden = $event"
-            (hideAllEnemies)="setAllEnemiesHidden($event)"
-            (selectedTokenIdChange)="selectToken($event)"
-            (lightPresetSelected)="applyLightPreset($event)"
-            (darkvisionSelected)="applyDarkvisionPreset($event)"
-          />
-
-          @if (role === 'dm' && selectedToken; as selTok) {
-            <div
-              class="ml-auto flex items-center gap-1.5 rounded-lg border border-accent/40 bg-surface px-2 py-1"
-              data-testid="vtt-selected-token-bar"
+          @if (role === 'dm' && !prepScene() && !prepOnly) {
+            <button
+              forgeButton
+              [variant]="lightingControlsExpanded || displayState()?.dynamic_lighting_enabled ? 'secondary' : 'ghost'"
+              [tone]="displayState()?.dynamic_lighting_enabled ? 'accent' : undefined"
+              size="sm"
+              type="button"
+              data-testid="vtt-lighting-panel-toggle"
+              [attr.aria-expanded]="lightingControlsExpanded"
+              aria-controls="vtt-lighting-controls-panel"
+              (click)="toggleLightingControls()"
+              title="Show or hide Dynamic Lighting, Walls, Doors, and Enemy Visibility controls"
             >
-              <span class="text-micro font-semibold text-ink truncate max-w-28">{{ selTok.name }}</span>
+              🔦 Lighting &amp; Walls{{ displayState()?.dynamic_lighting_enabled ? ' · ON' : '' }} {{ lightingControlsExpanded ? '▴' : '▾' }}
+            </button>
+          }
+
+          @if (lightingControlsExpanded) {
+            <app-vtt-lighting-toolbar
+              id="vtt-lighting-controls-panel"
+              [role]="role"
+              [dynamicLightingEnabled]="!!displayState()?.dynamic_lighting_enabled"
+              [globalDarkness]="!!displayState()?.global_darkness"
+              [lightingTool]="tactical.lightingTool"
+              [wallCount]="(displayState()?.walls || []).length"
+              [isPrepMode]="!!prepScene()"
+              [spawnEnemiesHidden]="scenePrep.spawnEnemiesHidden"
+              [canSetTokenLight]="!!getControlledLightToken()"
+              [tokens]="displayState()?.tokens || []"
+              [selectedTokenId]="getControlledLightToken()?.id || ''"
+              [activeLightPresetId]="getActiveLightPresetId()"
+              [activeDarkvisionFt]="getActiveDarkvisionFt()"
+              (toggleDynamicLighting)="toggleDynamicLighting()"
+              (toggleDarkness)="toggleGlobalDarkness()"
+              (lightingToolChange)="setLightingTool($event)"
+              (clearWalls)="clearWalls()"
+              (spawnEnemiesHiddenChange)="scenePrep.spawnEnemiesHidden = $event"
+              (hideAllEnemies)="setAllEnemiesHidden($event)"
+              (selectedTokenIdChange)="selectToken($event)"
+              (lightPresetSelected)="applyLightPreset($event)"
+              (darkvisionSelected)="applyDarkvisionPreset($event)"
+            />
+          }
+
+          @if (role === 'dm' && selectedTokens.length > 1) {
+            <div
+              class="ml-auto flex flex-wrap items-center gap-1.5 rounded-lg border border-accent/40 bg-surface px-2 py-1"
+              data-testid="vtt-multi-selected-bar"
+            >
+              <span class="text-micro font-semibold text-accent">
+                👥 {{ selectedTokens.length }} selected
+              </span>
+              <span class="text-micro text-muted hidden sm:inline">· Drag any to move together</span>
               <button
                 forgeButton
-                variant="ghost"
+                [variant]="gatherPartyMode ? 'primary' : 'ghost'"
                 size="sm"
                 type="button"
-                (click)="toggleTokenHidden(selTok, $event)"
-                [title]="selTok.is_hidden ? 'Reveal token' : 'Hide token'"
+                data-testid="vtt-multi-place-here-btn"
+                title="Click on the map to place selected tokens in formation"
+                (click)="toggleGatherPartyMode()"
               >
-                {{ selTok.is_hidden ? '👁️ Show' : '🙈 Hide' }}
+                📍 Place Here
               </button>
               <button
                 forgeButton
                 variant="ghost"
                 size="sm"
                 type="button"
-                (click)="cycleTokenSize(selTok, $event)"
-                title="Cycle token grid size"
+                data-testid="vtt-multi-clear-btn"
+                aria-label="Clear selection"
+                (click)="clearTokenSelection()"
               >
-                {{ getTokenScale(selTok) }}x
-              </button>
-              <button
-                forgeButton
-                variant="danger"
-                size="sm"
-                type="button"
-                data-testid="vtt-selected-token-delete-btn"
-                (click)="removeToken(selTok.id)"
-              >
-                🗑️ Remove
+                <forge-icon name="close" size="xs" />
               </button>
             </div>
+          } @else {
+            @if (role === 'dm' && selectedToken; as selTok) {
+              <div
+                class="ml-auto flex items-center gap-1.5 rounded-lg border border-accent/40 bg-surface px-2 py-1"
+                data-testid="vtt-selected-token-bar"
+              >
+                <span class="text-micro font-semibold text-ink truncate max-w-28">{{ selTok.name }}</span>
+                <button
+                  forgeButton
+                  variant="ghost"
+                  size="sm"
+                  type="button"
+                  (click)="toggleTokenHidden(selTok, $event)"
+                  [title]="selTok.is_hidden ? 'Reveal token' : 'Hide token'"
+                >
+                  {{ selTok.is_hidden ? '👁️ Show' : '🙈 Hide' }}
+                </button>
+                <button
+                  forgeButton
+                  variant="ghost"
+                  size="sm"
+                  type="button"
+                  (click)="cycleTokenSize(selTok, $event)"
+                  title="Cycle token grid size"
+                >
+                  {{ getTokenScale(selTok) }}x
+                </button>
+                <button
+                  forgeButton
+                  variant="danger"
+                  size="sm"
+                  type="button"
+                  data-testid="vtt-selected-token-delete-btn"
+                  [attr.aria-label]="armedRemoveTokenId === selTok.id ? 'Confirm remove ' + selTok.name : 'Remove ' + selTok.name"
+                  [title]="armedRemoveTokenId === selTok.id ? 'Click again to confirm removing token' : 'Remove token (click twice to confirm)'"
+                  (click)="removeToken(selTok.id, $event)"
+                >
+                  {{ armedRemoveTokenId === selTok.id ? '✓ Confirm Remove' : '🗑️ Remove' }}
+                </button>
+              </div>
+            }
           }
+        </div>
+      }
+
+      @if (role === 'dm' && gatherPartyMode) {
+        <div
+          class="flex flex-wrap items-center justify-between gap-2 border-t border-accent/30 bg-accent/10 px-2.5 py-1.5 rounded text-micro"
+          data-testid="vtt-gather-party-banner"
+          role="status"
+        >
+          <span class="text-ink">
+            📍 <strong class="text-accent">Click anywhere on the map</strong> to place
+            {{ selectedTokens.length > 1 ? selectedTokens.length + ' selected tokens' : 'all ' + partyTokens.length + ' party members' }}
+            in formation (Esc to cancel).
+          </span>
+          <button
+            forgeButton
+            variant="ghost"
+            size="sm"
+            type="button"
+            (click)="toggleGatherPartyMode()"
+          >
+            Cancel
+          </button>
         </div>
       }
     </div>
@@ -348,8 +530,8 @@
           <div
             #vttStage
             class="vtt-stage"
-            [class.touch-none]="tactical.tacticalTool === 'aoe' || tactical.tacticalTool === 'draw' || tactical.tacticalTool === 'erase' || tactical.lightingTool !== 'none'"
-            [class.cursor-crosshair]="tactical.tacticalTool !== 'none' || tactical.lightingTool !== 'none'"
+            [class.touch-none]="gatherPartyMode || tactical.tacticalTool === 'aoe' || tactical.tacticalTool === 'draw' || tactical.tacticalTool === 'erase' || tactical.lightingTool !== 'none'"
+            [class.cursor-crosshair]="gatherPartyMode || tactical.tacticalTool !== 'none' || tactical.lightingTool !== 'none'"
             [style.width.px]="getCanvasWidth()"
             [style.height.px]="getCanvasHeight()"
             [style.transform]="'scale(' + zoomLevel + ')'"
@@ -460,21 +642,21 @@
                 [class.hidden-token]="(token.is_hidden && role !== 'dm') || !isTokenVisibleByLighting(token)"
                 [class.active-turn-token]="isTokenActiveTurn(token)"
                 [class.aoe-affected-token]="isTokenAffectedByAoe(token)"
-                [class.ring-2]="role === 'dm' && scenePrep.selectedTokenId === token.id"
-                [class.ring-accent]="role === 'dm' && scenePrep.selectedTokenId === token.id"
+                [class.ring-2]="role === 'dm' && isTokenSelected(token.id)"
+                [class.ring-accent]="role === 'dm' && isTokenSelected(token.id)"
                 [style.opacity]="token.is_hidden ? 0.5 : 1"
                 [style.width.px]="getTokenDimension(token)"
                 [style.height.px]="getTokenDimension(token)"
                 role="button"
                 tabindex="0"
                 [attr.aria-label]="token.name + ' token'"
-                (click)="selectToken(token.id)"
+                (click)="onTokenClick(token.id, $event)"
                 (keydown.enter)="selectToken(token.id)"
                 (keydown.space)="$event.preventDefault(); selectToken(token.id)"
                 cdkDrag
                 [cdkDragFreeDragPosition]="{x: token.x, y: token.y}"
                 (cdkDragEnded)="onDragEnded($event, token)"
-                [cdkDragDisabled]="!canMoveToken(token) || rulerMode || tactical.tacticalTool !== 'none' || tactical.lightingTool !== 'none'">
+                [cdkDragDisabled]="!canMoveToken(token) || gatherPartyMode || rulerMode || tactical.tacticalTool !== 'none' || tactical.lightingTool !== 'none'">
 
                 @if (token.image_url) {
                   <img [src]="token.image_url" [alt]="token.name" class="token-img"
@@ -497,33 +679,6 @@
                     <span class="text-micro opacity-75">({{ getTokenScale(token) }}x{{ getTokenScale(token) }})</span>
                   }
                 </div>
-
-                @if (role === 'dm') {
-                  <div class="token-actions">
-                    <button
-                      (click)="toggleTokenHidden(token, $event)"
-                      class="hide-token-btn"
-                      type="button"
-                      [title]="token.is_hidden ? 'Reveal Token to Players' : 'Hide Token from Players'"
-                      [attr.aria-label]="token.is_hidden ? 'Reveal token' : 'Hide token'"
-                    >
-                      {{ token.is_hidden ? '👁️' : '🙈' }}
-                    </button>
-                    <button (click)="cycleTokenSize(token, $event)" class="size-token-btn" type="button" title="Cycle Size (Medium/Large/Huge/Gargantuan)" aria-label="Cycle token size">
-                      {{ getTokenScale(token) }}x
-                    </button>
-                    <button
-                      (click)="removeToken(token.id, $event)"
-                      class="remove-token-btn"
-                      [class.armed]="armedRemoveTokenId === token.id"
-                      type="button"
-                      [title]="armedRemoveTokenId === token.id ? 'Click again to remove token' : 'Remove Token (click twice to confirm)'"
-                      [attr.aria-label]="armedRemoveTokenId === token.id ? 'Confirm remove token' : 'Remove token'"
-                    >
-                      <forge-icon [name]="armedRemoveTokenId === token.id ? 'check' : 'close'" size="xs" />
-                    </button>
-                  </div>
-                }
 
                 @if (getTokenHp(token); as hpInfo) {
                   @if (role === 'dm' || !token.is_enemy) {
@@ -557,6 +712,7 @@
         type="text"
         placeholder="https://..."
         [(ngModel)]="mapAssets.mapUrlInput"
+        (ngModelChange)="mapAssets.onMapUrlManualEdit($event)"
         class="w-full text-body"
       />
     </div>
@@ -576,6 +732,25 @@
         <p class="text-micro text-crimson mt-1">{{ mapAssets.mapUploadError }}</p>
       }
     </div>
+    @if (availableMapAssets.length > 0) {
+      <div class="flex flex-col gap-1.5" data-testid="vtt-map-library-picker">
+        <span class="text-micro font-semibold text-muted uppercase tracking-wide">Campaign Map Library</span>
+        <div class="flex flex-wrap gap-1.5 max-h-28 overflow-y-auto">
+          @for (asset of availableMapAssets; track asset.filename) {
+            <button
+              forgeButton
+              [variant]="mapAssets.mapUrlInput === asset.url ? 'primary' : 'secondary'"
+              size="sm"
+              type="button"
+              (click)="mapAssets.selectLibraryMap(asset)"
+              [title]="(asset.original_name || asset.filename) + (asset.map_width && asset.map_height ? ' (' + asset.map_width + '×' + asset.map_height + ')' : '')"
+            >
+              🗺️ {{ asset.original_name || asset.filename }}
+            </button>
+          }
+        </div>
+      </div>
+    }
     <div>
       <label class="block text-label font-semibold text-muted mb-1">Grid Cell Size (px)</label>
       <input
@@ -594,6 +769,148 @@
   </div>
 </forge-modal>
 
+<!-- Bestiary & Encounter Preset Token Spawner Modal -->
+<forge-modal
+  [open]="showMonsterSpawnerModal"
+  (openChange)="showMonsterSpawnerModal = $event"
+  title="Spawn Enemies onto Battlemap"
+  maxWidth="560px">
+  @if (showMonsterSpawnerModal) {
+  <div class="flex flex-col gap-3 p-4">
+    <div class="flex flex-wrap items-center justify-between gap-2">
+      <forge-tabs
+        [tabs]="spawnerTabs"
+        [activeId]="spawnerTab"
+        variant="underline"
+        instanceId="vtt-spawner-tabs"
+        (activeIdChange)="onSpawnerTabChange($event)"
+      />
+      <label class="flex items-center gap-1.5 text-micro text-muted cursor-pointer select-none">
+        <input
+          type="checkbox"
+          [(ngModel)]="monsterSpawnHidden"
+          class="accent-accent"
+          data-testid="vtt-spawner-hidden-checkbox"
+        />
+        Start Hidden (DM only)
+      </label>
+    </div>
+
+    @if (spawnerTab === 'bestiary') {
+      <div class="flex flex-wrap items-center gap-2">
+        <input
+          forgeInput
+          type="text"
+          [(ngModel)]="monsterSearchQuery"
+          (keydown.enter)="searchBestiaryMonsters()"
+          placeholder="Search bestiary (e.g. Goblin, Dragon, Orc)..."
+          aria-label="Search bestiary monsters"
+          data-testid="vtt-spawner-search-input"
+          class="flex-1 min-w-44 text-body"
+        />
+        <div class="flex items-center gap-1">
+          <label for="vtt-spawn-qty" class="text-micro text-muted font-semibold">Qty</label>
+          <input
+            id="vtt-spawn-qty"
+            forgeInput
+            type="number"
+            min="1"
+            max="8"
+            [(ngModel)]="monsterSpawnQty"
+            class="w-16 text-body"
+          />
+        </div>
+        <button
+          forgeButton
+          variant="primary"
+          size="sm"
+          type="button"
+          [loading]="searchingMonsters"
+          (click)="searchBestiaryMonsters()"
+        >
+          Search
+        </button>
+      </div>
+
+      @if (monsterSearchError) {
+        <p class="text-micro text-crimson" role="alert">{{ monsterSearchError }}</p>
+      }
+
+      @if (searchingMonsters) {
+        <div class="flex justify-center py-6">
+          <forge-spinner size="md" label="Searching bestiary" />
+        </div>
+      } @else if (monsterResults.length === 0) {
+        <p class="text-micro text-muted text-center py-6">
+          No monsters matched your query. Try another name or clear the filter.
+        </p>
+      } @else {
+        <div class="flex flex-col gap-1.5 max-h-72 overflow-y-auto pr-1">
+          @for (m of monsterResults; track m.id) {
+            <div class="flex items-center justify-between gap-2 rounded-lg border border-hairline bg-panel px-3 py-2">
+              <div class="min-w-0">
+                <div class="text-body font-semibold text-ink truncate">{{ m.name }}</div>
+                <div class="text-micro text-muted">
+                  CR {{ m.cr }} · {{ m.size }} {{ m.type }} · HP {{ m.max_hp || m.hp }} · AC {{ m.ac }}
+                </div>
+              </div>
+              <button
+                forgeButton
+                variant="secondary"
+                tone="accent"
+                size="sm"
+                type="button"
+                [attr.data-testid]="'vtt-spawn-monster-' + m.id"
+                (click)="spawnBestiaryMonster(m)"
+              >
+                + Spawn{{ monsterSpawnQty > 1 ? ' ×' + monsterSpawnQty : '' }}
+              </button>
+            </div>
+          }
+        </div>
+      }
+    }
+
+    @if (spawnerTab === 'presets') {
+      @if (encounterPresets.length === 0) {
+        <p class="text-micro text-muted text-center py-6">
+          No Encounter Presets saved for this campaign yet. Create presets in Live Table → Initiative → Encounter Presets.
+        </p>
+      } @else {
+        <div class="flex flex-col gap-2 max-h-72 overflow-y-auto pr-1">
+          @for (preset of encounterPresets; track preset.preset_id) {
+            <div class="flex items-center justify-between gap-2 rounded-lg border border-hairline bg-panel px-3 py-2.5">
+              <div class="min-w-0">
+                <div class="text-body font-semibold text-ink truncate">⚔️ {{ preset.name }}</div>
+                <div class="text-micro text-muted truncate">
+                  {{ preset.combatants.length }} creatures{{ preset.difficulty_hint ? ' · ' + preset.difficulty_hint : '' }}
+                </div>
+              </div>
+              <button
+                forgeButton
+                variant="primary"
+                size="sm"
+                type="button"
+                [attr.data-testid]="'vtt-spawn-preset-' + preset.preset_id"
+                (click)="spawnEncounterPresetTokens(preset)"
+              >
+                Drop Tokens
+              </button>
+            </div>
+          }
+        </div>
+      }
+    }
+
+    <div class="flex justify-end border-t border-hairline pt-3">
+      <button forgeButton variant="secondary" size="sm" type="button" (click)="showMonsterSpawnerModal = false">
+        Done
+      </button>
+    </div>
+  </div>
+  }
+</forge-modal>
+
 <!-- Scene Manager Modal (#156) -->
 <app-vtt-scene-manager-modal
   [open]="scenePrep.showSceneModal"
@@ -601,6 +918,7 @@
   [sceneError]="scenePrep.sceneError"
   [activeTab]="scenePrep.sceneModalTab"
   [scenes]="scenePrep.scenes"
+  [mapAssets]="availableMapAssets"
   [sceneHistory]="scenePrep.sceneHistory"
   [loadingScenes]="scenePrep.loadingScenes"
   [loadingHistory]="scenePrep.loadingHistory"

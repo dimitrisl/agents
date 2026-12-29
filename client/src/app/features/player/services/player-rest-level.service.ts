@@ -11,6 +11,11 @@ import type {
   OfficialSidekickDoc,
 } from '../../../core/models/character.model';
 import {
+  RulesValidationResponse,
+  RulesValidationResult,
+  normalizeRulesValidationResult,
+} from '../../../core/models/rules-validation.model';
+import {
   BeastPreset,
   HitDieOption,
   applyShortRestSlotRecovery,
@@ -75,6 +80,7 @@ export class PlayerRestLevelService implements OnDestroy {
   showLevelUpModal = signal(false);
   levelUpLoading = signal(false);
   isApplyingLevelUp = signal(false);
+  levelUpApplyError = signal<string | null>(null);
   levelUpAnalysis: LevelUpAnalysis | null = null;
   levelUpUserChoices: Record<string, any> = {};
 
@@ -82,7 +88,8 @@ export class PlayerRestLevelService implements OnDestroy {
   showValidationModal = signal(false);
   isValidating = false;
   isAutoFixing = false;
-  validationResult: any = null;
+  validationResult: RulesValidationResult | null = null;
+  private validationReqSeq = 0;
 
   isGeneratingStrategy = signal(false);
   strategyGuideText: string | null = null;
@@ -141,6 +148,7 @@ export class PlayerRestLevelService implements OnDestroy {
                   prevBonus
                 );
                 if (req.openModalOnSuccess) {
+                  this.levelUpApplyError.set(null);
                   this.showLevelUpModal.set(true);
                 }
               }),
@@ -175,8 +183,10 @@ export class PlayerRestLevelService implements OnDestroy {
     this.showLevelUpModal.set(false);
     this.levelUpLoading.set(false);
     this.isApplyingLevelUp.set(false);
+    this.levelUpApplyError.set(null);
     this.levelUpAnalysis = null;
     this.levelUpUserChoices = {};
+    this.validationReqSeq++;
     this.showValidationModal.set(false);
     this.isValidating = false;
     this.isAutoFixing = false;
@@ -547,6 +557,7 @@ export class PlayerRestLevelService implements OnDestroy {
     const orderChanged = (oldOrder?.value || '') !== (newOrder?.value || '');
     const subclassChanged = oldSubclass !== newSubclass;
 
+    this.levelUpApplyError.set(null);
     if (orderChanged || subclassChanged) {
       const cleaned = { ...choices };
       for (const k of Object.keys(cleaned)) {
@@ -615,6 +626,7 @@ export class PlayerRestLevelService implements OnDestroy {
       user_choices: this.levelUpUserChoices,
     };
 
+    this.levelUpApplyError.set(null);
     this.isApplyingLevelUp.set(true);
     this.http
       .post<CharacterSchema>(`${environment.apiBaseUrl}/forge/level-up-apply`, payload)
@@ -624,6 +636,7 @@ export class PlayerRestLevelService implements OnDestroy {
       )
       .subscribe({
         next: (syncedChar) => {
+          this.levelUpApplyError.set(null);
           this.saveCoord.rememberVersion(syncedChar);
           this.charState.activeCharacter.set(syncedChar);
           this.charState.upsertCharacter(syncedChar);
@@ -636,11 +649,11 @@ export class PlayerRestLevelService implements OnDestroy {
             `Successfully leveled up to ${syncedChar.char_level}!`
           );
         },
-        error: (err) =>
-          this.rollToast.showMessage(
-            '⚠️ LEVEL UP FAILED',
-            err?.error?.detail || 'Failed to save leveled up character.'
-          ),
+        error: (err) => {
+          const detail = err?.error?.detail || 'Failed to save leveled up character.';
+          this.levelUpApplyError.set(detail);
+          this.rollToast.showMessage('⚠️ LEVEL UP FAILED', detail);
+        },
       });
   }
 
@@ -649,21 +662,38 @@ export class PlayerRestLevelService implements OnDestroy {
   onValidateCharacter(): void {
     const char = this.charState.activeCharacter();
     if (!char) return;
+    const targetCharId = char.char_id;
+    const reqSeq = ++this.validationReqSeq;
     this.isValidating = true;
     this.validationResult = null;
     this.showValidationModal.set(true);
 
     this.http
-      .post<any>(`${environment.apiBaseUrl}/rules/validate`, { character: char })
+      .post<RulesValidationResponse>(`${environment.apiBaseUrl}/rules/validate`, { character: char })
       .pipe(takeUntilDestroyed(this.destroyRef))
       .subscribe({
         next: (res) => {
+          if (
+            reqSeq !== this.validationReqSeq ||
+            this.charState.activeCharacter()?.char_id !== targetCharId
+          ) {
+            return;
+          }
           this.isValidating = false;
-          this.validationResult = res.validation_result;
+          this.validationResult = normalizeRulesValidationResult(res?.validation_result);
         },
-        error: () => {
+        error: (err) => {
+          if (
+            reqSeq !== this.validationReqSeq ||
+            this.charState.activeCharacter()?.char_id !== targetCharId
+          ) {
+            return;
+          }
           this.isValidating = false;
-          this.rollToast.showMessage('⚠️ VALIDATION FAILED', 'Failed to validate character build.');
+          this.showValidationModal.set(false);
+          if (!isReportedGlobally(err)) {
+            this.rollToast.showMessage('⚠️ VALIDATION FAILED', 'Failed to validate character build.');
+          }
         },
       });
   }

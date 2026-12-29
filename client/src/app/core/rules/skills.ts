@@ -2,6 +2,7 @@ import { CharacterSchema } from '../models/character.model';
 import {
   abilityModifier,
   abilityScore,
+  classLevelFor,
   effectiveExhaustionLevel,
   equipmentAbilityCheckBonus,
   exhaustionD20Penalty,
@@ -59,8 +60,10 @@ export function hasJackOfAllTrades(char: CharacterSchema | null | undefined): bo
   if (char.features_traits?.some((f) => (f.name || '').toLowerCase().includes('jack of all trades'))) {
     return true;
   }
-  if (char.classes?.some((c) => (c.class_name || '').toLowerCase() === 'bard' && (c.level || 0) >= 2)) {
-    return true;
+  if (char.classes && char.classes.length > 0) {
+    return char.classes.some(
+      (c) => (c.class_name || '').toLowerCase() === 'bard' && (c.level || 0) >= 2
+    );
   }
   if ((char.char_class || '').toLowerCase() === 'bard' && (char.char_level || 1) >= 2) {
     return true;
@@ -74,15 +77,19 @@ export function hasRemarkableAthlete(char: CharacterSchema | null | undefined): 
     return true;
   }
   const minLevel = is2024Edition(char) ? 3 : 7;
-  if (
-    char.classes?.some(
-      (c) =>
-        (c.class_name || '').toLowerCase() === 'fighter' &&
-        (c.subclass || '').toLowerCase().includes('champion') &&
+  if (char.classes && char.classes.length > 0) {
+    const primaryClassLow = (char.char_class || '').trim().toLowerCase();
+    return char.classes.some((c, idx) => {
+      const cNameLow = (c.class_name || '').toLowerCase();
+      const isPrimary =
+        char.classes!.length === 1 || (primaryClassLow ? cNameLow === primaryClassLow : idx === 0);
+      const subVal = c.subclass || (isPrimary ? char.subclass || '' : '');
+      return (
+        cNameLow === 'fighter' &&
+        subVal.toLowerCase().includes('champion') &&
         (c.level || 0) >= minLevel
-    )
-  ) {
-    return true;
+      );
+    });
   }
   if (
     (char.char_class || '').toLowerCase() === 'fighter' &&
@@ -98,6 +105,18 @@ export function hasInitiativeAdvantage(char: CharacterSchema | null | undefined)
   if (!char) return false;
   if (char.initiative_advantage) return true;
   if (is2024Edition(char) && hasRemarkableAthlete(char)) return true;
+  if (is2024Edition(char)) {
+    const subLow = String(char.subclass || '').toLowerCase();
+    const isAssassin =
+      (classLevelFor(char, 'rogue') >= 3 && subLow.includes('assassin')) ||
+      (char.classes || []).some(
+        (c) =>
+          String(c?.class_name || '').toLowerCase() === 'rogue' &&
+          String(c?.subclass || '').toLowerCase().includes('assassin') &&
+          Number(c?.level || 0) >= 3
+      );
+    if (isAssassin) return true;
+  }
   if (!char.magic_items_suppressed) {
     const maxAttuned = maxAttunementSlots(char);
     let attunedCount = 0;
@@ -126,12 +145,10 @@ export function hasReliableTalent(char: CharacterSchema | null | undefined): boo
     return true;
   }
   const minLevel = is2024Edition(char) ? 7 : 11;
-  if (
-    char.classes?.some(
+  if (char.classes && char.classes.length > 0) {
+    return char.classes.some(
       (c) => (c.class_name || '').toLowerCase() === 'rogue' && (c.level || 0) >= minLevel
-    )
-  ) {
-    return true;
+    );
   }
   return (char.char_class || '').toLowerCase() === 'rogue' && (char.char_level || 1) >= minLevel;
 }

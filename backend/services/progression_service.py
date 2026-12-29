@@ -39,6 +39,7 @@ def get_level_up_vitals(
     edition: str = "2014 Edition",
     features: List[dict] = None,
     subclass: str = None,
+    race: str = None,
 ) -> dict:
     """
     Returns deterministic level-up vitals (hit die, average HP gain, max legal HP gain).
@@ -55,7 +56,10 @@ def get_level_up_vitals(
     con_mod = get_modifier(con_score)
 
     is_sorcerer_level = (char_class or "").strip().lower() == "sorcerer"
-    from backend.services.validation_service import calculate_feature_hp_bonus_per_level
+    from backend.services.validation_service import (
+        calculate_feature_hp_bonus_per_level,
+        get_missing_race_hp_bonus_per_level,
+    )
 
     hp_bonus_per_level, has_draconic_hp = calculate_feature_hp_bonus_per_level(
         features,
@@ -63,6 +67,7 @@ def get_level_up_vitals(
         is_sorcerer_level=is_sorcerer_level,
         count_draconic=True,
     )
+    hp_bonus_per_level += get_missing_race_hp_bonus_per_level(race, features, edition)
 
     if (
         not has_draconic_hp

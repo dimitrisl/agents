@@ -67,6 +67,7 @@ _SYNCED_CHAR_FIELDS = (
     "initiative_bonus",
     "initiative_advantage",
     "athletics_advantage",
+    "spell_ability",
     "spell_attack_bonus",
     "spell_save_dc",
     "global_attack_bonus",

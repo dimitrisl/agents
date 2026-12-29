@@ -1,5 +1,4 @@
 import { ChangeDetectionStrategy, Component, Input, signal } from '@angular/core';
-import { CommonModule } from '@angular/common';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { NavigationEnd, Router, RouterLink, RouterLinkActive } from '@angular/router';
 import { filter } from 'rxjs';
@@ -10,7 +9,7 @@ import { ForgeButtonDirective, ForgeToggleComponent } from '../../ui';
 @Component({
   selector: 'app-navbar',
   standalone: true,
-  imports: [CommonModule, RouterLink, RouterLinkActive, ForgeButtonDirective, ForgeToggleComponent],
+  imports: [RouterLink, RouterLinkActive, ForgeButtonDirective, ForgeToggleComponent],
   templateUrl: './navbar.component.html',
   styleUrl: './navbar.component.css',
   changeDetection: ChangeDetectionStrategy.OnPush,
@@ -45,6 +44,12 @@ export class NavbarComponent {
 
   isAdmin(): boolean {
     return !!this.authService.currentUser()?.is_admin;
+  }
+
+  openCommandPalette(): void {
+    if (typeof window !== 'undefined') {
+      window.dispatchEvent(new KeyboardEvent('keydown', { key: 'k', ctrlKey: true }));
+    }
   }
 
   get userRoleLabel(): string {

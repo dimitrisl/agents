@@ -1401,6 +1401,7 @@
                   [entities]="chronicleService.entities()"
                   [quests]="chronicleService.quests()"
                   [notes]="chronicleService.notes()"
+                  [resolvedEntityImages]="resolvedChronicleEntityImages()"
                   [loading]="
                     chronicleService.sessionsLoading() ||
                     chronicleService.entitiesLoading() ||
@@ -1417,6 +1418,7 @@
             </div>
 
             <app-action-dock
+              [heroId]="char.char_id"
               [canLevelUp]="char.char_level < 20"
               [isInCampaign]="!!char.active_campaign"
               [shortRestUnlocked]="!!char.dm_short_rest_unlocked"
@@ -1803,7 +1805,7 @@
               class="min-h-10"
               (click)="showMobileRestSheet.set(false); onValidateCharacter()"
             >
-              🔍 Audit &amp; Fix
+              <span aria-hidden="true">🔍</span> Audit &amp; Fix
             </button>
             <button
               forgeButton
@@ -1814,7 +1816,7 @@
               [loading]="isGeneratingStrategy()"
               (click)="showMobileRestSheet.set(false); onGenerateStrategy()"
             >
-              📖 AI Guide
+              <span aria-hidden="true">📖</span> AI Guide
             </button>
             <button
               forgeButton
@@ -1824,7 +1826,7 @@
               class="min-h-10"
               (click)="showMobileRestSheet.set(false); onExportPdf()"
             >
-              📥 Export PDF
+              <span aria-hidden="true">📥</span> Export PDF
             </button>
             <button
               forgeButton
@@ -1834,65 +1836,7 @@
               class="min-h-10"
               (click)="showMobileRestSheet.set(false); openImportModal()"
             >
-              📤 Import Hero
-            </button>
-          </div>
-        </section>
-
-        <!-- Hero Management (accessible from any tab) -->
-        <section class="flex flex-col gap-2 border-t border-hairline pt-3">
-          <h3 class="text-micro font-semibold uppercase text-muted">Hero Management</h3>
-          <div class="grid grid-cols-2 gap-2">
-            <button
-              forgeButton
-              variant="secondary"
-              size="sm"
-              type="button"
-              class="min-h-10"
-              (click)="showMobileRestSheet.set(false); openEditModal()"
-            >
-              ✎ Bio &amp; Stats
-            </button>
-            <button
-              forgeButton
-              variant="secondary"
-              [tone]="editMode() ? 'accent' : undefined"
-              size="sm"
-              type="button"
-              class="min-h-10"
-              (click)="showMobileRestSheet.set(false); toggleEditMode()"
-            >
-              {{ editMode() ? '💾 Done Editing' : '⚡ Quick Edit' }}
-            </button>
-            <button
-              forgeButton
-              variant="secondary"
-              size="sm"
-              type="button"
-              class="min-h-10"
-              (click)="showMobileRestSheet.set(false); showJoinModal.set(true)"
-            >
-              🔑 Join Campaign
-            </button>
-            <button
-              forgeButton
-              variant="secondary"
-              size="sm"
-              type="button"
-              class="min-h-10"
-              (click)="showMobileRestSheet.set(false); goToForge()"
-            >
-              ✦ New Hero
-            </button>
-            <button
-              forgeButton
-              variant="danger"
-              size="sm"
-              type="button"
-              class="col-span-2 min-h-10"
-              (click)="showMobileRestSheet.set(false); onDeleteHero()"
-            >
-              🗑️ Delete Hero
+              <span aria-hidden="true">📤</span> Import Hero
             </button>
           </div>
         </section>
@@ -1981,13 +1925,14 @@
 
   <app-level-up-modal
     [open]="showLevelUpModal() && !!levelUpAnalysis"
-    (openChange)="showLevelUpModal.set($event)"
+    (openChange)="showLevelUpModal.set($event); !$event && levelUpApplyError.set(null)"
     [character]="charState.activeCharacter()"
     [nextLevel]="(charState.activeCharacter()?.char_level || 1) + 1"
     [levelUpAnalysis]="levelUpAnalysis"
     [userChoices]="levelUpUserChoices"
     [isAnalyzing]="levelUpLoading()"
     [isApplying]="isApplyingLevelUp()"
+    [applyError]="levelUpApplyError()"
     (userChoicesChange)="onLevelUpChoicesChange($event)"
     (applyLevelUp)="applyLevelUp()"
   ></app-level-up-modal>
@@ -2089,6 +2034,7 @@
         variant="primary"
         size="sm"
         type="button"
+        class="min-h-10"
         (click)="goToForge(); showMobileHeaderActions.set(false)"
       >
         ✦ New Hero
@@ -2099,16 +2045,19 @@
         variant="secondary"
         size="sm"
         type="button"
+        class="min-h-10"
         (click)="openEditModal(); showMobileHeaderActions.set(false)"
       >
-        ✎ Bio &amp; Stats
+        ✎ Edit Details
       </button>
       <button
         *ngIf="charState.activeCharacter()"
         forgeButton
         variant="secondary"
+        [tone]="editMode() ? 'accent' : undefined"
         size="sm"
         type="button"
+        class="min-h-10"
         (click)="toggleEditMode(); showMobileHeaderActions.set(false)"
       >
         {{ editMode() ? "💾 Done Editing" : "⚡ Quick Edit" }}
@@ -2119,6 +2068,7 @@
         variant="secondary"
         size="sm"
         type="button"
+        class="min-h-10"
         (click)="showJoinModal.set(true); showMobileHeaderActions.set(false)"
       >
         🔑 Join Campaign
@@ -2129,8 +2079,8 @@
         variant="danger"
         size="sm"
         type="button"
+        class="col-span-2 min-h-10"
         (click)="onDeleteHero(); showMobileHeaderActions.set(false)"
-        class="col-span-2"
       >
         🗑️ Delete Hero
       </button>
@@ -2353,7 +2303,7 @@
               type="submit"
               [disabled]="!whisperReply.trim() || isSendingWhisperReply"
             >
-              {{ isSendingWhisperReply ? 'Sending…' : 'Reply' }}
+              {{ isSendingWhisperReply ? 'Sending…' : 'Send' }}
             </button>
           </div>
         </form>
@@ -2377,7 +2327,7 @@
       >
         💬
         <span *ngIf="unreadMessages > 0" class="whisper-unread" aria-hidden="true">
-          {{ unreadMessages }}
+          {{ unreadMessages > 9 ? '9+' : unreadMessages }}
         </span>
       </button>
     </div>

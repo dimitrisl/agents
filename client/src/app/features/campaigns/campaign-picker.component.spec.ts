@@ -59,4 +59,44 @@ describe('CampaignPickerComponent', () => {
     expect(toastSpy).toHaveBeenCalledWith('🏰 CAMPAIGN JOINED', 'Lyra Starwind joined "Red Hand"!');
     fixture.destroy();
   });
+
+  it('shows a retryable error state on fetch failure and keeps DM role visible on mobile', () => {
+    TestBed.configureTestingModule({
+      imports: [CampaignPickerComponent],
+      providers: [
+        provideHttpClient(),
+        provideHttpClientTesting(),
+        provideRouter([]),
+        { provide: AuthService, useValue: { logout: jest.fn(), currentUser: signal({ id: 'u1' }) } },
+      ],
+    });
+
+    const http = TestBed.inject(HttpTestingController);
+    const fixture = TestBed.createComponent(CampaignPickerComponent);
+    const comp = fixture.componentInstance;
+    fixture.detectChanges();
+
+    http.expectOne((r) => r.url.endsWith('/campaigns/')).flush({}, { status: 500, statusText: 'Error' });
+    http.expectOne((r) => r.url.endsWith('/characters')).flush({ characters: [] });
+    fixture.detectChanges();
+
+    expect(comp.loadError()).toBe(true);
+    expect((fixture.nativeElement as HTMLElement).textContent).toContain('Could Not Load Campaigns');
+
+    const retryBtn = Array.from(
+      (fixture.nativeElement as HTMLElement).querySelectorAll('button')
+    ).find((b) => (b.textContent || '').includes('Try Again')) as HTMLButtonElement;
+    expect(retryBtn).toBeTruthy();
+    retryBtn.click();
+    http.expectOne((r) => r.url.endsWith('/campaigns/')).flush([
+      { campaign_name: 'Obsidian Keep', role: 'dm', party: [], member_count: 1 },
+    ]);
+    comp.isMobile.set(true);
+    fixture.detectChanges();
+
+    expect(comp.loadError()).toBe(false);
+    expect((fixture.nativeElement as HTMLElement).textContent).toContain('DM · Mobile');
+    http.verify();
+    fixture.destroy();
+  });
 });

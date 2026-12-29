@@ -155,8 +155,17 @@ export function mergePartyUpdateFields(
   if (typeof payload.initiative_modifier === 'number') target.initiative_modifier = payload.initiative_modifier;
   if (typeof payload.initiative_bonus === 'number') target.initiative_bonus = payload.initiative_bonus;
   if (typeof payload.initiative_advantage === 'boolean') target.initiative_advantage = payload.initiative_advantage;
-  if (typeof payload.spell_save_dc === 'number') target.spell_save_dc = payload.spell_save_dc;
-  if (payload.spell_attack_bonus !== undefined && payload.spell_attack_bonus !== null) {
+  if (payload.spell_ability !== undefined) {
+    target.spell_ability = payload.spell_ability ?? undefined;
+  }
+  if (payload.spell_save_dc === null) {
+    target.spell_save_dc = undefined;
+  } else if (typeof payload.spell_save_dc === 'number') {
+    target.spell_save_dc = payload.spell_save_dc;
+  }
+  if (payload.spell_attack_bonus === null) {
+    target.spell_attack_bonus = undefined;
+  } else if (payload.spell_attack_bonus !== undefined) {
     target.spell_attack_bonus = String(payload.spell_attack_bonus);
   }
   if (typeof payload.global_attack_bonus === 'number') target.global_attack_bonus = payload.global_attack_bonus;
@@ -511,6 +520,8 @@ export function syncLevelUpChoicesFromAnalysis(
   const bareStructuredTypes = new Set([
     'maneuver',
     'hunter_choice',
+    'blessed_strikes',
+    'elemental_fury',
     'fighting_style',
     'pact_boon',
     'eldritch_invocation',

@@ -105,7 +105,12 @@
         },
         "8": {
             "proficiency_bonus": 3,
-            "features": []
+            "features": [
+                {
+                    "name": "Ability Score Improvement",
+                    "description": "You gain the Ability Score Improvement feat or another feat of your choice for which you qualify."
+                }
+            ]
         },
         "9": {
             "proficiency_bonus": 4,
@@ -135,7 +140,12 @@
         },
         "12": {
             "proficiency_bonus": 4,
-            "features": []
+            "features": [
+                {
+                    "name": "Ability Score Improvement",
+                    "description": "You gain the Ability Score Improvement feat or another feat of your choice for which you qualify."
+                }
+            ]
         },
         "13": {
             "proficiency_bonus": 5,
@@ -160,7 +170,12 @@
         },
         "16": {
             "proficiency_bonus": 5,
-            "features": []
+            "features": [
+                {
+                    "name": "Ability Score Improvement",
+                    "description": "You gain the Ability Score Improvement feat or another feat of your choice for which you qualify."
+                }
+            ]
         },
         "17": {
             "proficiency_bonus": 6,
@@ -179,18 +194,14 @@
             "proficiency_bonus": 6,
             "features": [
                 {
-                    "name": "Ability Score Improvement",
-                    "description": "Standard 2024 ASI rules apply."
+                    "name": "Epic Boon",
+                    "description": "You gain an Epic Boon feat or another feat of your choice for which you qualify."
                 }
             ]
         },
         "20": {
             "proficiency_bonus": 6,
             "features": [
-                {
-                    "name": "Epic Boon",
-                    "description": "You gain an Epic Boon of your choice, a powerful feat available only at level 20."
-                },
                 {
                     "name": "Soul of Artifice",
                     "description": "You gain a +1 bonus to all saving throws per magic item you are currently attuned to."

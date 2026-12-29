@@ -1,0 +1,393 @@
+<div class="flex flex-col gap-5 p-4" data-testid="dm-vtt-prep-panel">
+  <!-- Header & Primary Actions -->
+  <div class="flex flex-wrap items-start justify-between gap-3">
+    <div class="min-w-0">
+      <h2 class="font-display text-title font-bold tracking-wide text-ink">
+        🗺️ VTT Maps &amp; Pre-Loaded Scenes
+      </h2>
+      <p class="mt-0.5 text-label text-muted">
+        Pre-upload battlemaps or DungeonDraft (.dd2vtt) files, stage your party &amp; hidden monsters offline, and launch straight to the Live Table.
+      </p>
+    </div>
+
+    <div class="flex flex-wrap items-center gap-2 shrink-0">
+      <input
+        #mapUploadInput
+        type="file"
+        accept="image/*"
+        multiple
+        class="hidden"
+        (change)="onUploadMapsSelected($event)"
+      />
+      <input
+        #uvttUploadInput
+        type="file"
+        accept=".dd2vtt,.uvtt,.json"
+        class="hidden"
+        (change)="onUvttFileSelected($event)"
+      />
+      <button
+        forgeButton
+        variant="primary"
+        size="sm"
+        type="button"
+        data-testid="vtt-prep-upload-maps-btn"
+        [loading]="uploadingMaps"
+        (click)="mapUploadInput.click()"
+      >
+        ⬆️ Upload Map(s)
+      </button>
+      <button
+        forgeButton
+        variant="secondary"
+        tone="accent"
+        size="sm"
+        type="button"
+        data-testid="vtt-prep-import-uvtt-btn"
+        [loading]="importingUvtt"
+        (click)="uvttUploadInput.click()"
+      >
+        📦 Import .dd2vtt
+      </button>
+      <button
+        forgeButton
+        [variant]="showCreateForm ? 'primary' : 'secondary'"
+        size="sm"
+        type="button"
+        data-testid="vtt-prep-new-scene-toggle-btn"
+        (click)="showCreateForm = !showCreateForm"
+      >
+        + New Scene
+      </button>
+    </div>
+  </div>
+
+  @if (errorMessage) {
+    <div
+      class="rounded-lg border border-crimson/40 bg-crimson/10 px-3 py-2 text-label text-crimson"
+      role="alert"
+    >
+      ⚠️ {{ errorMessage }}
+    </div>
+  }
+
+  <!-- Collapsible Create Custom Scene Form -->
+  @if (showCreateForm) {
+    <forge-card data-testid="vtt-prep-create-scene-form">
+      <div class="flex flex-col gap-3">
+        <div class="flex items-center justify-between">
+          <h3 class="font-semibold text-title text-ink">Create Offline VTT Scene</h3>
+          <button
+            forgeButton
+            variant="ghost"
+            size="sm"
+            iconOnly
+            type="button"
+            aria-label="Close create scene form"
+            (click)="showCreateForm = false"
+          >
+            <forge-icon name="close" size="sm" />
+          </button>
+        </div>
+
+        <div class="grid grid-cols-1 md:grid-cols-2 gap-3">
+          <div>
+            <label for="vtt-prep-scene-name" class="block text-label font-semibold text-muted mb-1">
+              Scene Name
+            </label>
+            <input
+              id="vtt-prep-scene-name"
+              forgeInput
+              type="text"
+              placeholder="e.g. Goblin Ambush Clearing"
+              [(ngModel)]="newSceneName"
+              class="w-full text-body"
+            />
+          </div>
+          <div>
+            <label for="vtt-prep-scene-url" class="block text-label font-semibold text-muted mb-1">
+              Map Image URL (Optional — or pick below)
+            </label>
+            <input
+              id="vtt-prep-scene-url"
+              forgeInput
+              type="text"
+              placeholder="https://... or select from Map Library"
+              [(ngModel)]="newSceneMapUrl"
+              class="w-full text-body"
+            />
+          </div>
+        </div>
+
+        @if (mapAssets.length > 0) {
+          <div class="flex flex-wrap gap-1.5">
+            @for (asset of mapAssets; track asset.filename) {
+              <button
+                forgeButton
+                [variant]="newSceneMapUrl === asset.url ? 'primary' : 'secondary'"
+                size="sm"
+                type="button"
+                (click)="newSceneMapUrl = asset.url"
+              >
+                🗺️ {{ asset.original_name || asset.filename }}
+              </button>
+            }
+          </div>
+        }
+
+        <div class="grid grid-cols-3 gap-3 max-w-md">
+          <div>
+            <label for="vtt-prep-width" class="block text-micro font-semibold text-muted mb-1">Width (sq)</label>
+            <input id="vtt-prep-width" forgeInput type="number" min="5" max="150" [(ngModel)]="newSceneWidth" class="w-full text-body" />
+          </div>
+          <div>
+            <label for="vtt-prep-height" class="block text-micro font-semibold text-muted mb-1">Height (sq)</label>
+            <input id="vtt-prep-height" forgeInput type="number" min="5" max="150" [(ngModel)]="newSceneHeight" class="w-full text-body" />
+          </div>
+          <div>
+            <label for="vtt-prep-cell" class="block text-micro font-semibold text-muted mb-1">Cell (px)</label>
+            <input id="vtt-prep-cell" forgeInput type="number" min="20" max="200" [(ngModel)]="newSceneCellSize" class="w-full text-body" />
+          </div>
+        </div>
+
+        <div class="flex justify-end gap-2">
+          <button forgeButton variant="ghost" size="sm" type="button" (click)="showCreateForm = false">
+            Cancel
+          </button>
+          <button
+            forgeButton
+            variant="primary"
+            size="sm"
+            type="button"
+            data-testid="vtt-prep-create-scene-submit"
+            [loading]="mutatingScene"
+            [disabled]="!newSceneName.trim()"
+            (click)="createCustomScene()"
+          >
+            Create &amp; Open Offline Prep
+          </button>
+        </div>
+      </div>
+    </forge-card>
+  }
+
+  <!-- Section 1: Prepared VTT Scenes -->
+  <section class="flex flex-col gap-3" aria-label="Prepared VTT Scenes">
+    <div class="flex items-center justify-between gap-2">
+      <h3 class="text-title font-bold text-ink">
+        🎬 Prepared VTT Scenes ({{ scenes.length }})
+      </h3>
+      <button forgeButton variant="ghost" size="sm" type="button" (click)="reloadAll()">
+        🔄 Refresh
+      </button>
+    </div>
+
+    @if (loadingScenes) {
+      <div class="flex justify-center py-6">
+        <forge-spinner size="md" label="Loading VTT scenes" />
+      </div>
+    } @else if (scenes.length === 0) {
+      <forge-empty-state
+        icon="🗺️"
+        title="No VTT Scenes Prepared Yet"
+        description="Upload a battlemap image or import a .dd2vtt file above to start staging maps, party formations, and hidden monsters."
+      />
+    } @else {
+      <div class="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-3">
+        @for (scene of scenes; track scene.scene_id) {
+          <div
+            class="flex flex-col justify-between gap-3 rounded-lg border p-3.5 transition-colors bg-panel"
+            [class.border-accent]="activePrepSceneId === scene.scene_id"
+            [class.border-gold]="scene.is_active_scene && activePrepSceneId !== scene.scene_id"
+            [class.border-hairline]="!scene.is_active_scene && activePrepSceneId !== scene.scene_id"
+            [attr.data-testid]="'vtt-prep-scene-card-' + scene.scene_id"
+          >
+            <div class="flex flex-col gap-1.5 min-w-0">
+              <div class="flex items-center justify-between gap-2">
+                <span class="font-semibold text-ink truncate" [title]="scene.name">
+                  {{ scene.name }}
+                </span>
+                <div class="flex items-center gap-1 shrink-0">
+                  @if (activePrepSceneId === scene.scene_id) {
+                    <forge-badge tone="accent" size="sm">EDITING</forge-badge>
+                  }
+                  @if (scene.is_active_scene) {
+                    <forge-badge tone="gold" size="sm">LIVE</forge-badge>
+                  }
+                </div>
+              </div>
+
+              <div class="flex flex-wrap items-center gap-2 text-micro text-muted">
+                <span>Grid {{ scene.grid.width }}×{{ scene.grid.height }}</span>
+                <span>· 👥 {{ countPartyTokens(scene) }} party</span>
+                <span>· 🐉 {{ countEnemyTokens(scene) }} foes</span>
+                @if ((scene.walls?.length || 0) > 0) {
+                  <span>· 🧱 {{ scene.walls?.length }} walls</span>
+                }
+                @if (scene.dynamic_lighting_enabled) {
+                  <span class="text-gold">· 💡 Lighting</span>
+                }
+                @if (scene.fog.enabled) {
+                  <span>· 🌫️ Fog</span>
+                }
+              </div>
+            </div>
+
+            <div class="flex items-center gap-1.5 pt-2 border-t border-hairline/70">
+              <button
+                forgeButton
+                [variant]="activePrepSceneId === scene.scene_id ? 'primary' : 'secondary'"
+                size="sm"
+                type="button"
+                [attr.data-testid]="'vtt-prep-edit-btn-' + scene.scene_id"
+                (click)="openSceneForPrep(scene)"
+              >
+                🛠️ Prep
+              </button>
+              <button
+                forgeButton
+                variant="secondary"
+                tone="accent"
+                size="sm"
+                type="button"
+                [attr.data-testid]="'vtt-prep-launch-btn-' + scene.scene_id"
+                [disabled]="mutatingScene"
+                (click)="launchSceneToLive(scene)"
+              >
+                🚀 Launch
+              </button>
+              <div class="ml-auto flex items-center gap-1">
+                <button
+                  forgeButton
+                  variant="ghost"
+                  size="sm"
+                  iconOnly
+                  type="button"
+                  aria-label="Duplicate scene"
+                  title="Duplicate scene"
+                  [disabled]="mutatingScene"
+                  (click)="duplicateScene(scene)"
+                >
+                  📑
+                </button>
+                @if (!scene.is_active_scene) {
+                  <button
+                    forgeButton
+                    variant="ghost"
+                    size="sm"
+                    iconOnly
+                    type="button"
+                    aria-label="Delete scene"
+                    title="Delete scene"
+                    [disabled]="mutatingScene"
+                    (click)="deleteScene(scene)"
+                  >
+                    <forge-icon name="close" size="xs" />
+                  </button>
+                }
+              </div>
+            </div>
+          </div>
+        }
+      </div>
+    }
+  </section>
+
+  <!-- Section 2: Embedded Offline VTT Studio Canvas -->
+  <app-vtt-grid
+    #prepVttGrid
+    role="dm"
+    [prepOnly]="true"
+    [campaignName]="campaignName"
+    [edition]="edition"
+    [combatants]="prepCombatants"
+    [encounterPresets]="encounterPresets"
+    [preloadedMapAssets]="mapAssets"
+    (prepSaved)="onPrepSaved($event)"
+    (sceneActivated)="onPrepActivated($event)"
+  ></app-vtt-grid>
+
+  <!-- Section 3: Campaign Map Asset Library -->
+  <section class="flex flex-col gap-3 border-t border-hairline pt-4" aria-label="Campaign Map Library">
+    <div class="flex items-center justify-between gap-2">
+      <div>
+        <h3 class="text-title font-bold text-ink">
+          🖼️ Campaign Map Library ({{ mapAssets.length }})
+        </h3>
+        <p class="text-micro text-muted">
+          Pre-loaded map images reusable across scenes and instant map swaps during play.
+        </p>
+      </div>
+    </div>
+
+    @if (loadingMaps) {
+      <div class="flex justify-center py-6">
+        <forge-spinner size="md" label="Loading campaign map library" />
+      </div>
+    } @else if (mapAssets.length === 0) {
+      <div class="rounded-lg border border-dashed border-hairline bg-tile p-6 text-center text-label text-muted">
+        No map images uploaded yet. Click <strong class="text-ink">⬆️ Upload Map(s)</strong> above to pre-load battlemaps.
+      </div>
+    } @else {
+      <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-3" data-testid="vtt-prep-map-library-grid">
+        @for (asset of mapAssets; track asset.filename) {
+          <div class="flex flex-col overflow-hidden rounded-lg border border-hairline bg-panel">
+            <div class="relative h-32 bg-obsidian flex items-center justify-center overflow-hidden">
+              @if (thumbSrcByFilename.get(asset.filename); as thumbSrc) {
+                <img
+                  [src]="thumbSrc"
+                  [alt]="asset.original_name || asset.filename"
+                  class="h-full w-full object-cover"
+                />
+              } @else {
+                <span class="text-2xl opacity-40" aria-hidden="true">🗺️</span>
+              }
+            </div>
+            <div class="flex flex-col gap-2 p-2.5">
+              <div class="text-label font-semibold text-ink truncate" [title]="asset.original_name || asset.filename">
+                {{ asset.original_name || asset.filename }}
+              </div>
+              <div class="flex flex-wrap items-center gap-1.5">
+                <button
+                  forgeButton
+                  variant="primary"
+                  size="sm"
+                  type="button"
+                  [attr.data-testid]="'vtt-prep-create-from-map-' + asset.filename"
+                  [disabled]="mutatingScene"
+                  (click)="createSceneFromMap(asset)"
+                >
+                  + New Scene
+                </button>
+                @if (activePrepSceneId) {
+                  <button
+                    forgeButton
+                    variant="secondary"
+                    size="sm"
+                    type="button"
+                    (click)="applyMapToOpenPrep(asset)"
+                  >
+                    Use in Prep
+                  </button>
+                }
+                <button
+                  forgeButton
+                  variant="ghost"
+                  size="sm"
+                  iconOnly
+                  type="button"
+                  aria-label="Delete map asset"
+                  title="Delete map asset"
+                  class="ml-auto"
+                  (click)="deleteMapAsset(asset)"
+                >
+                  <forge-icon name="close" size="xs" />
+                </button>
+              </div>
+            </div>
+          </div>
+        }
+      </div>
+    }
+  </section>
+</div>

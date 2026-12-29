@@ -379,6 +379,7 @@ async def campaign_websocket_endpoint(
                 await websocket.send_json({"type": "pong"})
             elif isinstance(payload, dict) and payload.get("type") in (
                 "vtt_token_move",
+                "vtt_tokens_move_batch",
                 "vtt_toggle",
                 "vtt_add_token",
                 "vtt_remove_token",
@@ -527,6 +528,13 @@ async def campaign_websocket_endpoint(
                         elif event_type == "vtt_enemies_hide_all":
                             new_state = await vtt_service.set_all_enemies_hidden(
                                 db, decoded_id, bool(vtt_payload.get("hidden", True))
+                            )
+                        elif event_type == "vtt_tokens_move_batch":
+                            new_state = await vtt_service.move_tokens_batch(
+                                db,
+                                decoded_id,
+                                vtt_payload.get("moves"),
+                                db_role,
                             )
                         elif event_type == "vtt_toggle":
                             new_state = await vtt_service.toggle_vtt(

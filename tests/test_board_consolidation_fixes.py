@@ -484,13 +484,18 @@ def test_campaign_name_validation_and_membership_guards_and_reports():
 
 
 @pytest.mark.parametrize(
-    "edition,expected_str",
+    "edition,feat_choice,expected_status,expected_str",
     [
-        (EDITION_2024, 22),
-        (EDITION_2014, 20),
+        # 2024 Epic Boon feat raises stat +1 above 20 (up to 30) at Level 19
+        (EDITION_2024, "Boon of Combat Prowess", 200, 21),
+        # Generic +2 ASI stays capped at 20 in both editions and rejects already-maxed stats
+        (EDITION_2024, "+2 to one Stat", 400, 20),
+        (EDITION_2014, "+2 to one Stat", 400, 20),
     ],
 )
-def test_level_19_epic_boon_stat_cap_by_edition(edition, expected_str):
+def test_level_19_epic_boon_stat_cap_by_edition(
+    edition, feat_choice, expected_status, expected_str
+):
     limiter.reset()
     mock_client = mongomock.MongoClient()
     raw_db = mock_client["test_epic_boon_db"]
@@ -523,7 +528,11 @@ def test_level_19_epic_boon_stat_cap_by_edition(edition, expected_str):
             hp_increase=10,
             new_total_hp=190,
             choices_required=[
-                LevelUpChoice(type="feat", label="Choose a Feat or ASI", options=["+2 to one Stat"])
+                LevelUpChoice(
+                    type="feat",
+                    label="Choose a Feat or ASI",
+                    options=["+2 to one Stat", "Boon of Combat Prowess"],
+                )
             ],
         ).model_dump()
         resp = client.post(
@@ -531,11 +540,12 @@ def test_level_19_epic_boon_stat_cap_by_edition(edition, expected_str):
             json={
                 "character_id": "epic_1",
                 "analysis": analysis,
-                "user_choices": {"feat_0": "+2 to one Stat", "feat_stat1_0": "STR"},
+                "user_choices": {"feat_0": feat_choice, "feat_stat1_0": "STR"},
             },
         )
-        assert resp.status_code == 200
-        assert resp.json()["stats"]["STR"] == expected_str
+        assert resp.status_code == expected_status, resp.text
+        if expected_status == 200:
+            assert resp.json()["stats"]["STR"] == expected_str
     finally:
         app.dependency_overrides.clear()
 

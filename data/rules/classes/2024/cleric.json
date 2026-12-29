@@ -93,7 +93,7 @@
             "features": [
                 {
                     "name": "Blessed Strikes",
-                    "description": "You can choose between Divine Strike (add 1d8 Radiant/Necrotic damage to weapon attacks) or Potent Cantrip (add your Wisdom modifier to cantrip damage)."
+                    "description": "You can choose between Divine Strike (add 1d8 Radiant/Necrotic damage to weapon attacks) or Potent Spellcasting (add your Wisdom modifier to cantrip damage)."
                 }
             ]
         },
@@ -141,7 +141,7 @@
             "features": [
                 {
                     "name": "Improved Blessed Strikes",
-                    "description": "Your Blessed Strikes feature is enhanced. If you chose Divine Strike, the damage increases to 2d8. If you chose Potent Cantrip, you also gain Temporary HP when you deal damage with a cantrip."
+                    "description": "Your Blessed Strikes feature is enhanced. If you chose Divine Strike, the damage increases to 2d8. If you chose Potent Spellcasting, you also gain Temporary HP when you deal damage with a cantrip."
                 }
             ]
         },

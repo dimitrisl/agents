@@ -1302,8 +1302,16 @@ describe('DmComponent — Master Modes & Tab Navigation', () => {
       expect(component.dmMode).toBe('prep');
       expect(component.activeTab).toBe('homebrew');
       expect(component.activeTabs).toBe(component.prepTabs);
-      expect(component.activeTabs.map((t) => t.id)).toEqual(['homebrew', 'generators', 'prep', 'entities', 'scenes']);
-      expect(component.activeTabs[4].label).toContain('Story Scenes');
+      expect(component.activeTabs.map((t) => t.id)).toEqual([
+        'vtt-prep',
+        'homebrew',
+        'generators',
+        'prep',
+        'entities',
+        'scenes',
+      ]);
+      expect(component.activeTabs[0].label).toContain('VTT Maps');
+      expect(component.activeTabs[5].label).toContain('Scenes');
     });
 
     it('does not re-trigger or change tabs when setDmMode is called with the current mode', () => {
@@ -1352,10 +1360,12 @@ describe('DmComponent — Master Modes & Tab Navigation', () => {
     it('exposes correct prep tab labels in activeTabs when in prep mode', () => {
       component.setDmMode('prep');
 
-      expect(component.activeTabs[0].label).toContain('Bestiary & Homebrew');
-      expect(component.activeTabs[1].label).toContain('AI Generators');
-      expect(component.activeTabs[2].label).toContain('Plot Architect & Session Logs');
-      expect(component.activeTabs[3].label).toContain('World Entities Vault');
+      expect(component.activeTabs[0].label).toContain('VTT Maps');
+      expect(component.activeTabs[1].label).toContain('Bestiary');
+      expect(component.activeTabs[2].label).toContain('Generators');
+      expect(component.activeTabs[3].label).toContain('Plot & Logs');
+      expect(component.activeTabs[4].label).toContain('World Lore');
+      expect(component.activeTabs[5].label).toContain('Scenes');
     });
   });
 });
@@ -2319,5 +2329,27 @@ describe('DmComponent — Exhaustion, Unlocks, Athas, Modifiers & 2014 Secret/Qu
     const req7 = http.expectOne((r) => r.method === 'PUT' && r.url.endsWith('/story-scenes/s7'));
     expect(req7.request.body).toEqual({ order: 6 });
     req7.flush({ ...component.storyScenes[2] });
+  });
+
+  it('calls /invite-code/rotate when regenerating an invite code and /invite-code for initial generation', () => {
+    component.campaignName = 'Curse of Strahd';
+    component.userCampaigns = [
+      { campaign_name: 'Curse of Strahd', notes: '', party: [], invite_code: 'OLD_CODE' },
+    ];
+    component.inviteCode = 'OLD_CODE';
+
+    component.generateInviteCode(true);
+    const rotateReq = http.expectOne(
+      (r) => r.method === 'POST' && r.url.endsWith('/invite-code/rotate')
+    );
+    rotateReq.flush({ invite_code: 'NEW_CODE_123' });
+    expect(component.inviteCode).toBe('NEW_CODE_123');
+    expect(component.userCampaigns[0].invite_code).toBe('NEW_CODE_123');
+
+    component.generateInviteCode();
+    const createReq = http.expectOne(
+      (r) => r.method === 'POST' && r.url.endsWith('/invite-code')
+    );
+    createReq.flush({ invite_code: 'NEW_CODE_123' });
   });
 });

@@ -37,7 +37,7 @@ elif command -v python &> /dev/null; then
 fi
 
 echo "====================================================="
-echo "🚀 Starting FastAPI Backend (http://localhost:8000)..."
+echo "🚀 Starting FastAPI Backend (http://127.0.0.1:8000, proxied via Angular)..."
 echo "====================================================="
 
 if command -v poetry &> /dev/null; then
@@ -53,9 +53,22 @@ fi
 BACKEND_PID=$!
 sleep 2
 
+LAN_IP=""
+if command -v hostname &> /dev/null; then
+    LAN_IP="$(hostname -I 2>/dev/null | awk '{print $1}')"
+fi
+if [ -z "$LAN_IP" ] && command -v ipconfig &> /dev/null; then
+    LAN_IP="$(ipconfig getifaddr en0 2>/dev/null || ipconfig getifaddr en1 2>/dev/null || true)"
+fi
+
 echo "====================================================="
-echo "💻 Starting Angular Client (http://localhost:4200)..."
+echo "💻 Starting Angular Client..."
+echo "   Local:   http://localhost:4200"
+if [ -n "$LAN_IP" ]; then
+    echo "   Network: http://${LAN_IP}:4200"
+fi
+echo "   (API & WebSockets are proxied to 127.0.0.1:8000)"
 echo "====================================================="
 
 cd "$PROJECT_DIR/client"
-npm start
+npm start -- --host 0.0.0.0

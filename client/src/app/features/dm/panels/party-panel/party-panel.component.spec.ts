@@ -163,4 +163,37 @@ describe('PartyPanelComponent', () => {
     reqBtn.click();
     expect(rollSpy).toHaveBeenCalledTimes(1);
   });
+
+  it('collapses Rest Unlocks & World Rules by default, counts partial-party suppression, and resets on campaign switch', () => {
+    TestBed.configureTestingModule({
+      imports: [PartyPanelComponent],
+    });
+    const fixture = TestBed.createComponent(PartyPanelComponent);
+    const panel = fixture.componentInstance;
+    fixture.componentRef.setInput('campaignName', 'Iron Vault');
+    fixture.componentRef.setInput('partyMembers', [
+      { ...mockMember, dm_short_rest_unlocked: true, magic_items_suppressed: true },
+      { ...mockMember, char_id: 'm2', name: 'Lyra', magic_items_suppressed: false },
+    ]);
+    fixture.detectChanges();
+
+    expect(fixture.nativeElement.querySelector('#party-world-rules-drawer')).toBeNull();
+    const badge = fixture.nativeElement.querySelector('[data-testid="party-world-rules-active-badge"]');
+    expect(badge?.textContent).toContain('2 active');
+
+    const toggleBtn = fixture.nativeElement.querySelector(
+      '[data-testid="party-world-rules-toggle"]'
+    ) as HTMLButtonElement;
+    toggleBtn.click();
+    fixture.detectChanges();
+
+    const drawer = fixture.nativeElement.querySelector('#party-world-rules-drawer');
+    expect(drawer).not.toBeNull();
+    expect(drawer.textContent).toContain('Lock Short Rest');
+    expect(drawer.textContent).toContain('Suppress Magic (Athas)');
+
+    fixture.componentRef.setInput('campaignName', 'Dark Sun');
+    fixture.detectChanges();
+    expect(fixture.nativeElement.querySelector('#party-world-rules-drawer')).toBeNull();
+  });
 });

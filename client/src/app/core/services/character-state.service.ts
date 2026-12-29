@@ -2,7 +2,7 @@ import { DestroyRef, Injectable, computed, effect, inject, signal } from '@angul
 import { HttpClient } from '@angular/common/http';
 import { Observable, catchError, concatMap, finalize, from, map, of, shareReplay, switchMap, tap, throwError, toArray } from 'rxjs';
 import { CharacterSchema } from '../models/character.model';
-import { abilityModifier, passivePerceptionOf, proficiencyBonus } from '../rules';
+import { abilityModifier, passivePerceptionOf } from '../rules';
 import { environment } from '../../../environments/environment';
 
 /** The hero the player last had open, restored after a page refresh. */

@@ -31,6 +31,8 @@ Phyrexian Forge uses **MongoDB Atlas** accessed asynchronously via **Motor** (`A
 | `companions` | `id`, `owner_id`, `char_id`, `campaign_name`, `kind`, `sidekick_class`, `sidekick_subclass`, `sidekick_level`, `base_hp_max`, `base_ac`, `base_stats`, `spell_slots`, `version` | Live Companions, Summons & D&D Sidekicks synced with `characters` (`expected_version` CAS, zero CR limit). |
 | `official_sidekicks` | `id`, `sidekick_class`, `edition`, `roles`, `asi_levels`, `features`, `slot_table` | Canonical 2014 & 2024 Sidekick classes (*Warrior*, *Expert*, *Spellcaster*) seeded in MongoDB (no static JSON in `data/rules/`). |
 | `companion_templates` | `id`, `template_id`, `edition`, `kind`, `required_class`, `required_subclass`, `auto_scale` | Class companion blueprints (*Primal Companion*, *Steel Defender*, *Drake Companion*, *Eldritch Cannon*, *Steed*, *Familiar*) seeded in MongoDB. |
+| `user_maps` | `map_id`, `owner_id`, `name`, `width`, `height`, `cell_size`, `theme`, `tiles`, `walls`, `lights`, `props`, `base_image_filename`, `updated_at` | Personal standalone Map Studio battlemaps (`/maps`) strictly isolated by `owner_id`. |
+| `campaign_assets` | `filename`, `original_name`, `campaign_name`, `uploaded_by_user_id`, `kind`, `map_width`, `map_height`, `map_cell_size`, `source_map_id`, `created_at` | Campaign map/token/scene asset metadata including Map Studio grid dimensions for exact VTT alignment. |
 
 ---
 
@@ -117,6 +119,10 @@ INDEX_DEFINITIONS = [
     ("campaign_whispers", [("campaign_name", 1), ("timestamp", -1)], {"name": "idx_campaign_whispers_campaign_timestamp"}),
     ("campaign_roll_requests", [("campaign_name", 1), ("id", 1)], {"name": "idx_campaign_roll_requests_camp_id"}),
     ("whisper_reports", [("whisper_id", 1), ("status", 1)], {"name": "idx_whisper_reports_whisper_status"}),
+
+    # Standalone Map Studio personal user maps
+    ("user_maps", [("map_id", 1)], {"unique": True, "name": "uniq_user_maps_map_id"}),
+    ("user_maps", [("owner_id", 1), ("updated_at", -1)], {"name": "idx_user_maps_owner_updated"}),
 ]
 ```
 

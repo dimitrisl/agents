@@ -329,6 +329,42 @@ describe('ForgeComponent', () => {
     expect(aiSpy).toHaveBeenCalledTimes(1);
   });
 
+  it('does not render the redundant Blueprint sidebar on AI Forge or Manual Build tabs', () => {
+    fixture.detectChanges();
+    httpMock.expectOne((req) => req.url.includes('/rules/feats')).flush([]);
+    httpMock.expectOne((req) => req.url.includes('/rules/spells')).flush([]);
+    httpMock.expectOne((req) => req.url.includes('/rules/class-choices')).flush({});
+
+    expect(component.activeTab).toBe('ai');
+    expect(fixture.nativeElement.querySelector('[data-testid="forge-blueprint-sidebar"]')).toBeNull();
+
+    component.activeTab = 'manual';
+    fixture.detectChanges();
+    expect(fixture.nativeElement.querySelector('[data-testid="forge-blueprint-sidebar"]')).toBeNull();
+  });
+
+  it('renders the forging progress modal overlay during generation and closes cleanly via closeForgingModal()', () => {
+    fixture.detectChanges();
+    httpMock.expectOne((req) => req.url.includes('/rules/feats')).flush([]);
+    httpMock.expectOne((req) => req.url.includes('/rules/spells')).flush([]);
+    httpMock.expectOne((req) => req.url.includes('/rules/class-choices')).flush({});
+
+    component.generateAiCharacter();
+    fixture.detectChanges();
+
+    const genReq = httpMock.expectOne(`${environment.apiBaseUrl}/forge/generate`);
+    const modal = fixture.nativeElement.querySelector('[role="dialog"][aria-labelledby="forging-modal-title"]');
+    expect(modal).not.toBeNull();
+
+    component.closeForgingModal();
+    fixture.detectChanges();
+
+    expect(genReq.cancelled).toBe(true);
+    expect(component.isForgingModalOpen).toBe(false);
+    expect(component.loading).toBe(false);
+    expect(fixture.nativeElement.querySelector('[role="dialog"][aria-labelledby="forging-modal-title"]')).toBeNull();
+  });
+
   describe('Import tab', () => {
     it('offers Import next to AI Forge and Manual Build', () => {
       expect(component.forgeTabs.map((t) => t.id)).toEqual(['ai', 'manual', 'import']);
@@ -536,6 +572,18 @@ describe('ForgeComponent', () => {
       expect(component.classOptions).toContain('Artificer');
       expect(component.classColors['Artificer']).toBeTruthy();
       expect(component.primaryStatsMap['Artificer']).toEqual(['INT', 'CON']);
+    });
+
+    it('includes 2024 Merchant background and Horizon Walker Ranger subclass', () => {
+      if (!component.is2024) {
+        component.toggleEditionAndRefresh();
+        httpMock.expectOne((req) => req.url.includes('/rules/feats')).flush([]);
+        httpMock.expectOne((req) => req.url.includes('/rules/spells')).flush([]);
+        httpMock.expectOne((req) => req.url.includes('/rules/class-choices')).flush({});
+      }
+      expect(component.is2024).toBe(true);
+      expect(component.bgOptions).toContain('Merchant');
+      expect(component.subclassMap2024['Ranger']).toContain('Horizon Walker');
     });
   });
 });

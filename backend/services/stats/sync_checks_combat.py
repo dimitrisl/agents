@@ -1,6 +1,7 @@
 """Phase C of character stat sync: Passive Perception, skills, saving throws, initiative, and weapons."""
 
 import math
+import re
 
 from backend.services.dice_service import rebuild_damage_formula
 from backend.services.stats.core import _find_catalog_item, get_modifier
@@ -171,6 +172,32 @@ def run_checks_combat_phase(ctx: SyncContext) -> None:
     paladin_lvl = _class_lvl("paladin")
     rogue_lvl_for_saves = _class_lvl("rogue")
     artificer_lvl = _class_lvl("artificer")
+    ranger_lvl = _class_lvl("ranger")
+    top_subclass_low = str(char_data.get("subclass") or "").strip().lower()
+
+    def _has_class_subclass(target_cls: str, target_sub: str, min_lvl: int) -> bool:
+        for c in classes:
+            if not isinstance(c, dict):
+                continue
+            cname = str(c.get("class_name") or "").strip().lower()
+            csub = str(c.get("subclass") or "").strip().lower()
+            if cname == target_cls and target_sub in csub and int(c.get("level") or 0) >= min_lvl:
+                return True
+        return (
+            (char_class or "").strip().lower() == target_cls
+            and target_sub in top_subclass_low
+            and int(level or 1) >= min_lvl
+        )
+
+    is_gloom_stalker_3 = _has_class_subclass("ranger", "gloom stalker", 3) or any(
+        "dread ambusher" in fn for fn in ft_names_low
+    )
+    is_gloom_stalker_7 = _has_class_subclass("ranger", "gloom stalker", 7) or (
+        ranger_lvl >= 7 and any("iron mind" in fn for fn in ft_names_low)
+    )
+    is_assassin_3 = _has_class_subclass("rogue", "assassin", 3) or any(
+        "assassinate" in fn for fn in ft_names_low
+    )
 
     norm_saves: list[str] = []
     for s in char_data.get("saving_throws", []) or []:
@@ -179,7 +206,30 @@ def run_checks_combat_phase(ctx: SyncContext) -> None:
         if s_code in ("STR", "DEX", "CON", "INT", "WIS", "CHA") and s_code not in norm_saves:
             norm_saves.append(s_code)
 
-    if monk_level >= 14 or any("diamond soul" in fn for fn in ft_names_low):
+    # Scan advancements for Resilient (<Stat>) save proficiencies
+    for adv in char_data.get("advancements", []) or []:
+        if not isinstance(adv, dict):
+            continue
+        adv_name = str(adv.get("name") or "")
+        adv_desc = str(adv.get("description") or "")
+        if "resilient" in adv_name.lower():
+            m_res = re.search(
+                r"\b(strength|dexterity|constitution|intelligence|wisdom|charisma|str|dex|con|int|wis|cha)\b",
+                f"{adv_name} {adv_desc}",
+                flags=re.IGNORECASE,
+            )
+            if m_res:
+                tok = m_res.group(1).upper()
+                res_code = _save_alias_map.get(tok, tok[:3])
+                if (
+                    res_code in ("STR", "DEX", "CON", "INT", "WIS", "CHA")
+                    and res_code not in norm_saves
+                ):
+                    norm_saves.append(res_code)
+
+    if monk_level >= 14 or any(
+        "diamond soul" in fn or "disciplined survivor" in fn for fn in ft_names_low
+    ):
         for s_code in ("STR", "DEX", "CON", "INT", "WIS", "CHA"):
             if s_code not in norm_saves:
                 norm_saves.append(s_code)
@@ -188,6 +238,11 @@ def run_checks_combat_phase(ctx: SyncContext) -> None:
             norm_saves.append("WIS")
         if is_2024 and "CHA" not in norm_saves:
             norm_saves.append("CHA")
+    if is_gloom_stalker_7:
+        for cand_save in ("WIS", "INT", "CHA"):
+            if cand_save not in norm_saves:
+                norm_saves.append(cand_save)
+                break
 
     char_data["saving_throws"] = norm_saves
 
@@ -227,7 +282,14 @@ def run_checks_combat_phase(ctx: SyncContext) -> None:
     has_init_prof = bool(char_data.get("initiative_proficiency", False))
     feat_lookup = build_feat_lookup(edition, homebrew_content=homebrew_content)
     seen_init_feats: set[str] = set()
-    for f in features:
+    feat_sources_for_init = list(features)
+    for adv in char_data.get("advancements", []) or []:
+        if isinstance(adv, dict) and str(adv.get("type") or "").strip().lower() == "feat":
+            feat_sources_for_init.append(
+                {"name": adv.get("name"), "source": "Feat", "description": adv.get("description")}
+            )
+
+    for f in feat_sources_for_init:
         if not isinstance(f, dict):
             continue
         resolved = resolve_known_feat(f.get("name"), feat_lookup, source=f.get("source"))
@@ -249,6 +311,9 @@ def run_checks_combat_phase(ctx: SyncContext) -> None:
         ):
             init_bonus += prof_bonus
             has_init_prof = True
+
+    if is_gloom_stalker_3:
+        init_bonus += get_modifier(stats.get("WIS", 10))
 
     if not has_init_prof:
         if not is_2024:
@@ -274,6 +339,8 @@ def run_checks_combat_phase(ctx: SyncContext) -> None:
     if is_2024 and remarkable:
         has_init_adv = True
         has_ath_adv = True
+    if is_2024 and is_assassin_3:
+        has_init_adv = True
 
     for f in char_data.get("features_traits", []) or []:
         fname = ((f.get("name") or "") if isinstance(f, dict) else str(f or "")).lower()
@@ -372,8 +439,9 @@ def run_checks_combat_phase(ctx: SyncContext) -> None:
                 use_martial_arts=use_martial_arts,
                 weapon_proficiencies=weapon_profs,
                 bow_damage_bonus=equip_bow_dmg_bonus,
-                is_2024="2024"
-                in str(char_data.get("dnd_edition") or char_data.get("ruleset_version") or ""),
+                is_2024=is_2024_sheet,
+                classes=classes,
+                subclass=char_data.get("subclass"),
             )
         )
 
@@ -407,8 +475,9 @@ def run_checks_combat_phase(ctx: SyncContext) -> None:
                 use_martial_arts=use_martial_arts,
                 weapon_proficiencies=weapon_profs,
                 bow_damage_bonus=equip_bow_dmg_bonus,
-                is_2024="2024"
-                in str(char_data.get("dnd_edition") or char_data.get("ruleset_version") or ""),
+                is_2024=is_2024_sheet,
+                classes=classes,
+                subclass=char_data.get("subclass"),
             )
             updated_weapons.append(new_w)
 

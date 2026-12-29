@@ -4,11 +4,92 @@ from typing import Any
 
 from backend.services.forge.core import _norm_spell_key
 from backend.services.forge.spell_swaps import get_spell_swap_candidates
+from backend.services.stats.spellcasting import (
+    _2024_PREPARED_TABLES,
+    calculate_max_prepared_spells,
+)
 from backend.services.stats_service import calculate_max_spell_slots
 from backend.services.validation_service import (
     get_multiclass_instrument_options,
     get_multiclass_skill_options,
 )
+
+# Official 2014 PHB Spells Known tables (index = level - 1) for Known spellcasters
+_2014_SPELLS_KNOWN_TABLES: dict[str, tuple[int, ...]] = {
+    "bard": (4, 5, 6, 7, 8, 9, 10, 11, 12, 14, 15, 15, 16, 18, 19, 19, 20, 22, 22, 22),
+    "sorcerer": (2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 12, 13, 13, 14, 14, 15, 15, 15, 15),
+    "warlock": (2, 3, 4, 5, 6, 7, 8, 9, 10, 10, 11, 11, 12, 12, 13, 13, 14, 14, 15, 15),
+    "ranger": (0, 2, 3, 3, 4, 4, 5, 5, 6, 6, 7, 7, 8, 8, 9, 9, 10, 10, 11, 11),
+    "eldritch_knight": (0, 0, 3, 4, 4, 4, 5, 6, 6, 7, 8, 8, 9, 10, 10, 11, 11, 11, 12, 13),
+    "arcane_trickster": (0, 0, 3, 4, 4, 4, 5, 6, 6, 7, 8, 8, 9, 10, 10, 11, 11, 11, 12, 13),
+}
+
+
+def _should_prompt_new_leveled_spell(
+    c_lower: str,
+    sub_lower: str,
+    prev_level: int,
+    target_level: int,
+    is_2024: bool,
+    stats: dict,
+    edition: str,
+    max_spell_level: int,
+    prev_max_spell_level: int,
+) -> bool:
+    """Return True iff advancing prev_level -> target_level entitles a new leveled spell pick."""
+    if max_spell_level < 1:
+        return False
+    table_key = c_lower
+    if c_lower == "fighter" and "eldritch knight" in sub_lower:
+        table_key = "eldritch_knight"
+    elif c_lower == "rogue" and "arcane trickster" in sub_lower:
+        table_key = "arcane_trickster"
+
+    # Wizards always add spells to their spellbook on every Wizard level-up (capped at prepare time)
+    if table_key == "wizard":
+        return True
+
+    t_idx = max(0, min(19, target_level - 1))
+    p_idx = max(0, min(19, prev_level - 1)) if prev_level >= 1 else -1
+
+    if is_2024:
+        tbl = _2024_PREPARED_TABLES.get(table_key)
+        if tbl is not None:
+            prev_cnt = tbl[p_idx] if p_idx >= 0 else 0
+            new_cnt = tbl[t_idx]
+            return new_cnt > prev_cnt
+        return True
+
+    # 2014 Known casters follow PHB Spells Known tables
+    if table_key in _2014_SPELLS_KNOWN_TABLES:
+        tbl14 = _2014_SPELLS_KNOWN_TABLES[table_key]
+        prev_cnt = tbl14[p_idx] if p_idx >= 0 else 0
+        new_cnt = tbl14[t_idx]
+        return new_cnt > prev_cnt
+
+    # 2014 Prepared casters (Cleric, Druid, Paladin, Artificer): prompt when prepared cap grows
+    # or a brand-new spell slot tier unlocks (or first casting level).
+    if prev_level <= 0 or max_spell_level > prev_max_spell_level:
+        return True
+    prev_cap = calculate_max_prepared_spells(
+        [{"class_name": c_lower, "level": prev_level, "subclass": sub_lower}],
+        c_lower,
+        sub_lower,
+        prev_level,
+        stats,
+        edition,
+    )
+    new_cap = calculate_max_prepared_spells(
+        [{"class_name": c_lower, "level": target_level, "subclass": sub_lower}],
+        c_lower,
+        sub_lower,
+        target_level,
+        stats,
+        edition,
+    )
+    if prev_cap is not None and new_cap is not None:
+        return new_cap > prev_cap
+    return True
 
 
 def _append_spell_and_skill_choices(
@@ -235,14 +316,39 @@ def _append_spell_and_skill_choices(
                 }
             )
         elif max_spell_level >= 1 and spells:
-            choices.append(
-                {
-                    "type": "spell",
-                    "label": f"Learn/Prepare a {spell_list_class.title()} Spell",
-                    "options": spells,
-                    "ai_recommendation": ai_spell_rec,
-                }
+            prev_slots = (
+                calculate_max_spell_slots(
+                    char_class,
+                    class_current_level,
+                    current_subclass or subclass_to_use,
+                    edition=edition,
+                )
+                if class_current_level >= 1
+                else {}
             )
+            prev_max_spell_level = 0
+            for i in range(1, 10):
+                if prev_slots.get(f"level_{i}", 0) > 0:
+                    prev_max_spell_level = i
+            if _should_prompt_new_leveled_spell(
+                c_lower=c_lower,
+                sub_lower=sub_lower,
+                prev_level=class_current_level,
+                target_level=target_level,
+                is_2024=is_2024_edition,
+                stats=char_data.get("stats") or {},
+                edition=edition,
+                max_spell_level=max_spell_level,
+                prev_max_spell_level=prev_max_spell_level,
+            ):
+                choices.append(
+                    {
+                        "type": "spell",
+                        "label": f"Learn/Prepare a {spell_list_class.title()} Spell",
+                        "options": spells,
+                        "ai_recommendation": ai_spell_rec,
+                    }
+                )
 
         if max_spell_level >= 1 and spells:
             replaceable_spells, _ = get_spell_swap_candidates(
@@ -285,7 +391,7 @@ def _append_spell_and_skill_choices(
                 }
             )
 
-    # 4. Expertise
+    # 4. Expertise — restrict to proficient skills not already having Expertise (fallback safely if empty)
     skills = [
         "Acrobatics",
         "Animal Handling",
@@ -306,14 +412,38 @@ def _append_spell_and_skill_choices(
         "Stealth",
         "Survival",
     ]
+    prof_low = {str(s).strip().lower() for s in (char_data.get("skill_proficiencies") or []) if s}
+    exp_low = {str(s).strip().lower() for s in (char_data.get("skill_expertise") or []) if s}
+
+    def _expertise_pool(slots_needed: int) -> list[str]:
+        prof_eligible = [
+            sk for sk in skills if sk.lower() in prof_low and sk.lower() not in exp_low
+        ]
+        if len(prof_eligible) >= slots_needed:
+            return prof_eligible
+        # Keep proficient skills first, widening with remaining non-expertise skills so 2-slot picks never starve
+        non_exp_rest = [
+            sk for sk in skills if sk.lower() not in prof_low and sk.lower() not in exp_low
+        ]
+        widened = prof_eligible + non_exp_rest
+        return widened if len(widened) >= slots_needed else (widened or skills)
+
+    def _academic_expertise_options() -> list[str]:
+        academic = ["Arcana", "History", "Investigation", "Medicine", "Nature", "Religion"]
+        prof_acad = [sk for sk in academic if sk.lower() in prof_low and sk.lower() not in exp_low]
+        if prof_acad:
+            return prof_acad
+        return [sk for sk in academic if sk.lower() not in exp_low] or academic
+
     if char_class == "Bard" and (
         (is_2024 and target_level in [2, 9]) or (not is_2024 and target_level in [3, 10])
     ):
+        bard_exp_opts = _expertise_pool(2)
         choices.append(
             {
                 "type": "expertise_1",
                 "label": "Choose 1st skill for Expertise",
-                "options": skills,
+                "options": bard_exp_opts,
                 "ai_recommendation": "Pick a skill you are already proficient in.",
             }
         )
@@ -321,16 +451,17 @@ def _append_spell_and_skill_choices(
             {
                 "type": "expertise_2",
                 "label": "Choose 2nd skill for Expertise",
-                "options": skills,
+                "options": bard_exp_opts,
                 "ai_recommendation": "Pick another skill for Expertise.",
             }
         )
     elif char_class == "Rogue" and target_level in [1, 6]:
+        rogue_exp_opts = _expertise_pool(2)
         choices.append(
             {
                 "type": "expertise_1",
                 "label": "Choose 1st skill for Expertise",
-                "options": skills,
+                "options": rogue_exp_opts,
                 "ai_recommendation": "Pick a skill you are already proficient in.",
             }
         )
@@ -338,7 +469,7 @@ def _append_spell_and_skill_choices(
             {
                 "type": "expertise_2",
                 "label": "Choose 2nd skill for Expertise",
-                "options": skills,
+                "options": rogue_exp_opts,
                 "ai_recommendation": "Pick another skill for Expertise.",
             }
         )
@@ -347,16 +478,17 @@ def _append_spell_and_skill_choices(
             {
                 "type": "expertise_1",
                 "label": "Deft Explorer: Choose a skill for Expertise",
-                "options": skills,
+                "options": _expertise_pool(1),
                 "ai_recommendation": "Pick Stealth, Perception, or Survival for your Ranger Expertise.",
             }
         )
     elif is_2024 and char_class == "Ranger" and target_level == 9:
+        ranger_exp_opts = _expertise_pool(2)
         choices.append(
             {
                 "type": "expertise_1",
                 "label": "Expertise (Level 9): Choose 1st skill for Expertise",
-                "options": skills,
+                "options": ranger_exp_opts,
                 "ai_recommendation": "Pick a skill you are already proficient in.",
             }
         )
@@ -364,7 +496,7 @@ def _append_spell_and_skill_choices(
             {
                 "type": "expertise_2",
                 "label": "Expertise (Level 9): Choose 2nd skill for Expertise",
-                "options": skills,
+                "options": ranger_exp_opts,
                 "ai_recommendation": "Pick another skill for Expertise.",
             }
         )
@@ -373,7 +505,7 @@ def _append_spell_and_skill_choices(
             {
                 "type": "expertise_1",
                 "label": "Scholar: Choose an Academic Skill for Expertise",
-                "options": ["Arcana", "History", "Investigation", "Medicine", "Nature", "Religion"],
+                "options": _academic_expertise_options(),
                 "ai_recommendation": "Arcana or Investigation synergizes best with Wizard INT.",
             }
         )

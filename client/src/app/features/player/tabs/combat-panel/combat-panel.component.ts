@@ -19,7 +19,6 @@ import {
   CharacterSchema,
   ClassResource,
   Companion,
-  CompanionAttack,
   EquipmentItem,
   FeatureTrait,
   OfficialSidekickDoc,

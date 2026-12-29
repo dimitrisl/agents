@@ -2007,23 +2007,24 @@ def test_level_up_apply_adds_learned_spells_to_prepared_spells(edition):
 
 @pytest.mark.parametrize("edition", [EDITION_2014, EDITION_2024])
 def test_ranger_level_up_revivify_and_spell_swap_validation(edition):
-    """2014 (TCE) & 2024 Rangers offer Revivify at L11+ and support validated 1-for-1 Spell Swap."""
+    """2014 (TCE) & 2024 Rangers offer Revivify at L10->L11 (spell-gain level) and support validated 1-for-1 Spell Swap,
+    while L11->L12 (zero new spells RAW) omits new spell pick but retains swap options."""
     from backend.services.forge_service import analyze_level_up
 
-    ranger_l11 = {
+    ranger_l10 = {
         "char_id": f"ranger_swap_{'24' if '2024' in edition else '14'}",
         "owner_id": "u_qa",
         "char_name": "Ulad Swap QA",
         "char_class": "Ranger",
         "subclass": "Horizon Walker",
-        "char_level": 11,
-        "classes": [{"class_name": "Ranger", "level": 11, "subclass": "Horizon Walker"}],
+        "char_level": 10,
+        "classes": [{"class_name": "Ranger", "level": 10, "subclass": "Horizon Walker"}],
         "race": "Half-Orc",
         "background": "City Watch",
         "dnd_edition": edition,
         "stats": {"STR": 8, "DEX": 20, "CON": 14, "INT": 10, "WIS": 14, "CHA": 12},
-        "hp_max": 92,
-        "hp_current": 92,
+        "hp_max": 84,
+        "hp_current": 84,
         "spells": {
             "cantrips": [],
             "level_1": ["Cure Wounds", "Speak with Animals", "Protection from Evil and Good"],
@@ -2041,7 +2042,7 @@ def test_ranger_level_up_revivify_and_spell_swap_validation(edition):
         ],
         "version": 1,
     }
-    analysis = analyze_level_up(ranger_l11, user_choices={"level_up_class": "Ranger"})
+    analysis = analyze_level_up(ranger_l10, user_choices={"level_up_class": "Ranger"})
 
     spell_choice = next(c for c in analysis["choices_required"] if c["type"] == "spell")
     assert "Revivify" in spell_choice["options"]
@@ -2053,7 +2054,7 @@ def test_ranger_level_up_revivify_and_spell_swap_validation(edition):
     assert "Protection from Evil and Good" not in analysis["replaceable_spells"]
 
     db = _AsyncDB(f"swap_spells_{'24' if '2024' in edition else '14'}")
-    db._db["characters"].insert_one(dict(ranger_l11))
+    db._db["characters"].insert_one(dict(ranger_l10))
 
     orig = app.dependency_overrides.copy()
     app.dependency_overrides[get_database] = lambda: db
@@ -2066,7 +2067,7 @@ def test_ranger_level_up_revivify_and_spell_swap_validation(edition):
         bad_half = client.post(
             "/api/v1/forge/level-up-apply",
             json={
-                "character_id": ranger_l11["char_id"],
+                "character_id": ranger_l10["char_id"],
                 "analysis": analysis,
                 "user_choices": {"level_up_class": "Ranger", "spell_swap_out": "Silence"},
             },
@@ -2077,7 +2078,7 @@ def test_ranger_level_up_revivify_and_spell_swap_validation(edition):
         bad_sub = client.post(
             "/api/v1/forge/level-up-apply",
             json={
-                "character_id": ranger_l11["char_id"],
+                "character_id": ranger_l10["char_id"],
                 "analysis": analysis,
                 "user_choices": {
                     "level_up_class": "Ranger",
@@ -2092,7 +2093,7 @@ def test_ranger_level_up_revivify_and_spell_swap_validation(edition):
         bad_dup = client.post(
             "/api/v1/forge/level-up-apply",
             json={
-                "character_id": ranger_l11["char_id"],
+                "character_id": ranger_l10["char_id"],
                 "analysis": analysis,
                 "user_choices": {
                     "level_up_class": "Ranger",
@@ -2108,7 +2109,7 @@ def test_ranger_level_up_revivify_and_spell_swap_validation(edition):
         bad_cls = client.post(
             "/api/v1/forge/level-up-apply",
             json={
-                "character_id": ranger_l11["char_id"],
+                "character_id": ranger_l10["char_id"],
                 "analysis": analysis,
                 "user_choices": {
                     "level_up_class": "Ranger",
@@ -2123,7 +2124,7 @@ def test_ranger_level_up_revivify_and_spell_swap_validation(edition):
         ok = client.post(
             "/api/v1/forge/level-up-apply",
             json={
-                "character_id": ranger_l11["char_id"],
+                "character_id": ranger_l10["char_id"],
                 "analysis": analysis,
                 "user_choices": {
                     "level_up_class": "Ranger",
@@ -2135,13 +2136,19 @@ def test_ranger_level_up_revivify_and_spell_swap_validation(edition):
         )
         assert ok.status_code == 200
         body = ok.json()
-        assert body["char_level"] == 12
+        assert body["char_level"] == 11
         assert "Silence" not in body["spells"]["level_2"]
         assert "Silence" not in body["prepared_spells"]
         assert "Revivify" in body["spells"]["level_3"]
         assert "Revivify" in body["prepared_spells"]
         assert "Speak with Plants" in body["spells"]["level_3"]
         assert "Haste" in body["spells"]["level_3"]
+
+        # 6. L11 -> L12 gains 0 new Ranger spells RAW, so no spell pick is prompted,
+        #    while 1-for-1 spell swap options remain available.
+        analysis_l12 = analyze_level_up(body, user_choices={"level_up_class": "Ranger"})
+        assert not any(c["type"] == "spell" for c in analysis_l12["choices_required"])
+        assert analysis_l12["spell_swap_options"]
     finally:
         app.dependency_overrides = orig
         limiter.reset()

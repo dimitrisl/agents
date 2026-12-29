@@ -169,6 +169,7 @@ def build_party_update_payload(
         "initiative_modifier": char_doc.get("initiative_modifier"),
         "initiative_bonus": char_doc.get("initiative_bonus"),
         "initiative_advantage": char_doc.get("initiative_advantage"),
+        "spell_ability": char_doc.get("spell_ability"),
         "spell_save_dc": char_doc.get("spell_save_dc"),
         "spell_attack_bonus": char_doc.get("spell_attack_bonus"),
         "global_attack_bonus": char_doc.get("global_attack_bonus"),

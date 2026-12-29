@@ -73,9 +73,3 @@ export interface ChronicleNoteUpdateRequest {
   category?: ChronicleNoteCategory;
   pinned?: boolean;
 }
-
-export interface ChronicleUpdateWsPayload {
-  campaign_name: string;
-  section: 'sessions' | 'entities' | 'quests' | 'notes';
-  action: 'created' | 'updated' | 'deleted' | 'revealed';
-}

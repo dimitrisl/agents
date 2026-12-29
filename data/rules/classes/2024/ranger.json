@@ -97,7 +97,7 @@
             "features": [
                 {
                     "name": "Roving",
-                    "description": "Your walking speed increases by 5 feet, and you gain a climbing speed and a swimming speed equal to your walking speed."
+                    "description": "Your walking speed increases by 10 feet while you aren't wearing Heavy armor, and you gain a climbing speed and a swimming speed equal to your walking speed."
                 }
             ]
         },

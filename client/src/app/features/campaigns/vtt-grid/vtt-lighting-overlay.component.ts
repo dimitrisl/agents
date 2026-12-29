@@ -45,22 +45,24 @@ export interface DraftWallLine {
       }
       .vtt-wall-line {
         stroke: var(--color-accent);
-        stroke-width: 3.5;
-        stroke-linecap: round;
-        opacity: 0.9;
+        stroke-width: 5;
+        stroke-linecap: square;
+        opacity: 0.92;
+        filter: drop-shadow(0 0 2px rgba(0, 0, 0, 0.85));
       }
       .vtt-door-closed {
-        stroke: var(--color-crimson);
-        stroke-width: 4;
-        stroke-dasharray: 6 3;
-        stroke-linecap: round;
+        stroke: var(--color-gold);
+        stroke-width: 6;
+        stroke-dasharray: 8 3;
+        stroke-linecap: butt;
+        filter: drop-shadow(0 0 2px rgba(0, 0, 0, 0.9));
       }
       .vtt-door-open {
         stroke: var(--color-emerald);
-        stroke-width: 3;
-        stroke-dasharray: 3 5;
+        stroke-width: 4;
+        stroke-dasharray: 4 5;
         stroke-linecap: round;
-        opacity: 0.8;
+        opacity: 0.85;
       }
       .vtt-door-handle {
         pointer-events: auto;

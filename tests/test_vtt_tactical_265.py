@@ -416,3 +416,165 @@ def test_websocket_vibe_shift_dm_only_and_ping_rate_limit(monkeypatch):
         vibe_pl = pl_ws.receive_json()
         assert vibe_dm == {"type": "vibe_shift", "payload": {"preset": "tavern"}}
         assert vibe_pl == {"type": "vibe_shift", "payload": {"preset": "tavern"}}
+
+
+def test_move_tokens_batch_dm_atomic_and_player_rbac_blocked():
+    db = _AsyncDB()
+    _seed_campaign(db)
+    svc = VTTService()
+
+    async def _run():
+        await svc.add_token(
+            db,
+            "Tactical Arena",
+            {
+                "id": "p1",
+                "name": "Seraphina",
+                "x": 50,
+                "y": 50,
+                "size": 1,
+                "is_enemy": False,
+                "hp": 20,
+                "max_hp": 25,
+                "light_bright_ft": 20,
+                "light_dim_ft": 40,
+            },
+        )
+        await svc.add_token(
+            db,
+            "Tactical Arena",
+            {"id": "p2", "name": "Kaelen", "x": 100, "y": 50, "size": 1, "is_enemy": False},
+        )
+        await svc.add_token(
+            db,
+            "Tactical Arena",
+            {"id": "e1", "name": "Goblin", "x": 300, "y": 300, "size": 1, "is_enemy": True},
+        )
+
+        # Player role MUST NOT be able to batch-move tokens
+        st_blocked = await svc.move_tokens_batch(
+            db,
+            "Tactical Arena",
+            [{"token_id": "p1", "x": 400, "y": 400}, {"token_id": "p2", "x": 450, "y": 400}],
+            role="player",
+        )
+        by_id = {t.id: t for t in st_blocked.tokens}
+        assert (by_id["p1"].x, by_id["p1"].y) == (50, 50)
+        assert (by_id["p2"].x, by_id["p2"].y) == (100, 50)
+
+        # DM batch move updates all valid tokens, clamps bounds, ignores invalid items, preserves fields
+        st_moved = await svc.move_tokens_batch(
+            db,
+            "Tactical Arena",
+            [
+                {"token_id": "p1", "x": 200, "y": 250},
+                {
+                    "token_id": "p2",
+                    "x": 99999,
+                    "y": -50,
+                },  # clamped to board bounds (20*50 - 50 = 950, 0)
+                {"token_id": "unknown", "x": 100, "y": 100},
+                {"token_id": "e1", "x": True, "y": 100},  # bool rejected
+                {"token_id": "e1", "x": float("nan"), "y": 100},  # NaN rejected
+            ],
+            role="dm",
+        )
+        moved_by_id = {t.id: t for t in st_moved.tokens}
+        assert (moved_by_id["p1"].x, moved_by_id["p1"].y) == (200, 250)
+        assert moved_by_id["p1"].hp == 20
+        assert moved_by_id["p1"].light_bright_ft == 20
+        assert (moved_by_id["p2"].x, moved_by_id["p2"].y) == (950, 0)
+        assert (moved_by_id["e1"].x, moved_by_id["e1"].y) == (300, 300)
+
+    asyncio.run(_run())
+
+
+def test_ws_tokens_move_batch_dm_only_broadcast(monkeypatch):
+    from fastapi.testclient import TestClient
+
+    from server.main import app
+    from server.routers import websocket_router
+
+    db = _AsyncDB()
+    _seed_campaign(db, "Batch WS Arena")
+    db._raw["campaign_members"].insert_many(
+        [
+            {"campaign_id": "Batch WS Arena", "user_id": "dm-u1", "role": "dm"},
+            {"campaign_id": "Batch WS Arena", "user_id": "pl-u2", "role": "player"},
+        ]
+    )
+    db._raw["campaign_scenes"].update_one(
+        {"campaign_name": "Batch WS Arena"},
+        {
+            "$push": {
+                "tokens": {
+                    "$each": [
+                        {
+                            "id": "h1",
+                            "name": "HeroOne",
+                            "x": 50,
+                            "y": 50,
+                            "size": 1,
+                            "is_enemy": False,
+                        },
+                        {
+                            "id": "h2",
+                            "name": "HeroTwo",
+                            "x": 100,
+                            "y": 50,
+                            "size": 1,
+                            "is_enemy": False,
+                        },
+                    ]
+                }
+            }
+        },
+    )
+
+    async def _fake_get_db():
+        return db
+
+    async def _fake_user(token: str):
+        if token == "dm-tok":
+            return {"id": "dm-u1", "username": "DungeonMaster", "must_change_password": False}
+        return {"id": "pl-u2", "username": "PlayerTwo", "must_change_password": False}
+
+    monkeypatch.setattr(websocket_router, "get_database", _fake_get_db)
+    monkeypatch.setattr(websocket_router, "get_current_user_from_token", _fake_user)
+
+    client = TestClient(app)
+    with (
+        client.websocket_connect("/ws/campaigns/Batch%20WS%20Arena") as dm_ws,
+        client.websocket_connect("/ws/campaigns/Batch%20WS%20Arena") as pl_ws,
+    ):
+        dm_ws.send_json({"type": "auth", "token": "dm-tok"})
+        assert dm_ws.receive_json()["type"] == "presence_sync"
+        pl_ws.send_json({"type": "auth", "token": "pl-tok"})
+        assert pl_ws.receive_json()["type"] == "presence_sync"
+
+        # Player batch move is ignored (DM-only)
+        pl_ws.send_json(
+            {
+                "type": "vtt_tokens_move_batch",
+                "payload": {"moves": [{"token_id": "h1", "x": 500, "y": 500}]},
+            }
+        )
+
+        # DM batch move succeeds and emits ONE vtt_sync with both updated coordinates
+        dm_ws.send_json(
+            {
+                "type": "vtt_tokens_move_batch",
+                "payload": {
+                    "moves": [
+                        {"token_id": "h1", "x": 250, "y": 300},
+                        {"token_id": "h2", "x": 300, "y": 300},
+                    ]
+                },
+            }
+        )
+        sync_dm = dm_ws.receive_json()
+        sync_pl = pl_ws.receive_json()
+        assert sync_dm["type"] == "vtt_sync"
+        assert sync_pl["type"] == "vtt_sync"
+        coords_pl = {t["id"]: (t["x"], t["y"]) for t in sync_pl["payload"]["tokens"]}
+        assert coords_pl == {"hero-1": (100, 100), "h1": (250, 300), "h2": (300, 300)}

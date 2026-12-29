@@ -41,10 +41,18 @@ export class PrepPanelComponent implements OnInit, OnChanges {
   sessions: SessionLog[] = [];
   prepResult: SessionPrep | null = null;
   skeleton: CampaignSkeleton | null = null;
+  /** Local draft strings for line-separated editing — avoids live join/split cursor & space corruption. */
+  milestonesText = '';
+  plotTwistsText = '';
 
   isGeneratingPrep = false;
-  isProcessingSession = false;
+  isSavingSkeleton = false;
+  processingSessionKind: 'audio' | 'text' | null = null;
   isGeneratingOutlines = false;
+
+  get isProcessingSession(): boolean {
+    return this.processingSessionKind !== null;
+  }
 
   dmIdeas = '';
   sessionTextNotes = '';
@@ -82,9 +90,8 @@ export class PrepPanelComponent implements OnInit, OnChanges {
             tap((res) => {
               if (this.campaignName !== camp) return;
               this.sessions = res;
-              if (this.sessions.length > 0) {
-                this.newSessionNumber = this.sessions[0].session_number + 1;
-              }
+              this.newSessionNumber =
+                this.sessions.length > 0 ? this.sessions[0].session_number + 1 : 1;
             }),
             catchError((err) => {
               console.error('Failed to load sessions', err);
@@ -102,7 +109,7 @@ export class PrepPanelComponent implements OnInit, OnChanges {
         switchMap((camp) =>
           this.plotService.getSkeleton(camp).pipe(
             tap((res) => {
-              if (this.campaignName === camp) this.skeleton = res;
+              if (this.campaignName === camp) this.applySkeleton(res);
             }),
             catchError((err) => {
               console.error('Failed to load skeleton', err);
@@ -125,7 +132,12 @@ export class PrepPanelComponent implements OnInit, OnChanges {
 
   ngOnChanges(changes: SimpleChanges): void {
     if (changes['campaignName'] && !changes['campaignName'].firstChange && this.campaignName) {
+      this.sessions = [];
+      this.newSessionNumber = 1;
       this.prepResult = null;
+      this.skeleton = null;
+      this.milestonesText = '';
+      this.plotTwistsText = '';
       this.journeyGraph = null;
       this.dmIdeas = '';
       this.sessionTextNotes = '';
@@ -133,7 +145,8 @@ export class PrepPanelComponent implements OnInit, OnChanges {
       this.showRecapModal = false;
       this.editingSessionId = null;
       this.isGeneratingPrep = false;
-      this.isProcessingSession = false;
+      this.isSavingSkeleton = false;
+      this.processingSessionKind = null;
       this.isGeneratingOutlines = false;
       this.isGeneratingJourney = false;
       this.isSavingRecap = false;
@@ -148,46 +161,80 @@ export class PrepPanelComponent implements OnInit, OnChanges {
     this.skeletonLoad$.next(this.campaignName);
   }
 
+  private applySkeleton(res: CampaignSkeleton): void {
+    this.skeleton = res;
+    this.milestonesText = (res.key_milestones || []).map((s) => s.trim()).filter(Boolean).join('\n');
+    this.plotTwistsText = (res.plot_twists || []).map((s) => s.trim()).filter(Boolean).join('\n');
+  }
+
+  private syncSkeletonDrafts(): CampaignSkeleton | null {
+    if (!this.skeleton) return null;
+    const parseLines = (text: string): string[] =>
+      (text || '')
+        .split(/\r?\n/)
+        .map((line) => line.trim())
+        .filter((line) => line.length > 0);
+    const updated: CampaignSkeleton = {
+      ...this.skeleton,
+      max_sessions: Math.max(1, Math.min(100, Math.floor(Number(this.skeleton.max_sessions) || 10))),
+      key_milestones: parseLines(this.milestonesText),
+      plot_twists: parseLines(this.plotTwistsText),
+    };
+    this.skeleton = updated;
+    return updated;
+  }
+
   saveSkeleton(): void {
-    if (!this.skeleton) return;
-    this.plotService.updateSkeleton(this.campaignName, this.skeleton).subscribe({
-      next: (res) => {
-        this.skeleton = res;
-        this.rollToast.showMessage('✅ SAVED', 'Campaign skeleton saved successfully.');
-      },
-      error: (err) => {
-        console.error('Failed to save skeleton', err);
-        this.rollToast.showMessage('⚠️ SAVE FAILED', 'Failed to save campaign skeleton.');
-      }
-    });
+    const camp = this.campaignName;
+    const payload = this.syncSkeletonDrafts();
+    if (!camp || !payload || this.isSavingSkeleton) return;
+    this.isSavingSkeleton = true;
+    this.plotService
+      .updateSkeleton(camp, payload)
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe({
+        next: (res) => {
+          if (this.campaignName !== camp) return;
+          this.isSavingSkeleton = false;
+          this.applySkeleton(res);
+          this.rollToast.showMessage('✅ SAVED', 'Campaign skeleton saved successfully.');
+        },
+        error: (err) => {
+          if (this.campaignName !== camp) return;
+          this.isSavingSkeleton = false;
+          console.error('Failed to save skeleton', err);
+          this.rollToast.showMessage('⚠️ SAVE FAILED', 'Failed to save campaign skeleton.');
+        },
+      });
   }
 
   generateOutlines(): void {
-    if (!this.skeleton) return;
+    const camp = this.campaignName;
+    const payload = this.syncSkeletonDrafts();
+    if (!camp || !payload || this.isGeneratingOutlines) return;
     this.isGeneratingOutlines = true;
 
-    // First save the current state, then generate
-    this.plotService.updateSkeleton(this.campaignName, this.skeleton).subscribe({
-      next: () => {
-        this.plotService.generateOutlines(this.campaignName).subscribe({
-          next: (res) => {
-            this.skeleton = res;
-            this.isGeneratingOutlines = false;
-            this.rollToast.showMessage('✅ OUTLINES GENERATED', 'Session outlines generated successfully.');
-          },
-          error: (err) => {
-            console.error('Failed to generate outlines', err);
-            this.isGeneratingOutlines = false;
-            this.rollToast.showMessage('⚠️ GENERATION FAILED', 'Failed to generate session outlines.');
-          }
-        });
-      },
-      error: (err) => {
-        console.error('Failed to save before generating', err);
-        this.isGeneratingOutlines = false;
-        this.rollToast.showMessage('⚠️ SAVE FAILED', 'Failed to save skeleton before generating outlines.');
-      }
-    });
+    // First save the current state for the captured campaign, then generate outlines for that same campaign
+    this.plotService
+      .updateSkeleton(camp, payload)
+      .pipe(
+        switchMap(() => this.plotService.generateOutlines(camp)),
+        takeUntilDestroyed(this.destroyRef)
+      )
+      .subscribe({
+        next: (res) => {
+          if (this.campaignName !== camp) return;
+          this.applySkeleton(res);
+          this.isGeneratingOutlines = false;
+          this.rollToast.showMessage('✅ OUTLINES GENERATED', 'Session outlines generated successfully.');
+        },
+        error: (err) => {
+          if (this.campaignName !== camp) return;
+          console.error('Failed to generate outlines', err);
+          this.isGeneratingOutlines = false;
+          this.rollToast.showMessage('⚠️ GENERATION FAILED', 'Failed to generate session outlines.');
+        },
+      });
   }
 
   loadSessions(): void {
@@ -195,81 +242,123 @@ export class PrepPanelComponent implements OnInit, OnChanges {
     this.sessionsLoad$.next(this.campaignName);
   }
 
-  onFileSelected(event: any): void {
-    const file: File = event.target.files[0];
+  onFileSelected(event: Event): void {
+    const input = event.target as HTMLInputElement | null;
+    const file = input?.files?.[0] ?? null;
+    if (input) {
+      input.value = '';
+    }
     if (file) {
       this.selectedFile = file;
     }
   }
 
-  uploadAudio(): void {
-    if (!this.selectedFile) return;
+  clearSelectedFile(): void {
+    this.selectedFile = null;
+  }
 
-    this.isProcessingSession = true;
-    this.sessionService.uploadAudioSession(this.campaignName, this.newSessionNumber, this.selectedFile).subscribe({
-      next: (res) => {
-        this.isProcessingSession = false;
-        this.selectedFile = null;
-        this.loadSessions(); // Reload to see the new session
-        this.rollToast.showMessage('🎙️ AUDIO PROCESSED', 'Audio session processed successfully.');
-      },
-      error: (err) => {
-        console.error('Failed to upload audio', err);
-        this.isProcessingSession = false;
-        this.rollToast.showMessage('⚠️ PROCESS FAILED', 'Failed to process audio session.');
-      }
-    });
+  uploadAudio(): void {
+    const camp = this.campaignName;
+    if (!camp || !this.selectedFile || this.isProcessingSession) return;
+
+    this.processingSessionKind = 'audio';
+    this.sessionService
+      .uploadAudioSession(camp, this.newSessionNumber, this.selectedFile)
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe({
+        next: () => {
+          if (this.campaignName !== camp) return;
+          this.processingSessionKind = null;
+          this.selectedFile = null;
+          this.loadSessions(); // Reload to see the new session
+          this.rollToast.showMessage('🎙️ AUDIO PROCESSED', 'Audio session processed successfully.');
+        },
+        error: (err) => {
+          if (this.campaignName !== camp) return;
+          console.error('Failed to upload audio', err);
+          this.processingSessionKind = null;
+          this.rollToast.showMessage('⚠️ PROCESS FAILED', 'Failed to process audio session.');
+        },
+      });
   }
 
   processTextSession(): void {
-    if (!this.sessionTextNotes) return;
+    const camp = this.campaignName;
+    if (!camp || !this.sessionTextNotes.trim() || this.isProcessingSession) return;
 
-    this.isProcessingSession = true;
-    this.sessionService.processTextSession(this.campaignName, this.newSessionNumber, this.sessionTextNotes).subscribe({
-      next: (res) => {
-        this.isProcessingSession = false;
-        this.sessionTextNotes = '';
-        this.loadSessions(); // Reload to see the new session
-        this.rollToast.showMessage('📝 NOTES PROCESSED', 'Text notes processed successfully.');
-      },
-      error: (err) => {
-        console.error('Failed to process text notes', err);
-        this.isProcessingSession = false;
-        this.rollToast.showMessage('⚠️ PROCESS FAILED', 'Failed to process text notes.');
-      }
-    });
+    this.processingSessionKind = 'text';
+    this.sessionService
+      .processTextSession(camp, this.newSessionNumber, this.sessionTextNotes)
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe({
+        next: () => {
+          if (this.campaignName !== camp) return;
+          this.processingSessionKind = null;
+          this.sessionTextNotes = '';
+          this.loadSessions(); // Reload to see the new session
+          this.rollToast.showMessage('📝 NOTES PROCESSED', 'Text notes processed successfully.');
+        },
+        error: (err) => {
+          if (this.campaignName !== camp) return;
+          console.error('Failed to process text notes', err);
+          this.processingSessionKind = null;
+          this.rollToast.showMessage('⚠️ PROCESS FAILED', 'Failed to process text notes.');
+        },
+      });
   }
 
   generatePrep(): void {
+    const camp = this.campaignName;
+    if (!camp || this.isGeneratingPrep) return;
     this.isGeneratingPrep = true;
-    this.sessionService.generateSessionPrep(this.campaignName, this.dmIdeas).subscribe({
-      next: (res) => {
-        this.prepResult = res;
-        this.isGeneratingPrep = false;
-        this.rollToast.showMessage('✅ PREP READY', 'Session prep generated successfully.');
-      },
-      error: (err) => {
-        console.error('Failed to generate prep', err);
-        this.isGeneratingPrep = false;
-        this.rollToast.showMessage('⚠️ PREP FAILED', 'Failed to generate session prep.');
-      }
-    });
+    this.sessionService
+      .generateSessionPrep(camp, this.dmIdeas)
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe({
+        next: (res) => {
+          if (this.campaignName !== camp) return;
+          this.prepResult = res;
+          this.isGeneratingPrep = false;
+          this.rollToast.showMessage('✅ PREP READY', 'Session prep generated successfully.');
+        },
+        error: (err) => {
+          if (this.campaignName !== camp) return;
+          console.error('Failed to generate prep', err);
+          this.isGeneratingPrep = false;
+          this.rollToast.showMessage('⚠️ PREP FAILED', 'Failed to generate session prep.');
+        },
+      });
   }
 
   generateJourney(): void {
+    const camp = this.campaignName;
+    if (!camp || this.isGeneratingJourney) return;
     this.isGeneratingJourney = true;
-    this.sessionService.generateJourneyGraph(this.campaignName).subscribe({
-      next: (res) => {
-        this.journeyGraph = res;
-        this.isGeneratingJourney = false;
-        this.rollToast.showMessage('🗺️ JOURNEY READY', 'Journey graph generated successfully.');
-      },
-      error: (err) => {
-        console.error('Failed to generate journey', err);
-        this.isGeneratingJourney = false;
-        this.rollToast.showMessage('⚠️ JOURNEY FAILED', 'Failed to generate journey graph.');
-      }
-    });
+    this.sessionService
+      .generateJourneyGraph(camp)
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe({
+        next: (res) => {
+          if (this.campaignName !== camp) return;
+          this.journeyGraph = res;
+          this.isGeneratingJourney = false;
+          this.rollToast.showMessage('🗺️ JOURNEY READY', 'Journey graph generated successfully.');
+        },
+        error: (err) => {
+          if (this.campaignName !== camp) return;
+          console.error('Failed to generate journey', err);
+          this.isGeneratingJourney = false;
+          this.rollToast.showMessage('⚠️ JOURNEY FAILED', 'Failed to generate journey graph.');
+        },
+      });
+  }
+
+  formatSessionHeading(session: SessionLog): string {
+    const title = (session.title || '').trim();
+    const prefix = `Session ${session.session_number}`;
+    if (!title) return prefix;
+    const duplicatePrefix = new RegExp(`^session\\s+#?${session.session_number}(?:\\b|\\s*[:\\-–—])`, 'i');
+    return duplicatePrefix.test(title) ? title : `${prefix}: ${title}`;
   }
 
   openManualRecapModal(): void {
@@ -316,7 +405,7 @@ export class PrepPanelComponent implements OnInit, OnChanges {
       ? this.sessionService.updateSession(camp, this.editingSessionId, payload)
       : this.sessionService.createSession(camp, payload);
 
-    req$.subscribe({
+    req$.pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
       next: () => {
         if (this.campaignName !== camp) return;
         this.isSavingRecap = false;
@@ -340,6 +429,7 @@ export class PrepPanelComponent implements OnInit, OnChanges {
     this.togglingSessionId = session.id;
     this.sessionService
       .updateSession(camp, session.id, { is_revealed: nextRevealed })
+      .pipe(takeUntilDestroyed(this.destroyRef))
       .subscribe({
         next: (updated) => {
           if (this.campaignName !== camp) return;
@@ -371,7 +461,10 @@ export class PrepPanelComponent implements OnInit, OnChanges {
       tone: 'danger',
     });
     if (!ok || this.campaignName !== camp) return;
-    this.sessionService.deleteSession(camp, session.id).subscribe({
+    this.sessionService
+      .deleteSession(camp, session.id)
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe({
       next: () => {
         if (this.campaignName !== camp) return;
         this.sessions = this.sessions.filter((s) => s.id !== session.id);

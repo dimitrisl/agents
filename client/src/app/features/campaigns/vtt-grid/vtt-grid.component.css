@@ -1,6 +1,6 @@
 .vtt-container {
   width: 100%;
-  height: clamp(440px, 68vh, 840px);
+  min-height: clamp(480px, 70vh, 840px);
   background: var(--color-deep);
   border: 1px solid var(--color-hairline);
   border-radius: 8px;
@@ -31,10 +31,16 @@
   flex-wrap: wrap;
 }
 .vtt-canvas {
-  flex: 1;
+  flex: 1 1 auto;
+  min-height: 360px;
+  height: clamp(360px, 56vh, 680px);
   position: relative;
   overflow: auto;
   background-color: var(--color-deep);
+}
+.vtt-container.vtt-fullscreen .vtt-canvas {
+  height: auto;
+  min-height: 0;
 }
 .vtt-stage-wrapper {
   position: relative;
@@ -160,74 +166,6 @@
   border-radius: 4px;
   white-space: nowrap;
   pointer-events: none;
-}
-
-.token-actions {
-  position: absolute;
-  top: -12px;
-  right: -12px;
-  display: none;
-  align-items: center;
-  gap: 6px;
-  z-index: 20;
-}
-.vtt-token:hover .token-actions,
-.vtt-token:focus-within .token-actions {
-  display: flex;
-}
-@media (hover: none) {
-  .vtt-token .token-actions {
-    display: flex;
-  }
-}
-
-.size-token-btn,
-.hide-token-btn {
-  background: var(--color-surface);
-  color: var(--color-accent);
-  border: 1px solid var(--color-accent);
-  border-radius: 4px;
-  padding: 0 4px;
-  min-width: 28px;
-  min-height: 28px;
-  height: 28px;
-  font-size: var(--text-micro);
-  font-weight: bold;
-  cursor: pointer;
-}
-.hide-token-btn {
-  color: var(--color-gold);
-  border-color: var(--color-gold);
-}
-.size-token-btn:focus-visible,
-.hide-token-btn:focus-visible {
-  outline: 2px solid var(--color-accent);
-}
-
-.remove-token-btn {
-  background: var(--color-surface);
-  color: var(--color-red);
-  border: 1px solid var(--color-red);
-  border-radius: 50%;
-  min-width: 28px;
-  min-height: 28px;
-  width: 28px;
-  height: 28px;
-  font-size: 14px;
-  line-height: 1;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  cursor: pointer;
-}
-.remove-token-btn:focus-visible {
-  outline: 2px solid var(--color-accent);
-  outline-offset: 2px;
-}
-.remove-token-btn.armed {
-  background: var(--color-red);
-  color: var(--color-ink);
-  box-shadow: 0 0 0 2px var(--color-deep), 0 0 0 4px var(--color-red);
 }
 
 .token-hp-bar {

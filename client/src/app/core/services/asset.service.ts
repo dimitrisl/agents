@@ -6,6 +6,20 @@ import { environment } from '../../../environments/environment';
 
 export type CampaignAssetKind = 'map' | 'token' | 'scene';
 
+export interface CampaignAssetItem {
+  filename: string;
+  original_name?: string;
+  campaign_name: string;
+  uploaded_by_user_id?: string;
+  kind: CampaignAssetKind | string;
+  map_width?: number | null;
+  map_height?: number | null;
+  map_cell_size?: number | null;
+  source_map_id?: string | null;
+  created_at: string;
+  url: string;
+}
+
 export interface ResolvedDisplayImage {
   src: string;
   isObjectUrl: boolean;
@@ -20,14 +34,37 @@ export class AssetService {
   uploadAsset(
     campaignName: string,
     file: File,
-    kind: CampaignAssetKind = 'map'
-  ): Observable<{ url: string; filename?: string; kind?: string }> {
+    kind: CampaignAssetKind = 'map',
+    label?: string
+  ): Observable<{ url: string; filename?: string; original_name?: string; kind?: string }> {
     const formData = new FormData();
     formData.append('file', file);
     formData.append('kind', kind);
-    return this.http.post<{ url: string; filename?: string; kind?: string }>(
+    if (label && label.trim()) {
+      formData.append('label', label.trim());
+    }
+    return this.http.post<{ url: string; filename?: string; original_name?: string; kind?: string }>(
       `${environment.apiBaseUrl}/campaigns/${encodeURIComponent(campaignName)}/assets`,
       formData
+    );
+  }
+
+  listAssets(
+    campaignName: string,
+    kind: CampaignAssetKind = 'map'
+  ): Observable<CampaignAssetItem[]> {
+    const query = kind ? `?kind=${encodeURIComponent(kind)}` : '';
+    return this.http.get<CampaignAssetItem[]>(
+      `${environment.apiBaseUrl}/campaigns/${encodeURIComponent(campaignName)}/assets${query}`
+    );
+  }
+
+  deleteAsset(
+    campaignName: string,
+    filename: string
+  ): Observable<{ status: string; filename: string }> {
+    return this.http.delete<{ status: string; filename: string }>(
+      `${environment.apiBaseUrl}/campaigns/${encodeURIComponent(campaignName)}/assets/${encodeURIComponent(filename)}`
     );
   }
 

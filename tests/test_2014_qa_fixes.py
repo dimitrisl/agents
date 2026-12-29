@@ -864,6 +864,59 @@ def test_level_up_apply_rejects_duplicate_sibling_class_choices():
     assert "duplicate" in resp.json()["detail"].lower()
 
 
+def test_level_up_apply_deduplicates_hyphen_variant_structured_choices():
+    """Structured class choices must normalize keys against existing_features (e.g. hyphen variants)."""
+    db = _AsyncDB()
+    ranger_l1 = _make_base_char(
+        char_id="ranger-hyphen-dedup",
+        owner_id="user-hd",
+        char_class="Ranger",
+        char_level=1,
+        classes=[{"class_name": "Ranger", "level": 1}],
+        dnd_edition=EDITION_2014,
+        features_traits=[
+            {
+                "name": "Fighting Style: Two Weapon Fighting",
+                "description": "Add ability modifier to off-hand attack damage.",
+                "source": "Class",
+            }
+        ],
+    )
+    db._db["characters"].insert_one(ranger_l1)
+    analysis = analyze_level_up(copy.deepcopy(ranger_l1))
+    analysis_model = LevelUpAnalysisSchema.model_validate(analysis)
+    fs_idx = next(
+        i for i, c in enumerate(analysis_model.choices_required) if c.type == "fighting_style"
+    )
+    payload = LevelUpApplyRequest(
+        character_id="ranger-hyphen-dedup",
+        analysis=analysis_model,
+        user_choices={
+            "level_up_class": "Ranger",
+            "spell_0": "Hunter's Mark",
+            f"fighting_style_{fs_idx}": "Fighting Style: Two-Weapon Fighting",
+            "hp_method": "average",
+        },
+    )
+    app.dependency_overrides[get_current_user] = lambda: {"id": "user-hd", "role": "player"}
+    app.dependency_overrides[get_database] = lambda: db
+    try:
+        client = TestClient(app)
+        resp = client.post("/api/v1/forge/level-up-apply", json=payload.model_dump())
+    finally:
+        app.dependency_overrides.clear()
+
+    assert resp.status_code == 200
+    updated_feats = resp.json()["features_traits"]
+    twf_entries = [
+        f
+        for f in updated_feats
+        if "two" in str(f.get("name") or "").lower()
+        and "weapon fighting" in str(f.get("name") or "").lower()
+    ]
+    assert len(twf_entries) == 1
+
+
 def test_2014_all_subclasses_catalog_sync_and_missing_bonus_spells():
     repo = RulesRepository()
     sc_catalog = json.loads(Path("data/rules/subclasses.json").read_text())["2014 Edition"]

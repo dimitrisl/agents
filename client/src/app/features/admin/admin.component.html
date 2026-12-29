@@ -13,8 +13,6 @@
         System diagnostics, user management, and whisper moderation.
       </p>
     </div>
-
-    <forge-badge tone="success" class="self-start lg:self-center">● Database Online</forge-badge>
   </header>
 
   <forge-card padding="none" [hoverable]="false">
@@ -71,7 +69,7 @@
               description="No accounts match your search criteria."
             ></forge-empty-state>
           } @else {
-            <div class="min-w-0 overflow-x-auto rounded-xl border border-hairline">
+            <div class="-mx-4 min-w-0 overflow-x-auto border-y border-hairline">
               <table class="min-w-full border-collapse text-left text-body" [attr.aria-busy]="isLoadingUsers()">
                 <thead class="bg-tile text-micro uppercase text-muted">
                   <tr>
@@ -275,7 +273,7 @@
               description="No whispers have been reported for moderation under this filter."
             ></forge-empty-state>
           } @else {
-            <div class="min-w-0 overflow-x-auto rounded-xl border border-hairline">
+            <div class="-mx-4 min-w-0 overflow-x-auto border-y border-hairline">
               <table class="min-w-full border-collapse text-left text-body" [attr.aria-busy]="isLoadingReports()">
                 <thead class="bg-tile text-micro uppercase text-muted">
                   <tr>

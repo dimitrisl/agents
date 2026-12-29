@@ -374,6 +374,8 @@ def collect_always_prepared_spells(
                 _add_if_leveled("Divine Smite")
             if cls_low == "paladin" and sc_lvl >= 5:
                 _add_if_leveled("Find Steed")
+            if cls_low == "warlock" and sc_lvl >= 9:
+                _add_if_leveled("Contact Other Plane")
             if cls_low == "bard" and sc_lvl >= 20:
                 _add_if_leveled("Power Word Heal")
                 _add_if_leveled("Power Word Kill")
@@ -412,60 +414,88 @@ def collect_always_prepared_spells(
                     for raw_sp in sp_names:
                         _add_if_leveled(raw_sp)
         for k, val in block.items():
-            if (k == "always" or str(k).startswith("level_") or str(k).isdigit()) and isinstance(
-                val, list
-            ):
-                for raw_sp in val:
-                    _add_if_leveled(raw_sp)
+            if not isinstance(val, list):
+                continue
+            if str(k).isdigit():
+                if char_total_level < int(k):
+                    continue
+            elif not (k == "always" or str(k).startswith("level_")):
+                continue
+            for raw_sp in val:
+                _add_if_leveled(raw_sp)
 
     if isinstance((race_data or {}).get("innate_spells"), dict):
         _collect_innate_block(race_data["innate_spells"])
 
     lineage_map = (race_data or {}).get("lineage_spells")
     if isinstance(lineage_map, dict) and lineage_map:
-        sorted_lineages = [
-            (lin_key, blk)
-            for lin_key, blk in sorted(lineage_map.items(), key=lambda kv: len(kv[0]), reverse=True)
-            if lin_key != "_default" and isinstance(blk, dict)
-        ]
+        from backend.services.stats.core import resolve_species_lineage
 
-        def _match_lineage_text(text: str) -> dict | None:
-            lowered = text.lower()
-            return next(
-                (blk for lin_key, blk in sorted_lineages if lin_key.lower() in lowered),
-                None,
-            )
-
-        matched_lineage = _match_lineage_text(race_name)
-        if matched_lineage is None:
-            trait_names = " ".join(
-                f.get("name", "") if isinstance(f, dict) else str(f or "").split(":", 1)[0]
-                for f in (char_data.get("features_traits") or [])
-            )
-            matched_lineage = _match_lineage_text(trait_names)
-        if matched_lineage is None:
-            for feat in char_data.get("features_traits") or []:
-                desc = (
-                    (feat.get("description") or "") if isinstance(feat, dict) else str(feat or "")
-                ).lower()
-                if not desc or "choose " in desc:
-                    continue
-                hits = [blk for lin_key, blk in sorted_lineages if lin_key.lower() in desc]
-                if len({tuple(sorted((str(k), str(v)) for k, v in b.items())) for b in hits}) == 1:
-                    matched_lineage = hits[0]
-                    break
-        if matched_lineage is None:
-            matched_lineage = lineage_map.get("_default")
+        lineage_entries = {
+            str(k).strip().lower(): blk
+            for k, blk in lineage_map.items()
+            if k != "_default" and isinstance(blk, dict)
+        }
+        canonical_map = {
+            k: str(sorted((str(bk), str(bv)) for bk, bv in blk.items()))
+            for k, blk in lineage_entries.items()
+        }
+        matched_key = resolve_species_lineage(
+            race_name,
+            char_data.get("features_traits") or [],
+            list(lineage_entries.keys()),
+            canonical_map=canonical_map,
+        )
+        matched_lineage = (
+            lineage_entries.get(matched_key) if matched_key else lineage_map.get("_default")
+        )
         if isinstance(matched_lineage, dict):
             _collect_innate_block(matched_lineage)
 
     return collected
 
 
+def warlock_mystic_arcanum_spell_keys(
+    char_data: Dict[str, Any],
+    classes: List[Dict[str, Any]] | None = None,
+    char_class: Optional[str] = None,
+) -> set[str]:
+    """Return normalized spell names that are Warlock Mystic Arcanum (6th–9th level, not prepared Pact spells)."""
+    entries = classes if classes is not None else (char_data.get("classes") or [])
+    warlock_lvl = 0
+    full_caster_lvl = 0
+    for c in entries:
+        if not isinstance(c, dict):
+            continue
+        cn = str(c.get("class_name") or "").strip().lower()
+        cl = int(c.get("level") or 0)
+        if cn == "warlock":
+            warlock_lvl += cl
+        elif cn in ("bard", "cleric", "druid", "sorcerer", "wizard"):
+            full_caster_lvl += cl
+    if (
+        warlock_lvl == 0
+        and str(char_class or char_data.get("char_class") or "").strip().lower() == "warlock"
+    ):
+        warlock_lvl = int(char_data.get("char_level") or 1)
+    if warlock_lvl < 11 or full_caster_lvl >= 11:
+        return set()
+    spells_dict = char_data.get("spells") or {}
+    if not isinstance(spells_dict, dict):
+        return set()
+    keys: set[str] = set()
+    for tier in (6, 7, 8, 9):
+        for raw_sp in spells_dict.get(f"level_{tier}") or []:
+            k = _norm_spell_key(_extract_spell_name(raw_sp))
+            if k:
+                keys.add(k)
+    return keys
+
+
 def cap_prepared_leveled_spells(
     char_data: Dict[str, Any], edition: str, repo: Any = None
 ) -> List[str]:
-    """Keep cantrips and always-prepared spells intact while capping daily prepared leveled spells."""
+    """Keep always-prepared spells intact, strip cantrips/Mystic Arcanum, and cap daily prepared leveled spells."""
     if repo is None:
         from backend.repositories.rules_repository import RulesRepository
 
@@ -500,6 +530,9 @@ def cap_prepared_leveled_spells(
             repo=repo,
         )
     }
+    arcanum_keys = warlock_mystic_arcanum_spell_keys(
+        char_data, classes=classes, char_class=char_class
+    )
     spells_dict = char_data.get("spells") or {}
     cantrip_keys = {
         _norm_spell_key(_extract_spell_name(c))
@@ -518,7 +551,10 @@ def cap_prepared_leveled_spells(
         key = _norm_spell_key(name)
         if not key or key in seen_all:
             continue
-        if key in cantrip_keys or key in always_keys:
+        # Never keep cantrips or Warlock Mystic Arcanum in prepared_spells
+        if key in cantrip_keys or key in arcanum_keys:
+            continue
+        if key in always_keys:
             capped.append(name)
             seen_all.add(key)
             continue

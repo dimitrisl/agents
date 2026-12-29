@@ -45,9 +45,10 @@
     (campaignSelected)="onCampaignSelect()"
     (createCampaign)="openNewCampaignModal()"
     (copyInvite)="copyInviteCode()"
-    (generateInvite)="generateInviteCode()"
+    (generateInvite)="generateInviteCode(true)"
     (sendWhisper)="openWhisperInbox()"
     (requestRoll)="openGlobalRollModal()"
+    (castScene)="openSceneCasterModal()"
     (deleteCampaign)="deleteCampaign()"
   ></app-campaign-header>
 
@@ -74,12 +75,9 @@
           </div>
         } @else {
         <div class="flex flex-col">
-          <header class="border-b border-hairline p-4">
-            <div class="flex items-start justify-between gap-2">
-              <div class="min-w-0 flex-1">
-                <p class="text-micro font-semibold uppercase text-muted">Session Board</p>
-                <h2 class="mt-1 truncate font-display text-title text-ink">{{ campaignName }}</h2>
-              </div>
+          <header class="border-b border-hairline px-4 py-3">
+            <div class="flex items-center justify-between gap-2">
+              <p class="text-micro font-semibold uppercase tracking-wide text-muted">Session Board</p>
               <button
                 forgeButton
                 variant="ghost"
@@ -132,14 +130,6 @@
 
             <div class="flex flex-col gap-2 border-t border-hairline p-4">
               <button forgeButton variant="primary" class="w-full" (click)="openVTT()">🗺️ Open VTT Grid</button>
-              <button forgeButton variant="secondary" tone="accent" class="w-full" data-testid="open-scene-caster-btn" (click)="openSceneCasterModal()">
-                🎬 Cast Scene Pop-up
-              </button>
-              @if (partyMembers.length > 0) {
-                <button forgeButton variant="secondary" type="button" class="w-full" data-testid="sidebar-distribute-loot-btn" (click)="openLootModal()">
-                  💰 Distribute Loot
-                </button>
-              }
             </div>
 
           <div class="border-t border-hairline">
@@ -474,6 +464,8 @@
               [combatants]="combatants"
               [activeCombatantId]="activeCombatantId"
               [campaignName]="campaignName"
+              [edition]="activeEdition"
+              [encounterPresets]="campaignLootService.presets()"
             ></app-vtt-grid>
           </div>
 
@@ -588,6 +580,20 @@
           }
 
           <!-- DM Preparation Tab Panels -->
+          @if (dmMode === 'prep' && activeTab === 'vtt-prep' && campaignName) {
+            <app-dm-vtt-prep-panel
+              class="block min-w-0"
+              role="tabpanel"
+              aria-labelledby="dm-tabs-prep-tab-vtt-prep"
+              [campaignName]="campaignName"
+              [edition]="activeEdition"
+              [combatants]="combatants"
+              [partyMembers]="partyMembers"
+              [encounterPresets]="campaignLootService.presets()"
+              (launchLiveScene)="openVTT()"
+            ></app-dm-vtt-prep-panel>
+          }
+
           <app-homebrew-panel
             *ngIf="dmMode === 'prep' && activeTab === 'homebrew'"
             class="block min-w-0"

@@ -56,23 +56,6 @@ class HomebrewService:
             doc["_id"] = str(doc["_id"])
         return doc
 
-    async def update_homebrew(
-        self, db: AsyncIOMotorDatabase, item_id: str, campaign_id: str, update_data: Dict[str, Any]
-    ) -> bool:
-        """Updates an existing homebrew item, ensuring it belongs to the campaign."""
-        if "_id" in update_data:
-            del update_data["_id"]
-
-        try:
-            obj_id = ObjectId(item_id)
-        except InvalidId:
-            return False
-
-        result = await db["homebrew_content"].update_one(
-            {"_id": obj_id, "campaign_id": campaign_id}, {"$set": update_data}
-        )
-        return result.modified_count > 0
-
     async def delete_homebrew(
         self, db: AsyncIOMotorDatabase, item_id: str, campaign_id: str
     ) -> bool:

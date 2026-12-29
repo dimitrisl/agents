@@ -2,21 +2,8 @@
 
 EDITION_2014 = "2014 Edition"
 EDITION_2024 = "2024 Revision (5.5e)"
-EDITIONS = [EDITION_2014, EDITION_2024]
 
 GENDERS = ["Male", "Female", "Other"]
-
-ALIGNMENTS = [
-    "Lawful Good",
-    "Neutral Good",
-    "Chaotic Good",
-    "Lawful Neutral",
-    "True Neutral",
-    "Chaotic Neutral",
-    "Lawful Evil",
-    "Neutral Evil",
-    "Chaotic Evil",
-]
 
 # ==========================================
 # 2014 Ruleset (5e) - Expanded with XGtE, TCoE, etc.
@@ -207,7 +194,7 @@ SUBCLASSES_2024 = {
         "Oath of the Ancients",
         "Oath of Vengeance",
     ],
-    "Ranger": ["Beast Master", "Fey Wanderer", "Gloom Stalker", "Hunter"],
+    "Ranger": ["Beast Master", "Fey Wanderer", "Gloom Stalker", "Horizon Walker", "Hunter"],
     "Rogue": ["Arcane Trickster", "Assassin", "Soulknife", "Thief"],
     "Sorcerer": [
         "Aberrant Sorcery",

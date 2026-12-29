@@ -2,7 +2,7 @@ import { TestBed } from '@angular/core/testing';
 import { NavbarComponent } from './navbar.component';
 import { AuthService } from '../../../core/services/auth.service';
 import { CharacterStateService } from '../../../core/services/character-state.service';
-import { NavigationEnd, Router } from '@angular/router';
+import { NavigationEnd, provideRouter, Router } from '@angular/router';
 import { ApplicationRef, signal } from '@angular/core';
 import { Subject } from 'rxjs';
 
@@ -98,5 +98,39 @@ describe('NavbarComponent', () => {
     appRef.tick();
     expect((fixture.nativeElement as HTMLElement).textContent).toContain('Dungeon Master');
     appRef.detachView(fixture.componentRef.hostView);
+  });
+
+  it('dispatches Ctrl+K keydown when Quick Jump is clicked', () => {
+    const spy = jest.spyOn(window, 'dispatchEvent');
+    try {
+      component.openCommandPalette();
+      expect(spy).toHaveBeenCalledTimes(1);
+      const ev = spy.mock.calls[0][0] as KeyboardEvent;
+      expect(ev.type).toBe('keydown');
+      expect(ev.key).toBe('k');
+      expect(ev.ctrlKey).toBe(true);
+    } finally {
+      spy.mockRestore();
+    }
+  });
+
+  it('hides DM Tools navigation group below lg (< 1024px) mobile breakpoint', () => {
+    TestBed.resetTestingModule();
+    TestBed.configureTestingModule({
+      imports: [NavbarComponent],
+      providers: [
+        provideRouter([]),
+        { provide: AuthService, useValue: authServiceMock },
+        { provide: CharacterStateService, useValue: charStateMock },
+      ],
+    });
+    const fixture = TestBed.createComponent(NavbarComponent);
+    fixture.componentInstance.section = 'nav';
+    fixture.detectChanges();
+
+    const dmGroup = fixture.nativeElement.querySelector('[data-testid="navbar-dm-tools-group"]') as HTMLElement;
+    expect(dmGroup).not.toBeNull();
+    expect(dmGroup.classList.contains('hidden')).toBe(true);
+    expect(dmGroup.classList.contains('lg:flex')).toBe(true);
   });
 });

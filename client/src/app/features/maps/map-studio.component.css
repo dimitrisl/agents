@@ -1,0 +1,16 @@
+.map-canvas-viewport {
+  min-height: 460px;
+  height: clamp(460px, 66vh, 780px);
+  position: relative;
+}
+
+.map-canvas-inner {
+  position: relative;
+}
+
+.map-studio-canvas {
+  display: block;
+  transform-origin: top left;
+  cursor: crosshair;
+  touch-action: none;
+}

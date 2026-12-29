@@ -68,4 +68,89 @@ describe('ActionDockComponent', () => {
     expect(findBtn('Long Rest')?.disabled).toBe(true);
     expect(findBtn('Level Up')?.disabled).toBe(true);
   });
+
+  it('groups Dodge/Dash/Disengage/Help in the Actions menu, keeps Tools usable while generating, and closes on sibling click / hero switch / Escape', () => {
+    expect(fixture.nativeElement.querySelector('#action-dock-actions-menu')).toBeNull();
+    expect(fixture.nativeElement.querySelector('#action-dock-tools-menu')).toBeNull();
+
+    const dodgeSpy = jest.fn();
+    const auditSpy = jest.fn();
+    component.dodge.subscribe(dodgeSpy);
+    component.audit.subscribe(auditSpy);
+
+    const actionsBtn = fixture.nativeElement.querySelector(
+      '[data-testid="action-dock-actions-btn"]'
+    ) as HTMLButtonElement;
+    actionsBtn.click();
+    fixture.detectChanges();
+
+    const actionsMenu = fixture.nativeElement.querySelector('#action-dock-actions-menu') as HTMLElement;
+    expect(actionsMenu).not.toBeNull();
+    expect(actionsMenu.textContent).toContain('Dodge');
+    expect(actionsMenu.textContent).toContain('Dash');
+    expect(actionsMenu.textContent).toContain('Disengage');
+    expect(actionsMenu.textContent).toContain('Help');
+
+    const dodgeItem = Array.from(actionsMenu.querySelectorAll('button')).find((b) =>
+      b.textContent?.includes('Dodge')
+    ) as HTMLButtonElement;
+    dodgeItem.click();
+    fixture.detectChanges();
+    expect(dodgeSpy).toHaveBeenCalledTimes(1);
+    expect(fixture.nativeElement.querySelector('#action-dock-actions-menu')).toBeNull();
+
+    // Tools trigger stays clickable even while AI Playstyle Guide is generating
+    fixture.componentRef.setInput('isGeneratingStrategy', true);
+    fixture.detectChanges();
+    const toolsBtn = fixture.nativeElement.querySelector(
+      '[data-testid="action-dock-tools-btn"]'
+    ) as HTMLButtonElement;
+    expect(toolsBtn.disabled).toBe(false);
+    toolsBtn.click();
+    fixture.detectChanges();
+
+    const toolsMenu = fixture.nativeElement.querySelector('#action-dock-tools-menu') as HTMLElement;
+    expect(toolsMenu).not.toBeNull();
+    const guideItem = Array.from(toolsMenu.querySelectorAll('button')).find((b) =>
+      b.textContent?.includes('Generating Guide')
+    ) as HTMLButtonElement;
+    expect(guideItem.disabled).toBe(true);
+
+    const auditItem = Array.from(toolsMenu.querySelectorAll('button')).find((b) =>
+      b.textContent?.includes('Audit & Fix')
+    ) as HTMLButtonElement;
+    auditItem.click();
+    fixture.detectChanges();
+    expect(auditSpy).toHaveBeenCalledTimes(1);
+    expect(fixture.nativeElement.querySelector('#action-dock-tools-menu')).toBeNull();
+
+    // Clicking a sibling button inside the dock closes an open menu
+    toolsBtn.click();
+    fixture.detectChanges();
+    const shortRestBtn = Array.from(
+      fixture.nativeElement.querySelectorAll('button') as NodeListOf<HTMLButtonElement>
+    ).find((b) => b.textContent?.includes('Short Rest'))!;
+    shortRestBtn.click();
+    fixture.detectChanges();
+    expect(fixture.nativeElement.querySelector('#action-dock-tools-menu')).toBeNull();
+
+    // Switching heroId closes any open menu
+    fixture.componentRef.setInput('heroId', 'h1');
+    fixture.detectChanges();
+    actionsBtn.click();
+    fixture.detectChanges();
+    expect(fixture.nativeElement.querySelector('#action-dock-actions-menu')).not.toBeNull();
+    fixture.componentRef.setInput('heroId', 'h2');
+    fixture.detectChanges();
+    expect(fixture.nativeElement.querySelector('#action-dock-actions-menu')).toBeNull();
+
+    // Escape closes and restores focus to trigger
+    const focusSpy = jest.spyOn(toolsBtn, 'focus');
+    toolsBtn.click();
+    fixture.detectChanges();
+    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
+    fixture.detectChanges();
+    expect(fixture.nativeElement.querySelector('#action-dock-tools-menu')).toBeNull();
+    expect(focusSpy).toHaveBeenCalledTimes(1);
+  });
 });

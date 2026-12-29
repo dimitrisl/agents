@@ -9,6 +9,7 @@ import {
   OnDestroy,
   Output,
   SimpleChanges,
+  ViewChild,
 } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
@@ -145,6 +146,8 @@ export class InitiativePanelComponent implements OnChanges, OnDestroy {
 
   /** Local to the panel: a destructive action asks before it fires. */
   showEndCombatConfirm = false;
+  rollMenuOpen = false;
+  @ViewChild('rollMenuTrigger') rollMenuTrigger?: ElementRef<HTMLButtonElement>;
 
   /** Auto-collapses once combat enters Round 1+ so the turn list rises higher. */
   isAddCombatantOpen = true;
@@ -170,7 +173,11 @@ export class InitiativePanelComponent implements OnChanges, OnDestroy {
         this.isAddCombatantOpen = false;
       } else if (prev > 0 && curr === 0) {
         this.isAddCombatantOpen = true;
+        this.rollMenuOpen = false;
       }
+    }
+    if (changes['combatants'] && this.combatants.length === 0) {
+      this.rollMenuOpen = false;
     }
   }
 
@@ -180,14 +187,31 @@ export class InitiativePanelComponent implements OnChanges, OnDestroy {
 
   @HostListener('document:click', ['$event'])
   onDocumentClick(event: MouseEvent): void {
-    if (this.elementRef?.nativeElement && !this.elementRef.nativeElement.contains(event.target)) {
+    const target = event.target as HTMLElement | null;
+    if (this.elementRef?.nativeElement && !this.elementRef.nativeElement.contains(target)) {
       this.closeDropdown();
+    }
+    if (this.rollMenuOpen && !target?.closest('[data-roll-menu-root]')) {
+      this.rollMenuOpen = false;
     }
   }
 
-  @HostListener('keydown.escape')
+  @HostListener('document:keydown.escape')
   onEscape(): void {
     this.closeDropdown();
+    if (this.rollMenuOpen) {
+      this.rollMenuOpen = false;
+      this.rollMenuTrigger?.nativeElement.focus();
+    }
+  }
+
+  toggleRollMenu(): void {
+    this.rollMenuOpen = !this.rollMenuOpen;
+  }
+
+  triggerRollAction(emitter: EventEmitter<void>): void {
+    this.rollMenuOpen = false;
+    emitter.emit();
   }
 
   onSearchInput(value: string): void {

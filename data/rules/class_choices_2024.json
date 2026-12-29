@@ -19,6 +19,26 @@
       "description": "Trained for battle, you gain proficiency with Martial weapons and training with Medium armor."
     }
   ],
+  "blessed_strikes": [
+    {
+      "name": "Blessed Strikes: Divine Strike",
+      "description": "Once on each of your turns when you hit a creature with a weapon attack, you deal an extra 1d8 Necrotic or Radiant damage (2d8 at Cleric level 14)."
+    },
+    {
+      "name": "Blessed Strikes: Potent Spellcasting",
+      "description": "Add your Wisdom modifier to the damage you deal with any Cleric cantrip (at Cleric level 14, also grant Temporary HP equal to twice your Wisdom modifier)."
+    }
+  ],
+  "elemental_fury": [
+    {
+      "name": "Elemental Fury: Potent Spellcasting",
+      "description": "Add your Wisdom modifier to the damage you deal with any Druid cantrip (range increases to 300 ft at Druid level 15)."
+    },
+    {
+      "name": "Elemental Fury: Primal Strike",
+      "description": "Once on each of your turns when you hit with a weapon or Beast form attack, deal an extra 1d8 Cold, Fire, Lightning, or Thunder damage (2d8 at Druid level 15)."
+    }
+  ],
   "fighting_styles": {
     "fighter": [
       {"name": "Fighting Style: Archery", "description": "You gain a +2 bonus to attack rolls you make with Ranged weapons."},

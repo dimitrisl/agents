@@ -8,14 +8,13 @@ from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, Upload
 from fastapi.responses import FileResponse
 from motor.motor_asyncio import AsyncIOMotorDatabase
 
-from backend.utils.image_utils import ALLOWED_IMAGE_EXTENSIONS, stream_validated_image_upload
+from backend.utils.image_utils import stream_validated_image_upload
 from server.db_async import get_database
-from server.dependencies.campaign import require_campaign_member
+from server.dependencies.campaign import require_campaign_member, require_campaign_role
 
 router = APIRouter(prefix="/campaigns/{name}/assets", tags=["Assets"])
 
 ASSETS_DIR = "data/uploads"
-ALLOWED_EXTENSIONS = ALLOWED_IMAGE_EXTENSIONS
 MAX_UPLOAD_BYTES = 10 * 1024 * 1024  # 10 MB default (tokens, handouts)
 MAX_MAP_UPLOAD_BYTES = 35 * 1024 * 1024  # 35 MB for high-res battlemaps (#279)
 os.makedirs(ASSETS_DIR, exist_ok=True)
@@ -26,6 +25,7 @@ async def upload_asset(
     name: str,
     file: UploadFile = File(...),
     kind: str = Form("map"),
+    label: Optional[str] = Form(None),
     db: AsyncIOMotorDatabase = Depends(get_database),
     campaign_member: dict = Depends(require_campaign_member()),
 ) -> Dict[str, Any]:
@@ -42,6 +42,8 @@ async def upload_asset(
         )
 
     raw_filename = file.filename or ""
+    clean_basename = os.path.basename(raw_filename).strip()
+    display_name = ((label or "").strip() or clean_basename or "Uploaded Map")[:120]
     file_extension = os.path.splitext(raw_filename)[1].lower()
     unique_filename = f"{uuid.uuid4().hex}{file_extension}"
     base_dir = os.path.realpath(ASSETS_DIR)
@@ -55,6 +57,7 @@ async def upload_asset(
 
     asset_doc = {
         "filename": unique_filename,
+        "original_name": display_name,
         "campaign_name": name,
         "uploaded_by_user_id": campaign_member.get("user_id", ""),
         "kind": kind if kind in ("map", "token", "scene") else "map",
@@ -74,6 +77,7 @@ async def upload_asset(
     return {
         "url": f"/api/v1/campaigns/{encoded_name}/assets/{unique_filename}",
         "filename": unique_filename,
+        "original_name": display_name,
         "kind": asset_doc["kind"],
     }
 
@@ -106,9 +110,14 @@ async def list_assets(
         result.append(
             {
                 "filename": a["filename"],
+                "original_name": a.get("original_name") or a["filename"],
                 "campaign_name": a["campaign_name"],
                 "uploaded_by_user_id": a.get("uploaded_by_user_id", ""),
                 "kind": a.get("kind", "map"),
+                "map_width": a.get("map_width"),
+                "map_height": a.get("map_height"),
+                "map_cell_size": a.get("map_cell_size"),
+                "source_map_id": a.get("source_map_id"),
                 "created_at": a.get("created_at").isoformat()
                 if isinstance(a.get("created_at"), datetime)
                 else str(a.get("created_at")),
@@ -140,3 +149,34 @@ async def get_asset(
         raise HTTPException(status_code=404, detail="Asset not found")
 
     return FileResponse(file_path)
+
+
+@router.delete("/{filename}")
+async def delete_asset(
+    name: str,
+    filename: str,
+    db: AsyncIOMotorDatabase = Depends(get_database),
+    campaign_member: dict = Depends(require_campaign_role("dm")),
+) -> Dict[str, Any]:
+    """Delete an uploaded campaign asset (DM only)."""
+    base_dir = os.path.realpath(ASSETS_DIR)
+    file_path = os.path.realpath(os.path.join(base_dir, filename))
+    if (
+        os.path.commonpath([base_dir, file_path]) != base_dir
+        or os.path.basename(filename) != filename
+    ):
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Invalid filename")
+
+    deleted = await db["campaign_assets"].find_one_and_delete(
+        {"filename": filename, "campaign_name": name}
+    )
+    if not deleted:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Asset not found")
+
+    try:
+        if os.path.exists(file_path):
+            os.remove(file_path)
+    except OSError:
+        pass
+
+    return {"status": "deleted", "filename": filename}

@@ -75,9 +75,37 @@ def _get_rules_repo():
     return RulesRepository()
 
 
-def _get_class_stat_priority(char_class: str, repo: RulesRepository, edition: str) -> list[str]:
-    """Return ordered 6 ability keys tailored to the class's primary abilities."""
+def _get_class_stat_priority(
+    char_class: str,
+    repo: RulesRepository,
+    edition: str,
+    *,
+    subclass: str | None = None,
+    features_traits: list | None = None,
+) -> list[str]:
+    """Return ordered 6 ability keys tailored to the class, subclass, and combat style."""
     c_low = (char_class or "").strip().lower()
+    sub_low = (subclass or "").strip().lower()
+    has_archery = any(
+        "archery" in str((f.get("name") if isinstance(f, dict) else f) or "").lower()
+        for f in (features_traits or [])
+    )
+
+    if c_low == "fighter":
+        if "arcane archer" in sub_low:
+            return ["DEX", "INT", "CON", "WIS", "STR", "CHA"]
+        if "eldritch knight" in sub_low or "psi warrior" in sub_low:
+            if has_archery:
+                return ["DEX", "INT", "CON", "WIS", "STR", "CHA"]
+            return ["STR", "CON", "INT", "DEX", "WIS", "CHA"]
+        if has_archery:
+            return ["DEX", "CON", "WIS", "STR", "INT", "CHA"]
+    elif c_low == "rogue":
+        if "arcane trickster" in sub_low:
+            return ["DEX", "INT", "CON", "WIS", "CHA", "STR"]
+        if "swashbuckler" in sub_low:
+            return ["DEX", "CHA", "CON", "WIS", "INT", "STR"]
+
     if c_low in _CLASS_STAT_PRIORITY:
         return list(_CLASS_STAT_PRIORITY[c_low])
 
@@ -339,6 +367,7 @@ def collect_eligible_feats_for_character(
                 "stat_bonus": stat_bonus,
                 "hp_bonus_per_level": int(f.get("hp_bonus_per_level") or 0),
                 "flat_hp_bonus": int(f.get("flat_hp_bonus") or 0),
+                "category": str(f.get("category") or ""),
             }
     return allowed_feats, feat_metadata, eligible_entries
 
@@ -669,4 +698,70 @@ def build_character_optimization_profile(
         "player_goal": sanitize_player_goal(player_goal)
         or "Balanced optimization matching current sheet",
         "campaign_context_str": format_campaign_context(campaign_context),
+    }
+
+
+_STAT_WORD_MAP: dict[str, str] = {
+    "str": "STR",
+    "strength": "STR",
+    "dex": "DEX",
+    "dexterity": "DEX",
+    "con": "CON",
+    "constitution": "CON",
+    "int": "INT",
+    "intelligence": "INT",
+    "wis": "WIS",
+    "wisdom": "WIS",
+    "cha": "CHA",
+    "charisma": "CHA",
+}
+
+
+def apply_manual_asi_choice(
+    f_clean: str,
+    asi_matches: list,
+    cur_stats: dict,
+    priority_order: list[str],
+    adv_lvl: int,
+) -> dict | None:
+    """Apply up to +2 ability score improvement (cap 20) from an explicit or bare ASI string.
+
+    Returns None when all targeted ability scores are already at or above the 20 cap so callers
+    do not record phantom zero-delta ASI advancements.
+    """
+    budget = 2
+    applied_parts: list[str] = []
+    if asi_matches:
+        for m in asi_matches:
+            if budget <= 0:
+                break
+            amt = min(int(m.group(1) or m.group(4)), budget)
+            code = _STAT_WORD_MAP[(m.group(2) or m.group(3)).lower()]
+            cur_v = int(cur_stats.get(code, 10) or 10)
+            new_v = max(cur_v, min(20, cur_v + amt))
+            actual_delta = new_v - cur_v
+            if actual_delta <= 0:
+                continue
+            cur_stats[code] = new_v
+            budget -= actual_delta
+            applied_parts.append(f"+{actual_delta} {code}")
+    else:
+        for code in list(priority_order) + [s for s in _STAT_KEYS if s not in priority_order]:
+            if budget <= 0:
+                break
+            cur_v = int(cur_stats.get(code, 10) or 10)
+            step = min(budget, max(0, 20 - cur_v))
+            if step <= 0:
+                continue
+            cur_stats[code] = cur_v + step
+            budget -= step
+            applied_parts.append(f"+{step} {code}")
+    if not applied_parts:
+        return None
+    label = ", ".join(applied_parts)
+    return {
+        "level": adv_lvl,
+        "type": "ASI",
+        "name": label,
+        "description": f"Ability Score Improvement ({label}).",
     }

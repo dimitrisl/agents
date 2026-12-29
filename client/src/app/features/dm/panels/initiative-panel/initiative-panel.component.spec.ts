@@ -151,7 +151,7 @@ describe('InitiativePanelComponent', () => {
       expect(component.isDropdownOpen).toBe(false);
     });
 
-    it('disables Request Initiative when party is empty and emits requestInitiative on click', async () => {
+    it('groups Roll Initiative actions in a menu, disables Request Initiative when party is empty, and emits on click', async () => {
       await TestBed.configureTestingModule({
         imports: [InitiativePanelComponent],
       }).compileComponents();
@@ -159,12 +159,20 @@ describe('InitiativePanelComponent', () => {
       const fixture = TestBed.createComponent(InitiativePanelComponent);
       fixture.detectChanges();
 
-      const findBtn = (): HTMLButtonElement =>
-        Array.from(fixture.nativeElement.querySelectorAll('button')).find((b) =>
-          (b.textContent || '').includes('Request Initiative')
-        ) as HTMLButtonElement;
+      expect(fixture.nativeElement.querySelector('#initiative-roll-menu')).toBeNull();
 
-      expect(findBtn().disabled).toBe(true);
+      const menuBtn = fixture.nativeElement.querySelector(
+        '[data-testid="initiative-roll-menu-btn"]'
+      ) as HTMLButtonElement;
+      menuBtn.click();
+      fixture.detectChanges();
+
+      const findBtn = (label: string): HTMLButtonElement =>
+        Array.from(
+          fixture.nativeElement.querySelectorAll('#initiative-roll-menu button') as NodeListOf<HTMLButtonElement>
+        ).find((b) => (b.textContent || '').includes(label)) as HTMLButtonElement;
+
+      expect(findBtn('Request Initiative').disabled).toBe(true);
 
       const spy = jest.spyOn(fixture.componentInstance.requestInitiative, 'emit');
       fixture.componentRef.setInput('partyMembers', [
@@ -181,9 +189,11 @@ describe('InitiativePanelComponent', () => {
       ]);
       fixture.detectChanges();
 
-      expect(findBtn().disabled).toBe(false);
-      findBtn().click();
+      expect(findBtn('Request Initiative').disabled).toBe(false);
+      findBtn('Request Initiative').click();
+      fixture.detectChanges();
       expect(spy).toHaveBeenCalledTimes(1);
+      expect(fixture.nativeElement.querySelector('#initiative-roll-menu')).toBeNull();
     });
   });
 
@@ -253,6 +263,27 @@ describe('InitiativePanelComponent', () => {
         round: { previousValue: 0, currentValue: 1, firstChange: false, isFirstChange: () => false },
       });
       expect(component.isAddCombatantOpen).toBe(false);
+    });
+
+    it('renders 3rd-Party and Mine badges inside the Quick-Add listbox for community and custom monsters', async () => {
+      await TestBed.configureTestingModule({
+        imports: [InitiativePanelComponent],
+      }).compileComponents();
+
+      const fixture = TestBed.createComponent(InitiativePanelComponent);
+      fixture.componentRef.setInput('quickAddResults', [
+        { ...mockMonster, id: 'comm-1', name: 'Kobold Inventor', origin: 'community' },
+        { ...mockMonster, id: 'custom-1', name: 'My Dragon', origin: 'custom' },
+      ]);
+      fixture.componentInstance.quickAddQuery = 'kobold';
+      fixture.componentInstance.isDropdownOpen = true;
+      fixture.detectChanges();
+
+      const listbox = fixture.nativeElement.querySelector('[role="listbox"]') as HTMLElement | null;
+      expect(listbox).not.toBeNull();
+      const text = listbox!.textContent || '';
+      expect(text).toContain('🌐 3rd-Party');
+      expect(text).toContain('🔒 Mine');
     });
   });
 });

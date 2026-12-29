@@ -46,7 +46,9 @@ export class CommandPaletteComponent {
   private pendingTimers = new Set<ReturnType<typeof setTimeout>>();
 
   commands: CommandItem[] = [
+    { icon: '🧭', title: 'Campaigns Hub', category: 'Navigation', route: '/campaigns' },
     { icon: '\u2728', title: 'Open Character Forge', category: 'Navigation', route: '/forge' },
+    { icon: '\u{1F5FA}\uFE0F', title: 'Open Map Studio', category: 'Navigation', route: '/maps' },
     { icon: '\u{1F4DC}', title: 'Player Dashboard Sheet', category: 'Navigation', route: '/player' },
     { icon: '\u{1F4E4}', title: 'Import Character (PDF, D&D Beyond, Foundry)', category: 'Action', route: '/player', queryParams: { import: '1' } },
     { icon: '\u{1F3F0}', title: 'Dungeon Master Workspace', category: 'Navigation', route: '/dm' },
@@ -72,7 +74,7 @@ export class CommandPaletteComponent {
 
   @HostListener('window:keydown', ['$event'])
   handleKeyboardEvent(event: KeyboardEvent) {
-    if ((event.ctrlKey || event.metaKey) && event.key === 'k') {
+    if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'k') {
       event.preventDefault();
       if (this.isOpen()) {
         this.close();
@@ -105,7 +107,7 @@ export class CommandPaletteComponent {
 
     const isAdmin = !!this.authService.currentUser()?.is_admin;
     const baseCommands = this.commands.filter((c) => {
-      if (isMobile && c.route === '/dm') return false;
+      if (isMobile && (c.route === '/dm' || c.route === '/maps')) return false;
       if (!isAdmin && c.route === '/admin') return false;
       return true;
     });

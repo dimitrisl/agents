@@ -2,7 +2,7 @@ import { Component, DestroyRef, Input, Output, EventEmitter, inject, OnInit } fr
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { CommonModule } from '@angular/common';
 import { map } from 'rxjs';
-import { HomebrewService, HomebrewItem } from '../../../../core/services/homebrew.service';
+import { HomebrewService } from '../../../../core/services/homebrew.service';
 import { CharacterStateService } from '../../../../core/services/character-state.service';
 import { RollToastService } from '../../../../core/services/roll-toast.service';
 

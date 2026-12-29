@@ -10,6 +10,7 @@ logger = logging.getLogger("DnDAssistant.ValidationService")
 SUBCLASS_MIN_LEVEL = 3
 
 _FEAT_PREFIX_RE = re.compile(r"^(?:origin\s+)?feat:\s*", flags=re.IGNORECASE)
+_FEAT_PAREN_RE = re.compile(r"^(?:origin\s+)?feat\s*\(([^)]+)\)\s*$", flags=re.IGNORECASE)
 _NON_FEAT_SOURCES = {"race", "species", "class", "subclass", "background"}
 
 
@@ -23,10 +24,14 @@ def stat_choice_keys_for(choice_key: str) -> tuple[str, str]:
 
 
 def normalize_feat_name(raw_name: str | None) -> str:
-    """Strip common UI/audit prefixes ('Feat:', 'Origin Feat:') and normalize casing."""
+    """Strip common UI/audit prefixes ('Feat:', 'Origin Feat:', 'Origin Feat (Tough)') and normalize casing."""
     if not raw_name:
         return ""
-    return _FEAT_PREFIX_RE.sub("", str(raw_name).strip()).strip().lower()
+    s = str(raw_name).strip()
+    m = _FEAT_PAREN_RE.match(s)
+    if m:
+        return m.group(1).strip().lower()
+    return _FEAT_PREFIX_RE.sub("", s).strip().lower()
 
 
 def is_feat_repeatable(feat_data: Dict[str, Any] | None, canonical_name: str = "") -> bool:
@@ -48,7 +53,7 @@ def resolve_known_feat(
         return None
 
     low = clean.lower()
-    has_feat_prefix = bool(_FEAT_PREFIX_RE.match(low))
+    has_feat_prefix = bool(_FEAT_PREFIX_RE.match(low) or _FEAT_PAREN_RE.match(low))
     src_low = str(source or "").strip().lower()
 
     # Protect racial/class/background traits (e.g. Halfling 'Lucky', Half-Orc 'Menacing')
@@ -199,6 +204,39 @@ def calculate_feature_hp_bonus_per_level(
         hp_bonus_per_level += per_lvl
 
     return hp_bonus_per_level, has_draconic_hp
+
+
+def get_missing_race_hp_bonus_per_level(
+    race_name: str | None,
+    features: list[Dict[str, Any]] | None,
+    edition: str = "2014 Edition",
+) -> int:
+    """Return species-level hp_bonus_per_level (e.g. 2024 Dwarf Dwarven Toughness) if not already in features."""
+    if not race_name:
+        return 0
+    from backend.repositories.rules_repository import RulesRepository
+
+    race_meta = RulesRepository().get_race_data(str(race_name), edition) or {}
+    bonus = int(((race_meta.get("mechanical_effects") or {}).get("hp_bonus_per_level") or 0))
+    if bonus <= 0:
+        return 0
+
+    def _feat_text(f: Any) -> str:
+        if isinstance(f, dict):
+            return f"{f.get('name') or ''} {f.get('description') or ''}".lower()
+        return str(f or "").lower()
+
+    trait_names = [
+        str(t.get("name") or "").strip().lower()
+        for t in (race_meta.get("traits") or [])
+        if isinstance(t, dict)
+        and "hp" in str(t.get("description") or "").lower()
+        and str(t.get("name") or "").strip()
+    ]
+    match_tokens = set(trait_names) | {"dwarven toughness"}
+    if any(tok in _feat_text(f) for f in (features or []) for tok in match_tokens):
+        return 0
+    return bonus
 
 
 def _sum_unique_feat_numeric(
@@ -409,6 +447,38 @@ def collect_build_suggestions(
     _, armor_str_notice = get_heavy_armor_strength_penalty(char_data, items_lookup=items_lookup)
     if armor_str_notice and armor_str_notice not in suggestions:
         suggestions.append(armor_str_notice)
+
+    max_prep = char_data.get("max_prepared_spells")
+    prepared_list = char_data.get("prepared_spells") or []
+    if (
+        isinstance(max_prep, int)
+        and max_prep >= 0
+        and isinstance(prepared_list, list)
+        and prepared_list
+    ):
+        from backend.services.stats.spellcasting import warlock_mystic_arcanum_spell_keys
+
+        def _norm_s(val: object) -> str:
+            return str(val or "").strip().lower().replace("\u2019", "'").replace("\u2018", "'")
+
+        always_low = {_norm_s(s) for s in (char_data.get("always_prepared_spells") or []) if s}
+        cantrips_low = {
+            _norm_s(s) for s in ((char_data.get("spells") or {}).get("cantrips") or []) if s
+        }
+        arcanum_low = warlock_mystic_arcanum_spell_keys(char_data)
+        manual_prep_keys = {
+            _norm_s(s)
+            for s in prepared_list
+            if _norm_s(s)
+            and _norm_s(s) not in always_low
+            and _norm_s(s) not in cantrips_low
+            and _norm_s(s) not in arcanum_low
+        }
+        if len(manual_prep_keys) > max_prep:
+            suggestions.append(
+                f"Prepared spells ({len(manual_prep_keys)}) exceed your maximum prepared spell limit ({max_prep})."
+            )
+
     return suggestions
 
 

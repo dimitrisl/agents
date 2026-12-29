@@ -103,7 +103,7 @@
             "features": [
                 {
                     "name": "Elemental Fury",
-                    "description": "You choose between Potent Cantrip (add your Wisdom modifier to the damage of your Druid cantrips) or Primal Strike (add 1d8 Cold, Fire, Lightning, or Thunder damage to your weapon attacks once per turn)."
+                    "description": "You choose between Potent Spellcasting (add your Wisdom modifier to the damage of your Druid cantrips) or Primal Strike (add 1d8 Cold, Fire, Lightning, or Thunder damage to your weapon attacks once per turn)."
                 }
             ]
         },
@@ -160,7 +160,7 @@
             "features": [
                 {
                     "name": "Improved Elemental Fury",
-                    "description": "Your Elemental Fury feature is enhanced. If you chose Primal Strike, the extra damage increases to 2d8 and its range increases to 30 feet. If you chose Potent Cantrip, the range of your cantrips increases by 30 feet."
+                    "description": "Your Elemental Fury feature is enhanced. If you chose Primal Strike, the extra damage increases to 2d8. If you chose Potent Spellcasting, the range of your Druid cantrips with a range of 10 feet or greater increases to 300 feet."
                 }
             ]
         },

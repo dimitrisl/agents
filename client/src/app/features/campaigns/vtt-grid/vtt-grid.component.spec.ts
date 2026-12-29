@@ -833,6 +833,10 @@ describe('VttGridComponent', () => {
     component.role = 'dm';
     component.changeBackground();
     expect(component.showMapModal).toBe(true);
+    const mapLibReq = http.expectOne(
+      `${environment.apiBaseUrl}/campaigns/TestCampaign/assets?kind=map`
+    );
+    mapLibReq.flush([]);
   });
 
   it('opens the battlemap in a dedicated fullscreen browser tab with encoded campaign & player character', () => {
@@ -1248,5 +1252,353 @@ describe('VttGridComponent', () => {
 
     expect(removeAnnSpy).not.toHaveBeenCalled();
     expect(component.scenePrep.prepScene()?.annotations?.map((a) => a.id)).toEqual(['prep-2']);
+  });
+
+  it('supports DM Select Party, Shift+Click multi-select, group drag, and Gather Party formation moves', () => {
+    const moveBatchSpy = jest.spyOn(wsService, 'sendVttMoveBatch');
+    const moveSingleSpy = jest.spyOn(wsService, 'sendVttMove');
+    component.role = 'dm';
+
+    wsService.vttState.set({
+      is_active: true,
+      grid: { width: 20, height: 20, cell_size: 50 },
+      fog: { enabled: false, revealed: [] },
+      tokens: [
+        { id: 'h1', name: 'Kaelen', x: 100, y: 100, size: 1, is_enemy: false },
+        { id: 'h2', name: 'Seraphina', x: 150, y: 100, size: 1, is_enemy: false },
+        { id: 'h3', name: 'Faelan', x: 100, y: 150, size: 1, is_enemy: false },
+        { id: 'e1', name: 'Goblin', x: 500, y: 500, size: 1, is_enemy: true },
+      ],
+    });
+
+    // 1. Select Party selects all 3 non-enemy tokens and toggles off on second click
+    component.toggleSelectParty();
+    expect(component.selectedTokens.map((t) => t.id)).toEqual(['h1', 'h2', 'h3']);
+    expect(component.areAllPartyTokensSelected).toBe(true);
+
+    // 2. Group drag of h1 by (+100, +50) moves all 3 selected tokens via ONE sendVttMoveBatch call
+    const setPosSpy = jest.fn();
+    const h1 = wsService.vttState()!.tokens[0];
+    component.onDragEnded(
+      {
+        source: {
+          getFreeDragPosition: () => ({ x: 200, y: 150 }),
+          setFreeDragPosition: setPosSpy,
+        },
+      } as any,
+      h1
+    );
+
+    expect(moveSingleSpy).not.toHaveBeenCalled();
+    expect(moveBatchSpy).toHaveBeenCalledTimes(1);
+    expect(moveBatchSpy).toHaveBeenCalledWith([
+      { token_id: 'h1', x: 200, y: 150 },
+      { token_id: 'h2', x: 250, y: 150 },
+      { token_id: 'h3', x: 200, y: 200 },
+    ]);
+    const updatedTokens = wsService.vttState()!.tokens;
+    expect(updatedTokens.find((t) => t.id === 'e1')).toMatchObject({ x: 500, y: 500 });
+
+    // 3. Toggle Select Party again clears selection; Shift+Click builds a custom subset
+    component.toggleSelectParty();
+    expect(component.selectedTokens).toEqual([]);
+    component.onTokenClick('h1', { stopPropagation: jest.fn(), shiftKey: false } as any);
+    component.onTokenClick('e1', { stopPropagation: jest.fn(), shiftKey: true } as any);
+    expect(component.selectedTokens.map((t) => t.id)).toEqual(['h1', 'e1']);
+
+    // 4. Gather Party Mode places selected tokens (or full party when < 2 selected) in formation
+    moveBatchSpy.mockClear();
+    component.clearTokenSelection();
+    component.toggleGatherPartyMode();
+    expect(component.gatherPartyMode).toBe(true);
+    component.gatherTokensAtCell(10, 10);
+
+    expect(component.gatherPartyMode).toBe(false);
+    expect(moveBatchSpy).toHaveBeenCalledTimes(1);
+    const batchArg = moveBatchSpy.mock.calls[0][0];
+    expect(batchArg.map((m) => m.token_id)).toEqual(['h1', 'h2', 'h3']);
+    // 3 tokens in 2x2 formation centered around cell (10, 10) -> cells (10,10), (11,10), (10,11)
+    expect(batchArg).toEqual([
+      { token_id: 'h1', x: 500, y: 500 },
+      { token_id: 'h2', x: 550, y: 500 },
+      { token_id: 'h3', x: 500, y: 550 },
+    ]);
+
+    // 5. Escape key cancels gatherPartyMode cleanly
+    component.toggleGatherPartyMode();
+    expect(component.gatherPartyMode).toBe(true);
+    component.onEscapeKey();
+    expect(component.gatherPartyMode).toBe(false);
+  });
+
+  it('shows Fog + Dynamic Lighting conflict warning only to DM when Fog is ON with 0 revealed cells', () => {
+    component.role = 'dm';
+    wsService.vttState.set({
+      is_active: true,
+      grid: { width: 20, height: 20, cell_size: 50 },
+      dynamic_lighting_enabled: true,
+      fog: { enabled: true, revealed: [] },
+      tokens: [],
+    });
+    expect(component.showFogLightingConflictWarning).toBe(true);
+
+    // Hidden for players
+    component.role = 'player';
+    expect(component.showFogLightingConflictWarning).toBe(false);
+
+    // Hidden for DM once at least one cell is revealed
+    component.role = 'dm';
+    wsService.vttState.update((s) => (s ? { ...s, fog: { enabled: true, revealed: [0] } } : s));
+    expect(component.showFogLightingConflictWarning).toBe(false);
+
+    // Hidden for DM once manual fog is disabled
+    wsService.vttState.update((s) => (s ? { ...s, fog: { enabled: false, revealed: [] } } : s));
+    expect(component.showFogLightingConflictWarning).toBe(false);
+  });
+
+  it('spawns Bestiary monsters (with 2024 edition parity) and Encounter Presets onto Offline Prep without live WS broadcasts', () => {
+    const addTokenSpy = jest.spyOn(wsService, 'sendVttAddToken');
+    component.role = 'dm';
+    component.edition = '2024 Revision (5.5e)';
+    component.scenePrep.prepScene.set({
+      ...MOCK_SCENE,
+      tokens: [],
+    });
+
+    component.openMonsterSpawnerModal();
+    const searchReq = http.expectOne(
+      (r) => r.url === `${environment.apiBaseUrl}/bestiary` && r.params.get('edition') === '2024'
+    );
+    searchReq.flush([
+      {
+        id: 'mon-gob',
+        name: 'Goblin Boss',
+        edition: '2024',
+        origin: 'official',
+        is_public: true,
+        size: 'Small',
+        type: 'humanoid',
+        alignment: 'NE',
+        cr: '1',
+        cr_numeric: 1,
+        ac: 17,
+        hp: 21,
+        max_hp: 21,
+        speed: '30 ft.',
+        senses: 'Darkvision 60 ft.',
+        stats: { str: 10, dex: 14, con: 10, int: 10, wis: 8, cha: 10 },
+        traits: [],
+        actions: [],
+      },
+    ]);
+
+    component.monsterSpawnQty = 2;
+    component.monsterSpawnHidden = true;
+    component.spawnBestiaryMonster(component.monsterResults[0]);
+
+    expect(addTokenSpy).not.toHaveBeenCalled();
+    const prepTokens = component.scenePrep.prepScene()?.tokens || [];
+    expect(prepTokens.length).toBe(2);
+    expect(prepTokens[0]).toMatchObject({
+      name: 'Goblin Boss',
+      is_enemy: true,
+      is_hidden: true,
+      darkvision_ft: 60,
+    });
+    expect(prepTokens[1].name).toBe('Goblin Boss #2');
+
+    // Dropping an Encounter Preset spawns its monsters offline too
+    component.spawnEncounterPresetTokens({
+      preset_id: 'pr-1',
+      campaign_name: 'TestCamp',
+      name: 'Ambush',
+      description: '',
+      combatants: [
+        { name: 'Dire Wolf', hp: 37, max_hp: 37, ac: 14, dex: 15, initiative: 0, size: 'Large' },
+      ],
+    });
+
+    expect(addTokenSpy).not.toHaveBeenCalled();
+    const afterPreset = component.scenePrep.prepScene()?.tokens || [];
+    expect(afterPreset.length).toBe(3);
+    expect(afterPreset[2]).toMatchObject({ name: 'Dire Wolf', size: 2, is_enemy: true, is_hidden: true });
+    expect(component.showMonsterSpawnerModal).toBe(false);
+  });
+
+  it('re-queries Bestiary with 2014 edition parity when switching campaign edition', () => {
+    component.role = 'dm';
+    component.edition = '2014 Edition (5e)';
+    component.scenePrep.prepScene.set({ ...MOCK_SCENE, tokens: [] });
+
+    component.openMonsterSpawnerModal();
+    const req2014 = http.expectOne(
+      (r) => r.url === `${environment.apiBaseUrl}/bestiary` && r.params.get('edition') === '2014'
+    );
+    req2014.flush([]);
+
+    component.edition = '2024 Revision (5.5e)';
+    component.ngOnChanges({
+      edition: {
+        currentValue: '2024 Revision (5.5e)',
+        previousValue: '2014 Edition (5e)',
+        firstChange: false,
+        isFirstChange: () => false,
+      },
+    });
+    const req2024 = http.expectOne(
+      (r) => r.url === `${environment.apiBaseUrl}/bestiary` && r.params.get('edition') === '2024'
+    );
+    req2024.flush([]);
+    expect(component.showMonsterSpawnerModal).toBe(true);
+  });
+
+  it('resets selectedCombatantId after adding a token, removing the combatant, or switching campaigns', () => {
+    component.role = 'dm';
+    component.combatants = [
+      { id: 'c1', name: 'Goblin', hp: 7, max_hp: 7, ac: 15, dex: 14, initiative: 12, conditions: [] },
+    ];
+    component.scenePrep.prepScene.set({ ...MOCK_SCENE, tokens: [] });
+
+    component.selectedCombatantId = 'c1';
+    component.addCombatantToken('c1');
+    expect(component.selectedCombatantId).toBe('');
+    expect(component.scenePrep.prepScene()?.tokens.length).toBe(1);
+
+    component.selectedCombatantId = 'c1';
+    component.combatants = [
+      { id: 'c1', name: 'Goblin', hp: 7, max_hp: 7, ac: 15, dex: 14, initiative: 12, conditions: [] },
+      { id: 'c2', name: 'Orc', hp: 15, max_hp: 15, ac: 13, dex: 12, initiative: 10, conditions: [] },
+    ];
+    component.ngOnChanges({
+      combatants: {
+        currentValue: component.combatants,
+        previousValue: [component.combatants[0]],
+        firstChange: false,
+        isFirstChange: () => false,
+      },
+    });
+    expect(component.selectedCombatantId).toBe('c1');
+
+    component.combatants = [];
+    component.ngOnChanges({
+      combatants: {
+        currentValue: [],
+        previousValue: [{ id: 'c1' }],
+        firstChange: false,
+        isFirstChange: () => false,
+      },
+    });
+    expect(component.selectedCombatantId).toBe('');
+
+    component.selectedCombatantId = 'c1';
+    component.campaignName = 'Other Campaign';
+    component.ngOnChanges({
+      campaignName: {
+        currentValue: 'Other Campaign',
+        previousValue: 'TestCamp',
+        firstChange: false,
+        isFirstChange: () => false,
+      },
+    });
+    expect(component.selectedCombatantId).toBe('');
+
+    const fx = TestBed.createComponent(VttGridComponent);
+    fx.componentInstance.role = 'dm';
+    fx.componentInstance.combatants = [
+      { id: 'c1', name: 'Goblin', hp: 7, max_hp: 7, ac: 15, dex: 14, initiative: 12, conditions: [] },
+    ];
+    fx.componentInstance.scenePrep.prepScene.set({ ...MOCK_SCENE, tokens: [] });
+    fx.detectChanges();
+    const host = fx.nativeElement as HTMLElement;
+    const addTokenBtn = Array.from(host.querySelectorAll('button')).find(
+      (b) => (b.textContent || '').trim() === '+ Token'
+    ) as HTMLButtonElement | undefined;
+    expect(addTokenBtn?.disabled).toBe(true);
+    fx.destroy();
+  });
+
+  it('collapses DM lighting & walls controls in live play behind a toggle, while keeping them open in prep mode and for players', () => {
+    wsService.vttState.set({
+      is_active: true,
+      grid: { width: 20, height: 20, cell_size: 50 },
+      tokens: [{ id: 'p1', name: 'Hero', x: 50, y: 50, size: 1, is_enemy: false, is_hidden: false }],
+      fog: { enabled: false, revealed: [] },
+      dynamic_lighting_enabled: false,
+      walls: [],
+    });
+
+    const fx = TestBed.createComponent(VttGridComponent);
+    fx.componentInstance.role = 'dm';
+    fx.componentInstance.campaignName = 'TestCamp';
+    fx.detectChanges();
+
+    const host = fx.nativeElement as HTMLElement;
+    expect(fx.componentInstance.lightingControlsExpanded).toBe(false);
+    expect(host.querySelector('app-vtt-lighting-toolbar')).toBeNull();
+
+    const toggleBtn = host.querySelector('[data-testid="vtt-lighting-panel-toggle"]') as HTMLButtonElement;
+    expect(toggleBtn).not.toBeNull();
+    toggleBtn.click();
+    fx.detectChanges();
+
+    expect(fx.componentInstance.lightingControlsExpanded).toBe(true);
+    expect(host.querySelector('app-vtt-lighting-toolbar')).not.toBeNull();
+
+    // Collapsing while a wall/door lighting tool is active clears the tool and closes the panel
+    fx.componentInstance.setLightingTool('wall');
+    fx.detectChanges();
+    toggleBtn.click();
+    fx.detectChanges();
+    expect(fx.componentInstance.tactical.lightingTool).toBe('none');
+    expect(fx.componentInstance.lightingControlsExpanded).toBe(false);
+    expect(host.querySelector('app-vtt-lighting-toolbar')).toBeNull();
+
+    // Prep mode keeps lighting toolbar open without needing the live toggle
+    fx.componentInstance.showLightingControls = false;
+    fx.componentInstance.scenePrep.prepScene.set({ ...MOCK_SCENE, tokens: [] });
+    fx.detectChanges();
+    expect(fx.componentInstance.lightingControlsExpanded).toBe(true);
+    expect(host.querySelector('[data-testid="vtt-lighting-panel-toggle"]')).toBeNull();
+    expect(host.querySelector('app-vtt-lighting-toolbar')).not.toBeNull();
+
+    // Player role keeps carry-light preset visible without the DM lighting toggle
+    fx.componentInstance.scenePrep.prepScene.set(null);
+    fx.componentInstance.role = 'player';
+    fx.componentInstance.characterName = 'Hero';
+    fx.detectChanges();
+    expect(fx.componentInstance.lightingControlsExpanded).toBe(true);
+    expect(host.querySelector('app-vtt-lighting-toolbar')).not.toBeNull();
+    fx.destroy();
+  });
+
+  it('requires 2-tap confirmation on the selected-token bar delete button before removing a token', () => {
+    const removeSpy = jest.spyOn(wsService, 'sendVttRemoveToken').mockImplementation(() => {});
+    wsService.vttState.set({
+      is_active: true,
+      grid: { width: 20, height: 20, cell_size: 50 },
+      tokens: [{ id: 'g1', name: 'Goblin', x: 50, y: 50, size: 1, is_enemy: true, is_hidden: false }],
+      fog: { enabled: false, revealed: [] },
+    });
+
+    const fx = TestBed.createComponent(VttGridComponent);
+    fx.componentInstance.role = 'dm';
+    fx.componentInstance.campaignName = 'TestCamp';
+    fx.componentInstance.selectToken('g1');
+    fx.detectChanges();
+
+    const host = fx.nativeElement as HTMLElement;
+    const delBtn = host.querySelector('[data-testid="vtt-selected-token-delete-btn"]') as HTMLButtonElement;
+    expect(delBtn).not.toBeNull();
+    expect(delBtn.textContent).toContain('Remove');
+
+    delBtn.click();
+    fx.detectChanges();
+    expect(removeSpy).not.toHaveBeenCalled();
+    expect(delBtn.textContent).toContain('Confirm Remove');
+
+    delBtn.click();
+    fx.detectChanges();
+    expect(removeSpy).toHaveBeenCalledWith('g1');
+    fx.destroy();
   });
 });

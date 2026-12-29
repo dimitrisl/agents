@@ -10,6 +10,7 @@ import {
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { VTTScene, VTTSceneHistory } from '../../../core/models/vtt.model';
+import { CampaignAssetItem } from '../../../core/services/asset.service';
 import {
   ForgeButtonDirective,
   ForgeIconComponent,
@@ -41,6 +42,7 @@ export class VttSceneManagerModalComponent implements OnChanges {
   @Input() sceneError: string | null = null;
   @Input() activeTab: 'scenes' | 'history' = 'scenes';
   @Input() scenes: VTTScene[] = [];
+  @Input() mapAssets: CampaignAssetItem[] = [];
   @Input() sceneHistory: VTTSceneHistory[] = [];
   @Input() loadingScenes = false;
   @Input() loadingHistory = false;

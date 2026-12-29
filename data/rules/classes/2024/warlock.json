@@ -35,7 +35,7 @@
             "features": [
                 {
                     "name": "Eldritch Invocations",
-                    "description": "You gain two Eldritch Invocations of your choice. These include options like Pact of the Blade, Pact of the Chain, and Pact of the Tome, which were previously separate Pact Boon features."
+                    "description": "You gain one Eldritch Invocation of your choice. These include options like Pact of the Blade, Pact of the Chain, and Pact of the Tome, which were previously separate Pact Boon features."
                 },
                 {
                     "name": "Spellcasting (Pact Magic)",
@@ -115,7 +115,7 @@
             "features": [
                 {
                     "name": "Contact Patron",
-                    "description": "You can cast the Contact Other Plane spell once per Long Rest without spending a spell slot to consult your patron. you automatically succeed on the Intelligence saving throw."
+                    "description": "You can cast the Contact Other Plane spell once per Long Rest without spending a spell slot to consult your patron. You automatically succeed on the Intelligence saving throw."
                 },
                 {
                     "name": "Eldritch Invocations",
@@ -226,7 +226,7 @@
             "features": [
                 {
                     "name": "Eldritch Master",
-                    "description": "You can use your Magical Cunning feature any number of times per day."
+                    "description": "When you use your Magical Cunning feature, you regain all your expended Pact Magic spell slots."
                 }
             ]
         }

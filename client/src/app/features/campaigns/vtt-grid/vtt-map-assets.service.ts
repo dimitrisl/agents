@@ -3,7 +3,7 @@ import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { HttpClient } from '@angular/common/http';
 import { DomSanitizer, SafeStyle } from '@angular/platform-browser';
 import { Subject, Subscription, finalize, takeUntil } from 'rxjs';
-import { AssetService } from '../../../core/services/asset.service';
+import { AssetService, CampaignAssetItem } from '../../../core/services/asset.service';
 import { WebSocketService } from '../../../core/services/websocket.service';
 import { VttScenePrepService } from './vtt-scene-prep.service';
 import {
@@ -33,8 +33,12 @@ export class VttMapAssetsService {
   showMapModal = false;
   mapUrlInput = '';
   gridSizeInput = 50;
+  selectedGridDims: { width: number; height: number } | null = null;
+  private selectedGridUrl: string | null = null;
   uploadingMap = false;
   mapUploadError: string | null = null;
+  campaignMapAssets: CampaignAssetItem[] = [];
+  loadingMapAssets = false;
 
   constructor() {
     this.destroyRef.onDestroy(() => {
@@ -51,12 +55,17 @@ export class VttMapAssetsService {
     this.mapLoadSub?.unsubscribe();
     this.mapLoadSub = undefined;
     this.loadedMapSourceUrl = null;
+    this.selectedGridDims = null;
+    this.selectedGridUrl = null;
     this.revokeMapBlob();
     this.showMapModal = false;
     this.mapUrlInput = '';
     this.gridSizeInput = 50;
+    this.selectedGridDims = null;
     this.uploadingMap = false;
     this.mapUploadError = null;
+    this.campaignMapAssets = [];
+    this.loadingMapAssets = false;
   }
 
   revokeMapBlob(): void {
@@ -121,13 +130,66 @@ export class VttMapAssetsService {
     return `url("${safeUrl}")`;
   }
 
-  openMapModal(role: 'dm' | 'player'): void {
+  openMapModal(role: 'dm' | 'player', campaignName?: string, onDone?: () => void): void {
     if (role !== 'dm') return;
     const grid = this.scenePrep.displayState()?.grid;
     this.mapUrlInput = grid?.background_image_url || 'https://i.imgur.com/G4hXqD7.jpg';
     this.gridSizeInput = grid?.cell_size || 50;
+    this.selectedGridDims = null;
     this.mapUploadError = null;
     this.showMapModal = true;
+    if (campaignName && onDone) {
+      this.loadCampaignMapAssets(campaignName, onDone);
+    }
+  }
+
+  loadCampaignMapAssets(campaignName: string | undefined, onDone: () => void): void {
+    if (!campaignName) return;
+    this.loadingMapAssets = true;
+    this.assetService
+      .listAssets(campaignName, 'map')
+      .pipe(takeUntil(this.contextReset$), takeUntilDestroyed(this.destroyRef))
+      .subscribe({
+        next: (assets) => {
+          this.campaignMapAssets = assets || [];
+          this.loadingMapAssets = false;
+          onDone();
+        },
+        error: () => {
+          this.loadingMapAssets = false;
+          onDone();
+        },
+      });
+  }
+
+  onMapUrlManualEdit(nextUrl: string): void {
+    if (nextUrl.trim() !== this.selectedGridUrl) {
+      this.selectedGridDims = null;
+      this.selectedGridUrl = null;
+    }
+  }
+
+  selectLibraryMap(asset: CampaignAssetItem | string): void {
+    if (typeof asset === 'string') {
+      this.mapUrlInput = asset;
+      this.selectedGridDims = null;
+      this.selectedGridUrl = null;
+      return;
+    }
+    this.mapUrlInput = asset.url;
+    if (asset.map_cell_size && asset.map_cell_size >= 20 && asset.map_cell_size <= 200) {
+      this.gridSizeInput = asset.map_cell_size;
+    }
+    if (asset.map_width && asset.map_height) {
+      this.selectedGridDims = {
+        width: asset.map_width,
+        height: asset.map_height,
+      };
+      this.selectedGridUrl = asset.url.trim();
+    } else {
+      this.selectedGridDims = null;
+      this.selectedGridUrl = null;
+    }
   }
 
   onMapFileSelected(event: Event, campaignName: string | undefined, onDone: () => void): void {
@@ -148,7 +210,23 @@ export class VttMapAssetsService {
       .subscribe({
         next: (res) => {
           this.mapUrlInput = res.url;
+          this.selectedGridDims = null;
+          this.selectedGridUrl = null;
           this.uploadingMap = false;
+          if (res.filename) {
+            const added: CampaignAssetItem = {
+              filename: res.filename,
+              original_name: res.original_name || file.name,
+              campaign_name: campaignName,
+              kind: 'map',
+              created_at: new Date().toISOString(),
+              url: res.url,
+            };
+            this.campaignMapAssets = [
+              added,
+              ...this.campaignMapAssets.filter((a) => a.filename !== added.filename),
+            ];
+          }
           onDone();
         },
         error: (err) => {
@@ -163,18 +241,28 @@ export class VttMapAssetsService {
     const url = this.mapUrlInput.trim();
     const cellSize = Math.max(20, Math.min(200, Number(this.gridSizeInput) || 50));
     if (url) {
+      const matched = this.selectedGridUrl === url ? this.selectedGridDims : null;
+      const gridPatch = {
+        background_image_url: url,
+        cell_size: cellSize,
+        ...(matched ? { width: matched.width, height: matched.height } : {}),
+      };
       if (this.scenePrep.prepScene()) {
         this.scenePrep.prepScene.update((ps) =>
-          ps ? { ...ps, grid: { ...ps.grid, background_image_url: url, cell_size: cellSize } } : ps
+          ps ? { ...ps, grid: { ...ps.grid, ...gridPatch } } : ps
         );
         this.showMapModal = false;
+        this.selectedGridDims = null;
+        this.selectedGridUrl = null;
         return;
       }
       this.wsService.vttState.update((s) =>
-        s ? { ...s, grid: { ...s.grid, background_image_url: url, cell_size: cellSize } } : s
+        s ? { ...s, grid: { ...s.grid, ...gridPatch } } : s
       );
-      this.wsService.sendVttUpdateGrid({ background_image_url: url, cell_size: cellSize });
+      this.wsService.sendVttUpdateGrid(gridPatch);
     }
+    this.selectedGridDims = null;
+    this.selectedGridUrl = null;
     this.showMapModal = false;
   }
 }

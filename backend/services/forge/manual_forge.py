@@ -14,6 +14,7 @@ from backend.services.forge.core import (
     _get_class_stat_priority,
     _get_rules_repo,
     _seed_class_saving_throws,
+    apply_manual_asi_choice,
     generate_ai_json,
     generate_ai_response,
     logger,
@@ -21,12 +22,15 @@ from backend.services.forge.core import (
     resolve_generate_ai_response,
 )
 from backend.services.forge.subclasses import resolve_level_up_automatic_features
-from backend.services.mechanics_service import sync_character_stats
 from backend.services.rules_service import (
     autofix_character_build,
     inject_mandatory_character_grants,
 )
-from backend.services.stats_service import strip_derived_character_fields
+from backend.services.stats_service import (
+    normalize_feature_key,
+    strip_derived_character_fields,
+    sync_character_stats,
+)
 from backend.services.validation_service import deterministic_validate_build
 
 
@@ -111,7 +115,17 @@ def forge_character_manual(
         concept=concept,
         custom_preferences_instruction=custom_pref_inst,
     )
-    result = resolve_generate_ai_json(generate_ai_json)(prompt)
+    try:
+        result = resolve_generate_ai_json(generate_ai_json)(prompt)
+    except Exception as exc:
+        status_code = getattr(exc, "status_code", None)
+        if status_code in (429, 500, 502, 503, 504) or "high demand" in str(exc).lower():
+            logger.warning(
+                f"AI JSON generation transiently unavailable ({exc}); falling back to deterministic manual build."
+            )
+            result = None
+        else:
+            raise
     if not isinstance(result, dict) or not result:
         logger.warning(
             "AI JSON generation returned None in manual forge. Generating default fallback character."
@@ -143,6 +157,37 @@ def forge_character_manual(
     if "custom" in str(result.get("background", "")).lower():
         pass
 
+    # Prune known future-level leaks and 2014-only features on 2024 builds before merging static grants
+    is_2024_ed = "2024" in str(edition or "")
+    cls_low = str(char_class or "").strip().lower()
+    _2014_ONLY_ON_2024 = {
+        "song of rest",
+        "destroy undead",
+        "ki-empowered strikes",
+        "purity of body",
+        "tranquility",
+        "blindsense",
+        "land's stride",
+        "divine health",
+        "cleansing touch",
+        "dwarven combat training",
+        "shelter of the faithful",
+        "military rank",
+        "discovery",
+    }
+    pruned_ai_feats = []
+    for ft in result.get("features_traits") or []:
+        ft_name = str((ft.get("name") if isinstance(ft, dict) else ft) or "").strip()
+        ft_low = ft_name.lower()
+        if cls_low == "druid" and target_level < 18 and "timeless body" in ft_low:
+            continue
+        if cls_low == "sorcerer" and target_level < 18 and "draconic presence" in ft_low:
+            continue
+        if is_2024_ed and any(bad in ft_low for bad in _2014_ONLY_ON_2024):
+            continue
+        pruned_ai_feats.append(ft)
+    result["features_traits"] = pruned_ai_feats
+
     # Add missing static class & subclass features (Bug 7 + L15+ concrete subclass resolution)
     all_static_features = []
     for lvl in range(1, target_level + 1):
@@ -155,14 +200,34 @@ def forge_character_manual(
             )
         )
 
-    existing_feat_names = {
-        str((f.get("name") if isinstance(f, dict) else f) or "").strip().lower()
-        for f in (result.get("features_traits") or [])
-    }
+    # Canonical static features supersede AI-generated features with the same normalized key
+    static_by_key: dict[str, dict] = {}
     for feat in all_static_features:
-        if feat.get("name", "").lower() not in existing_feat_names:
-            result.setdefault("features_traits", []).append(feat)
-            existing_feat_names.add(feat.get("name", "").lower())
+        f_key = normalize_feature_key(feat.get("name", ""))
+        if f_key:
+            static_by_key[f_key] = feat
+
+    merged_ft = []
+    seen_ft_keys: set[str] = set()
+    for ft in result.get("features_traits") or []:
+        f_key = normalize_feature_key((ft.get("name") if isinstance(ft, dict) else ft) or "")
+        if f_key in static_by_key:
+            if f_key not in seen_ft_keys:
+                merged_ft.append(static_by_key[f_key])
+                seen_ft_keys.add(f_key)
+        else:
+            merged_ft.append(ft)
+            if f_key:
+                seen_ft_keys.add(f_key)
+    for f_key, feat in static_by_key.items():
+        if f_key not in seen_ft_keys:
+            merged_ft.append(feat)
+            seen_ft_keys.add(f_key)
+    result["features_traits"] = merged_ft
+    existing_feat_names = {
+        normalize_feature_key((f.get("name") if isinstance(f, dict) else f) or "")
+        for f in result["features_traits"]
+    }
 
     if validated_class_choices:
         chosen_names_low = {c["name"].strip().lower() for c in validated_class_choices}
@@ -205,13 +270,14 @@ def forge_character_manual(
                 pruned_ft.append(ft)
             result["features_traits"] = pruned_ft
             existing_feat_names = {
-                str((f.get("name") if isinstance(f, dict) else f) or "").strip().lower()
+                normalize_feature_key((f.get("name") if isinstance(f, dict) else f) or "")
                 for f in result["features_traits"]
             }
 
         for choice_entry in validated_class_choices:
             clean_choice = choice_entry["name"]
-            if clean_choice.lower() not in existing_feat_names:
+            c_key = normalize_feature_key(clean_choice)
+            if c_key and c_key not in existing_feat_names:
                 result.setdefault("features_traits", []).append(
                     {
                         "name": clean_choice,
@@ -220,7 +286,7 @@ def forge_character_manual(
                         "source": "Class",
                     }
                 )
-                existing_feat_names.add(clean_choice.lower())
+                existing_feat_names.add(c_key)
 
     if chosen_spells is not None:
         all_rules_spells = {
@@ -232,81 +298,257 @@ def forge_character_manual(
             for s in repo.get_all_spells(edition)
             if isinstance(s, dict) and s.get("name")
         }
+        other_edition = "2014 Edition" if "2024" in str(edition or "") else "2024 Revision (5.5e)"
+        fallback_rules_spells = {
+            str(s.get("name") or "")
+            .strip()
+            .lower()
+            .replace("\u2019", "'")
+            .replace("\u2018", "'"): s
+            for s in repo.get_all_spells(other_edition)
+            if isinstance(s, dict) and s.get("name")
+        }
         spells_dict: dict[str, list[str]] = {}
         prepared: list[str] = []
         for s_name in chosen_spells:
             s_key = str(s_name or "").strip().lower().replace("\u2019", "'").replace("\u2018", "'")
-            s_data = all_rules_spells.get(s_key)
-            lvl = s_data.get("level", 0) if s_data else 0
+            s_data = all_rules_spells.get(s_key) or fallback_rules_spells.get(s_key)
+            # Default unknown custom spells to Level 1 rather than silently demoting them to Cantrips.
+            lvl = int(s_data.get("level", 1)) if s_data and s_data.get("level") is not None else 1
             lvl_key = "cantrips" if lvl == 0 else f"level_{lvl}"
             clean_name = s_data["name"] if s_data else s_name
-            spells_dict.setdefault(lvl_key, []).append(clean_name)
-            prepared.append(clean_name)
+            bucket = spells_dict.setdefault(lvl_key, [])
+            if clean_name not in bucket:
+                bucket.append(clean_name)
+            if lvl > 0 and clean_name not in prepared:
+                prepared.append(clean_name)
         result["spells"] = spells_dict
         result["prepared_spells"] = prepared
     elif not auto_spells:
         result["spells"] = {}
         result["prepared_spells"] = []
     else:
-        # Flatten spells into prepared_spells for the UI
-        spells_dict = result.get("spells", {})
-        prepared = result.get("prepared_spells", [])
-        if isinstance(spells_dict, dict):
-            for lvl, spell_list in spells_dict.items():
-                if isinstance(spell_list, list):
-                    for spell_name in spell_list:
-                        if spell_name not in prepared:
-                            prepared.append(spell_name)
+        # Re-bucket LLM spells by canonical spell level, cap Warlock Mystic Arcanum to 1/tier,
+        # strip hallucinated spells on non-casters without Magic Initiate / racial spells,
+        # and populate prepared_spells with leveled spells ONLY (never cantrips).
+        all_rules_spells = {
+            s["name"].strip().lower().replace("\u2019", "'").replace("\u2018", "'"): s
+            for s in repo.get_all_spells(edition)
+        }
+        raw_spells = result.get("spells", {})
+        rebucketed: dict[str, list[str]] = {}
+        if isinstance(raw_spells, dict):
+            for lvl_k, spell_list in raw_spells.items():
+                if not isinstance(spell_list, list):
+                    continue
+                for spell_name in spell_list:
+                    sp_str = str(spell_name or "").strip()
+                    if not sp_str:
+                        continue
+                    sp_lookup = sp_str.lower().replace("\u2019", "'").replace("\u2018", "'")
+                    sp_meta = all_rules_spells.get(sp_lookup)
+                    if sp_meta is not None:
+                        canon_lvl = int(sp_meta.get("level", 0) or 0)
+                        dest_key = "cantrips" if canon_lvl == 0 else f"level_{canon_lvl}"
+                        canon_name = sp_meta["name"]
+                    else:
+                        dest_key = lvl_k
+                        canon_name = sp_str
+                    bucket = rebucketed.setdefault(dest_key, [])
+                    if canon_name not in bucket:
+                        bucket.append(canon_name)
+
+        # Warlock Mystic Arcanum: strictly 1 spell per unlocked tier (L11->6, L13->7, L15->8, L17->9)
+        if cls_low == "warlock":
+            arcanum_unlocks = {6: 11, 7: 13, 8: 15, 9: 17}
+            for arc_lvl, min_lvl in arcanum_unlocks.items():
+                ak = f"level_{arc_lvl}"
+                if ak in rebucketed:
+                    if target_level < min_lvl:
+                        del rebucketed[ak]
+                    else:
+                        rebucketed[ak] = rebucketed[ak][:1]
+
+        # Pure non-casters with non-spell backgrounds (e.g. 2024 Hermit Monk) must not keep hallucinated spells
+        sub_low_sp = str(subclass or "").strip().lower()
+        is_pure_noncaster = cls_low in ("barbarian", "fighter", "monk", "rogue") and not any(
+            k in sub_low_sp for k in ("eldritch knight", "arcane trickster", "four elements")
+        )
+        bg_data_sp = repo.get_background_data(background, edition) or {}
+        bg_origin_feat = str(bg_data_sp.get("origin_feat") or "").strip().lower()
+        has_magic_init = "magic initiate" in bg_origin_feat
+        race_low_sp = str(race or "").strip().lower()
+        has_innate_race_spells = any(
+            r_tok in race_low_sp
+            for r_tok in ("tiefling", "elf", "drow", "gnome", "aasimar", "gith")
+        )
+        if is_pure_noncaster and not has_magic_init and not has_innate_race_spells:
+            rebucketed = {}
+            result["spell_ability"] = None
+            result["features_traits"] = [
+                ft
+                for ft in (result.get("features_traits") or [])
+                if "magic initiate"
+                not in str((ft.get("name") if isinstance(ft, dict) else ft) or "").lower()
+            ]
+
+        result["spells"] = rebucketed
+        prepared = [
+            s
+            for s in (result.get("prepared_spells") or [])
+            if s not in (rebucketed.get("cantrips") or [])
+        ]
+        seen_prep = {str(s).strip().lower() for s in prepared}
+        for lvl_num in range(9, 0, -1):
+            for spell_name in rebucketed.get(f"level_{lvl_num}", []):
+                if spell_name.lower() not in seen_prep:
+                    prepared.append(spell_name)
+                    seen_prep.add(spell_name.lower())
         result["prepared_spells"] = prepared
 
     if chosen_feats is not None:
         all_rules_feats = {f["name"].lower(): f for f in repo.get_all_feats(edition)}
         advancements = []
         feat_traits = []
+        cur_stats = dict(result.get("stats") or base_stats)
+        is_2024_ed = "2024" in str(edition or "")
+        priority_order = _get_class_stat_priority(char_class, repo, edition)
+
+        def _trunc_desc(text: str, limit: int = 200) -> str:
+            t = str(text or "").strip()
+            if len(t) <= limit:
+                return t
+            cut = t[:limit].rsplit(" ", 1)[0].rstrip(" ,;:-")
+            return f"{cut}..." if cut else t[:limit]
+
+        class_low_asi = str(char_class or "").strip().lower()
+        race_low_asi = str(race or "").strip().lower()
+        asi_milestones = (
+            (4, 6, 8, 12, 14, 16, 19)
+            if class_low_asi == "fighter"
+            else ((4, 8, 10, 12, 16, 19) if class_low_asi == "rogue" else (4, 8, 12, 16, 19))
+        )
+        unlocked_milestones = [lvl_m for lvl_m in asi_milestones if target_level >= lvl_m]
+        if not is_2024_ed and ("variant human" in race_low_asi or "custom lineage" in race_low_asi):
+            unlocked_milestones = [1, *unlocked_milestones]
+        max_milestone_slots = len(unlocked_milestones)
+        milestone_slots_used = 0
+
         for f_name in chosen_feats:
             f_clean = str(f_name or "").strip()
+            if not f_clean:
+                continue
+            asi_matches = list(
+                re.finditer(
+                    r"(?:\+\s*([12])\s*(strength|dexterity|constitution|intelligence|wisdom|charisma|str|dex|con|int|wis|cha)\b"
+                    r"|\b(strength|dexterity|constitution|intelligence|wisdom|charisma|str|dex|con|int|wis|cha)\s*\+\s*([12]))",
+                    f_clean,
+                    flags=re.IGNORECASE,
+                )
+            )
             f_base = re.sub(r"\s*\([^)]*\)\s*$", "", f_clean).strip()
             f_data = all_rules_feats.get(f_clean.lower()) or all_rules_feats.get(f_base.lower())
+            if f_base.lower() in ("ability score improvement", "asi") or (
+                bool(asi_matches) and f_data is None
+            ):
+                if milestone_slots_used >= max_milestone_slots:
+                    continue
+                adv_lvl = unlocked_milestones[milestone_slots_used]
+                asi_adv = apply_manual_asi_choice(
+                    f_clean, asi_matches, cur_stats, priority_order, adv_lvl
+                )
+                if asi_adv is not None:
+                    milestone_slots_used += 1
+                    advancements.append(asi_adv)
+                continue
+
             name = f_data["name"] if f_data else f_clean
             desc = f_data.get("description", "") if f_data else ""
-            category = f_data.get("category", "General Feats") if f_data else "General Feats"
-            cat_low = category.lower()
-            if "origin" in cat_low:
+            cat_low = (
+                f_data.get("category", "General Feats") if f_data else "General Feats"
+            ).lower()
+            is_origin_feat = "origin" in cat_low
+            is_epic_boon = (
+                is_2024_ed
+                and target_level >= 19
+                and ("epic boon" in cat_low or name.lower().startswith("boon of "))
+            )
+            feat_cap = 30 if is_epic_boon else 20
+            if is_origin_feat:
                 adv_level = 1
-            elif "epic boon" in cat_low:
+            elif is_epic_boon:
+                milestone_slots_used += 1
                 adv_level = 19
             else:
-                adv_level = 4
+                if milestone_slots_used < max_milestone_slots:
+                    adv_level = unlocked_milestones[milestone_slots_used]
+                else:
+                    adv_level = min(target_level, 4)
+                milestone_slots_used += 1
             advancements.append(
                 {
                     "level": adv_level,
                     "type": "Feat",
                     "name": name,
-                    "description": desc[:200],
+                    "description": _trunc_desc(desc, 200),
                 }
             )
-            feat_traits.append(
-                {
-                    "name": f"Feat: {name}",
-                    "description": desc,
-                    "source": "Feat",
-                }
-            )
-            # Seed starting class saves when omitted before appending Resilient's save proficiency
+            feat_traits.append({"name": f"Feat: {name}", "description": desc, "source": "Feat"})
+            chosen_save: str | None = None
             if name.lower() == "resilient":
                 cur_saves = _seed_class_saving_throws(
                     result.get("saving_throws"), char_class, repo, edition
                 )
-                chosen_save = _extract_resilient_stat(f_clean)
-                if not chosen_save:
-                    priority_order = _get_class_stat_priority(char_class, repo, edition)
-                    for cand_s in ["CON", "WIS", "DEX", *priority_order, *_STAT_KEYS]:
-                        if cand_s not in cur_saves:
-                            chosen_save = cand_s
-                            break
+                chosen_save = _extract_resilient_stat(f_clean) or next(
+                    (
+                        s
+                        for s in ["CON", "WIS", "DEX", *priority_order, *_STAT_KEYS]
+                        if s not in cur_saves
+                    ),
+                    None,
+                )
                 if chosen_save and chosen_save not in cur_saves:
                     cur_saves.append(chosen_save)
                 result["saving_throws"] = cur_saves
+            if f_data:
+                for sk, bv in (f_data.get("stat_bonus") or {}).items():
+                    if bv and int(bv) > 0:
+                        code = str(sk).upper()[:3]
+                        cur_v = int(cur_stats.get(code, 10) or 10)
+                        cur_stats[code] = max(cur_v, min(feat_cap, cur_v + int(bv)))
+                if f_data.get("has_stat_choice"):
+                    explicit_st = chosen_save or _extract_resilient_stat(f_clean)
+                    allowed_opts = [
+                        str(o).upper()[:3]
+                        for o in (f_data.get("stat_choice_options") or [])
+                        if str(o).strip()
+                    ]
+                    if explicit_st and (not allowed_opts or explicit_st in allowed_opts):
+                        pick_st = explicit_st
+                    else:
+                        cand_pool = [
+                            s for s in priority_order if not allowed_opts or s in allowed_opts
+                        ]
+                        cand_pool.extend(
+                            s for s in (allowed_opts or _STAT_KEYS) if s not in cand_pool
+                        )
+                        pick_st = next(
+                            (
+                                s
+                                for s in cand_pool
+                                if int(cur_stats.get(s, 10)) < feat_cap
+                                and int(cur_stats.get(s, 10)) % 2 == 1
+                            ),
+                            None,
+                        ) or next(
+                            (s for s in cand_pool if int(cur_stats.get(s, 10)) < feat_cap),
+                            cand_pool[0] if cand_pool else None,
+                        )
+                    if pick_st:
+                        cur_v = int(cur_stats.get(pick_st, 10) or 10)
+                        cur_stats[pick_st] = max(cur_v, min(feat_cap, cur_v + 1))
+
+        result["stats"] = cur_stats
         result["advancements"] = advancements
         existing_traits = [
             f
@@ -324,6 +566,24 @@ def forge_character_manual(
                 if not (isinstance(f, dict) and f.get("name", "").lower().startswith("feat:"))
             ]
 
+    # Apply AI-generated advancements (ASIs & half-feats) to stats and features_traits
+    # when chosen_feats was not explicitly provided so Level 4/6/8/10/12/14 boosts take effect.
+    if chosen_feats is None and auto_feats and isinstance(result.get("advancements"), list):
+        from backend.services.forge.choices import apply_manual_advancements
+
+        apply_manual_advancements(
+            result,
+            base_stats=base_stats,
+            char_class=char_class,
+            background=background,
+            target_level=target_level,
+            edition=edition,
+            repo=repo,
+            seed_saves_fn=_seed_class_saving_throws,
+            extract_resilient_fn=_extract_resilient_stat,
+            stat_priority_fn=_get_class_stat_priority,
+        )
+
     if chosen_equipment is not None:
         result["equipment"] = [{"name": it, "equipped": True} for it in chosen_equipment]
 
@@ -337,6 +597,12 @@ def forge_character_manual(
         chosen_feats=chosen_feats,
         chosen_spells=chosen_spells,
         chosen_equipment=chosen_equipment,
+    )
+
+    from backend.services.forge.choices import ensure_class_skill_expertise
+
+    ensure_class_skill_expertise(
+        result, char_class=char_class, target_level=target_level, edition=edition
     )
 
     # Synchronize derived stats (HP, AC, Proficiency, etc.)

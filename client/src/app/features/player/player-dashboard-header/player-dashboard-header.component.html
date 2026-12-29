@@ -1,18 +1,17 @@
 <header
-  class="flex flex-col gap-4 border-b border-hairline pb-4 lg:flex-row lg:items-center lg:justify-between"
+  class="flex flex-col gap-3 border-b border-hairline pb-4 lg:flex-row lg:items-center lg:justify-between"
 >
   <div class="min-w-0 lg:max-w-105">
-    <p class="text-micro font-semibold uppercase text-accent">
-      Player Dashboard
-    </p>
     <h1
-      class="mt-1 font-display text-[2rem] leading-tight text-ink sm:text-[2.25rem]"
+      class="font-display text-[2rem] leading-tight text-ink sm:text-[2.25rem]"
     >
       {{ activeCharacter?.char_name || "Player Dashboard" }}
     </h1>
-    <p class="mt-1 text-body text-muted">
-      Manage your hero, track your abilities, and prepare for adventure.
-    </p>
+    @if (!activeCharacter) {
+      <p class="mt-1 text-body text-muted">
+        Forge or select a hero to track abilities, spells, and combat.
+      </p>
+    }
   </div>
 
   <div
@@ -29,7 +28,7 @@
       />
     }
 
-    <div class="flex min-w-0 flex-wrap items-center gap-2">
+    <div class="flex min-w-0 flex-wrap items-center gap-2 md:justify-end">
       <button
         forgeButton
         variant="primary"
@@ -38,45 +37,75 @@
       >
         ✦ New Hero
       </button>
-      <button
-        *ngIf="activeCharacter"
-        forgeButton
-        variant="secondary"
-        type="button"
-        title="Edit name, class, AC, base stats, and backstory"
-        (click)="editSheet.emit()"
-      >
-        ✎ Bio &amp; Stats
-      </button>
-      <button
-        *ngIf="activeCharacter"
-        forgeButton
-        variant="secondary"
-        [tone]="editMode ? 'accent' : undefined"
-        type="button"
-        title="Toggle inline editing across Skills, Combat, Spells, and Bio tabs"
-        (click)="quickEdit.emit()"
-      >
-        {{ editMode ? "💾 Done Editing" : "⚡ Quick Edit" }}
-      </button>
-      <button
-        *ngIf="activeCharacter"
-        forgeButton
-        variant="secondary"
-        type="button"
-        (click)="joinCampaign.emit()"
-      >
-        🔑 Join Campaign
-      </button>
-      <button
-        *ngIf="activeCharacter"
-        forgeButton
-        variant="danger"
-        type="button"
-        (click)="deleteHero.emit()"
-      >
-        🗑️ Delete
-      </button>
+      @if (activeCharacter) {
+        <button
+          forgeButton
+          variant="secondary"
+          type="button"
+          title="Open modal to edit name, class, AC, base stats, and backstory"
+          (click)="editSheet.emit()"
+        >
+          ✎ Edit Details
+        </button>
+        <button
+          forgeButton
+          variant="secondary"
+          [tone]="editMode ? 'accent' : undefined"
+          type="button"
+          title="Toggle inline editing across Skills, Combat, Spells, and Bio tabs"
+          (click)="quickEdit.emit()"
+        >
+          {{ editMode ? "💾 Done Editing" : "⚡ Quick Edit" }}
+        </button>
+
+        <div class="relative shrink-0" data-header-more-root>
+          <button
+            #moreTrigger
+            forgeButton
+            variant="ghost"
+            iconOnly
+            type="button"
+            data-testid="player-header-more-btn"
+            aria-label="More hero actions"
+            aria-haspopup="menu"
+            [attr.aria-expanded]="moreMenuOpen"
+            aria-controls="player-header-more-menu"
+            title="Campaign &amp; Danger Zone"
+            (click)="toggleMoreMenu()"
+          >
+            ⋯
+          </button>
+
+          @if (moreMenuOpen) {
+            <div
+              id="player-header-more-menu"
+              role="menu"
+              aria-label="More hero actions"
+              class="absolute right-0 top-full z-30 mt-2 flex w-52 flex-col gap-1 rounded-xl border border-hairline bg-surface p-2 shadow-card backdrop-blur-lg"
+            >
+              <button
+                type="button"
+                role="menuitem"
+                data-testid="player-header-join-campaign-item"
+                class="flex min-h-9 w-full items-center gap-2 rounded-lg px-3 text-left text-label font-medium text-ink transition-colors hover:bg-tile focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 focus-visible:ring-offset-deep"
+                (click)="triggerOverflowAction(joinCampaign)"
+              >
+                <span aria-hidden="true">🔑</span> Join Campaign
+              </button>
+              <div class="my-1 border-t border-hairline" role="separator"></div>
+              <button
+                type="button"
+                role="menuitem"
+                data-testid="player-header-delete-hero-item"
+                class="flex min-h-9 w-full items-center gap-2 rounded-lg px-3 text-left text-label font-medium text-red transition-colors hover:bg-red/12 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 focus-visible:ring-offset-deep"
+                (click)="triggerOverflowAction(deleteHero)"
+              >
+                <span aria-hidden="true">🗑️</span> Delete Hero
+              </button>
+            </div>
+          }
+        </div>
+      }
     </div>
   </div>
 </header>

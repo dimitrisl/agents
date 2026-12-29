@@ -8,6 +8,7 @@ from fastapi import HTTPException, status
 
 from backend.core.schemas import UserDeletionPreview, UserDeletionReport
 from backend.services.campaign_service import _maybe_await, delete_campaign_cascade
+from backend.services.uvtt_import_service import ASSETS_DIR
 from backend.utils.image_utils import PORTRAIT_DIR
 from backend.utils.path_safety import safe_path
 
@@ -160,6 +161,29 @@ async def build_deletion_preview(
     # 2. Portraits
     portrait_files = _find_portrait_files_for_char_ids(char_ids)
 
+    # 2b. Standalone Map Studio personal maps & uploaded backgrounds
+    user_maps_count = 0
+    map_image_files: List[str] = []
+    maps_cursor = db["user_maps"].find({"owner_id": actual_user_id})
+    if hasattr(maps_cursor, "__aiter__"):
+        async for m in maps_cursor:
+            user_maps_count += 1
+            fname = m.get("base_image_filename") or ""
+            if fname and os.path.basename(fname) == fname:
+                map_image_files.append(fname)
+    else:
+        maps_res = await _maybe_await(maps_cursor)
+        if isinstance(maps_res, list):
+            user_maps_count = len(maps_res)
+            for m in maps_res:
+                fname = m.get("base_image_filename") or ""
+                if fname and os.path.basename(fname) == fname:
+                    map_image_files.append(fname)
+        else:
+            user_maps_count = await _maybe_await(
+                db["user_maps"].count_documents({"owner_id": actual_user_id})
+            )
+
     # 3. DM campaigns
     dm_camps = await _find_dm_campaigns_for_user(db, actual_user_id)
     dm_camp_names = [c["campaign_name"] for c in dm_camps if c.get("campaign_name")]
@@ -213,6 +237,8 @@ async def build_deletion_preview(
         username=username,
         characters_to_delete=char_count,
         portraits_to_delete=len(portrait_files),
+        user_maps_to_delete=user_maps_count,
+        map_images_to_delete=len(map_image_files),
         dm_campaigns_to_delete=len(dm_camp_names),
         dm_campaign_names=dm_camp_names,
         player_characters_to_detach=detached_chars,
@@ -368,6 +394,30 @@ async def delete_user_cascade(db: Any, user_id: str, admin_user: dict) -> UserDe
 
     await cleanup_companions_for_user(db, actual_user_id)
     await _maybe_await(db["characters"].delete_many({"owner_id": actual_user_id}))
+
+    # 5b. Delete standalone Map Studio personal maps & uploaded background files
+    try:
+        map_docs: List[dict] = []
+        maps_cursor = db["user_maps"].find({"owner_id": actual_user_id})
+        if hasattr(maps_cursor, "__aiter__"):
+            async for m in maps_cursor:
+                map_docs.append(m)
+        else:
+            maps_res = await _maybe_await(maps_cursor)
+            if isinstance(maps_res, list):
+                map_docs.extend(maps_res)
+        for m in map_docs:
+            fname = m.get("base_image_filename") or ""
+            if fname and os.path.basename(fname) == fname:
+                try:
+                    full_path = safe_path(os.path.join(ASSETS_DIR, fname), scope="uploads")
+                    if os.path.exists(full_path):
+                        os.remove(full_path)
+                except Exception as e:
+                    logger.warning("Failed removing user map image %s: %s", fname, e)
+        await _maybe_await(db["user_maps"].delete_many({"owner_id": actual_user_id}))
+    except Exception as e:
+        logger.warning("Error cleaning user_maps for user %s: %s", actual_user_id, e)
 
     # 6. Disconnect WebSockets for this user
     try:

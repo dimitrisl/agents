@@ -1,8 +1,7 @@
 import { Component, DestroyRef, HostListener, OnDestroy, OnInit, effect, inject, untracked } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { CommonModule } from '@angular/common';
-import { Observable, Subject, Subscription, of } from 'rxjs';
-import { switchMap, tap, catchError } from 'rxjs/operators';
+import { Observable, Subscription } from 'rxjs';
 import { HttpClient } from '@angular/common/http';
 import { Router } from '@angular/router';
 import { CharacterStateService } from '../../core/services/character-state.service';
@@ -199,7 +198,7 @@ export class ForgeComponent implements OnInit, OnDestroy {
     'Fighter': ['Battle Master', 'Champion', 'Eldritch Knight', 'Psi Warrior'],
     'Monk': ['Warrior of Mercy', 'Warrior of Shadow', 'Warrior of the Elements', 'Warrior of the Open Hand'],
     'Paladin': ['Oath of Devotion', 'Oath of Glory', 'Oath of the Ancients', 'Oath of Vengeance'],
-    'Ranger': ['Beast Master', 'Fey Wanderer', 'Gloom Stalker', 'Hunter'],
+    'Ranger': ['Beast Master', 'Fey Wanderer', 'Gloom Stalker', 'Hunter', 'Horizon Walker'],
     'Rogue': ['Arcane Trickster', 'Assassin', 'Soulknife', 'Thief'],
     'Sorcerer': ['Aberrant Sorcery', 'Clockwork Sorcery', 'Draconic Sorcery', 'Wild Magic Sorcery'],
     'Warlock': ['Archfey Patron', 'Celestial Patron', 'Fiend Patron', 'Great Old One Patron'],
@@ -722,26 +721,8 @@ export class ForgeComponent implements OnInit, OnDestroy {
 
   get bgOptions(): string[] {
     return this.is2024
-      ? ['Acolyte', 'Artisan', 'Charlatan', 'Criminal', 'Entertainer', 'Farmer', 'Guard', 'Guide', 'Hermit', 'Noble', 'Sage', 'Sailor', 'Scribe', 'Soldier', 'Wayfarer', 'Custom Background']
+      ? ['Acolyte', 'Artisan', 'Charlatan', 'Criminal', 'Entertainer', 'Farmer', 'Guard', 'Guide', 'Hermit', 'Merchant', 'Noble', 'Sage', 'Sailor', 'Scribe', 'Soldier', 'Wayfarer', 'Custom Background']
       : ['Acolyte', 'Charlatan', 'Criminal', 'Entertainer', 'Folk Hero', 'Guild Artisan', 'Hermit', 'Noble', 'Outlander', 'Sage', 'Sailor', 'Soldier', 'Urchin', 'Custom Background'];
-  }
-
-  // --- Blueprint side panel (presentation only, derived from the form state) ---
-
-  get blueprintName(): string {
-    const name = ((this.activeTab === 'ai' ? this.aiName : this.manualName) || '').trim();
-    return name || 'Unnamed Hero';
-  }
-
-  get blueprintSubtitle(): string {
-    const race = this.activeTab === 'ai' ? this.aiRace : this.manualRace;
-    const charClass = this.activeTab === 'ai' ? this.aiClass : this.manualClass;
-    const parts = [race, charClass].filter((v) => v && v !== 'AI Choice' && v !== 'None');
-    return parts.length ? parts.join(' · ') : 'The forge will decide the details';
-  }
-
-  get blueprintLevel(): number {
-    return this.activeTab === 'ai' ? this.aiLevel : this.manualLevel;
   }
 
   getSubclassMinLevel(charClass: string): number {
@@ -771,45 +752,6 @@ export class ForgeComponent implements OnInit, OnDestroy {
       return `${className} subclass unlocks at Level ${minLevel} (2024 rules).`;
     }
     return `${className} subclass unlocks at Level ${minLevel} (2014 rules).`;
-  }
-
-  get blueprintStatsMode(): string {
-    if (this.activeTab === 'ai') return this.aiUseRolled ? 'Rolled 4d6' : 'Standard Array';
-    if (this.manualStatMethod === 'rolled') return 'Rolled 4d6';
-    if (this.manualStatMethod === 'custom') return 'Custom';
-    return 'Standard Array';
-  }
-
-  get blueprintRows(): { label: string; value: string; auto: boolean }[] {
-    const speciesLabel = this.is2024 ? 'Species' : 'Race';
-    const rows =
-      this.activeTab === 'ai'
-        ? [
-            { label: speciesLabel, value: this.aiRace },
-            { label: 'Class', value: this.aiClass },
-            { label: 'Subclass', value: this.aiSubclass },
-            { label: 'Background', value: this.aiBackground },
-            { label: 'Alignment', value: this.aiAlignment },
-            { label: 'Gender', value: this.aiGender },
-          ]
-        : [
-            { label: speciesLabel, value: this.manualRace },
-            { label: 'Class', value: this.manualClass },
-            { label: 'Subclass', value: this.manualSubclass },
-            { label: 'Background', value: this.manualBackground },
-            { label: 'Alignment', value: this.manualAlignment },
-            { label: 'Gender', value: this.manualGender },
-          ];
-
-    const placeholder = this.activeTab === 'ai' ? 'AI decides' : 'Not set';
-    return rows.map(({ label, value }) => {
-      const auto = !value || value === 'AI Choice' || value === 'None';
-      return { label, value: auto ? placeholder : value, auto };
-    });
-  }
-
-  trackBlueprintRow(_index: number, row: { label: string }): string {
-    return row.label;
   }
 
   updateSubclasses() {

@@ -34,6 +34,12 @@ export const routes: Routes = [
     canActivate: [authGuard],
   },
   {
+    path: 'maps',
+    loadComponent: () =>
+      import('./features/maps/map-studio.component').then((m) => m.MapStudioComponent),
+    canActivate: [authGuard],
+  },
+  {
     path: 'vtt/:campaign',
     loadComponent: () =>
       import('./features/campaigns/vtt-grid/vtt-popout.component').then((m) => m.VttPopoutComponent),

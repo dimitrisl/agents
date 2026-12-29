@@ -71,8 +71,6 @@ export interface BestiaryMonster {
   updated_at?: string;
 }
 
-export type Monster = BestiaryMonster;
-
 /**
  * Request payload for creating a custom monster or cloning via based_on.
  */
@@ -134,13 +132,6 @@ export interface BestiaryUpdateRequest {
   damage_immunities?: string[];
   damage_resistances?: string[];
   is_public?: boolean;
-}
-
-/**
- * Request payload for toggling custom monster public visibility.
- */
-export interface BestiaryVisibilityRequest {
-  is_public: boolean;
 }
 
 /**
