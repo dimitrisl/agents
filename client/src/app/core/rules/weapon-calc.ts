@@ -184,10 +184,19 @@ export function resolveWeaponStat(weapon: Weapon, char?: CharacterSchema | null)
     chosen = dex >= str ? 'DEX' : 'STR';
   }
 
-  if (hasBattleReady && isMagicWeapon && char?.stats && (char.stats.INT ?? 10) > (char.stats[chosen] ?? 10)) {
+  if (
+    hasBattleReady &&
+    isMagicWeapon &&
+    char?.stats &&
+    abilityModifier(char.stats.INT ?? 10) > abilityModifier(char.stats[chosen] ?? 10)
+  ) {
     chosen = 'INT';
   }
-  if (usesChaMelee && char?.stats && (char.stats.CHA ?? 10) > (char.stats[chosen] ?? 10)) {
+  if (
+    usesChaMelee &&
+    char?.stats &&
+    abilityModifier(char.stats.CHA ?? 10) > abilityModifier(char.stats[chosen] ?? 10)
+  ) {
     chosen = 'CHA';
   }
 

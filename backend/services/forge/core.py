@@ -723,8 +723,12 @@ def apply_manual_asi_choice(
     cur_stats: dict,
     priority_order: list[str],
     adv_lvl: int,
-) -> dict:
-    """Apply up to +2 ability score improvement (cap 20) from an explicit or bare ASI string."""
+) -> dict | None:
+    """Apply up to +2 ability score improvement (cap 20) from an explicit or bare ASI string.
+
+    Returns None when all targeted ability scores are already at or above the 20 cap so callers
+    do not record phantom zero-delta ASI advancements.
+    """
     budget = 2
     applied_parts: list[str] = []
     if asi_matches:
@@ -734,9 +738,13 @@ def apply_manual_asi_choice(
             amt = min(int(m.group(1) or m.group(4)), budget)
             code = _STAT_WORD_MAP[(m.group(2) or m.group(3)).lower()]
             cur_v = int(cur_stats.get(code, 10) or 10)
-            cur_stats[code] = max(cur_v, min(20, cur_v + amt))
-            budget -= amt
-            applied_parts.append(f"+{amt} {code}")
+            new_v = max(cur_v, min(20, cur_v + amt))
+            actual_delta = new_v - cur_v
+            if actual_delta <= 0:
+                continue
+            cur_stats[code] = new_v
+            budget -= actual_delta
+            applied_parts.append(f"+{actual_delta} {code}")
     else:
         for code in list(priority_order) + [s for s in _STAT_KEYS if s not in priority_order]:
             if budget <= 0:
@@ -748,7 +756,9 @@ def apply_manual_asi_choice(
             cur_stats[code] = cur_v + step
             budget -= step
             applied_parts.append(f"+{step} {code}")
-    label = ", ".join(applied_parts) or f_clean
+    if not applied_parts:
+        return None
+    label = ", ".join(applied_parts)
     return {
         "level": adv_lvl,
         "type": "ASI",

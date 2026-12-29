@@ -422,13 +422,17 @@ def forge_character_manual(
             return f"{cut}..." if cut else t[:limit]
 
         class_low_asi = str(char_class or "").strip().lower()
+        race_low_asi = str(race or "").strip().lower()
         asi_milestones = (
             (4, 6, 8, 12, 14, 16, 19)
             if class_low_asi == "fighter"
             else ((4, 8, 10, 12, 16, 19) if class_low_asi == "rogue" else (4, 8, 12, 16, 19))
         )
-        max_asi_slots = sum(1 for lvl_m in asi_milestones if target_level >= lvl_m)
-        asi_applied_count = 0
+        unlocked_milestones = [lvl_m for lvl_m in asi_milestones if target_level >= lvl_m]
+        if not is_2024_ed and ("variant human" in race_low_asi or "custom lineage" in race_low_asi):
+            unlocked_milestones = [1, *unlocked_milestones]
+        max_milestone_slots = len(unlocked_milestones)
+        milestone_slots_used = 0
 
         for f_name in chosen_feats:
             f_clean = str(f_name or "").strip()
@@ -447,19 +451,15 @@ def forge_character_manual(
             if f_base.lower() in ("ability score improvement", "asi") or (
                 bool(asi_matches) and f_data is None
             ):
-                if asi_applied_count >= max_asi_slots:
+                if milestone_slots_used >= max_milestone_slots:
                     continue
-                asi_applied_count += 1
-                adv_lvl = (
-                    asi_milestones[asi_applied_count - 1]
-                    if asi_applied_count <= len(asi_milestones)
-                    else min(target_level, 4)
+                adv_lvl = unlocked_milestones[milestone_slots_used]
+                asi_adv = apply_manual_asi_choice(
+                    f_clean, asi_matches, cur_stats, priority_order, adv_lvl
                 )
-                advancements.append(
-                    apply_manual_asi_choice(
-                        f_clean, asi_matches, cur_stats, priority_order, adv_lvl
-                    )
-                )
+                if asi_adv is not None:
+                    milestone_slots_used += 1
+                    advancements.append(asi_adv)
                 continue
 
             name = f_data["name"] if f_data else f_clean
@@ -467,17 +467,24 @@ def forge_character_manual(
             cat_low = (
                 f_data.get("category", "General Feats") if f_data else "General Feats"
             ).lower()
+            is_origin_feat = "origin" in cat_low
             is_epic_boon = (
                 is_2024_ed
                 and target_level >= 19
                 and ("epic boon" in cat_low or name.lower().startswith("boon of "))
             )
             feat_cap = 30 if is_epic_boon else 20
-            adv_level = (
-                1
-                if "origin" in cat_low
-                else (19 if "epic boon" in cat_low else min(target_level, 4))
-            )
+            if is_origin_feat:
+                adv_level = 1
+            elif is_epic_boon:
+                milestone_slots_used += 1
+                adv_level = 19
+            else:
+                if milestone_slots_used < max_milestone_slots:
+                    adv_level = unlocked_milestones[milestone_slots_used]
+                else:
+                    adv_level = min(target_level, 4)
+                milestone_slots_used += 1
             advancements.append(
                 {
                     "level": adv_level,

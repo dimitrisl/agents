@@ -346,3 +346,110 @@ def _is_shield_item(raw_name: str, item_data: Optional[Dict[str, Any]] = None) -
     if norm_name in ("shield", "wooden shield", "steel shield", "buckler", "tower shield"):
         return True
     return False
+
+
+_LINEAGE_TRAIT_KEYWORDS: tuple[str, ...] = (
+    "fiendish legacy",
+    "elven lineage",
+    "gnomish lineage",
+    "draconic ancestry",
+)
+_NON_RACE_TRAIT_SOURCES: frozenset[str] = frozenset(
+    {"class", "subclass", "feat", "background", "spell", "item"}
+)
+
+
+def resolve_species_lineage(
+    race_name: Any,
+    features_traits: Any,
+    candidates: List[str] | Tuple[str, ...],
+    *,
+    canonical_map: Optional[Dict[str, str]] = None,
+) -> Optional[str]:
+    """Deterministically resolve a species sub-lineage (Tiefling/Elf/Gnome) in strict precedence order.
+
+    1. Explicit `race_name` string (e.g. "Abyssal Tiefling", "Wood Elf", "Forest Gnome").
+    2. Species/lineage feature **name** (ignoring class/subclass/feat/background/spell/item entries).
+    3. Unambiguous species/lineage feature **description** (ignoring choice tables and language prose).
+
+    `canonical_map` optionally maps synonymous keys (e.g. "drow" and "dark elf") to a shared
+    canonical key so naming both in one feature does not count as ambiguous.
+    """
+    ordered = sorted(
+        {str(c).strip().lower() for c in candidates if str(c).strip()},
+        key=len,
+        reverse=True,
+    )
+    if not ordered:
+        return None
+    patterns = [
+        (key, re.compile(rf"(?<![a-z0-9]){re.escape(key)}(?![a-z0-9])", re.IGNORECASE))
+        for key in ordered
+    ]
+
+    def _detect_unique(text: str) -> Optional[str]:
+        if not text:
+            return None
+        matched_keys = [key for key, rx in patterns if rx.search(text)]
+        if not matched_keys:
+            return None
+        canon_hits = {(canonical_map.get(k, k) if canonical_map else k) for k in matched_keys}
+        return matched_keys[0] if len(canon_hits) == 1 else None
+
+    race_low = str(race_name or "").strip().lower()
+    found = _detect_unique(race_low)
+    if found is not None:
+        return found
+
+    ft_entries = features_traits if isinstance(features_traits, list) else []
+
+    def _is_lineage_entry(fn: str, src: str) -> bool:
+        if any(tok in fn for tok in _LINEAGE_TRAIT_KEYWORDS):
+            return True
+        if src == "race":
+            return True
+        if src and src in _NON_RACE_TRAIT_SOURCES:
+            return False
+        return "lineage" in fn or "legacy" in fn or "ancestry" in fn
+
+    for entry in ft_entries:
+        if isinstance(entry, dict):
+            fn = str(entry.get("name") or "").strip().lower()
+            src = str(entry.get("source") or "").strip().lower()
+        else:
+            fn = str(entry or "").split(":", 1)[0].strip().lower()
+            src = ""
+        if not fn or not _is_lineage_entry(fn, src):
+            continue
+        found = _detect_unique(fn)
+        if found is not None:
+            return found
+
+    for entry in ft_entries:
+        if isinstance(entry, dict):
+            fn = str(entry.get("name") or "").strip().lower()
+            fd = str(entry.get("description") or "").strip().lower()
+            src = str(entry.get("source") or "").strip().lower()
+        else:
+            raw = str(entry or "")
+            fn = raw.split(":", 1)[0].strip().lower()
+            fd = raw.split(":", 1)[1].strip().lower() if ":" in raw else ""
+            src = ""
+        if not fd or not _is_lineage_entry(fn, src):
+            continue
+        if (
+            "language" in fn
+            or "choose " in fd
+            or "language" in fd
+            or "you speak" in fd
+            or "can speak" in fd
+            or "speak abyssal" in fd
+            or "speak infernal" in fd
+            or "speak celestial" in fd
+        ):
+            continue
+        found = _detect_unique(fd)
+        if found is not None:
+            return found
+
+    return None

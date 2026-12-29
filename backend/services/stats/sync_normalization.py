@@ -7,6 +7,7 @@ from backend.services.stats.core import (
     _is_shield_item,
     _merge_homebrew_items,
     _parse_dm_controls,
+    _parse_item_name,
     calculate_proficiency_bonus,
 )
 from backend.services.stats.sync_context import SyncContext
@@ -237,8 +238,18 @@ def run_normalization_phase(ctx: SyncContext) -> None:
                             base_ac = val
                     except (ValueError, TypeError):
                         pass
-                if base_ac > best_armor_ac:
-                    best_armor_ac = base_ac
+                armor_magic_bonus = 0
+                if not magic_items_suppressed:
+                    _, parsed_magic = _parse_item_name(item_name)
+                    try:
+                        explicit_magic = int(equip.get("magic_bonus", 0) or 0)
+                    except (ValueError, TypeError):
+                        explicit_magic = 0
+                    catalog_magic = int((item_data or {}).get("magic_bonus", 0) or 0)
+                    armor_magic_bonus = max(parsed_magic, explicit_magic, catalog_magic)
+                effective_base_ac = base_ac + armor_magic_bonus
+                if effective_base_ac > best_armor_ac:
+                    best_armor_ac = effective_base_ac
                     best_armor_idx = idx
                     best_armor_req_prof = req_prof
 

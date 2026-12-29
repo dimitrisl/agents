@@ -520,18 +520,7 @@ async def apply_level_up(
     # Resolve any newly selected subclass before computing HP vitals so unlocks (e.g. 2024 L3 Draconic) match analyze_level_up
     chosen_subclass = pre_subclass
     if payload.user_choices:
-        # Process feat/ASI entries before spell entries so prepared-spell caps reflect newly applied ASI/half-feat stats
-        def _choice_priority(item: tuple[str, Any]) -> int:
-            k = item[0]
-            kp = k.rsplit("_", 1)
-            bt = kp[0] if (len(kp) == 2 and kp[1].isdigit()) else k
-            if bt == "feat":
-                return 0
-            if bt == "spell":
-                return 2
-            return 1
-
-        for choice_key, choice_val in sorted(payload.user_choices.items(), key=_choice_priority):
+        for choice_key, choice_val in payload.user_choices.items():
             if not choice_val:
                 continue
             key_parts = choice_key.rsplit("_", 1)

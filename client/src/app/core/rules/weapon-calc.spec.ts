@@ -398,5 +398,12 @@ describe('Weapon Bonus Calculations and Breakdown', () => {
     expect(pactBd.attack.proficient).toBe(true);
     expect(pactBd.attack.total).toBe(10);
     expect(pactBd.damage.totalBonus).toBe(5);
+
+    // Same-modifier odd/even tie (STR 12 +1 vs CHA 13 +1) keeps STR, matching backend modifier comparison
+    const tieHexblade: CharacterSchema = {
+      ...hexblade2014,
+      stats: { STR: 12, DEX: 10, CON: 14, INT: 10, WIS: 10, CHA: 13 },
+    };
+    expect(calculateWeaponBreakdown(longsword, tieHexblade).attack.statName).toBe('STR');
   });
 });

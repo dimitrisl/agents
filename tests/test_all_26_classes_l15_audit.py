@@ -1452,3 +1452,163 @@ def test_college_of_dance_l3_level_up_respects_equipped_shield_and_prep_cap_asi_
     finally:
         app.dependency_overrides = orig_ov
         limiter.enabled = orig_lim
+
+
+def test_unified_lineage_resolver_manual_forge_milestone_cap_and_dance_magic_armor():
+    """Verify lineage consistency (resistance == spells), shared ASI/General Feat milestone cap, zero-op ASI skip, and +2 armor on Dance Bard."""
+    from backend.repositories.rules_repository import RulesRepository
+    from backend.services.condition_rules import compute_damage_defense_state
+    from backend.services.forge.manual_forge import forge_character_manual
+    from backend.services.rules_service import inject_unlocked_innate_and_base_always_spells
+    from backend.services.stats.spellcasting import collect_always_prepared_spells
+    from backend.services.stats_service import sync_character_stats
+
+    repo = RulesRepository()
+
+    # 1. Unified 2024 Tiefling lineage: unrelated Feat/Language mentioning "Abyssal" must NOT split resistance vs spells
+    tief = {
+        "char_name": "Malakor",
+        "char_class": "Warlock",
+        "char_level": 5,
+        "race": "Tiefling",
+        "dnd_edition": EDITION_2024,
+        "spells": {},
+        "prepared_spells": [],
+        "features_traits": [
+            {
+                "name": "Fiendish Legacy",
+                "description": "You have a Fiendish Legacy.",
+                "source": "Race",
+            },
+            {"name": "Languages", "description": "You speak Common and Abyssal.", "source": "Race"},
+            {"name": "Abyssal Ward", "description": "Ward against demons.", "source": "Feat"},
+        ],
+    }
+    res_list, *_ = compute_damage_defense_state(tief, None, EDITION_2024)
+    always_sp = collect_always_prepared_spells(tief, [], "Warlock", None, 5, EDITION_2024, repo)
+    inject_unlocked_innate_and_base_always_spells(tief, EDITION_2024, repo=repo)
+    assert "Fire" in res_list and "Poison" not in res_list
+    assert set(always_sp) == {"Hellish Rebuke", "Darkness"}
+    assert "Fire Bolt" in (tief["spells"].get("cantrips") or [])
+    assert "Poison Spray" not in (tief["spells"].get("cantrips") or [])
+
+    # Explicit Chthonic Fiendish Legacy aligns resistance + spells identically across all 3 modules
+    tief_chthonic = {
+        "char_name": "Vex",
+        "char_class": "Warlock",
+        "char_level": 5,
+        "race": "Tiefling",
+        "dnd_edition": EDITION_2024,
+        "spells": {},
+        "prepared_spells": [],
+        "features_traits": [
+            {
+                "name": "Fiendish Legacy (Chthonic)",
+                "description": "Chthonic lineage.",
+                "source": "Race",
+            },
+            {"name": "Infernal Calling", "description": "Unrelated spell note.", "source": "Spell"},
+        ],
+    }
+    res_c, *_ = compute_damage_defense_state(tief_chthonic, None, EDITION_2024)
+    always_c = collect_always_prepared_spells(
+        tief_chthonic, [], "Warlock", None, 5, EDITION_2024, repo
+    )
+    inject_unlocked_innate_and_base_always_spells(tief_chthonic, EDITION_2024, repo=repo)
+    assert "Necrotic" in res_c and "Fire" not in res_c
+    assert set(always_c) == {"False Life", "Ray of Enfeeblement"}
+    assert "Chill Touch" in (tief_chthonic["spells"].get("cantrips") or [])
+
+    # 2. Direct L15 manual_forge enforces shared ASI + General Feat milestone budget & skips zero-delta ASI at 20
+    common = dict(alignment="Neutral", gender="M", name="Test", saving_throws=[], concept="audit")
+    with patch("backend.services.forge.manual_forge.generate_ai_json", return_value={}):
+        wiz15 = forge_character_manual(
+            target_level=15,
+            race="Human",
+            char_class="Wizard",
+            background="Sage",
+            subclass="Evoker",
+            base_stats={"STR": 8, "DEX": 14, "CON": 14, "INT": 15, "WIS": 12, "CHA": 10},
+            skill_proficiencies=["Arcana", "History"],
+            spell_ability="INT",
+            chosen_feats=[
+                "Alert",  # Origin feat -> level 1, free
+                "War Caster",  # General feat -> slot 1 (level 4)
+                "Resilient (CON)",  # General feat -> slot 2 (level 8)
+                "Fey Touched (INT)",  # General feat -> slot 3 (level 12)
+                "+2 INT",  # Exceeds 3 milestone slots -> skipped
+                "+2 DEX",  # Exceeds 3 milestone slots -> skipped
+            ],
+            auto_spells=False,
+            auto_feats=False,
+            chosen_spells=["Fire Bolt", "Shield"],
+            edition=EDITION_2024,
+            **common,
+        )
+        advs = [(a["type"], a["level"], a["name"]) for a in wiz15["advancements"]]
+        assert not any(t == "ASI" for t, _, _ in advs)
+        assert ("Feat", 1, "Alert") in advs
+        assert ("Feat", 4, "War Caster") in advs
+        assert ("Feat", 8, "Resilient") in advs
+        assert ("Feat", 12, "Fey Touched (INT)") in advs
+        assert wiz15["stats"]["DEX"] == 14  # Blocked extra +2 DEX ASI
+
+        # 2014 Variant Human L4 gets 2 milestones (L1 bonus feat + L4 ASI)
+        vhum4 = forge_character_manual(
+            target_level=4,
+            race="Variant Human",
+            char_class="Fighter",
+            background="Soldier",
+            subclass="Champion",
+            base_stats={"STR": 16, "DEX": 12, "CON": 14, "INT": 10, "WIS": 10, "CHA": 10},
+            skill_proficiencies=["Athletics", "Perception"],
+            spell_ability="",
+            chosen_feats=["Polearm Master", "+2 STR"],
+            auto_spells=False,
+            auto_feats=False,
+            edition=EDITION_2014,
+            **common,
+        )
+        assert vhum4["stats"]["STR"] == 18
+        assert ("Feat", 1, "Polearm Master") in [
+            (a["type"], a["level"], a["name"]) for a in vhum4["advancements"]
+        ]
+        assert ("ASI", 4, "+2 STR") in [
+            (a["type"], a["level"], a["name"]) for a in vhum4["advancements"]
+        ]
+
+        # Already-capped stat (+2 INT when INT == 20) must not log phantom ASI advancement
+        wiz4_cap = forge_character_manual(
+            target_level=4,
+            race="Human",
+            char_class="Wizard",
+            background="Sage",
+            subclass="Evoker",
+            base_stats={"STR": 8, "DEX": 14, "CON": 14, "INT": 20, "WIS": 12, "CHA": 10},
+            skill_proficiencies=["Arcana", "History"],
+            spell_ability="INT",
+            chosen_feats=["+2 INT"],
+            auto_spells=False,
+            auto_feats=False,
+            chosen_spells=["Fire Bolt", "Shield"],
+            edition=EDITION_2024,
+            **common,
+        )
+        assert wiz4_cap["stats"]["INT"] == 20
+        assert not any(a["type"] == "ASI" for a in wiz4_cap["advancements"])
+
+    # 3. 2024 College of Dance Bard with +2 Leather Armor (13 + DEX) vs CHA +2 (12 + DEX) equips +2 armor
+    dance_bard = {
+        "char_name": "Lyra",
+        "char_class": "Bard",
+        "subclass": "College of Dance",
+        "char_level": 3,
+        "classes": [{"class_name": "Bard", "level": 3, "subclass": "College of Dance"}],
+        "dnd_edition": EDITION_2024,
+        "stats": {"STR": 8, "DEX": 14, "CON": 14, "INT": 10, "WIS": 12, "CHA": 14},
+        "equipment": [{"name": "Leather Armor +2", "equipped": False}],
+        "features_traits": [{"name": "Dazzling Footwork", "source": "Subclass"}],
+    }
+    synced_dance = sync_character_stats(dance_bard)
+    assert synced_dance["equipment"][0]["equipped"] is True
+    assert synced_dance["armor_class"] == 15  # 11 + 2 magic + 2 DEX > 10 + 2 DEX + 2 CHA (14)

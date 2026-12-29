@@ -429,39 +429,26 @@ def collect_always_prepared_spells(
 
     lineage_map = (race_data or {}).get("lineage_spells")
     if isinstance(lineage_map, dict) and lineage_map:
-        sorted_lineages = [
-            (lin_key, blk)
-            for lin_key, blk in sorted(lineage_map.items(), key=lambda kv: len(kv[0]), reverse=True)
-            if lin_key != "_default" and isinstance(blk, dict)
-        ]
+        from backend.services.stats.core import resolve_species_lineage
 
-        def _match_lineage_text(text: str) -> dict | None:
-            lowered = text.lower()
-            return next(
-                (blk for lin_key, blk in sorted_lineages if lin_key.lower() in lowered),
-                None,
-            )
-
-        matched_lineage = _match_lineage_text(race_name)
-        if matched_lineage is None:
-            trait_names = " ".join(
-                f.get("name", "") if isinstance(f, dict) else str(f or "").split(":", 1)[0]
-                for f in (char_data.get("features_traits") or [])
-            )
-            matched_lineage = _match_lineage_text(trait_names)
-        if matched_lineage is None:
-            for feat in char_data.get("features_traits") or []:
-                desc = (
-                    (feat.get("description") or "") if isinstance(feat, dict) else str(feat or "")
-                ).lower()
-                if not desc or "choose " in desc:
-                    continue
-                hits = [blk for lin_key, blk in sorted_lineages if lin_key.lower() in desc]
-                if len({tuple(sorted((str(k), str(v)) for k, v in b.items())) for b in hits}) == 1:
-                    matched_lineage = hits[0]
-                    break
-        if matched_lineage is None:
-            matched_lineage = lineage_map.get("_default")
+        lineage_entries = {
+            str(k).strip().lower(): blk
+            for k, blk in lineage_map.items()
+            if k != "_default" and isinstance(blk, dict)
+        }
+        canonical_map = {
+            k: str(sorted((str(bk), str(bv)) for bk, bv in blk.items()))
+            for k, blk in lineage_entries.items()
+        }
+        matched_key = resolve_species_lineage(
+            race_name,
+            char_data.get("features_traits") or [],
+            list(lineage_entries.keys()),
+            canonical_map=canonical_map,
+        )
+        matched_lineage = (
+            lineage_entries.get(matched_key) if matched_key else lineage_map.get("_default")
+        )
         if isinstance(matched_lineage, dict):
             _collect_innate_block(matched_lineage)
 

@@ -352,43 +352,13 @@ def compute_damage_defense_state(
         resistances_list.append("Poison")
 
     # 2024 Tiefling Fiendish Legacy lineage resistance (Abyssal=Poison, Chthonic=Necrotic, Infernal/default=Fire).
-    # Resolve strictly in precedence order: explicit race string -> Fiendish Legacy / Race feature name -> unambiguous
-    # Race feature description (ignoring unrelated spells/feats like "Infernal Calling" or language prose).
+    # Resolved via shared resolve_species_lineage() so resistances stay 100% synced with lineage spells.
     if is_2024 and "tiefling" in race_low:
+        from backend.services.stats.core import resolve_species_lineage
 
-        def _detect_unique_lineage(text: str) -> str | None:
-            hits = [k for k in ("abyssal", "chthonic", "infernal") if k in text]
-            return hits[0] if len(hits) == 1 else None
-
-        tiefling_lineage = _detect_unique_lineage(race_low)
-        if tiefling_lineage is None:
-            for f in ft_entries:
-                fn = str((f.get("name") if isinstance(f, dict) else f) or "").strip().lower()
-                src = str((f.get("source") if isinstance(f, dict) else "") or "").strip().lower()
-                if "fiendish legacy" in fn or src == "race":
-                    matched = _detect_unique_lineage(fn)
-                    if matched:
-                        tiefling_lineage = matched
-                        break
-        if tiefling_lineage is None:
-            for f in ft_entries:
-                fn = str((f.get("name") if isinstance(f, dict) else f) or "").strip().lower()
-                fd = (
-                    str((f.get("description") if isinstance(f, dict) else "") or "").strip().lower()
-                )
-                src = str((f.get("source") if isinstance(f, dict) else "") or "").strip().lower()
-                if (
-                    ("fiendish legacy" in fn or src == "race")
-                    and fd
-                    and "choose " not in fd
-                    and "language" not in fd
-                    and "speak abyssal" not in fd
-                ):
-                    matched = _detect_unique_lineage(fd)
-                    if matched:
-                        tiefling_lineage = matched
-                        break
-
+        tiefling_lineage = resolve_species_lineage(
+            race_low, ft_entries, ("abyssal", "chthonic", "infernal")
+        )
         if tiefling_lineage == "abyssal":
             resistances_list = [r for r in resistances_list if r.lower() != "fire"]
             if "Poison" not in resistances_list:
