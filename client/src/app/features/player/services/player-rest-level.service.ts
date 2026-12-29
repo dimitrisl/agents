@@ -11,6 +11,11 @@ import type {
   OfficialSidekickDoc,
 } from '../../../core/models/character.model';
 import {
+  RulesValidationResponse,
+  RulesValidationResult,
+  normalizeRulesValidationResult,
+} from '../../../core/models/rules-validation.model';
+import {
   BeastPreset,
   HitDieOption,
   applyShortRestSlotRecovery,
@@ -83,7 +88,8 @@ export class PlayerRestLevelService implements OnDestroy {
   showValidationModal = signal(false);
   isValidating = false;
   isAutoFixing = false;
-  validationResult: any = null;
+  validationResult: RulesValidationResult | null = null;
+  private validationReqSeq = 0;
 
   isGeneratingStrategy = signal(false);
   strategyGuideText: string | null = null;
@@ -180,6 +186,7 @@ export class PlayerRestLevelService implements OnDestroy {
     this.levelUpApplyError.set(null);
     this.levelUpAnalysis = null;
     this.levelUpUserChoices = {};
+    this.validationReqSeq++;
     this.showValidationModal.set(false);
     this.isValidating = false;
     this.isAutoFixing = false;
@@ -655,21 +662,38 @@ export class PlayerRestLevelService implements OnDestroy {
   onValidateCharacter(): void {
     const char = this.charState.activeCharacter();
     if (!char) return;
+    const targetCharId = char.char_id;
+    const reqSeq = ++this.validationReqSeq;
     this.isValidating = true;
     this.validationResult = null;
     this.showValidationModal.set(true);
 
     this.http
-      .post<any>(`${environment.apiBaseUrl}/rules/validate`, { character: char })
+      .post<RulesValidationResponse>(`${environment.apiBaseUrl}/rules/validate`, { character: char })
       .pipe(takeUntilDestroyed(this.destroyRef))
       .subscribe({
         next: (res) => {
+          if (
+            reqSeq !== this.validationReqSeq ||
+            this.charState.activeCharacter()?.char_id !== targetCharId
+          ) {
+            return;
+          }
           this.isValidating = false;
-          this.validationResult = res.validation_result;
+          this.validationResult = normalizeRulesValidationResult(res?.validation_result);
         },
-        error: () => {
+        error: (err) => {
+          if (
+            reqSeq !== this.validationReqSeq ||
+            this.charState.activeCharacter()?.char_id !== targetCharId
+          ) {
+            return;
+          }
           this.isValidating = false;
-          this.rollToast.showMessage('⚠️ VALIDATION FAILED', 'Failed to validate character build.');
+          this.showValidationModal.set(false);
+          if (!isReportedGlobally(err)) {
+            this.rollToast.showMessage('⚠️ VALIDATION FAILED', 'Failed to validate character build.');
+          }
         },
       });
   }

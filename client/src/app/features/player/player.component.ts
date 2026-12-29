@@ -21,6 +21,7 @@ import { ActivatedRoute, Router } from '@angular/router';
 import { Subscription } from 'rxjs';
 import { VTTVibeMeta, VTT_VIBE_PRESETS } from '../../core/models/vtt.model';
 import { CharacterSchema, Companion, EquipmentItem, LevelUpAnalysis } from '../../core/models/character.model';
+import type { RulesValidationResult } from '../../core/models/rules-validation.model';
 import {
   CampaignRollLog,
   RollRequest,
@@ -539,8 +540,8 @@ export class PlayerComponent implements OnInit, OnDestroy, AfterViewChecked {
   set isValidating(v: boolean) { this.restLevel.isValidating = v; }
   get isAutoFixing(): boolean { return this.restLevel.isAutoFixing; }
   set isAutoFixing(v: boolean) { this.restLevel.isAutoFixing = v; }
-  get validationResult(): any { return this.restLevel.validationResult; }
-  set validationResult(v: any) { this.restLevel.validationResult = v; }
+  get validationResult(): RulesValidationResult | null { return this.restLevel.validationResult; }
+  set validationResult(v: RulesValidationResult | null) { this.restLevel.validationResult = v; }
   get levelUpAnalysis(): LevelUpAnalysis | null { return this.restLevel.levelUpAnalysis; }
   set levelUpAnalysis(v: LevelUpAnalysis | null) { this.restLevel.levelUpAnalysis = v; }
   get levelUpUserChoices(): Record<string, any> { return this.restLevel.levelUpUserChoices; }
