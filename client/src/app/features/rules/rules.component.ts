@@ -8,6 +8,7 @@ import { AdvisorChatMessage, AdvisorChatResponse } from '../../core/models/advis
 import {
   RulesValidationResponse,
   RulesValidationResult,
+  normalizeRulesValidationResult,
 } from '../../core/models/rules-validation.model';
 import { formatClassSummary } from '../../core/rules';
 import { RollToastService } from '../../core/services/roll-toast.service';
@@ -263,21 +264,13 @@ export class RulesComponent implements OnInit {
       character: char
     }).pipe(finalize(() => (this.auditLoading = false))).subscribe({
       next: (res) => {
-        const raw = res?.validation_result;
-        const issues = Array.isArray(raw?.issues) ? raw.issues : [];
-        const suggestions = Array.isArray(raw?.suggestions) ? raw.suggestions : [];
-        const isValid = Boolean(raw?.is_valid) && issues.length === 0;
-        this.validationResult = {
-          is_valid: isValid,
-          issues,
-          suggestions,
-          corrections: raw?.corrections,
-        };
+        const normalized = normalizeRulesValidationResult(res?.validation_result);
+        this.validationResult = normalized;
         this.auditedTargetLabel = targetLabel;
-        const statusText = isValid
+        const statusText = normalized.is_valid
           ? 'PASSED'
-          : issues.length > 0
-            ? `DISCREPANCIES DETECTED (${issues.length})`
+          : normalized.issues.length > 0
+            ? `DISCREPANCIES DETECTED (${normalized.issues.length})`
             : 'DISCREPANCIES DETECTED';
         this.rollToast.showMessage('🛡️ BUILD AUDIT COMPLETE', `Audit status for ${char.char_name}: ${statusText}`);
       },

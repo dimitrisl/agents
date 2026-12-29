@@ -3,6 +3,7 @@ import io
 import os
 import socket
 import threading
+import time
 from unittest.mock import MagicMock, patch
 
 import pytest
@@ -13,9 +14,11 @@ from backend.core.constants import EDITION_2014, EDITION_2024
 from backend.utils.pdf_exporter import (
     PORTRAIT_DIR,
     _extract_peer_ip,
+    _fetch_pinned_portrait_bytes,
     _load_portrait_bytes,
     _normalize_portrait_image_bytes,
     _PinnedIPHTTPAdapter,
+    _select_pinned_ip_candidates,
     create_image_overlay,
     export_character_to_pdf,
 )
@@ -60,19 +63,24 @@ def _make_mock_response(
     elif body:
         headers["content-length"] = str(len(body))
     resp.headers = headers
-    if chunks is not None:
-        resp.iter_content.return_value = chunks
-    else:
-        resp.iter_content.return_value = [
-            body[i : i + 1024] for i in range(0, len(body), 1024)
-        ] or []
+
+    chunk_list = (
+        list(chunks)
+        if chunks is not None
+        else [body[i : i + 1024] for i in range(0, len(body), 1024)]
+    )
+    chunk_iter = iter(chunk_list)
+
+    raw = MagicMock()
+    raw.read1.side_effect = lambda amt=65536, decode_content=True: next(chunk_iter, b"")
     if peer_ip is not None:
         sock = MagicMock()
         sock.getpeername.return_value = (peer_ip, 443)
-        resp.raw = MagicMock()
-        resp.raw._connection = MagicMock(sock=sock)
+        raw._connection = MagicMock(sock=sock)
     else:
-        resp.raw = None
+        raw._connection = None
+        raw._fp = None
+    resp.raw = raw
     resp.__enter__.return_value = resp
     resp.__exit__.return_value = False
     return resp
@@ -137,11 +145,12 @@ def test_resolve_public_image_url_blocks_private_dns_and_returns_deduped_ips():
 
 
 def test_pinned_ip_adapter_pins_ip_preserves_host_and_ignores_proxies():
-    """Real local http.server verifies IP pinning, Host header preservation, proxy bypass, and Connection: close peer IP."""
+    """Real local http.server verifies IP pinning, origin-form request_url, Host header, proxy bypass, and Connection: close peer IP."""
     seen: dict[str, str | None] = {}
 
     class _Handler(http.server.BaseHTTPRequestHandler):
         def do_GET(self):
+            seen["path"] = self.path
             seen["host"] = self.headers.get("Host")
             seen["accept_encoding"] = self.headers.get("Accept-Encoding")
             self.send_response(200)
@@ -164,7 +173,7 @@ def test_pinned_ip_adapter_pins_ip_preserves_host_and_ignores_proxies():
             session.trust_env = False
             adapter = _PinnedIPHTTPAdapter("127.0.0.1", "pinned-cdn.invalid")
             session.mount("http://", adapter)
-            # Even with malicious proxy configured, adapter ignores proxies and connects to pinned IP
+            # Even with malicious proxy configured, adapter ignores proxies, sends origin-form path, and connects to pinned IP
             with session.get(
                 f"http://pinned-cdn.invalid:{port}/hero.jpg",
                 headers={
@@ -177,14 +186,143 @@ def test_pinned_ip_adapter_pins_ip_preserves_host_and_ignores_proxies():
                 stream=True,
             ) as resp:
                 assert resp.status_code == 200
-                # Even on Connection: close, _extract_peer_ip must still identify 127.0.0.1
                 assert _extract_peer_ip(resp) == "127.0.0.1"
                 assert resp.content.startswith(b"\xff\xd8\xff")
+        assert seen["path"] == "/hero.jpg"
         assert seen["host"] == f"pinned-cdn.invalid:{port}"
         assert seen["accept_encoding"] == "identity"
     finally:
         thread.join(timeout=2)
         srv.server_close()
+
+
+@pytest.mark.parametrize("pinned_ip", ["151.101.1.140", "2606:4700::6810:b251"])
+def test_pinned_ip_adapter_https_tls_sni_and_assert_hostname(pinned_ip: str):
+    """Directly exercises HTTPS TLS SNI (server_hostname) & cert hostname (assert_hostname) for IPv4 & IPv6."""
+    adapter = _PinnedIPHTTPAdapter(pinned_ip, "cdn.example.com")
+    prep = requests.Request("GET", "https://cdn.example.com/hero.png").prepare()
+    pool = adapter.get_connection_with_tls_context(
+        prep, verify=True, proxies={"https": "http://127.0.0.1:8080"}
+    )
+    try:
+        assert pool.host == pinned_ip
+        assert pool.assert_hostname == "cdn.example.com"
+        conn = pool._new_conn()
+        assert conn.server_hostname == "cdn.example.com"
+        assert adapter.request_url(prep, proxies={"https": "http://127.0.0.1:8080"}) == "/hero.png"
+    finally:
+        pool.close()
+        adapter.close()
+
+
+@pytest.mark.parametrize("chunked", [False, True])
+def test_slow_read_drip_server_aborts_within_wall_clock_deadline(chunked: bool, monkeypatch):
+    """Real local slow-drip TCP server (Content-Length & chunked) aborts strictly at the wall-clock deadline."""
+    import backend.utils.pdf_exporter as pdf_exp
+
+    monkeypatch.setattr(pdf_exp, "_PORTRAIT_TOTAL_DEADLINE_SECONDS", 0.8)
+    monkeypatch.setattr(pdf_exp, "_PORTRAIT_CONNECT_TIMEOUT", 2.0)
+    monkeypatch.setattr(pdf_exp, "_PORTRAIT_READ_TIMEOUT", 2.0)
+
+    server_hit = threading.Event()
+
+    def _slow_drip(srv_sock: socket.socket):
+        try:
+            conn, _ = srv_sock.accept()
+        except OSError:
+            return
+        with conn:
+            try:
+                conn.recv(4096)
+                server_hit.set()
+                if chunked:
+                    conn.sendall(
+                        b"HTTP/1.1 200 OK\r\n"
+                        b"Content-Type: image/jpeg\r\n"
+                        b"Transfer-Encoding: chunked\r\n"
+                        b"Connection: close\r\n\r\n"
+                    )
+                    for _ in range(25):
+                        conn.sendall(b"1\r\nA\r\n")
+                        time.sleep(0.2)
+                    conn.sendall(b"0\r\n\r\n")
+                else:
+                    conn.sendall(
+                        b"HTTP/1.1 200 OK\r\n"
+                        b"Content-Type: image/jpeg\r\n"
+                        b"Content-Length: 25\r\n"
+                        b"Connection: close\r\n\r\n"
+                    )
+                    for _ in range(25):
+                        conn.sendall(b"A")
+                        time.sleep(0.2)
+            except OSError:
+                pass
+
+    srv = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+    srv.bind(("127.0.0.1", 0))
+    srv.listen(1)
+    port = srv.getsockname()[1]
+    thread = threading.Thread(target=_slow_drip, args=(srv,), daemon=True)
+    thread.start()
+
+    try:
+        t0 = time.monotonic()
+        # Allow 127.0.0.1 peer IP only inside this slow-drip harness so streaming actually executes
+        with patch("backend.utils.url_safety.is_public_routable_ip", return_value=True):
+            result = _fetch_pinned_portrait_bytes(
+                f"http://slow.example.invalid:{port}/drip.jpg",
+                f"slow.example.invalid:{port}",
+                "slow.example.invalid",
+                ["127.0.0.1"],
+            )
+        elapsed = time.monotonic() - t0
+        assert server_hit.is_set(), "Slow-drip server must have received the HTTP request"
+        assert result is None
+        assert elapsed < 2.0, f"Slow-read drip hung past deadline: {elapsed:.2f}s"
+    finally:
+        srv.close()
+
+
+def test_dual_stack_ipv4_fallback_when_ipv6_unreachable():
+    """Dual-stack CDNs returning 4+ AAAA records before A must still attempt IPv4 and succeed if IPv6 fails."""
+    dns_ips = [
+        "2606:4700::1",
+        "2606:4700::2",
+        "2606:4700::3",
+        "2606:4700::4",
+        "151.101.1.140",
+    ]
+    ordered = _select_pinned_ip_candidates(dns_ips, limit=4)
+    assert "151.101.1.140" in ordered
+    assert ordered[0] == "151.101.1.140"
+
+    # Also prove ConnectionError on IPv6 falls back cleanly to IPv4 when IPv6 is attempted first
+    raw = _make_image_bytes("JPEG")
+    attempted_ips: list[str] = []
+
+    def _fake_session_get(self, url, **kwargs):
+        adapter = self.adapters.get("https://")
+        attempted_ips.append(adapter._pinned_ip)
+        if ":" in adapter._pinned_ip:
+            raise requests.ConnectionError("Network is unreachable (IPv6)")
+        return _make_mock_response(content_type="image/jpeg", body=raw)
+
+    with (
+        patch(
+            "backend.utils.url_safety.socket.getaddrinfo",
+            side_effect=_fake_getaddrinfo(dns_ips),
+        ),
+        patch(
+            "backend.utils.pdf_exporter._select_pinned_ip_candidates",
+            return_value=["2606:4700::1", "151.101.1.140"],
+        ),
+        patch.object(requests.Session, "get", _fake_session_get),
+    ):
+        stream = _load_portrait_bytes("https://dualstack.example.com/hero.jpg")
+
+    assert stream is not None
+    assert attempted_ips == ["2606:4700::1", "151.101.1.140"]
 
 
 @pytest.mark.parametrize(
@@ -215,7 +353,7 @@ def test_load_portrait_bytes_uses_pinned_session_and_normalizes(fmt: str, mode: 
         ),
         patch.object(requests.Session, "get", _fake_session_get),
     ):
-        stream = _load_portrait_bytes("https://images-wixmp.example.com/hero.img?token=xyz")
+        stream = _load_portrait_bytes("  https://images-wixmp.example.com/hero.img?token=xyz  ")
 
     assert stream is not None
     assert captured_trust_env == [False]
@@ -233,7 +371,7 @@ def test_load_portrait_bytes_uses_pinned_session_and_normalizes(fmt: str, mode: 
         assert normalized.format in ("JPEG", "PNG")
 
 
-def test_load_portrait_bytes_rejects_redirects_svg_html_oversized_slow_read_and_rebinding():
+def test_load_portrait_bytes_rejects_redirects_svg_html_oversized_and_rebinding():
     valid_jpg = _make_image_bytes("JPEG")
 
     with patch(
@@ -301,36 +439,19 @@ def test_load_portrait_bytes_rejects_redirects_svg_html_oversized_slow_read_and_
         ):
             assert _load_portrait_bytes("https://rebind.example.com/hero.jpg") is None
 
-        # 7. Slow-read DoS exceeding wall-clock deadline aborted cleanly
-        tick = {"t": 0.0}
 
-        def _advancing_monotonic():
-            val = tick["t"]
-            tick["t"] += 20.0
-            return val
-
-        with (
-            patch.object(
-                requests.Session,
-                "get",
-                return_value=_make_mock_response(
-                    content_type="image/jpeg", chunks=[valid_jpg[:10], valid_jpg[10:]]
-                ),
-            ),
-            patch("time.monotonic", side_effect=_advancing_monotonic),
-        ):
-            assert _load_portrait_bytes("https://slow.example.com/hero.jpg") is None
-
-
-def test_external_portraits_path_never_shadows_local_portrait_dir():
-    """An external https://cdn.example.com/portraits/<name> URL must NOT read a local PORTRAIT_DIR file."""
+def test_external_and_protocol_relative_portraits_never_shadow_local_portrait_dir():
+    """Neither https://cdn.example.com/portraits/<name> nor //cdn.example.com/portraits/<name> may read local PORTRAIT_DIR."""
     os.makedirs(PORTRAIT_DIR, exist_ok=True)
     local_fname = "shadow_collision_test_999.png"
     local_path = os.path.join(PORTRAIT_DIR, local_fname)
     Image.new("RGB", (20, 20), color=(255, 0, 0)).save(local_path, format="PNG")
 
     try:
-        # External CDN returning 404 must return None (NOT fall back to local disk file!)
+        # 1. Protocol-relative URL must be rejected outright without touching local disk
+        assert _load_portrait_bytes(f"//cdn.example.com/portraits/{local_fname}") is None
+
+        # 2. External CDN returning 404 must return None (NOT fall back to local disk file!)
         with (
             patch(
                 "backend.utils.url_safety.socket.getaddrinfo",

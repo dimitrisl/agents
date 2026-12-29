@@ -4,6 +4,7 @@ import logging
 import os
 
 import requests
+import urllib3
 from pypdf import PdfReader, PdfWriter, generic
 from reportlab.lib.utils import ImageReader
 from reportlab.pdfgen import canvas
@@ -891,6 +892,10 @@ class _PinnedIPHTTPAdapter(HTTPAdapter):
         self._original_host = original_host
         super().__init__(**kwargs)
 
+    def request_url(self, request, proxies):
+        # Always send origin-form request targets; proxies are intentionally disabled for SSRF safety.
+        return super().request_url(request, proxies=None)
+
     def get_connection_with_tls_context(self, request, verify, proxies=None, cert=None):
         # Intentionally ignore proxies so env/caller proxy configuration cannot bypass SSRF IP pinning.
         host_params, pool_kwargs = self.build_connection_pool_key_attributes(request, verify, cert)
@@ -899,6 +904,21 @@ class _PinnedIPHTTPAdapter(HTTPAdapter):
             pool_kwargs["assert_hostname"] = self._original_host
             pool_kwargs["server_hostname"] = self._original_host
         return self.poolmanager.connection_from_host(**host_params, pool_kwargs=pool_kwargs)
+
+
+def _select_pinned_ip_candidates(resolved_ips: list[str], limit: int = 4) -> list[str]:
+    """Interleave IPv4 and IPv6 candidates (IPv4 first) so dual-stack CDNs work on IPv4-only Docker hosts."""
+    v4 = [ip for ip in resolved_ips if ":" not in ip]
+    v6 = [ip for ip in resolved_ips if ":" in ip]
+    candidates: list[str] = []
+    idx = 0
+    while len(candidates) < limit and (idx < len(v4) or idx < len(v6)):
+        if idx < len(v4):
+            candidates.append(v4[idx])
+        if len(candidates) < limit and idx < len(v6):
+            candidates.append(v6[idx])
+        idx += 1
+    return candidates
 
 
 def _is_local_app_portrait_host(hostname: str | None) -> bool:
@@ -954,8 +974,8 @@ def _normalize_portrait_image_bytes(raw_bytes: bytes) -> io.BytesIO | None:
         return None
 
 
-def _extract_peer_ip(resp: requests.Response) -> str | None:
-    """Best-effort extraction of connected peer IP from a streamed requests response (keep-alive & close)."""
+def _extract_response_socket(resp: requests.Response):
+    """Best-effort extraction of underlying TCP socket from a streamed requests response (keep-alive & close)."""
     try:
         raw = getattr(resp, "raw", None)
         conn = getattr(raw, "_connection", None)
@@ -965,6 +985,15 @@ def _extract_peer_ip(resp: requests.Response) -> str | None:
             inner_fp = getattr(fp, "fp", None)
             sock_io = getattr(inner_fp, "raw", None)
             sock = getattr(sock_io, "_sock", None)
+        return sock
+    except Exception:
+        return None
+
+
+def _extract_peer_ip(resp: requests.Response) -> str | None:
+    """Best-effort extraction of connected peer IP from a streamed requests response (keep-alive & close)."""
+    try:
+        sock = _extract_response_socket(resp)
         if sock is not None and hasattr(sock, "getpeername"):
             peer = sock.getpeername()
             if isinstance(peer, tuple) and peer and isinstance(peer[0], str):
@@ -972,6 +1001,56 @@ def _extract_peer_ip(resp: requests.Response) -> str | None:
     except Exception:
         pass
     return None
+
+
+def _read_stream_within_deadline(
+    resp: requests.Response,
+    deadline: float,
+    host_header: str,
+) -> bytes | None:
+    """Read streamed response body via single-recv read1() enforcing strict wall-clock deadline and byte cap."""
+    import time
+
+    raw = getattr(resp, "raw", None)
+    if raw is None or not hasattr(raw, "read1"):
+        logger.warning("External portrait response from %s lacks raw.read1 stream", host_header)
+        return None
+
+    buf = bytearray()
+    while True:
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            logger.warning(
+                "Aborted slow-read external portrait from %s (>%.1fs)",
+                host_header,
+                _PORTRAIT_TOTAL_DEADLINE_SECONDS,
+            )
+            return None
+        sock = _extract_response_socket(resp)
+        if sock is not None and hasattr(sock, "settimeout"):
+            try:
+                sock.settimeout(remaining)
+            except OSError:
+                pass
+        chunk = raw.read1(65536, decode_content=True)
+        if not chunk:
+            break
+        if time.monotonic() > deadline:
+            logger.warning(
+                "Aborted slow-read external portrait from %s (>%.1fs)",
+                host_header,
+                _PORTRAIT_TOTAL_DEADLINE_SECONDS,
+            )
+            return None
+        buf.extend(chunk)
+        if len(buf) > _MAX_PORTRAIT_BYTES:
+            logger.warning(
+                "Rejected oversized streamed portrait (>%d bytes)",
+                _MAX_PORTRAIT_BYTES,
+            )
+            return None
+
+    return bytes(buf)
 
 
 def _fetch_pinned_portrait_bytes(
@@ -995,7 +1074,7 @@ def _fetch_pinned_portrait_bytes(
         "Accept-Encoding": "identity",
     }
 
-    for pinned_ip in resolved_ips[:3]:
+    for pinned_ip in _select_pinned_ip_candidates(resolved_ips, limit=4):
         if time.monotonic() >= deadline:
             logger.warning(
                 "Aborted external portrait fetch (%s): total deadline exceeded", host_header
@@ -1056,26 +1135,9 @@ def _fetch_pinned_portrait_bytes(
                         )
                         return None
 
-                    buf = bytearray()
-                    for chunk in resp.iter_content(chunk_size=65536):
-                        if time.monotonic() > deadline:
-                            logger.warning(
-                                "Aborted slow-read external portrait from %s (>%.1fs)",
-                                host_header,
-                                _PORTRAIT_TOTAL_DEADLINE_SECONDS,
-                            )
-                            return None
-                        if not chunk:
-                            continue
-                        buf.extend(chunk)
-                        if len(buf) > _MAX_PORTRAIT_BYTES:
-                            logger.warning(
-                                "Rejected oversized streamed portrait (>%d bytes)",
-                                _MAX_PORTRAIT_BYTES,
-                            )
-                            return None
-
-                    raw_bytes = bytes(buf)
+                    raw_bytes = _read_stream_within_deadline(resp, deadline, host_header)
+                    if not raw_bytes:
+                        return None
                     if not any(
                         validate_image_magic_bytes(raw_bytes[:16], ext)
                         for ext in (".png", ".jpg", ".webp", ".gif")
@@ -1094,7 +1156,7 @@ def _fetch_pinned_portrait_bytes(
                 e,
             )
             continue
-        except requests.RequestException as e:
+        except (requests.RequestException, urllib3.exceptions.HTTPError, OSError) as e:
             logger.warning(f"Failed to fetch external portrait: {e}")
             return None
 
@@ -1103,7 +1165,10 @@ def _fetch_pinned_portrait_bytes(
 
 def _load_portrait_bytes(image_url: str) -> io.BytesIO | None:
     """Safely load portrait image bytes from local PORTRAIT_DIR or IP-pinned public HTTP(S) URLs."""
-    if not image_url or not isinstance(image_url, str) or image_url.startswith("data:"):
+    if not image_url or not isinstance(image_url, str):
+        return None
+    cleaned_url = image_url.strip()
+    if not cleaned_url or cleaned_url.lower().startswith("data:"):
         return None
     try:
         from urllib.parse import unquote, urlparse
@@ -1111,7 +1176,7 @@ def _load_portrait_bytes(image_url: str) -> io.BytesIO | None:
         from backend.utils.path_safety import safe_path
         from backend.utils.url_safety import resolve_public_image_url
 
-        parsed = urlparse(image_url)
+        parsed = urlparse(cleaned_url)
         scheme = (parsed.scheme or "").lower()
 
         if scheme == "data":
@@ -1147,20 +1212,27 @@ def _load_portrait_bytes(image_url: str) -> io.BytesIO | None:
 
             # 2. Strict fail-closed SSRF resolution & IP-pinned fetch (zero second DNS lookup).
             try:
-                safe_url, resolved_ips = resolve_public_image_url(image_url)
+                safe_url, resolved_ips = resolve_public_image_url(cleaned_url)
             except ValueError as e:
                 logger.warning("Blocked SSRF attempt for portrait domain %s: %s", parsed.netloc, e)
                 return None
 
-            orig_host = (parsed.hostname or "").strip().lower().rstrip(".")
-            return _fetch_pinned_portrait_bytes(safe_url, parsed.netloc, orig_host, resolved_ips)
+            safe_parsed = urlparse(safe_url)
+            orig_host = (safe_parsed.hostname or "").strip().lower().rstrip(".")
+            return _fetch_pinned_portrait_bytes(
+                safe_url, safe_parsed.netloc, orig_host, resolved_ips
+            )
 
-        if scheme:
-            logger.warning("Blocked unsupported portrait URI scheme: %r", scheme)
+        if scheme or parsed.netloc:
+            logger.warning(
+                "Blocked unsupported or protocol-relative portrait URI: scheme=%r netloc=%r",
+                scheme,
+                parsed.netloc,
+            )
             return None
 
         # Local relative path (e.g. /api/v1/portraits/hero.png or data/portraits/hero.png)
-        decoded_full = unquote(image_url)
+        decoded_full = unquote(cleaned_url)
         if ".." in decoded_full or "\\" in decoded_full:
             logger.warning("Blocked path traversal attempt in local portrait path")
             return None

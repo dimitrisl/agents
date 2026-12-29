@@ -10,9 +10,10 @@ import type {
   LevelUpApplyRequest,
   OfficialSidekickDoc,
 } from '../../../core/models/character.model';
-import type {
+import {
   RulesValidationResponse,
   RulesValidationResult,
+  normalizeRulesValidationResult,
 } from '../../../core/models/rules-validation.model';
 import {
   BeastPreset,
@@ -659,6 +660,7 @@ export class PlayerRestLevelService implements OnDestroy {
   onValidateCharacter(): void {
     const char = this.charState.activeCharacter();
     if (!char) return;
+    const targetCharId = char.char_id;
     this.isValidating = true;
     this.validationResult = null;
     this.showValidationModal.set(true);
@@ -669,10 +671,12 @@ export class PlayerRestLevelService implements OnDestroy {
       .subscribe({
         next: (res) => {
           this.isValidating = false;
-          this.validationResult = res.validation_result;
+          if (this.charState.activeCharacter()?.char_id !== targetCharId) return;
+          this.validationResult = normalizeRulesValidationResult(res?.validation_result);
         },
         error: () => {
           this.isValidating = false;
+          if (this.charState.activeCharacter()?.char_id !== targetCharId) return;
           this.rollToast.showMessage('⚠️ VALIDATION FAILED', 'Failed to validate character build.');
         },
       });
