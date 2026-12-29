@@ -351,29 +351,49 @@ def compute_damage_defense_state(
     if "warforged" in race_low and "Poison" not in resistances_list:
         resistances_list.append("Poison")
 
-    # 2024 Tiefling Fiendish Legacy lineage resistance (Abyssal=Poison, Chthonic=Necrotic, Infernal/default=Fire)
+    # 2024 Tiefling Fiendish Legacy lineage resistance (Abyssal=Poison, Chthonic=Necrotic, Infernal/default=Fire).
+    # Resolve strictly in precedence order: explicit race string -> Fiendish Legacy / Race feature name -> unambiguous
+    # Race feature description (ignoring unrelated spells/feats like "Infernal Calling" or language prose).
     if is_2024 and "tiefling" in race_low:
-        lineage_hint = race_low
-        for f in ft_entries:
-            fn = str((f.get("name") if isinstance(f, dict) else f) or "").strip().lower()
-            fd = str((f.get("description") if isinstance(f, dict) else "") or "").strip().lower()
-            if "abyssal" in fn or "chthonic" in fn or "infernal" in fn:
-                lineage_hint += f" {fn}"
-            elif fd and "choose " not in fd and ("abyssal" in fd or "chthonic" in fd):
-                lineage_hint += f" {fd}"
-        if (
-            "abyssal" in lineage_hint
-            and "chthonic" not in lineage_hint
-            and "infernal" not in lineage_hint
-        ):
+
+        def _detect_unique_lineage(text: str) -> str | None:
+            hits = [k for k in ("abyssal", "chthonic", "infernal") if k in text]
+            return hits[0] if len(hits) == 1 else None
+
+        tiefling_lineage = _detect_unique_lineage(race_low)
+        if tiefling_lineage is None:
+            for f in ft_entries:
+                fn = str((f.get("name") if isinstance(f, dict) else f) or "").strip().lower()
+                src = str((f.get("source") if isinstance(f, dict) else "") or "").strip().lower()
+                if "fiendish legacy" in fn or src == "race":
+                    matched = _detect_unique_lineage(fn)
+                    if matched:
+                        tiefling_lineage = matched
+                        break
+        if tiefling_lineage is None:
+            for f in ft_entries:
+                fn = str((f.get("name") if isinstance(f, dict) else f) or "").strip().lower()
+                fd = (
+                    str((f.get("description") if isinstance(f, dict) else "") or "").strip().lower()
+                )
+                src = str((f.get("source") if isinstance(f, dict) else "") or "").strip().lower()
+                if (
+                    ("fiendish legacy" in fn or src == "race")
+                    and fd
+                    and "choose " not in fd
+                    and "language" not in fd
+                    and "speak abyssal" not in fd
+                ):
+                    matched = _detect_unique_lineage(fd)
+                    if matched:
+                        tiefling_lineage = matched
+                        break
+
+        if tiefling_lineage == "abyssal":
             resistances_list = [r for r in resistances_list if r.lower() != "fire"]
             if "Poison" not in resistances_list:
                 resistances_list.append("Poison")
-        elif (
-            "chthonic" in lineage_hint
-            and "abyssal" not in lineage_hint
-            and "infernal" not in lineage_hint
-        ):
+        elif tiefling_lineage == "chthonic":
             resistances_list = [r for r in resistances_list if r.lower() != "fire"]
             if "Necrotic" not in resistances_list:
                 resistances_list.append("Necrotic")

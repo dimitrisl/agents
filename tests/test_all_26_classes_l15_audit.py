@@ -1,7 +1,8 @@
 """
 Permanent full-matrix L1 -> L15 regression suite covering all 13 D&D classes across both
 2014 Edition and 2024 Revision (5.5e), plus Direct L15 manual forge, Hexblade/Pact of the Blade,
-Witch Sight, Tiefling lineage resistances, 2024 Warlock resources, Multiclassing & L19-L20 Capstones.
+Witch Sight, Tiefling lineage resistances, 2024 Warlock resources, College of Dance unarmored sync,
+subclasses catalog parity, Mystic Arcanum PDF checkboxes, and level-up prep-cap ordering.
 """
 
 from unittest.mock import patch
@@ -1077,3 +1078,377 @@ def test_2024_warlock_subclass_resources_tiefling_lineages_and_validator_cap_not
     over_prep["prepared_spells"] = [f"Spell {i}" for i in range(20)]
     notices = collect_build_suggestions(over_prep)
     assert any("exceed your maximum prepared spell limit" in n for n in notices)
+
+
+def test_direct_l15_2024_college_of_dance_bard_stays_unarmored_after_sync():
+    """Direct L15 2024 College of Dance Bard keeps Leather Armor unequipped after sync_character_stats() (AC 18, not 14)."""
+    mdb = mongomock.MongoClient()["audit_direct_dance"]
+    client, orig_ov, orig_lim = _make_client(mdb)
+    try:
+        with patch("backend.services.forge.manual_forge.generate_ai_json", return_value=None):
+            resp = client.post(
+                "/api/v1/forge/enrich-manual",
+                json={
+                    "target_level": 15,
+                    "race": "Human",
+                    "char_class": "Bard",
+                    "background": "Entertainer",
+                    "subclass": "College of Dance",
+                    "name": "Dancer15",
+                    "base_stats": {"STR": 8, "DEX": 16, "CON": 14, "INT": 10, "WIS": 10, "CHA": 20},
+                    "skill_proficiencies": ["Acrobatics", "Performance", "Persuasion", "Deception"],
+                    "edition": EDITION_2024,
+                    "auto_spells": True,
+                    "auto_feats": False,
+                },
+            )
+            assert resp.status_code == 200, resp.text
+            hero = resp.json()
+            leather = [
+                e
+                for e in hero.get("equipment", [])
+                if str(e.get("name") or "").strip().lower() in ("leather armor", "leather")
+            ]
+            assert leather and all(not e.get("equipped") for e in leather)
+            assert hero["armor_class"] == 18  # 10 + DEX(3) + CHA(5)
+    finally:
+        app.dependency_overrides = orig_ov
+        limiter.enabled = orig_lim
+
+
+def test_2024_manual_forge_asi_feat_names_and_level_budget():
+    """2024 'Ability Score Improvement' entries apply full +2, honor explicit stats, avoid Feat traits, and obey level budget."""
+    mdb = mongomock.MongoClient()["audit_manual_asi"]
+    client, orig_ov, orig_lim = _make_client(mdb)
+    try:
+        with patch("backend.services.forge.manual_forge.generate_ai_json", return_value=None):
+            resp = client.post(
+                "/api/v1/forge/enrich-manual",
+                json={
+                    "target_level": 12,
+                    "race": "Human",
+                    "char_class": "Warlock",
+                    "background": "Charlatan",
+                    "subclass": "Fiend Patron",
+                    "name": "AsiLock",
+                    "base_stats": {"STR": 8, "DEX": 14, "CON": 14, "INT": 10, "WIS": 12, "CHA": 16},
+                    "skill_proficiencies": ["Arcana", "Deception"],
+                    "edition": EDITION_2024,
+                    "auto_spells": False,
+                    "auto_feats": False,
+                    "chosen_feats": [
+                        "Ability Score Improvement (+2 CHA)",
+                        "Ability Score Improvement (+1 STR, +1 CON)",
+                        "Ability Score Improvement",
+                    ],
+                },
+            )
+            assert resp.status_code == 200, resp.text
+            hero = resp.json()
+            assert hero["stats"]["CHA"] == 20  # 16 +2 (first) +2 (bare third via priority)
+            assert hero["stats"]["STR"] == 9  # 8 +1
+            assert hero["stats"]["CON"] == 15  # 14 +1
+            asi_advs = [a for a in hero["advancements"] if a["type"] == "ASI"]
+            assert len(asi_advs) == 3
+            assert not any(
+                "ability score improvement" in str(f.get("name") or "").lower()
+                and (
+                    str(f.get("source") or "").lower() == "feat"
+                    or str(f.get("name") or "").lower().startswith("feat:")
+                )
+                for f in hero["features_traits"]
+            )
+
+            # L1 character cannot apply ASI entries via chosen_feats
+            resp_l1 = client.post(
+                "/api/v1/forge/enrich-manual",
+                json={
+                    "target_level": 1,
+                    "race": "Human",
+                    "char_class": "Fighter",
+                    "background": "Soldier",
+                    "name": "Lvl1Guard",
+                    "base_stats": {"STR": 15, "DEX": 14, "CON": 14, "INT": 8, "WIS": 10, "CHA": 10},
+                    "skill_proficiencies": ["Athletics", "Intimidation"],
+                    "edition": EDITION_2024,
+                    "auto_spells": False,
+                    "auto_feats": False,
+                    "chosen_feats": ["+2 STR", "Ability Score Improvement (+2 DEX)"],
+                },
+            )
+            assert resp_l1.status_code == 200, resp_l1.text
+            hero_l1 = resp_l1.json()
+            assert hero_l1["stats"]["STR"] == 15
+            assert hero_l1["stats"]["DEX"] == 14
+    finally:
+        app.dependency_overrides = orig_ov
+        limiter.enabled = orig_lim
+
+
+def test_subclasses_index_constants_and_subclass_files_parity():
+    """subclasses.json, SUBCLASSES_2024 constants, and data/rules/subclasses/{2014,2024}/*.json stay 100% synced."""
+    import json
+    from pathlib import Path
+
+    from backend.core.constants import SUBCLASSES_2024
+
+    root = Path(__file__).resolve().parent.parent / "data" / "rules"
+    sub_index = json.loads((root / "subclasses.json").read_text(encoding="utf-8"))
+    for ed_key, folder in [("2014 Edition", "2014"), ("2024 Edition", "2024")]:
+        for cls_name, listed in sub_index[ed_key].items():
+            sub_file = root / "subclasses" / folder / f"{cls_name.lower()}.json"
+            assert sub_file.exists(), f"Missing subclass file {sub_file}"
+            file_subs = set(
+                (json.loads(sub_file.read_text(encoding="utf-8")).get("subclasses") or {}).keys()
+            )
+            assert set(listed) == file_subs, (
+                f"Mismatch for {ed_key} {cls_name}: {set(listed) ^ file_subs}"
+            )
+            if ed_key == "2024 Edition":
+                assert set(SUBCLASSES_2024[cls_name]) == file_subs
+    assert "Horizon Walker" in sub_index["2024 Edition"]["Ranger"]
+    assert "Horizon Walker" in SUBCLASSES_2024["Ranger"]
+
+
+def test_tiefling_lineage_isolation_witch_sight_edition_and_mystic_arcanum_pdf():
+    """Tiefling lineage resists unrelated feature lore, 2014 vs 2024 Witch Sight differs, and Mystic Arcanum checks PDF boxes."""
+    from backend.utils.pdf_exporter import PDFMappingProvider
+
+    chthonic_with_infernal = process_character_update(
+        {
+            "char_id": "tief_chth",
+            "char_name": "Nyx",
+            "char_class": "Warlock",
+            "char_level": 15,
+            "classes": [{"class_name": "Warlock", "level": 15, "subclass": "Fiend Patron"}],
+            "race": "Tiefling (Chthonic)",
+            "dnd_edition": EDITION_2024,
+            "stats": {"STR": 8, "DEX": 14, "CON": 14, "INT": 10, "WIS": 12, "CHA": 20},
+            "features_traits": [
+                {"name": "Infernal Calling", "description": "Summon a devil.", "source": "Spell"},
+            ],
+        }
+    )
+    assert chthonic_with_infernal["damage_resistances"] == ["Necrotic"]
+
+    default_with_abyssal_lore = process_character_update(
+        {
+            "char_id": "tief_def",
+            "char_name": "Ignis",
+            "char_class": "Warlock",
+            "char_level": 15,
+            "classes": [{"class_name": "Warlock", "level": 15, "subclass": "Fiend Patron"}],
+            "race": "Tiefling",
+            "dnd_edition": EDITION_2024,
+            "stats": {"STR": 8, "DEX": 14, "CON": 14, "INT": 10, "WIS": 12, "CHA": 20},
+            "features_traits": [
+                {
+                    "name": "Demon Scholar",
+                    "description": "You speak Abyssal and know demon lore.",
+                    "source": "Background",
+                },
+            ],
+        }
+    )
+    assert default_with_abyssal_lore["damage_resistances"] == ["Fire"]
+
+    # 2014 Witch Sight vs 2024 Witch Sight
+    lock14_ws = process_character_update(
+        {
+            "char_id": "ws14",
+            "char_name": "Seer14",
+            "char_class": "Warlock",
+            "char_level": 15,
+            "dnd_edition": EDITION_2014,
+            "stats": {"STR": 8, "DEX": 14, "CON": 14, "INT": 10, "WIS": 12, "CHA": 20},
+            "features_traits": [
+                {"name": "Witch Sight", "description": "See true form within 30 ft."}
+            ],
+        }
+    )
+    assert "Witch Sight 30 ft. (True Form)" in lock14_ws["senses"]
+    assert "Truesight 30 ft." not in lock14_ws["senses"]
+
+    # Warlock Mystic Arcanum L6-L8 checkboxes export as "Yes" in PDF mapping even when omitted from prepared_spells
+    arcanum_lock = process_character_update(
+        {
+            "char_id": "arc_pdf",
+            "char_name": "ArcanumLock",
+            "char_class": "Warlock",
+            "subclass": "Fiend Patron",
+            "char_level": 15,
+            "classes": [{"class_name": "Warlock", "level": 15, "subclass": "Fiend Patron"}],
+            "race": "Human",
+            "dnd_edition": EDITION_2024,
+            "stats": {"STR": 8, "DEX": 14, "CON": 14, "INT": 10, "WIS": 12, "CHA": 20},
+            "spells": {
+                "cantrips": ["Eldritch Blast"],
+                "level_1": ["Hex"],
+                "level_6": ["True Seeing"],
+                "level_7": ["Forcecage"],
+            },
+            "prepared_spells": ["Hex"],
+        }
+    )
+    mp = PDFMappingProvider("standard_2024")
+    fields = mp.get_field_data(arcanum_lock)
+    spell_checks = mp.mapping.get("spell_checks", {})
+    l6_keys = mp.mapping.get("spells", {}).get("level_6", [])
+    assert l6_keys and fields.get(l6_keys[0]) == "True Seeing"
+    cb_key = spell_checks.get(l6_keys[0])
+    assert cb_key and fields.get(cb_key) == "Yes"
+
+
+def test_college_of_dance_l3_level_up_respects_equipped_shield_and_prep_cap_asi_order():
+    """2024 College of Dance L3 does not drop Leather Armor when holding a Shield, and level-up applies ASI before spell prep cap."""
+    mdb = mongomock.MongoClient()["audit_dance_and_prep_order"]
+    client, orig_ov, orig_lim = _make_client(mdb)
+    try:
+        # 1. Fighter 1 / Bard 2 -> Bard 3 with Leather Armor + Shield keeps Leather Armor equipped (AC 15, not 14)
+        fb_doc = process_character_update(
+            {
+                "char_id": "fb_dance",
+                "owner_id": "audit_26_user",
+                "char_name": "ShieldDancer",
+                "char_class": "Fighter",
+                "char_level": 3,
+                "classes": [
+                    {"class_name": "Fighter", "level": 1},
+                    {"class_name": "Bard", "level": 2},
+                ],
+                "race": "Human",
+                "background": "Soldier",
+                "dnd_edition": EDITION_2024,
+                "stats": {"STR": 10, "DEX": 14, "CON": 14, "INT": 10, "WIS": 10, "CHA": 16},
+                "equipment": [
+                    {"name": "Leather Armor", "equipped": True},
+                    {"name": "Shield", "equipped": True},
+                ],
+                "version": 1,
+            }
+        )
+        assert fb_doc["armor_class"] == 15  # 11 + DEX(2) + Shield(2)
+        mdb["characters"].insert_one(dict(fb_doc))
+        ana = client.post(
+            "/api/v1/forge/level-up-analysis",
+            json={"character": fb_doc, "user_choices": {"level_up_class": "Bard"}},
+        )
+        assert ana.status_code == 200, ana.text
+        ana_body = ana.json()
+        choices = {"level_up_class": "Bard"}
+        for idx, ch in enumerate(ana_body.get("choices_required") or []):
+            t = ch.get("type")
+            opts = ch.get("options") or []
+            if t == "subclass":
+                choices[f"subclass_{idx}"] = "College of Dance"
+            elif t == "spell" and opts:
+                choices[f"spell_{idx}"] = opts[0]
+            elif t == "expertise" and opts:
+                choices[f"expertise_{idx}"] = opts[idx % len(opts)]
+        applied = client.post(
+            "/api/v1/forge/level-up-apply",
+            json={"character_id": "fb_dance", "analysis": ana_body, "user_choices": choices},
+        )
+        assert applied.status_code == 200, applied.text
+        updated_fb = applied.json()
+        leather_eq = next(
+            e
+            for e in updated_fb["equipment"]
+            if str(e.get("name") or "").lower() == "leather armor"
+        )
+        assert leather_eq["equipped"] is True
+        assert updated_fb["armor_class"] == 15
+
+        # 2. 2014 Cleric L3->L4: spell key listed BEFORE feat (+2 WIS) key in user_choices still uses post-ASI prep cap (7)
+        cleric3 = process_character_update(
+            {
+                "char_id": "cleric_order",
+                "owner_id": "audit_26_user",
+                "char_name": "OrderCleric",
+                "char_class": "Cleric",
+                "subclass": "Life Domain",
+                "char_level": 3,
+                "classes": [{"class_name": "Cleric", "level": 3, "subclass": "Life Domain"}],
+                "race": "Human",
+                "background": "Acolyte",
+                "dnd_edition": EDITION_2014,
+                "stats": {"STR": 14, "DEX": 10, "CON": 14, "INT": 10, "WIS": 16, "CHA": 10},
+                "spells": {
+                    "cantrips": ["Sacred Flame", "Guidance", "Thaumaturgy"],
+                    "level_1": [
+                        "Bless",
+                        "Cure Wounds",
+                        "Guiding Bolt",
+                        "Healing Word",
+                        "Shield of Faith",
+                        "Command",
+                    ],
+                    "level_2": ["Lesser Restoration", "Spiritual Weapon", "Aid", "Hold Person"],
+                },
+                # 6 manual prepared spells (Bless, Cure Wounds, Lesser Restoration, Spiritual Weapon are Life Domain always-prepared)
+                "prepared_spells": [
+                    "Guiding Bolt",
+                    "Healing Word",
+                    "Shield of Faith",
+                    "Command",
+                    "Aid",
+                    "Hold Person",
+                ],
+                "version": 1,
+            }
+        )
+        mdb["characters"].insert_one(dict(cleric3))
+        ana_c = client.post(
+            "/api/v1/forge/level-up-analysis",
+            json={"character": cleric3, "user_choices": {"level_up_class": "Cleric"}},
+        )
+        assert ana_c.status_code == 200, ana_c.text
+        ana_c_body = ana_c.json()
+        # Intentionally place spell choice BEFORE feat choice in dict order; at L4 with WIS 16->18,
+        # pre-ASI cap is 4+3=7 vs post-ASI cap is 4+4=8. Adding a 7th spell & verifying WIS=18 + cap=8 works.
+        # Add 1 more manual spell so pre-ASI cap (7) is already full before ASI raises cap to 8!
+        mdb["characters"].update_one(
+            {"char_id": "cleric_order"},
+            {"$push": {"spells.level_1": "Detect Magic", "prepared_spells": "Detect Magic"}},
+        )
+        user_ch_ordered = {"level_up_class": "Cleric"}
+        spell_idx = next(
+            i
+            for i, c in enumerate(ana_c_body["choices_required"])
+            if c["type"] == "spell" and "Cantrip" not in c["label"]
+        )
+        cantrip_idx = next(
+            i
+            for i, c in enumerate(ana_c_body["choices_required"])
+            if c["type"] == "spell" and "Cantrip" in c["label"]
+        )
+        feat_idx = next(
+            i for i, c in enumerate(ana_c_body["choices_required"]) if c["type"] == "feat"
+        )
+        # Put spell BEFORE feat in payload.user_choices!
+        picked_spell = next(
+            s for s in ana_c_body["choices_required"][spell_idx]["options"] if s != "Detect Magic"
+        )
+        user_ch_ordered[f"spell_{spell_idx}"] = picked_spell
+        user_ch_ordered[f"spell_{cantrip_idx}"] = ana_c_body["choices_required"][cantrip_idx][
+            "options"
+        ][0]
+        user_ch_ordered[f"feat_{feat_idx}"] = "+2 to one Stat"
+        user_ch_ordered[f"feat_stat1_{feat_idx}"] = "WIS"
+
+        app_c = client.post(
+            "/api/v1/forge/level-up-apply",
+            json={
+                "character_id": "cleric_order",
+                "analysis": ana_c_body,
+                "user_choices": user_ch_ordered,
+            },
+        )
+        assert app_c.status_code == 200, app_c.text
+        cleric4 = app_c.json()
+        assert cleric4["stats"]["WIS"] == 18
+        assert cleric4["max_prepared_spells"] == 8
+        assert picked_spell in cleric4["prepared_spells"]
+    finally:
+        app.dependency_overrides = orig_ov
+        limiter.enabled = orig_lim

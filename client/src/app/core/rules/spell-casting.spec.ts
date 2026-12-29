@@ -5,6 +5,7 @@ import {
   diceForCast,
   isAlwaysPreparedSpell,
   isRitualSpell,
+  isWarlockMysticArcanumSpell,
   maxPreparedSpells,
   preparedSpellsCount,
   RITUAL_SPELLS_2014,
@@ -792,5 +793,8 @@ describe('prepared caps, always-prepared split, and 2014 vs 2024 ritual casting 
       prepared_spells: ['Eldritch Blast', 'Hex', 'Armor of Agathys', 'Fireball', 'True Seeing', 'Forcecage', 'Dominate Monster'],
     });
     expect(preparedSpellsCount(warlock15)).toBe(2);
+    expect(isWarlockMysticArcanumSpell(warlock15, 'True Seeing')).toBe(true);
+    expect(isWarlockMysticArcanumSpell(warlock15, 'Forcecage')).toBe(true);
+    expect(isWarlockMysticArcanumSpell(warlock15, 'Hex')).toBe(false);
   });
 });

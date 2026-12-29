@@ -224,8 +224,10 @@ def run_traits_delegates_phase(ctx: SyncContext) -> None:
             senses_list.append("Blindsight 10 ft.")
         if "devil's sight" in fn and "Devil's Sight 120 ft." not in senses_list:
             senses_list.append("Devil's Sight 120 ft.")
-        if "witch sight" in fn and "Truesight 30 ft." not in senses_list:
-            senses_list.append("Truesight 30 ft.")
+        if "witch sight" in fn:
+            ws_sense = "Truesight 30 ft." if is_2024 else "Witch Sight 30 ft. (True Form)"
+            if ws_sense not in senses_list:
+                senses_list.append(ws_sense)
         if "eyes of the dark" in fn and not any(
             "darkvision" in s.lower() and "120" in s for s in senses_list
         ):

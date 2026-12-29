@@ -142,7 +142,9 @@ function isHexWarriorWeapon(weapon: Weapon, char?: CharacterSchema | null): bool
     /\b(bow|crossbow|sling|dart|blowgun)\b/.test(name) ||
     /longbow|shortbow/.test(name);
   const isRanged = isStrictRanged || (range.includes('/') && !props.includes('thrown'));
-  const isTwoHanded = props.includes('two-handed');
+  const isTwoHanded =
+    props.includes('two-handed') ||
+    /\b(greatsword|greataxe|maul|glaive|halberd|pike|greatclub)\b/.test(name);
   return !isRanged && (!isTwoHanded || hasPactBlade);
 }
 

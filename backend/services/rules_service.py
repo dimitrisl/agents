@@ -1196,16 +1196,21 @@ def inject_mandatory_character_grants(
                     class_lower, [{"name": "Explorer's Pack", "equipped": False}]
                 )
             ]
-            # 2024 College of Dance Bard (L3+): keep starting Leather Armor unequipped so Dazzling Footwork AC applies
+            # 2024 College of Dance Bard (L3+): keep starting Leather Armor unequipped when Dazzling Footwork AC beats it
             if (
                 is_2024
                 and class_lower == "bard"
                 and level >= 3
                 and "college of dance" in str(char_data.get("subclass") or "").lower()
             ):
-                for item in default_eq:
-                    if str(item.get("name") or "").strip().lower() in ("leather armor", "leather"):
-                        item["equipped"] = False
+                cha_score = int((char_data.get("stats") or {}).get("CHA", 10) or 10)
+                if 10 + (cha_score - 10) // 2 > 11:
+                    for item in default_eq:
+                        if str(item.get("name") or "").strip().lower() in (
+                            "leather armor",
+                            "leather",
+                        ):
+                            item["equipped"] = False
             eq_names_lower = {it["name"].lower() for it in default_eq}
             for tool_name in bg_valid_tools:
                 if tool_name.lower() not in eq_names_lower:
@@ -1673,11 +1678,15 @@ def inject_unlocked_innate_and_base_always_spells(
                 for sp_title in sp_list:
                     _grant_spell(str(sp_title), mark_prepared=True)
         for k, val in block.items():
-            if (k == "always" or str(k).startswith("level_") or str(k).isdigit()) and isinstance(
-                val, list
-            ):
-                for sp_title in val:
-                    _grant_spell(str(sp_title), mark_prepared=True)
+            if not isinstance(val, list):
+                continue
+            if str(k).isdigit():
+                if level < int(k):
+                    continue
+            elif not (k == "always" or str(k).startswith("level_")):
+                continue
+            for sp_title in val:
+                _grant_spell(str(sp_title), mark_prepared=True)
 
     if race_data and isinstance(race_data.get("innate_spells"), dict):
         innate = race_data["innate_spells"]

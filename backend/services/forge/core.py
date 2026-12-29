@@ -699,3 +699,59 @@ def build_character_optimization_profile(
         or "Balanced optimization matching current sheet",
         "campaign_context_str": format_campaign_context(campaign_context),
     }
+
+
+_STAT_WORD_MAP: dict[str, str] = {
+    "str": "STR",
+    "strength": "STR",
+    "dex": "DEX",
+    "dexterity": "DEX",
+    "con": "CON",
+    "constitution": "CON",
+    "int": "INT",
+    "intelligence": "INT",
+    "wis": "WIS",
+    "wisdom": "WIS",
+    "cha": "CHA",
+    "charisma": "CHA",
+}
+
+
+def apply_manual_asi_choice(
+    f_clean: str,
+    asi_matches: list,
+    cur_stats: dict,
+    priority_order: list[str],
+    adv_lvl: int,
+) -> dict:
+    """Apply up to +2 ability score improvement (cap 20) from an explicit or bare ASI string."""
+    budget = 2
+    applied_parts: list[str] = []
+    if asi_matches:
+        for m in asi_matches:
+            if budget <= 0:
+                break
+            amt = min(int(m.group(1) or m.group(4)), budget)
+            code = _STAT_WORD_MAP[(m.group(2) or m.group(3)).lower()]
+            cur_v = int(cur_stats.get(code, 10) or 10)
+            cur_stats[code] = max(cur_v, min(20, cur_v + amt))
+            budget -= amt
+            applied_parts.append(f"+{amt} {code}")
+    else:
+        for code in list(priority_order) + [s for s in _STAT_KEYS if s not in priority_order]:
+            if budget <= 0:
+                break
+            cur_v = int(cur_stats.get(code, 10) or 10)
+            step = min(budget, max(0, 20 - cur_v))
+            if step <= 0:
+                continue
+            cur_stats[code] = cur_v + step
+            budget -= step
+            applied_parts.append(f"+{step} {code}")
+    label = ", ".join(applied_parts) or f_clean
+    return {
+        "level": adv_lvl,
+        "type": "ASI",
+        "name": label,
+        "description": f"Ability Score Improvement ({label}).",
+    }

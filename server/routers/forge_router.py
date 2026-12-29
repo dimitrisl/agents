@@ -520,7 +520,18 @@ async def apply_level_up(
     # Resolve any newly selected subclass before computing HP vitals so unlocks (e.g. 2024 L3 Draconic) match analyze_level_up
     chosen_subclass = pre_subclass
     if payload.user_choices:
-        for choice_key, choice_val in payload.user_choices.items():
+        # Process feat/ASI entries before spell entries so prepared-spell caps reflect newly applied ASI/half-feat stats
+        def _choice_priority(item: tuple[str, Any]) -> int:
+            k = item[0]
+            kp = k.rsplit("_", 1)
+            bt = kp[0] if (len(kp) == 2 and kp[1].isdigit()) else k
+            if bt == "feat":
+                return 0
+            if bt == "spell":
+                return 2
+            return 1
+
+        for choice_key, choice_val in sorted(payload.user_choices.items(), key=_choice_priority):
             if not choice_val:
                 continue
             key_parts = choice_key.rsplit("_", 1)
@@ -763,7 +774,18 @@ async def apply_level_up(
     structured_entries: list[tuple[str, str, str]] = []
     selected_spells_in_payload: set[str] = set()
     if payload.user_choices:
-        for choice_key, choice_val in payload.user_choices.items():
+        # Process feat/ASI entries before spell entries so prepared-spell caps reflect newly applied ASI/half-feat stats
+        def _choice_priority(item: tuple[str, Any]) -> int:
+            k = item[0]
+            kp = k.rsplit("_", 1)
+            bt = kp[0] if (len(kp) == 2 and kp[1].isdigit()) else k
+            if bt == "feat":
+                return 0
+            if bt == "spell":
+                return 2
+            return 1
+
+        for choice_key, choice_val in sorted(payload.user_choices.items(), key=_choice_priority):
             if (
                 not choice_val
                 or choice_key
@@ -1286,7 +1308,7 @@ async def apply_level_up(
     inject_unlocked_innate_and_base_always_spells(char_doc, edition, repo=RulesRepository())
 
     # 2024 College of Dance Bard (Dazzling Footwork): unequip mundane starting Leather Armor on L3 unlock
-    # when unarmored AC (10 + DEX + CHA) exceeds Leather Armor (11 + DEX).
+    # when no shield is equipped and unarmored AC (10 + DEX + CHA) exceeds Leather Armor (11 + DEX).
     if (
         is_2024_edition
         and target_class.strip().lower() == "bard"
@@ -1294,14 +1316,33 @@ async def apply_level_up(
         and "college of dance" in chosen_subclass.lower()
         and new_class_level == 3
     ):
+        from backend.services.stats.core import _is_shield_item
+
+        eq_list = char_doc.get("equipment") or []
+        has_equipped_shield = any(
+            isinstance(eq, dict)
+            and bool(eq.get("equipped"))
+            and _is_shield_item(str(eq.get("name") or ""), None)
+            for eq in eq_list
+        )
         stats_now = char_doc.get("stats") or {}
         cha_m = (int(stats_now.get("CHA", 10) or 10) - 10) // 2
-        if 10 + cha_m > 11:
-            for eq in char_doc.get("equipment") or []:
-                if isinstance(eq, dict) and str(eq.get("name") or "").strip().lower() in (
-                    "leather armor",
-                    "leather",
-                ):
+        if not has_equipped_shield and 10 + cha_m > 11:
+            for eq in eq_list:
+                if not isinstance(eq, dict):
+                    continue
+                eq_name_low = str(eq.get("name") or "").strip().lower()
+                if eq_name_low not in ("leather armor", "leather"):
+                    continue
+                try:
+                    custom_ac = int(eq.get("ac_bonus", 0) or 0)
+                except (TypeError, ValueError):
+                    custom_ac = 0
+                try:
+                    magic_b = int(eq.get("magic_bonus", 0) or 0)
+                except (TypeError, ValueError):
+                    magic_b = 0
+                if custom_ac <= 11 and magic_b <= 0:
                     eq["equipped"] = False
 
     # Sync stats deterministically

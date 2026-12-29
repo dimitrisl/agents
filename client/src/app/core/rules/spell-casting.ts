@@ -493,6 +493,16 @@ function warlockMysticArcanumSpellKeys(char: CharacterSchema | null | undefined)
   return keys;
 }
 
+/** True when the spell is a Warlock Mystic Arcanum (L6-L9) granted as a 1/Long Rest feature rather than a daily prepared slot. */
+export function isWarlockMysticArcanumSpell(
+  char: CharacterSchema | null | undefined,
+  spellName: string,
+): boolean {
+  const key = normalizeSpellKey(spellName);
+  if (!key) return false;
+  return warlockMysticArcanumSpellKeys(char).has(key);
+}
+
 /** Counts daily prepared leveled spells excluding cantrips, Mystic Arcanum, and locked always-prepared spells. */
 export function preparedSpellsCount(char: CharacterSchema | null | undefined): number {
   if (!char?.prepared_spells?.length) return 0;

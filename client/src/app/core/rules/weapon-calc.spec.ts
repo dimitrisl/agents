@@ -358,8 +358,24 @@ describe('Weapon Bonus Calculations and Breakdown', () => {
       properties: 'Heavy, Two-Handed',
       proficient: true,
     };
-    // Without Pact of the Blade, Two-Handed weapons cannot use Hex Warrior CHA
+    // Without Pact of the Blade, Two-Handed weapons cannot use Hex Warrior CHA (even when properties field is omitted)
     expect(calculateWeaponBreakdown(greatsword, hexblade2014).attack.statName).toBe('STR');
+    const bareGreatsword: Weapon = {
+      name: 'Greatsword',
+      attack_bonus: '+0',
+      damage_dice: '2d6',
+      proficient: true,
+    };
+    expect(calculateWeaponBreakdown(bareGreatsword, hexblade2014).attack.statName).toBe('STR');
+
+    const hexbladePactBlade: CharacterSchema = {
+      ...hexblade2014,
+      features_traits: [
+        ...(hexblade2014.features_traits || []),
+        { name: 'Pact of the Blade', description: 'Bond a melee weapon.' },
+      ],
+    };
+    expect(calculateWeaponBreakdown(bareGreatsword, hexbladePactBlade).attack.statName).toBe('CHA');
 
     const bladelock2024: CharacterSchema = {
       ...uladBhor,

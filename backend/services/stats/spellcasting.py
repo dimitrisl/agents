@@ -414,11 +414,15 @@ def collect_always_prepared_spells(
                     for raw_sp in sp_names:
                         _add_if_leveled(raw_sp)
         for k, val in block.items():
-            if (k == "always" or str(k).startswith("level_") or str(k).isdigit()) and isinstance(
-                val, list
-            ):
-                for raw_sp in val:
-                    _add_if_leveled(raw_sp)
+            if not isinstance(val, list):
+                continue
+            if str(k).isdigit():
+                if char_total_level < int(k):
+                    continue
+            elif not (k == "always" or str(k).startswith("level_")):
+                continue
+            for raw_sp in val:
+                _add_if_leveled(raw_sp)
 
     if isinstance((race_data or {}).get("innate_spells"), dict):
         _collect_innate_block(race_data["innate_spells"])

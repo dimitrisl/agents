@@ -194,7 +194,7 @@ SUBCLASSES_2024 = {
         "Oath of the Ancients",
         "Oath of Vengeance",
     ],
-    "Ranger": ["Beast Master", "Fey Wanderer", "Gloom Stalker", "Hunter"],
+    "Ranger": ["Beast Master", "Fey Wanderer", "Gloom Stalker", "Horizon Walker", "Hunter"],
     "Rogue": ["Arcane Trickster", "Assassin", "Soulknife", "Thief"],
     "Sorcerer": [
         "Aberrant Sorcery",

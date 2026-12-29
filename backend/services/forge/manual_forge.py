@@ -14,6 +14,7 @@ from backend.services.forge.core import (
     _get_class_stat_priority,
     _get_rules_repo,
     _seed_class_saving_throws,
+    apply_manual_asi_choice,
     generate_ai_json,
     generate_ai_response,
     logger,
@@ -412,20 +413,6 @@ def forge_character_manual(
         cur_stats = dict(result.get("stats") or base_stats)
         is_2024_ed = "2024" in str(edition or "")
         priority_order = _get_class_stat_priority(char_class, repo, edition)
-        _stat_word_map = {
-            "str": "STR",
-            "strength": "STR",
-            "dex": "DEX",
-            "dexterity": "DEX",
-            "con": "CON",
-            "constitution": "CON",
-            "int": "INT",
-            "intelligence": "INT",
-            "wis": "WIS",
-            "wisdom": "WIS",
-            "cha": "CHA",
-            "charisma": "CHA",
-        }
 
         def _trunc_desc(text: str, limit: int = 200) -> str:
             t = str(text or "").strip()
@@ -434,15 +421,19 @@ def forge_character_manual(
             cut = t[:limit].rsplit(" ", 1)[0].rstrip(" ,;:-")
             return f"{cut}..." if cut else t[:limit]
 
-        def _bump_manual_stat(stat_code: str, amount: int, cap: int = 20) -> None:
-            cur_v = int(cur_stats.get(stat_code, 10) or 10)
-            cur_stats[stat_code] = max(cur_v, min(cap, cur_v + amount))
+        class_low_asi = str(char_class or "").strip().lower()
+        asi_milestones = (
+            (4, 6, 8, 12, 14, 16, 19)
+            if class_low_asi == "fighter"
+            else ((4, 8, 10, 12, 16, 19) if class_low_asi == "rogue" else (4, 8, 12, 16, 19))
+        )
+        max_asi_slots = sum(1 for lvl_m in asi_milestones if target_level >= lvl_m)
+        asi_applied_count = 0
 
         for f_name in chosen_feats:
             f_clean = str(f_name or "").strip()
             if not f_clean:
                 continue
-            # Handle explicit generic ASI strings (e.g. "+2 CHA", "+1 STR, +1 CON", "ASI: +2 INT")
             asi_matches = list(
                 re.finditer(
                     r"(?:\+\s*([12])\s*(strength|dexterity|constitution|intelligence|wisdom|charisma|str|dex|con|int|wis|cha)\b"
@@ -453,44 +444,40 @@ def forge_character_manual(
             )
             f_base = re.sub(r"\s*\([^)]*\)\s*$", "", f_clean).strip()
             f_data = all_rules_feats.get(f_clean.lower()) or all_rules_feats.get(f_base.lower())
-            if asi_matches and f_data is None:
-                budget = 2
-                applied_parts: list[str] = []
-                for m in asi_matches:
-                    if budget <= 0:
-                        break
-                    amt = min(int(m.group(1) or m.group(4)), budget)
-                    code = _stat_word_map[(m.group(2) or m.group(3)).lower()]
-                    _bump_manual_stat(code, amt, cap=20)
-                    budget -= amt
-                    applied_parts.append(f"+{amt} {code}")
+            if f_base.lower() in ("ability score improvement", "asi") or (
+                bool(asi_matches) and f_data is None
+            ):
+                if asi_applied_count >= max_asi_slots:
+                    continue
+                asi_applied_count += 1
+                adv_lvl = (
+                    asi_milestones[asi_applied_count - 1]
+                    if asi_applied_count <= len(asi_milestones)
+                    else min(target_level, 4)
+                )
                 advancements.append(
-                    {
-                        "level": min(target_level, 4),
-                        "type": "ASI",
-                        "name": ", ".join(applied_parts) or f_clean,
-                        "description": f"Ability Score Improvement ({', '.join(applied_parts) or f_clean}).",
-                    }
+                    apply_manual_asi_choice(
+                        f_clean, asi_matches, cur_stats, priority_order, adv_lvl
+                    )
                 )
                 continue
 
             name = f_data["name"] if f_data else f_clean
             desc = f_data.get("description", "") if f_data else ""
-            category = f_data.get("category", "General Feats") if f_data else "General Feats"
-            cat_low = category.lower()
+            cat_low = (
+                f_data.get("category", "General Feats") if f_data else "General Feats"
+            ).lower()
             is_epic_boon = (
                 is_2024_ed
                 and target_level >= 19
                 and ("epic boon" in cat_low or name.lower().startswith("boon of "))
             )
             feat_cap = 30 if is_epic_boon else 20
-            if "origin" in cat_low:
-                adv_level = 1
-            elif "epic boon" in cat_low:
-                adv_level = 19
-            else:
-                adv_level = min(target_level, 4)
-
+            adv_level = (
+                1
+                if "origin" in cat_low
+                else (19 if "epic boon" in cat_low else min(target_level, 4))
+            )
             advancements.append(
                 {
                     "level": adv_level,
@@ -499,34 +486,29 @@ def forge_character_manual(
                     "description": _trunc_desc(desc, 200),
                 }
             )
-            feat_traits.append(
-                {
-                    "name": f"Feat: {name}",
-                    "description": desc,
-                    "source": "Feat",
-                }
-            )
-
-            # Apply catalog static stat_bonus and half-feat stat choice (including Resilient)
+            feat_traits.append({"name": f"Feat: {name}", "description": desc, "source": "Feat"})
             chosen_save: str | None = None
             if name.lower() == "resilient":
                 cur_saves = _seed_class_saving_throws(
                     result.get("saving_throws"), char_class, repo, edition
                 )
-                chosen_save = _extract_resilient_stat(f_clean)
-                if not chosen_save:
-                    for cand_s in ["CON", "WIS", "DEX", *priority_order, *_STAT_KEYS]:
-                        if cand_s not in cur_saves:
-                            chosen_save = cand_s
-                            break
+                chosen_save = _extract_resilient_stat(f_clean) or next(
+                    (
+                        s
+                        for s in ["CON", "WIS", "DEX", *priority_order, *_STAT_KEYS]
+                        if s not in cur_saves
+                    ),
+                    None,
+                )
                 if chosen_save and chosen_save not in cur_saves:
                     cur_saves.append(chosen_save)
                 result["saving_throws"] = cur_saves
-
             if f_data:
                 for sk, bv in (f_data.get("stat_bonus") or {}).items():
                     if bv and int(bv) > 0:
-                        _bump_manual_stat(str(sk).upper()[:3], int(bv), cap=feat_cap)
+                        code = str(sk).upper()[:3]
+                        cur_v = int(cur_stats.get(code, 10) or 10)
+                        cur_stats[code] = max(cur_v, min(feat_cap, cur_v + int(bv)))
                 if f_data.get("has_stat_choice"):
                     explicit_st = chosen_save or _extract_resilient_stat(f_clean)
                     allowed_opts = [
@@ -534,7 +516,6 @@ def forge_character_manual(
                         for o in (f_data.get("stat_choice_options") or [])
                         if str(o).strip()
                     ]
-                    pick_st = None
                     if explicit_st and (not allowed_opts or explicit_st in allowed_opts):
                         pick_st = explicit_st
                     else:
@@ -544,7 +525,6 @@ def forge_character_manual(
                         cand_pool.extend(
                             s for s in (allowed_opts or _STAT_KEYS) if s not in cand_pool
                         )
-                        # Prefer odd score below cap, else first score below cap, else first candidate
                         pick_st = next(
                             (
                                 s
@@ -558,7 +538,8 @@ def forge_character_manual(
                             cand_pool[0] if cand_pool else None,
                         )
                     if pick_st:
-                        _bump_manual_stat(pick_st, 1, cap=feat_cap)
+                        cur_v = int(cur_stats.get(pick_st, 10) or 10)
+                        cur_stats[pick_st] = max(cur_v, min(feat_cap, cur_v + 1))
 
         result["stats"] = cur_stats
         result["advancements"] = advancements

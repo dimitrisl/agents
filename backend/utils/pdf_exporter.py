@@ -655,7 +655,10 @@ class PDFMappingProvider:
         always_prepared_spells = set(
             str(s).strip().lower() for s in char_data.get("always_prepared_spells", []) if s
         )
-        manual_prepared = prepared_spells - always_prepared_spells
+        from backend.services.stats.spellcasting import warlock_mystic_arcanum_spell_keys
+
+        arcanum_spells = warlock_mystic_arcanum_spell_keys(char_data)
+        manual_prepared = prepared_spells - always_prepared_spells - arcanum_spells
         spell_mapping = self.mapping.get("spells", {})
         spell_checks = self.mapping.get("spell_checks", {})
         slot_totals = self.mapping.get("slot_totals", {})
@@ -689,7 +692,9 @@ class PDFMappingProvider:
                                     True
                                     if not manual_prepared
                                     else (
-                                        s_low in prepared_spells or s_low in always_prepared_spells
+                                        s_low in prepared_spells
+                                        or s_low in always_prepared_spells
+                                        or s_low in arcanum_spells
                                     )
                                 )
                                 field_data[cb_key] = "Yes" if is_prep else "/Off"
