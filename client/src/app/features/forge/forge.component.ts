@@ -32,10 +32,9 @@ import { RollToastService } from '../../core/services/roll-toast.service';
 import {
   getMaxCantrips,
   getMaxCastableSpellLevel,
-  getMaxGeneralFeats,
-  getMaxOriginFeats,
   getSubclassUnlockLevel,
   isSpellcasterClass,
+  pruneSelectedFeats,
 } from '../../core/rules/recommendations';
 
 const TEMP_HERO_STORAGE_KEY = 'phyrexian_forge_temp_hero';
@@ -508,51 +507,14 @@ export class ForgeComponent implements OnInit, OnDestroy {
 
   private pruneManualFeats() {
     if (!this.manualFeats.length) return;
-    if (!this.is2024) {
-      const totalCap =
-        getMaxOriginFeats(this.manualRace, '2014') +
-        getMaxGeneralFeats(this.manualClass, this.manualLevel);
-      if (this.manualFeats.length > totalCap) {
-        this.manualFeats = this.manualFeats.slice(0, totalCap);
-      }
-      return;
-    }
-    const maxOrigin = getMaxOriginFeats(this.manualRace, '2024');
-    const maxGeneral = getMaxGeneralFeats(this.manualClass, this.manualLevel);
-    let originUsed = 0;
-    let generalUsed = 0;
-    let epicBoonUsed = false;
-    this.manualFeats = this.manualFeats.filter((featName) => {
-      const meta = this.availableFeats.find((f) => f.name === featName);
-      const catLow = String(meta?.category || '').toLowerCase();
-      const isOrigin = catLow.includes('origin');
-      const isEpicBoon =
-        catLow.includes('epic boon') || featName.trim().toLowerCase().startsWith('boon of ');
-      if (isEpicBoon) {
-        if (this.manualLevel < 19 || epicBoonUsed || generalUsed >= maxGeneral) {
-          return false;
-        }
-        epicBoonUsed = true;
-        generalUsed += 1;
-        return true;
-      }
-      if (isOrigin) {
-        if (originUsed < maxOrigin) {
-          originUsed += 1;
-          return true;
-        }
-        if (generalUsed < maxGeneral) {
-          generalUsed += 1;
-          return true;
-        }
-        return false;
-      }
-      if (generalUsed < maxGeneral) {
-        generalUsed += 1;
-        return true;
-      }
-      return false;
-    });
+    this.manualFeats = pruneSelectedFeats(
+      this.manualFeats,
+      this.availableFeats,
+      this.manualRace,
+      this.manualClass,
+      this.manualLevel,
+      this.is2024
+    );
   }
 
   onManualRaceChange(race?: string) {
@@ -621,9 +583,12 @@ export class ForgeComponent implements OnInit, OnDestroy {
   }
 
   onManualLevelChange(newLevel?: number) {
-    if (newLevel !== undefined) {
-      this.manualLevel = Number(newLevel);
+    const rawLevel = newLevel !== undefined ? newLevel : this.manualLevel;
+    const parsedLevel = Number(rawLevel);
+    if (rawLevel === null || rawLevel === ('' as any) || !Number.isFinite(parsedLevel) || parsedLevel < 1) {
+      return;
     }
+    this.manualLevel = parsedLevel;
     this.updateManualSubclasses();
     this.pruneManualFeats();
     if (!isSpellcasterClass(this.manualClass, this.manualSubclass, this.manualLevel, this.is2024)) {
@@ -1062,6 +1027,7 @@ export class ForgeComponent implements OnInit, OnDestroy {
 
   createManualCharacter() {
     if (this.loading) return;
+    this.pruneManualFeats();
     this.loading = true;
     this.startForgingProgress();
 

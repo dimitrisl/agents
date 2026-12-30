@@ -132,6 +132,31 @@ describe('ManualFormComponent', () => {
     expect(component.canAddFeat(originFeat)).toBe(false); // limit 2 reached
   });
 
+  it('gates 2024 Epic Boons to Level 19+ and max 1 selection', () => {
+    const boonFortitude = { name: 'Boon of Fortitude', category: 'Epic Boon', prerequisites: { min_level: 19 } };
+    const boonSpeed = { name: 'Boon of Speed', category: 'Epic Boon', prerequisites: { min_level: 19 } };
+    component.availableFeats = [...component.availableFeats, boonFortitude, boonSpeed];
+    component.manualLevel = 15;
+    component.manualFeats = [];
+
+    expect(component.canAddFeat(boonFortitude)).toBe(false);
+    component.toggleFeat('Boon of Fortitude');
+    expect(component.manualFeats).not.toContain('Boon of Fortitude');
+    expect(component.featLimitWarning).toContain('Level 19');
+
+    component.manualLevel = 19;
+    expect(component.canAddFeat(boonFortitude)).toBe(true);
+    component.toggleFeat('Boon of Fortitude');
+    expect(component.manualFeats).toContain('Boon of Fortitude');
+    expect(component.featLimitWarning).toBeNull();
+
+    // 2nd Epic Boon blocked at Level 19
+    expect(component.canAddFeat(boonSpeed)).toBe(false);
+    component.toggleFeat('Boon of Speed');
+    expect(component.manualFeats).not.toContain('Boon of Speed');
+    expect(component.featLimitWarning).toContain('Epic Boon limit reached');
+  });
+
   it('should load recommended feat suggestions up to capacity', () => {
     component.manualClass = 'Wizard';
     component.loadFeatSuggestions();

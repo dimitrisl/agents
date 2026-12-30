@@ -612,6 +612,34 @@ describe('ForgeComponent', () => {
       // Switching from 2024 Human (2 Origin) -> Elf (1 Origin) at L3 prunes 2nd Origin Feat
       component.onManualRaceChange('Elf');
       expect(component.manualFeats).toEqual(['Alert']);
+
+      // Clearing numeric input (null) during keyboard editing must NOT wipe selected feats
+      component.manualLevel = 4;
+      component.manualFeats = ['Alert', 'Tough']; // Elf: 1 Origin + 1 overflowing into L4 General
+      component.onManualLevelChange(null as any);
+      expect(component.manualFeats).toEqual(['Alert', 'Tough']);
+
+      // Lowering L4 -> L3 prunes overflowing Origin Feat, even when availableFeats is unloaded (ORIGIN_SUGGESTED_FEATS fallback)
+      component.availableFeats = [];
+      component.onManualLevelChange(3);
+      httpMock.expectOne((req) => req.url.includes('/rules/spells')).flush([]);
+      expect(component.manualFeats).toEqual(['Alert']);
+
+      // 2014 Edition: Variant Human L4 (2 feats) -> L3 (1 feat) -> Human (0 feats)
+      component.toggleEditionAndRefresh();
+      httpMock.expectOne((req) => req.url.includes('/rules/feats')).flush([]);
+      httpMock.expectOne((req) => req.url.includes('/rules/spells')).flush([]);
+      httpMock.expectOne((req) => req.url.includes('/rules/class-choices')).flush({});
+      expect(component.is2024).toBe(false);
+      component.manualRace = 'Variant Human';
+      component.manualClass = 'Fighter';
+      component.manualLevel = 4;
+      component.manualFeats = ['Polearm Master', 'Sentinel'];
+      component.onManualLevelChange(3);
+      httpMock.expectOne((req) => req.url.includes('/rules/spells')).flush([]);
+      expect(component.manualFeats).toEqual(['Polearm Master']);
+      component.onManualRaceChange('Human');
+      expect(component.manualFeats).toEqual([]);
     });
   });
 });

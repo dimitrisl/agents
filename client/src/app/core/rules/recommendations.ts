@@ -272,7 +272,80 @@ export function getMaxOriginFeats(race: string, edition: string = '2014'): numbe
   if (is2024) {
     return r.includes('human') && !r.includes('half') ? 2 : 1;
   }
-  return r === 'variant human' || r.includes('variant human') ? 1 : 0;
+  return r.includes('variant human') || r.includes('custom lineage') ? 1 : 0;
+}
+
+export function isOriginFeatMeta(feat: any, is2024: boolean): boolean {
+  const rawName = (typeof feat === 'string' ? feat : feat?.name || '').trim();
+  const baseName = rawName.replace(/\s*\([^)]*\)\s*$/, '').trim().toLowerCase();
+  const lowerName = rawName.toLowerCase();
+  const category = String(feat?.category || '').toLowerCase();
+  if (category.includes('origin')) return true;
+  if (
+    ORIGIN_SUGGESTED_FEATS.some((of) => {
+      const ofLow = of.toLowerCase();
+      return ofLow === lowerName || ofLow === baseName;
+    })
+  ) {
+    return true;
+  }
+  return is2024 && feat?.prerequisites?.min_level === 0;
+}
+
+export function isEpicBoonFeatMeta(feat: any, is2024: boolean): boolean {
+  if (!is2024) return false;
+  const name = (typeof feat === 'string' ? feat : feat?.name || '').trim().toLowerCase();
+  const category = String(feat?.category || '').toLowerCase();
+  return category.includes('epic boon') || name.startsWith('boon of ');
+}
+
+export function pruneSelectedFeats(
+  selectedFeats: string[],
+  availableFeats: any[],
+  race: string,
+  charClass: string,
+  level: number,
+  is2024: boolean
+): string[] {
+  if (!selectedFeats.length) return [];
+  const safeLevel = Math.max(1, Math.floor(Number(level) || 1));
+  if (!is2024) {
+    const totalCap =
+      getMaxOriginFeats(race, '2014') + getMaxGeneralFeats(charClass, safeLevel);
+    return selectedFeats.slice(0, totalCap);
+  }
+  const maxOrigin = getMaxOriginFeats(race, '2024');
+  const maxGeneral = getMaxGeneralFeats(charClass, safeLevel);
+  let originUsed = 0;
+  let generalUsed = 0;
+  let epicBoonUsed = false;
+  return selectedFeats.filter((featName) => {
+    const meta = (availableFeats || []).find((f) => f?.name === featName) || { name: featName };
+    if (isEpicBoonFeatMeta(meta, true)) {
+      if (safeLevel < 19 || epicBoonUsed || generalUsed >= maxGeneral) {
+        return false;
+      }
+      epicBoonUsed = true;
+      generalUsed += 1;
+      return true;
+    }
+    if (isOriginFeatMeta(meta, true)) {
+      if (originUsed < maxOrigin) {
+        originUsed += 1;
+        return true;
+      }
+      if (generalUsed < maxGeneral) {
+        generalUsed += 1;
+        return true;
+      }
+      return false;
+    }
+    if (generalUsed < maxGeneral) {
+      generalUsed += 1;
+      return true;
+    }
+    return false;
+  });
 }
 
 /**

@@ -19,6 +19,8 @@ import {
   getMaxCastableSpellLevel,
   getRecommendedFeats,
   getRecommendedSpells,
+  isEpicBoonFeatMeta,
+  isOriginFeatMeta,
   isSpellcasterClass,
   ORIGIN_SUGGESTED_FEATS,
   getBackgroundSkills,
@@ -183,16 +185,30 @@ export class ManualFormComponent {
   featLimitWarning: string | null = null;
 
   isOriginFeat(feat: any): boolean {
-    const name = typeof feat === 'string' ? feat : feat?.name || '';
-    const category = (feat?.category || '').toLowerCase();
-    if (category.includes('origin')) return true;
-    if (ORIGIN_SUGGESTED_FEATS.some((of) => of.toLowerCase() === name.toLowerCase())) return true;
-    return this.is2024 && feat?.prerequisites?.min_level === 0;
+    return isOriginFeatMeta(feat, this.is2024);
+  }
+
+  isEpicBoonFeat(feat: any): boolean {
+    return isEpicBoonFeatMeta(feat, this.is2024);
+  }
+
+  private get hasSelectedEpicBoon(): boolean {
+    return (this.manualFeats || []).some((name) => {
+      const f = (this.availableFeats || []).find((feat) => feat.name === name) || { name };
+      return this.isEpicBoonFeat(f);
+    });
   }
 
   canAddFeat(feat: any): boolean {
     if (!this.is2024) {
       return (this.manualFeats || []).length < this.maxOriginFeats + this.maxGeneralFeats;
+    }
+    if (this.isEpicBoonFeat(feat)) {
+      return (
+        this.manualLevel >= 19 &&
+        !this.hasSelectedEpicBoon &&
+        this.generalFeatsCount < this.maxGeneralFeats
+      );
     }
     const isOrigin = this.isOriginFeat(feat);
     if (isOrigin) {
@@ -283,8 +299,22 @@ export class ManualFormComponent {
         list.push(name);
       } else {
         const isOrigin = this.isOriginFeat(f);
+        const isEpicBoon = this.isEpicBoonFeat(f);
 
-        if (isOrigin) {
+        if (isEpicBoon) {
+          if (this.manualLevel < 19) {
+            this.featLimitWarning = `Epic Boons unlock at Level 19. You cannot select an Epic Boon at Level ${this.manualLevel}.`;
+            return;
+          }
+          if (this.hasSelectedEpicBoon) {
+            this.featLimitWarning = `Epic Boon limit reached (1 allowed at Level 19+). Deselect your current Epic Boon first.`;
+            return;
+          }
+          if (this.generalFeatsCount >= this.maxGeneralFeats) {
+            this.featLimitWarning = `General Feat limit reached (${this.maxGeneralFeats} allowed for Level ${this.manualLevel} ${this.manualClass}). Deselect one first.`;
+            return;
+          }
+        } else if (isOrigin) {
           if (this.originFeatsCount >= this.maxOriginFeats && this.generalFeatsCount >= this.maxGeneralFeats) {
             if (this.maxOriginFeats === 0) {
               this.featLimitWarning = `Origin Feat limit reached (${this.maxOriginFeats}). General feats unlock at Level 4. Deselect an Origin Feat first.`;

@@ -431,6 +431,22 @@ def forge_character_manual(
         remaining_milestones = [lvl_m for lvl_m in asi_milestones if target_level >= lvl_m]
         if not is_2024_ed and ("variant human" in race_low_asi or "custom lineage" in race_low_asi):
             remaining_milestones = [1, *remaining_milestones]
+        lessons_origin_bonus = (
+            sum(
+                1
+                for f in (result.get("features_traits") or [])
+                if "lessons of the first ones"
+                in str((f.get("name") if isinstance(f, dict) else f) or "").lower()
+            )
+            if is_2024_ed and class_low_asi == "warlock"
+            else 0
+        )
+        remaining_origin_slots = (
+            (2 if ("human" in race_low_asi and "half" not in race_low_asi) else 1)
+            + lessons_origin_bonus
+            if is_2024_ed
+            else 0
+        )
 
         for f_name in chosen_feats:
             f_clean = str(f_name or "").strip()
@@ -474,7 +490,13 @@ def forge_character_manual(
                 "epic boon" in cat_low or name.lower().startswith("boon of ")
             )
             if is_origin_feat:
-                adv_level = 1
+                if remaining_origin_slots > 0:
+                    remaining_origin_slots -= 1
+                    adv_level = 1
+                elif remaining_milestones:
+                    adv_level = remaining_milestones.pop(0)
+                else:
+                    continue
                 feat_cap = 20
             elif is_epic_boon:
                 if target_level < 19 or 19 not in remaining_milestones:
@@ -601,6 +623,10 @@ def forge_character_manual(
         chosen_spells=chosen_spells,
         chosen_equipment=chosen_equipment,
     )
+    if isinstance(result.get("advancements"), list):
+        result["advancements"].sort(
+            key=lambda a: int(a.get("level") or 0) if isinstance(a, dict) else 0
+        )
 
     from backend.services.forge.choices import ensure_class_skill_expertise
 

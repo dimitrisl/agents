@@ -1784,3 +1784,90 @@ def test_manual_forge_milestone_queue_variant_human_symmetric_cap_and_epic_boon_
         assert [(a["type"], a["level"], a["name"]) for a in wiz15_boon["advancements"]] == [
             ("ASI", 4, "+2 INT"),
         ]
+
+        # P0 regression: 2024 L1 Elf capped at 1 Origin Feat (cannot stack 5 Origin Feats + Tough HP at L1)
+        elf1_origin_spam = forge_character_manual(
+            target_level=1,
+            race="Elf",
+            char_class="Wizard",
+            background="Sage",
+            subclass="",
+            base_stats={"STR": 8, "DEX": 14, "CON": 14, "INT": 16, "WIS": 12, "CHA": 10},
+            skill_proficiencies=["Arcana", "History"],
+            spell_ability="INT",
+            chosen_feats=["Alert", "Tough", "Lucky", "Musician", "Healer"],
+            auto_spells=False,
+            auto_feats=False,
+            chosen_spells=["Fire Bolt", "Shield"],
+            edition=EDITION_2024,
+            **common,
+        )
+        assert [(a["type"], a["level"], a["name"]) for a in elf1_origin_spam["advancements"]] == [
+            ("Feat", 1, "Alert"),
+        ]
+        assert elf1_origin_spam["hp_max"] == 8  # 6 + 2 CON (no Tough +2 HP)
+
+        # P0 regression: 2024 L1 Human allows 2 Origin Feats (Versatile), blocks 3rd
+        hum1_origin = forge_character_manual(
+            target_level=1,
+            race="Human",
+            char_class="Wizard",
+            background="Sage",
+            subclass="",
+            base_stats={"STR": 8, "DEX": 14, "CON": 14, "INT": 16, "WIS": 12, "CHA": 10},
+            skill_proficiencies=["Arcana", "History"],
+            spell_ability="INT",
+            chosen_feats=["Alert", "Tough", "Lucky"],
+            auto_spells=False,
+            auto_feats=False,
+            chosen_spells=["Fire Bolt", "Shield"],
+            edition=EDITION_2024,
+            **common,
+        )
+        assert [(a["type"], a["level"], a["name"]) for a in hum1_origin["advancements"]] == [
+            ("Feat", 1, "Alert"),
+            ("Feat", 1, "Tough"),
+        ]
+
+        # P0 regression: 2024 L4 Elf 2nd Origin Feat overflows into L4 milestone slot (blocking War Caster)
+        elf4_overflow = forge_character_manual(
+            target_level=4,
+            race="Elf",
+            char_class="Wizard",
+            background="Sage",
+            subclass="Evoker",
+            base_stats={"STR": 8, "DEX": 14, "CON": 14, "INT": 16, "WIS": 12, "CHA": 10},
+            skill_proficiencies=["Arcana", "History"],
+            spell_ability="INT",
+            chosen_feats=["Alert", "Tough", "War Caster"],
+            auto_spells=False,
+            auto_feats=False,
+            chosen_spells=["Fire Bolt", "Shield"],
+            edition=EDITION_2024,
+            **common,
+        )
+        assert [(a["type"], a["level"], a["name"]) for a in elf4_overflow["advancements"]] == [
+            ("Feat", 1, "Alert"),
+            ("Feat", 4, "Tough"),
+        ]
+
+        # P1 regression: default auto_feats=True sorts injected L1 Background Origin Feat BEFORE L4 chosen General Feat
+        hum4_auto = forge_character_manual(
+            target_level=4,
+            race="Human",
+            char_class="Wizard",
+            background="Sage",
+            subclass="Evoker",
+            base_stats={"STR": 8, "DEX": 14, "CON": 14, "INT": 16, "WIS": 12, "CHA": 10},
+            skill_proficiencies=["Arcana", "History"],
+            spell_ability="INT",
+            chosen_feats=["War Caster"],
+            auto_spells=False,
+            auto_feats=True,
+            chosen_spells=["Fire Bolt", "Shield"],
+            edition=EDITION_2024,
+            **common,
+        )
+        adv_levels = [int(a.get("level") or 0) for a in hum4_auto["advancements"]]
+        assert adv_levels == sorted(adv_levels)
+        assert adv_levels[0] == 1 and adv_levels[-1] == 4
