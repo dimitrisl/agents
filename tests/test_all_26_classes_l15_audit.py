@@ -1851,7 +1851,8 @@ def test_manual_forge_milestone_queue_variant_human_symmetric_cap_and_epic_boon_
             ("Feat", 4, "Tough"),
         ]
 
-        # P1 regression: default auto_feats=True sorts injected L1 Background Origin Feat BEFORE L4 chosen General Feat
+        # P1 regression: default auto_feats=True injects missing L1 Background + Versatile Origin Feats
+        # even when user explicitly chose a Level 4 General Feat, and sorts advancements chronologically.
         hum4_auto = forge_character_manual(
             target_level=4,
             race="Human",
@@ -1870,4 +1871,433 @@ def test_manual_forge_milestone_queue_variant_human_symmetric_cap_and_epic_boon_
         )
         adv_levels = [int(a.get("level") or 0) for a in hum4_auto["advancements"]]
         assert adv_levels == sorted(adv_levels)
-        assert adv_levels[0] == 1 and adv_levels[-1] == 4
+        assert adv_levels == [1, 1, 4]
+        assert hum4_auto["advancements"][-1]["name"] == "War Caster"
+
+        # 2024 L4 Elf choosing only L4 General Feat with auto_feats=True still gets L1 Background Origin Feat
+        elf4_auto = forge_character_manual(
+            target_level=4,
+            race="Elf",
+            char_class="Wizard",
+            background="Sage",
+            subclass="Evoker",
+            base_stats={"STR": 8, "DEX": 14, "CON": 14, "INT": 16, "WIS": 12, "CHA": 10},
+            skill_proficiencies=["Arcana", "History"],
+            spell_ability="INT",
+            chosen_feats=["War Caster"],
+            auto_spells=False,
+            auto_feats=True,
+            chosen_spells=["Fire Bolt", "Shield"],
+            edition=EDITION_2024,
+            **common,
+        )
+        assert [(a["type"], a["level"], a["name"]) for a in elf4_auto["advancements"]] == [
+            ("Feat", 1, "Magic Initiate (Wizard)"),
+            ("Feat", 4, "War Caster"),
+        ]
+
+        # 2024 L4 Human choosing Background Origin Feat + General Feat gets Versatile 2nd Origin Feat without duplicating Magic Initiate
+        hum4_no_dup = forge_character_manual(
+            target_level=4,
+            race="Human",
+            char_class="Wizard",
+            background="Sage",
+            subclass="Evoker",
+            base_stats={"STR": 8, "DEX": 14, "CON": 14, "INT": 16, "WIS": 12, "CHA": 10},
+            skill_proficiencies=["Arcana", "History"],
+            spell_ability="INT",
+            chosen_feats=["Magic Initiate", "War Caster"],
+            auto_spells=False,
+            auto_feats=True,
+            chosen_spells=["Fire Bolt", "Shield"],
+            edition=EDITION_2024,
+            **common,
+        )
+        assert [(a["type"], a["level"], a["name"]) for a in hum4_no_dup["advancements"]] == [
+            ("Feat", 1, "Magic Initiate"),
+            ("Feat", 1, "Skilled"),
+            ("Feat", 4, "War Caster"),
+        ]
+        mi_traits = [
+            f
+            for f in hum4_no_dup["features_traits"]
+            if "magic initiate" in str((f.get("name") if isinstance(f, dict) else f) or "").lower()
+        ]
+        assert len(mi_traits) == 1
+
+        # 2024 L1 Elf Warlock with Lessons of the First Ones allows 2 Origin Feats, blocks 3rd
+        warlock1_lessons = forge_character_manual(
+            target_level=1,
+            race="Elf",
+            char_class="Warlock",
+            background="Sage",
+            subclass="",
+            base_stats={"STR": 8, "DEX": 14, "CON": 14, "INT": 10, "WIS": 12, "CHA": 16},
+            skill_proficiencies=["Arcana", "Deception"],
+            spell_ability="CHA",
+            chosen_feats=["Alert", "Tough", "Lucky"],
+            chosen_class_choices=["Lessons of the First Ones"],
+            auto_spells=False,
+            auto_feats=False,
+            chosen_spells=["Eldritch Blast", "Hex"],
+            edition=EDITION_2024,
+            **common,
+        )
+        assert [(a["type"], a["level"], a["name"]) for a in warlock1_lessons["advancements"]] == [
+            ("Feat", 1, "Alert"),
+            ("Feat", 1, "Tough"),
+        ]
+
+        # Major #2: Epic Boon stat increases apply after L1-L18 ASIs/General Feats regardless of input order
+        for init_int, feats_boon_first, feats_boon_last in [
+            (
+                17,
+                ["Boon of Fortitude", "+2 INT", "War Caster"],
+                ["+2 INT", "War Caster", "Boon of Fortitude"],
+            ),
+            (18, ["Boon of Fortitude", "+2 INT"], ["+2 INT", "Boon of Fortitude"]),
+            (19, ["Boon of Fortitude", "+2 INT"], ["+2 INT", "Boon of Fortitude"]),
+        ]:
+            boon_first = forge_character_manual(
+                target_level=19,
+                race="Elf",
+                char_class="Wizard",
+                background="Sage",
+                subclass="Evoker",
+                base_stats={"STR": 8, "DEX": 14, "CON": 14, "INT": init_int, "WIS": 12, "CHA": 10},
+                skill_proficiencies=["Arcana", "History"],
+                spell_ability="INT",
+                chosen_feats=feats_boon_first,
+                auto_spells=False,
+                auto_feats=False,
+                chosen_spells=["Fire Bolt", "Shield"],
+                edition=EDITION_2024,
+                **common,
+            )
+            boon_last = forge_character_manual(
+                target_level=19,
+                race="Elf",
+                char_class="Wizard",
+                background="Sage",
+                subclass="Evoker",
+                base_stats={"STR": 8, "DEX": 14, "CON": 14, "INT": init_int, "WIS": 12, "CHA": 10},
+                skill_proficiencies=["Arcana", "History"],
+                spell_ability="INT",
+                chosen_feats=feats_boon_last,
+                auto_spells=False,
+                auto_feats=False,
+                chosen_spells=["Fire Bolt", "Shield"],
+                edition=EDITION_2024,
+                **common,
+            )
+            assert boon_first["stats"]["INT"] == 21
+            assert boon_first["stats"] == boon_last["stats"]
+            assert [(a["type"], a["level"], a["name"]) for a in boon_first["advancements"]] == [
+                (a["type"], a["level"], a["name"]) for a in boon_last["advancements"]
+            ]
+
+        # Adequate #4: Duplicate non-repeatable feats do not double-apply stats or waste milestones; repeatable feats allowed
+        dup_wc = forge_character_manual(
+            target_level=8,
+            race="Elf",
+            char_class="Wizard",
+            background="Sage",
+            subclass="Evoker",
+            base_stats={"STR": 8, "DEX": 14, "CON": 14, "INT": 16, "WIS": 12, "CHA": 10},
+            skill_proficiencies=["Arcana", "History"],
+            spell_ability="INT",
+            chosen_feats=["War Caster", "War Caster"],
+            auto_spells=False,
+            auto_feats=False,
+            chosen_spells=["Fire Bolt", "Shield"],
+            edition=EDITION_2024,
+            **common,
+        )
+        assert dup_wc["stats"]["INT"] == 17
+        assert [(a["type"], a["level"], a["name"]) for a in dup_wc["advancements"]] == [
+            ("Feat", 4, "War Caster"),
+        ]
+
+        dup_alert_auto = forge_character_manual(
+            target_level=1,
+            race="Human",
+            char_class="Wizard",
+            background="Sage",
+            subclass="",
+            base_stats={"STR": 8, "DEX": 14, "CON": 14, "INT": 16, "WIS": 12, "CHA": 10},
+            skill_proficiencies=["Arcana", "History"],
+            spell_ability="INT",
+            chosen_feats=["Alert", "Alert"],
+            auto_spells=False,
+            auto_feats=True,
+            chosen_spells=["Fire Bolt", "Shield"],
+            edition=EDITION_2024,
+            **common,
+        )
+        assert [(a["type"], a["level"], a["name"]) for a in dup_alert_auto["advancements"]] == [
+            ("Feat", 1, "Alert"),
+            ("Feat", 1, "Magic Initiate (Wizard)"),
+        ]
+
+        rep_skilled = forge_character_manual(
+            target_level=1,
+            race="Human",
+            char_class="Wizard",
+            background="Sage",
+            subclass="",
+            base_stats={"STR": 8, "DEX": 14, "CON": 14, "INT": 16, "WIS": 12, "CHA": 10},
+            skill_proficiencies=["Arcana", "History"],
+            spell_ability="INT",
+            chosen_feats=["Skilled", "Skilled"],
+            auto_spells=False,
+            auto_feats=False,
+            chosen_spells=["Fire Bolt", "Shield"],
+            edition=EDITION_2024,
+            **common,
+        )
+        assert [(a["type"], a["level"], a["name"]) for a in rep_skilled["advancements"]] == [
+            ("Feat", 1, "Skilled"),
+            ("Feat", 1, "Skilled"),
+        ]
+
+        # Adequate #6: auto_feats=True honors 2024 Warlock Lessons of the First Ones (Elf=2, Human=3) & 2014 Custom Lineage / VH L4 ASI-only
+        warlock4_lessons_auto = forge_character_manual(
+            target_level=4,
+            race="Human",
+            char_class="Warlock",
+            background="Sage",
+            subclass="Fiend",
+            base_stats={"STR": 8, "DEX": 14, "CON": 14, "INT": 10, "WIS": 12, "CHA": 16},
+            skill_proficiencies=["Arcana", "Deception"],
+            spell_ability="CHA",
+            chosen_feats=["War Caster"],
+            chosen_class_choices=["Lessons of the First Ones"],
+            auto_spells=False,
+            auto_feats=True,
+            chosen_spells=["Eldritch Blast", "Hex"],
+            edition=EDITION_2024,
+            **common,
+        )
+        assert [int(a["level"]) for a in warlock4_lessons_auto["advancements"]] == [1, 1, 1, 4]
+        assert len({a["name"] for a in warlock4_lessons_auto["advancements"]}) == 4
+
+        for race_2014, asi_label in (
+            ("Variant Human", "+2 STR"),
+            ("Custom Lineage", "+1 STR +1 CON"),
+            ("Variant Human", "+1 STR and +1 CON"),
+            ("Custom Lineage", "Ability Score Improvement: +2 STR"),
+        ):
+            asi_only_2014 = forge_character_manual(
+                target_level=4,
+                race=race_2014,
+                char_class="Fighter",
+                background="Soldier",
+                subclass="Champion",
+                base_stats={"STR": 16, "DEX": 12, "CON": 14, "INT": 10, "WIS": 10, "CHA": 10},
+                skill_proficiencies=["Athletics", "Perception"],
+                spell_ability="",
+                chosen_feats=[asi_label],
+                auto_spells=False,
+                auto_feats=True,
+                edition=EDITION_2014,
+                **common,
+            )
+            assert [(a["type"], a["level"]) for a in asi_only_2014["advancements"]] == [
+                ("Feat", 1),
+                ("ASI", 4),
+            ]
+
+    # Minor/Major: Homonym Species trait ('Lucky', sourced or sourceless) must NOT suppress Wayfarer 'Origin Feat: Lucky'
+    from backend.services.rules_service import inject_mandatory_character_grants
+
+    for species_lucky_trait in (
+        {"name": "Lucky", "description": "Reroll natural 1s.", "source": "Species"},
+        {
+            "name": "Lucky",
+            "description": "When you roll a 1 on the d20 for an attack roll, ability check, or saving throw, you can reroll the die.",
+        },
+    ):
+        direct_half = inject_mandatory_character_grants(
+            {
+                "char_name": "Pip",
+                "race": "Halfling",
+                "char_class": "Rogue",
+                "char_level": 1,
+                "background": "Wayfarer",
+                "stats": {"STR": 8, "DEX": 16, "CON": 14, "INT": 10, "WIS": 12, "CHA": 14},
+                "features_traits": [dict(species_lucky_trait)],
+                "advancements": [],
+            },
+            edition=EDITION_2024,
+            is_forge=True,
+            auto_feats=True,
+            chosen_feats=[],
+        )
+        assert any(
+            isinstance(f, dict)
+            and str(f.get("name") or "").lower() == "origin feat: lucky"
+            and str(f.get("source") or "") == "Feat"
+            for f in direct_half["features_traits"]
+        )
+
+    halfling_ai = {
+        "features_traits": [
+            {"name": "Lucky", "description": "Reroll natural 1s.", "source": "Species"}
+        ]
+    }
+    with patch("backend.services.forge.manual_forge.generate_ai_json", return_value=halfling_ai):
+        half_wl_lessons = forge_character_manual(
+            target_level=1,
+            race="Halfling",
+            char_class="Warlock",
+            background="Wayfarer",
+            subclass="",
+            base_stats={"STR": 8, "DEX": 14, "CON": 14, "INT": 10, "WIS": 12, "CHA": 16},
+            skill_proficiencies=["Arcana", "Deception"],
+            spell_ability="CHA",
+            chosen_feats=["Alert"],
+            chosen_class_choices=["Lessons of the First Ones"],
+            auto_spells=False,
+            auto_feats=True,
+            chosen_spells=["Eldritch Blast", "Hex"],
+            edition=EDITION_2024,
+            **common,
+        )
+        assert any(
+            isinstance(f, dict)
+            and str(f.get("name") or "").lower() == "origin feat: lucky"
+            and str(f.get("source") or "") == "Feat"
+            for f in half_wl_lessons["features_traits"]
+        )
+        assert [(a["type"], a["level"], a["name"]) for a in half_wl_lessons["advancements"]] == [
+            ("Feat", 1, "Alert"),
+            ("Feat", 1, "Lucky"),
+        ]
+
+    # Major: LLM-echoed 'Origin Feat: Tough' or rejected 'Boon of Fortitude' traits must NOT bypass caps / leak HP
+    ai_echo_rejected = {
+        "features_traits": [
+            {"name": "Origin Feat: Tough", "description": "+2 HP per level.", "source": "Feat"},
+            {"name": "Boon of Fortitude", "description": "+40 HP.", "source": "Feat"},
+            {"name": "Boon of Speed", "description": "+30 ft speed."},
+        ]
+    }
+    with patch(
+        "backend.services.forge.manual_forge.generate_ai_json", return_value=ai_echo_rejected
+    ):
+        elf1_echo = forge_character_manual(
+            target_level=1,
+            race="Elf",
+            char_class="Wizard",
+            background="Sage",
+            subclass="",
+            base_stats={"STR": 8, "DEX": 14, "CON": 14, "INT": 16, "WIS": 12, "CHA": 10},
+            skill_proficiencies=["Arcana", "History"],
+            spell_ability="INT",
+            chosen_feats=["Alert", "Tough", "Lucky"],
+            auto_spells=False,
+            auto_feats=False,
+            chosen_spells=["Fire Bolt", "Shield"],
+            edition=EDITION_2024,
+            **common,
+        )
+        assert elf1_echo["hp_max"] == 8  # 6 + 2 CON (no leaked Tough +2 HP)
+        assert not any(
+            "tough" in str((f.get("name") if isinstance(f, dict) else f) or "").lower()
+            for f in elf1_echo["features_traits"]
+        )
+
+        wiz15_echo = forge_character_manual(
+            target_level=15,
+            race="Human",
+            char_class="Wizard",
+            background="Sage",
+            subclass="Evoker",
+            base_stats={"STR": 8, "DEX": 14, "CON": 14, "INT": 16, "WIS": 12, "CHA": 10},
+            skill_proficiencies=["Arcana", "History"],
+            spell_ability="INT",
+            chosen_feats=["Boon of Fortitude", "+2 INT"],
+            auto_spells=False,
+            auto_feats=False,
+            chosen_spells=["Fire Bolt", "Shield"],
+            edition=EDITION_2024,
+            **common,
+        )
+        assert wiz15_echo["hp_max"] == 92  # 6 + 14*4 + 15*2 (no leaked Boon of Fortitude +40 HP)
+        assert not any(
+            "boon of " in str((f.get("name") if isinstance(f, dict) else f) or "").lower()
+            for f in wiz15_echo["features_traits"]
+        )
+
+        # Adequate: inject_mandatory_character_grants sorts advancements chronologically for direct/AI callers too
+        unsorted_char = inject_mandatory_character_grants(
+            {
+                "char_name": "Chrono",
+                "race": "Elf",
+                "char_class": "Wizard",
+                "char_level": 4,
+                "background": "Sage",
+                "stats": {"STR": 8, "DEX": 14, "CON": 14, "INT": 16, "WIS": 12, "CHA": 10},
+                "features_traits": [],
+                "advancements": [{"level": 4, "type": "Feat", "name": "War Caster"}],
+            },
+            edition=EDITION_2024,
+            is_forge=True,
+            auto_feats=True,
+        )
+        assert [int(a["level"]) for a in unsorted_char["advancements"]] == [1, 4]
+
+    # Major #3: LLM hallucinating Lessons of the First Ones neither grants unauthorized Origin slots nor double-counts
+    hallucinated_ai = {
+        "features_traits": [
+            {
+                "name": "Eldritch Invocation: Lessons of the First Ones",
+                "description": "Hallucinated",
+            }
+        ]
+    }
+    with patch(
+        "backend.services.forge.manual_forge.generate_ai_json", return_value=hallucinated_ai
+    ):
+        no_lessons_wl = forge_character_manual(
+            target_level=1,
+            race="Elf",
+            char_class="Warlock",
+            background="Sage",
+            subclass="",
+            base_stats={"STR": 8, "DEX": 14, "CON": 14, "INT": 10, "WIS": 12, "CHA": 16},
+            skill_proficiencies=["Arcana", "Deception"],
+            spell_ability="CHA",
+            chosen_feats=["Alert", "Tough"],
+            chosen_class_choices=["Pact of the Blade"],
+            auto_spells=False,
+            auto_feats=False,
+            chosen_spells=["Eldritch Blast", "Hex"],
+            edition=EDITION_2024,
+            **common,
+        )
+        assert [(a["type"], a["level"], a["name"]) for a in no_lessons_wl["advancements"]] == [
+            ("Feat", 1, "Alert"),
+        ]
+
+        valid_lessons_wl = forge_character_manual(
+            target_level=1,
+            race="Elf",
+            char_class="Warlock",
+            background="Sage",
+            subclass="",
+            base_stats={"STR": 8, "DEX": 14, "CON": 14, "INT": 10, "WIS": 12, "CHA": 16},
+            skill_proficiencies=["Arcana", "Deception"],
+            spell_ability="CHA",
+            chosen_feats=["Alert", "Tough", "Lucky"],
+            chosen_class_choices=["Lessons of the First Ones"],
+            auto_spells=False,
+            auto_feats=False,
+            chosen_spells=["Eldritch Blast", "Hex"],
+            edition=EDITION_2024,
+            **common,
+        )
+        assert [(a["type"], a["level"], a["name"]) for a in valid_lessons_wl["advancements"]] == [
+            ("Feat", 1, "Alert"),
+            ("Feat", 1, "Tough"),
+        ]

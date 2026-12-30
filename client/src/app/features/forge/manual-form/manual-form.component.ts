@@ -22,7 +22,6 @@ import {
   isEpicBoonFeatMeta,
   isOriginFeatMeta,
   isSpellcasterClass,
-  ORIGIN_SUGGESTED_FEATS,
   getBackgroundSkills,
   getBackgroundOriginFeat,
   getRacialBonusSkillCount,
@@ -107,6 +106,35 @@ export class ManualFormComponent {
   @Output() updateManualSubclasses = new EventEmitter<void>();
   @Output() rollStats = new EventEmitter<void>();
   @Output() create = new EventEmitter<void>();
+
+  onLevelInputChange(rawValue: unknown): void {
+    if (rawValue === null || rawValue === undefined || rawValue === '') {
+      return;
+    }
+    const parsed = Number(rawValue);
+    if (!Number.isFinite(parsed) || parsed < 1) {
+      return;
+    }
+    const clamped = Math.min(20, Math.max(1, Math.floor(parsed)));
+    if (clamped !== this.manualLevel) {
+      this.manualLevelChange.emit(clamped);
+    }
+  }
+
+  onLevelInputBlur(event: Event): void {
+    const input = event.target as HTMLInputElement | null;
+    if (!input) return;
+    const raw = input.value.trim();
+    const parsed = raw === '' ? Number.NaN : Number(raw);
+    const clamped =
+      Number.isFinite(parsed) && parsed >= 1
+        ? Math.min(20, Math.max(1, Math.floor(parsed)))
+        : this.manualLevel;
+    if (clamped !== this.manualLevel) {
+      this.manualLevelChange.emit(clamped);
+    }
+    input.value = String(clamped);
+  }
 
   // --- Skills Section ---
   readonly allSkills = ALL_DND_SKILLS;
@@ -218,7 +246,12 @@ export class ManualFormComponent {
   }
 
   get maxOriginFeats(): number {
-    return getMaxOriginFeats(this.manualRace, this.is2024 ? '2024' : '2014');
+    return getMaxOriginFeats(
+      this.manualRace,
+      this.is2024 ? '2024' : '2014',
+      this.manualClass,
+      this.manualClassChoice ? [this.manualClassChoice] : []
+    );
   }
 
   get maxGeneralFeats(): number {
@@ -290,7 +323,7 @@ export class ManualFormComponent {
         const totalCap = this.maxOriginFeats + this.maxGeneralFeats;
         if (list.length >= totalCap) {
           if (totalCap === 0) {
-            this.featLimitWarning = `In 2014 rules, only Variant Human receives a bonus feat at Level 1. Switch species to Variant Human or level up to 4.`;
+            this.featLimitWarning = `In 2014 rules, only Variant Human or Custom Lineage receives a bonus feat at Level 1. Switch race or level up to 4.`;
           } else {
             this.featLimitWarning = `Feat capacity reached (${totalCap} allowed for Level ${this.manualLevel} ${this.manualRace} ${this.manualClass}). Deselect one first.`;
           }

@@ -1,4 +1,5 @@
 import { ComponentFixture, TestBed } from '@angular/core/testing';
+import { By } from '@angular/platform-browser';
 import { HttpClientTestingModule, HttpTestingController } from '@angular/common/http/testing';
 import { RouterTestingModule } from '@angular/router/testing';
 import { NO_ERRORS_SCHEMA } from '@angular/core';
@@ -613,17 +614,91 @@ describe('ForgeComponent', () => {
       component.onManualRaceChange('Elf');
       expect(component.manualFeats).toEqual(['Alert']);
 
-      // Clearing numeric input (null) during keyboard editing must NOT wipe selected feats
+      // Clearing numeric input (empty/0) or typing out-of-range/fractional values via live DOM input
+      // must keep parent ForgeComponent, child ManualFormComponent, and input DOM value in sync.
+      component.activeTab = 'manual';
       component.manualLevel = 4;
+      component.manualSubclass = 'Evoker';
       component.manualFeats = ['Alert', 'Tough']; // Elf: 1 Origin + 1 overflowing into L4 General
-      component.onManualLevelChange(null as any);
-      expect(component.manualFeats).toEqual(['Alert', 'Tough']);
+      fixture.detectChanges();
+      httpMock.expectOne((req) => req.url.includes('/rules/feats')).flush(component.availableFeats);
+      httpMock.expectOne((req) => req.url.includes('/rules/spells')).flush([]);
+      httpMock.expectOne((req) => req.url.includes('/rules/class-choices')).flush({});
+      const manualFormDe = fixture.debugElement.query(By.css('app-manual-form'));
+      expect(manualFormDe).toBeTruthy();
+      const levelInput = fixture.nativeElement.querySelector('#manual-level') as HTMLInputElement;
+      expect(levelInput).toBeTruthy();
 
-      // Lowering L4 -> L3 prunes overflowing Origin Feat, even when availableFeats is unloaded (ORIGIN_SUGGESTED_FEATS fallback)
+      // Empty input ("") must NOT desync child manualLevel, reset subclass, or wipe feats; blur restores "4"
+      levelInput.value = '';
+      levelInput.dispatchEvent(new Event('input'));
+      fixture.detectChanges();
+      expect(component.manualLevel).toBe(4);
+      expect(manualFormDe.componentInstance.manualLevel).toBe(4);
+      expect(component.manualSubclass).toBe('Evoker');
+      expect(component.manualFeats).toEqual(['Alert', 'Tough']);
+      levelInput.dispatchEvent(new Event('blur'));
+      fixture.detectChanges();
+      expect(levelInput.value).toBe('4');
+
+      // Zero ("0") is ignored and restored on blur
+      levelInput.value = '0';
+      levelInput.dispatchEvent(new Event('input'));
+      fixture.detectChanges();
+      expect(component.manualLevel).toBe(4);
+      expect(manualFormDe.componentInstance.manualLevel).toBe(4);
+      levelInput.dispatchEvent(new Event('blur'));
+      fixture.detectChanges();
+      expect(levelInput.value).toBe('4');
+
+      // Out-of-range ("25" -> 20) and repeated clamp at unchanged 20 keep parent, child, and blurred DOM in sync
+      levelInput.value = '25';
+      levelInput.dispatchEvent(new Event('input'));
+      httpMock.expectOne((req) => req.url.includes('/rules/spells')).flush([]);
+      fixture.detectChanges();
+      expect(component.manualLevel).toBe(20);
+      expect(manualFormDe.componentInstance.manualLevel).toBe(20);
+      levelInput.value = '25';
+      levelInput.dispatchEvent(new Event('input'));
+      fixture.detectChanges();
+      expect(component.manualLevel).toBe(20);
+      expect(manualFormDe.componentInstance.manualLevel).toBe(20);
+      levelInput.dispatchEvent(new Event('blur'));
+      fixture.detectChanges();
+      expect(levelInput.value).toBe('20');
+
+      // Fractional ("4.9" -> 4) and repeated fractional at unchanged 4 keep parent, child, and DOM in sync
+      levelInput.value = '4.9';
+      levelInput.dispatchEvent(new Event('input'));
+      httpMock.expectOne((req) => req.url.includes('/rules/spells')).flush([]);
+      fixture.detectChanges();
+      expect(component.manualLevel).toBe(4);
+      expect(manualFormDe.componentInstance.manualLevel).toBe(4);
+      levelInput.value = '4.9';
+      levelInput.dispatchEvent(new Event('input'));
+      fixture.detectChanges();
+      expect(component.manualLevel).toBe(4);
+      expect(manualFormDe.componentInstance.manualLevel).toBe(4);
+      levelInput.dispatchEvent(new Event('blur'));
+      fixture.detectChanges();
+      expect(levelInput.value).toBe('4');
+
+      // Lowering L4 -> L3 prunes overflowing Origin Feat, even when availableFeats is unloaded (ORIGIN_FEAT_NAMES_2024 fallback)
       component.availableFeats = [];
       component.onManualLevelChange(3);
       httpMock.expectOne((req) => req.url.includes('/rules/spells')).flush([]);
       expect(component.manualFeats).toEqual(['Alert']);
+
+      // 2024 Warlock Lessons of the First Ones allows 2nd Origin Feat at L1 and prunes when switching invocation
+      component.manualRace = 'Elf';
+      component.manualClass = 'Warlock';
+      component.manualLevel = 1;
+      component.manualClassChoice = 'Lessons of the First Ones';
+      component.manualFeats = ['Crafter', 'Tavern Brawler'];
+      component.onManualClassChoiceChange('Lessons of the First Ones');
+      expect(component.manualFeats).toEqual(['Crafter', 'Tavern Brawler']);
+      component.onManualClassChoiceChange('Pact of the Blade');
+      expect(component.manualFeats).toEqual(['Crafter']);
 
       // 2014 Edition: Variant Human L4 (2 feats) -> L3 (1 feat) -> Human (0 feats)
       component.toggleEditionAndRefresh();

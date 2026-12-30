@@ -155,6 +155,32 @@ describe('ManualFormComponent', () => {
     component.toggleFeat('Boon of Speed');
     expect(component.manualFeats).not.toContain('Boon of Speed');
     expect(component.featLimitWarning).toContain('Epic Boon limit reached');
+
+    // Verify locked button copy for Epic Boons below Level 19 in template
+    component.manualLevel = 15;
+    component.manualFeats = [];
+    component.featTab = 'general';
+    fixture.detectChanges();
+    expect(fixture.nativeElement.textContent).toContain('Locked (Lvl 19+)');
+  });
+
+  it('grants +1 Origin Feat slot for 2024 Warlock with Lessons of the First Ones', () => {
+    component.is2024 = true;
+    component.manualRace = 'Elf';
+    component.manualClass = 'Warlock';
+    component.manualLevel = 1;
+    component.manualClassChoice = '';
+    component.manualFeats = ['Alert'];
+
+    const toughFeat = { name: 'Tough', category: 'Origin Feats' };
+    expect(component.maxOriginFeats).toBe(1);
+    expect(component.canAddFeat(toughFeat)).toBe(false);
+
+    component.manualClassChoice = 'Lessons of the First Ones';
+    expect(component.maxOriginFeats).toBe(2);
+    expect(component.canAddFeat(toughFeat)).toBe(true);
+    component.toggleFeat('Tough');
+    expect(component.manualFeats).toEqual(['Alert', 'Tough']);
   });
 
   it('should load recommended feat suggestions up to capacity', () => {

@@ -458,6 +458,7 @@ def inject_mandatory_character_grants(
     chosen_feats: list | None = None,
     chosen_spells: list | None = None,
     chosen_equipment: list | None = None,
+    chosen_class_choices: list | None = None,
 ) -> dict:
     """
     Deterministically injects all mandatory D&D 5e (2014) and 5.5e (2024 Revision)
@@ -677,11 +678,29 @@ def inject_mandatory_character_grants(
                     return
 
         # Avoid duplicate feat prefixes (e.g. "Feat: Alert" vs "Origin Feat: Alert" vs "Alert")
+        # while never letting a non-feat racial/class homonym (e.g. Halfling "Lucky") block a Feat trait.
         bare = re.sub(r"^(?:origin\s+)?feat\s+", "", norm).strip()
         if source.lower() == "feat":
-            for ex in existing_names:
-                ex_bare = re.sub(r"^(?:origin\s+)?feat\s+", "", ex).strip()
-                if ex_bare == bare:
+            from backend.services.validation_service import (
+                _NON_FEAT_SOURCES,
+                _is_racial_homonym_entry,
+            )
+
+            non_feat_srcs = _NON_FEAT_SOURCES | {"lineage", "racial trait"}
+            for entry in features_list:
+                if not isinstance(entry, dict):
+                    continue
+                e_raw = str(entry.get("name") or "").strip()
+                e_low = e_raw.lower()
+                e_prefixed = e_low.startswith(("feat:", "origin feat:", "feat (", "origin feat ("))
+                e_src = str(entry.get("source") or "").strip().lower()
+                if not e_prefixed and (
+                    e_src in non_feat_srcs or _is_racial_homonym_entry(entry, bare)
+                ):
+                    continue
+                e_norm = normalize_feature_key(e_raw)
+                e_bare = re.sub(r"^(?:origin\s+)?feat\s+", "", e_norm).strip()
+                if e_bare == bare:
                     return
         features_list.append(
             {"name": clean_name, "description": description.strip(), "source": source}
@@ -1070,9 +1089,29 @@ def inject_mandatory_character_grants(
         if not bg_feat_raw or "any origin feat" in bg_feat_raw.lower():
             bg_feat_raw = "Skilled"
 
+        from backend.services.validation_service import (
+            _NON_FEAT_SOURCES,
+            _is_racial_homonym_entry,
+            is_feat_repeatable,
+        )
+
         is_2024_human = "human" in race.lower() and "half" not in race.lower()
-        entitled_origin_count = 2 if is_2024_human else 1
-        user_chosen_count = len(chosen_feats) if chosen_feats else 0
+        lessons_origin_bonus = 0
+        if class_lower == "warlock":
+            if chosen_class_choices is not None:
+                lessons_origin_bonus = sum(
+                    1
+                    for c in chosen_class_choices
+                    if "lessons of the first ones"
+                    in str((c.get("name") if isinstance(c, dict) else c) or "").lower()
+                )
+            elif any(
+                "lessons of the first ones"
+                in str((f.get("name") if isinstance(f, dict) else f) or "").lower()
+                for f in features_list
+            ):
+                lessons_origin_bonus = 1
+        entitled_origin_count = (2 if is_2024_human else 1) + lessons_origin_bonus
 
         advancements = list(char_data.get("advancements") or [])
         existing_adv_names = {
@@ -1080,11 +1119,52 @@ def inject_mandatory_character_grants(
             for a in advancements
             if isinstance(a, dict)
         }
+        existing_l1_origin_count = sum(
+            1
+            for a in advancements
+            if isinstance(a, dict)
+            and str(a.get("type") or "").strip().lower() == "feat"
+            and int(a.get("level") or 0) == 1
+        )
+        explicit_origin_count = 0
+        seen_explicit_non_rep: set[str] = set()
+        for cf in chosen_feats or []:
+            cf_clean = str(cf or "").strip().lower()
+            cf_base = cf_clean.split("(")[0].strip()
+            cf_obj = feats_by_name.get(cf_clean) or feats_by_name.get(cf_base)
+            if cf_obj and "origin" in str(cf_obj.get("category") or "").lower():
+                canon_cf = str(cf_obj.get("name") or cf_base).strip().lower()
+                if not is_feat_repeatable(cf_obj, canon_cf):
+                    if canon_cf in seen_explicit_non_rep:
+                        continue
+                    seen_explicit_non_rep.add(canon_cf)
+                explicit_origin_count += 1
+        present_origin_count = max(existing_l1_origin_count, explicit_origin_count)
 
-        def _inject_origin_feat(feat_title: str) -> None:
+        _non_feat_sources = _NON_FEAT_SOURCES | {"lineage", "racial trait"}
+
+        def _inject_origin_feat(feat_title: str) -> bool:
             name_val, desc_val = _find_feat_meta(feat_title)
             base_key = name_val.lower().split("(")[0].strip()
-            _add_feature(f"Origin Feat: {name_val}", desc_val, "Feat")
+            has_feat_trait = False
+            for f in features_list:
+                if not isinstance(f, dict):
+                    continue
+                raw_fn = str(f.get("name") or "").strip().lower()
+                is_prefixed = raw_fn.startswith(
+                    ("feat:", "origin feat:", "feat (", "origin feat (")
+                )
+                src_low = str(f.get("source") or "").strip().lower()
+                if not is_prefixed and (
+                    src_low in _non_feat_sources or _is_racial_homonym_entry(f, base_key)
+                ):
+                    continue
+                norm_fn = re.sub(r"^(?:origin\s+)?feat\s*:\s*", "", raw_fn).split("(")[0].strip()
+                if norm_fn == base_key:
+                    has_feat_trait = True
+                    break
+            if not has_feat_trait:
+                _add_feature(f"Origin Feat: {name_val}", desc_val, "Feat")
             if base_key not in existing_adv_names:
                 advancements.append(
                     {
@@ -1095,18 +1175,30 @@ def inject_mandatory_character_grants(
                     }
                 )
                 existing_adv_names.add(base_key)
+                return True
+            return False
 
-        if user_chosen_count < entitled_origin_count:
+        if present_origin_count < entitled_origin_count:
             # Ensure Background's mandatory Origin Feat is present
-            _inject_origin_feat(bg_feat_raw)
+            if _inject_origin_feat(bg_feat_raw):
+                present_origin_count += 1
 
-            # If 2024 Human (Versatile) still needs their 2nd Origin Feat, inject Skilled (or Tough if Skilled is taken)
-            if is_2024_human and len(existing_adv_names) < 2:
-                versatile_pick = "Skilled" if "skilled" not in existing_adv_names else "Tough"
-                _inject_origin_feat(versatile_pick)
+            # Fill any remaining L1 Origin Feat slots (2024 Human Versatile and/or Warlock Lessons of the First Ones)
+            for fallback_pick in ("Skilled", "Tough", "Alert"):
+                if present_origin_count >= entitled_origin_count:
+                    break
+                if fallback_pick.lower() not in existing_adv_names:
+                    if _inject_origin_feat(fallback_pick):
+                        present_origin_count += 1
 
+        advancements.sort(key=lambda a: int(a.get("level") or 0) if isinstance(a, dict) else 0)
         char_data["advancements"] = advancements
-    elif not is_2024 and auto_feats and is_forge and "variant human" in race.lower():
+    elif (
+        not is_2024
+        and auto_feats
+        and is_forge
+        and ("variant human" in race.lower() or "custom lineage" in race.lower())
+    ):
         advancements = list(char_data.get("advancements") or [])
         has_l1_feat = any(
             isinstance(a, dict)
@@ -1130,11 +1222,18 @@ def inject_mandatory_character_grants(
             not in higher_adv_feats
             for f in features_list
         )
-        if not has_l1_feat and not has_unassigned_feat and not chosen_feats:
-            all_feats_2014 = repo.get_all_feats("2014")
-            feats_by_low = {
-                str(f.get("name") or "").lower(): f for f in all_feats_2014 if isinstance(f, dict)
-            }
+        from backend.services.forge.core import parse_manual_asi_choice
+
+        all_feats_2014 = repo.get_all_feats("2014")
+        feats_by_low = {
+            str(f.get("name") or "").lower(): f for f in all_feats_2014 if isinstance(f, dict)
+        }
+        has_explicit_non_asi_feat = any(
+            not parse_manual_asi_choice(str(cf or "").strip(), feats_by_low)[0]
+            for cf in (chosen_feats or [])
+            if str(cf or "").strip()
+        )
+        if not has_l1_feat and not has_unassigned_feat and not has_explicit_non_asi_feat:
             taken_keys = higher_adv_feats | {
                 normalize_feature_key(
                     re.sub(r"^feat\s*:\s*", "", str(f.get("name") or ""), flags=re.IGNORECASE)
@@ -1172,7 +1271,8 @@ def inject_mandatory_character_grants(
                     "description": vh_desc[:200],
                 },
             )
-            char_data["advancements"] = advancements
+            advancements.sort(key=lambda a: int(a.get("level") or 0) if isinstance(a, dict) else 0)
+        char_data["advancements"] = advancements
 
     # 5. Deterministic Starting Languages, Equipment, Weapons & Spells Fallback (on Forge)
     if is_forge:

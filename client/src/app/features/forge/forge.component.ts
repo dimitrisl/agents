@@ -506,14 +506,28 @@ export class ForgeComponent implements OnInit, OnDestroy {
   }
 
   private pruneManualFeats() {
-    if (!this.manualFeats.length) return;
+    const parsedLevel = Number(this.manualLevel);
+    if (
+      !this.manualFeats.length ||
+      this.manualLevel === null ||
+      this.manualLevel === ('' as any) ||
+      !Number.isFinite(parsedLevel) ||
+      parsedLevel < 1
+    ) {
+      return;
+    }
+    const safeLevel = Math.min(20, Math.max(1, Math.floor(parsedLevel)));
+    const validChoices = this.isManualClassChoiceValidForCurrentSelection()
+      ? [this.manualClassChoice]
+      : [];
     this.manualFeats = pruneSelectedFeats(
       this.manualFeats,
       this.availableFeats,
       this.manualRace,
       this.manualClass,
-      this.manualLevel,
-      this.is2024
+      safeLevel,
+      this.is2024,
+      validChoices
     );
   }
 
@@ -588,7 +602,7 @@ export class ForgeComponent implements OnInit, OnDestroy {
     if (rawLevel === null || rawLevel === ('' as any) || !Number.isFinite(parsedLevel) || parsedLevel < 1) {
       return;
     }
-    this.manualLevel = parsedLevel;
+    this.manualLevel = Math.min(20, Math.max(1, Math.floor(parsedLevel)));
     this.updateManualSubclasses();
     this.pruneManualFeats();
     if (!isSpellcasterClass(this.manualClass, this.manualSubclass, this.manualLevel, this.is2024)) {
@@ -622,6 +636,7 @@ export class ForgeComponent implements OnInit, OnDestroy {
     if (choice !== undefined) {
       this.manualClassChoice = choice;
     }
+    this.pruneManualFeats();
     const maxCantrips = getMaxCantrips(
       this.manualClass,
       this.manualLevel,
@@ -1027,6 +1042,11 @@ export class ForgeComponent implements OnInit, OnDestroy {
 
   createManualCharacter() {
     if (this.loading) return;
+    const parsedLevel = Number(this.manualLevel);
+    const safeLevel = Number.isFinite(parsedLevel) && parsedLevel >= 1
+      ? Math.min(20, Math.max(1, Math.floor(parsedLevel)))
+      : 1;
+    this.manualLevel = safeLevel;
     this.pruneManualFeats();
     this.loading = true;
     this.startForgingProgress();
@@ -1039,7 +1059,7 @@ export class ForgeComponent implements OnInit, OnDestroy {
       name: this.manualName,
       char_class: this.manualClass,
       race: this.manualRace,
-      target_level: this.manualLevel,
+      target_level: safeLevel,
       background: this.manualBackground,
       subclass: !this.manualSubclassLocked && this.manualSubclass !== 'None' ? this.manualSubclass : null,
       alignment: this.manualAlignment,

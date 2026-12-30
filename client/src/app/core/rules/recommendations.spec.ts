@@ -1,8 +1,12 @@
 import {
   getClassSkillRules,
+  getMaxOriginFeats,
+  getRacialBonusSkillCount,
+  isOriginFeatMeta,
   isSpellcasterClass,
   getRecommendedFeats,
   getRecommendedSpells,
+  pruneSelectedFeats,
   ALL_DND_SKILLS,
 } from './recommendations';
 
@@ -182,16 +186,41 @@ describe('Manual Build Recommendations Rules', () => {
   });
 
   it('should compute racial bonus skill counts and 2014 Variant Human feat slots', () => {
-    const { getMaxOriginFeats, getRacialBonusSkillCount } = require('./recommendations');
-
     expect(getRacialBonusSkillCount('Half-Elf', false)).toBe(2);
     expect(getRacialBonusSkillCount('Variant Human', false)).toBe(1);
+    expect(getRacialBonusSkillCount('Custom Lineage', false)).toBe(0);
     expect(getRacialBonusSkillCount('Human', false)).toBe(0);
     expect(getRacialBonusSkillCount('Human', true)).toBe(1);
     expect(getRacialBonusSkillCount('Warforged', true)).toBe(1);
 
     expect(getMaxOriginFeats('Variant Human', '2014')).toBe(1);
+    expect(getMaxOriginFeats('Custom Lineage', '2014')).toBe(1);
     expect(getMaxOriginFeats('Human', '2014')).toBe(0);
     expect(getMaxOriginFeats('Human', '2024')).toBe(2);
+    expect(getMaxOriginFeats('Elf', '2024', 'Warlock', ['Lessons of the First Ones'])).toBe(2);
+    expect(getMaxOriginFeats('Human', '2024', 'Warlock', ['Lessons of the First Ones'])).toBe(3);
+    expect(getMaxOriginFeats('Elf', '2024', 'Wizard', ['Lessons of the First Ones'])).toBe(1);
+  });
+
+  it('recognizes all 10 2024 Origin Feats including Crafter and Tavern Brawler without loaded feat metadata', () => {
+    expect(isOriginFeatMeta({ name: 'Crafter' }, true)).toBe(true);
+    expect(isOriginFeatMeta({ name: 'Tavern Brawler' }, true)).toBe(true);
+    expect(isOriginFeatMeta({ name: 'Alert' }, false)).toBe(false);
+    expect(isOriginFeatMeta({ name: 'Crafter', category: 'Origin Feats' }, false)).toBe(false);
+    expect(isOriginFeatMeta('Tavern Brawler', false)).toBe(false);
+    expect(
+      pruneSelectedFeats(['Crafter', 'Tavern Brawler'], [], 'Human', 'Fighter', 1, true)
+    ).toEqual(['Crafter', 'Tavern Brawler']);
+    expect(
+      pruneSelectedFeats(
+        ['Crafter', 'Tavern Brawler', 'Alert'],
+        [],
+        'Elf',
+        'Warlock',
+        1,
+        true,
+        ['Lessons of the First Ones']
+      )
+    ).toEqual(['Crafter', 'Tavern Brawler']);
   });
 });

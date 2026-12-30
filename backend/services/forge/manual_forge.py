@@ -1,13 +1,16 @@
 """Manual character forging enrichment, playstyle guides, and stat-delta updates."""
 
-import re
 import uuid
 
 from backend.core.constants import EDITION_2014
 from backend.core.prompts import MANUAL_CHARACTER_ENRICH_PROMPT, PLAYSTYLE_GUIDE_PROMPT
 from backend.core.schemas import CharacterSchema
 from backend.core.state_manager import get_default_character
-from backend.services.forge.choices import validate_manual_class_choices
+from backend.services.forge.choices import (
+    apply_manual_feat_stat_bonuses,
+    is_feat_trait_entry,
+    validate_manual_class_choices,
+)
 from backend.services.forge.core import (
     _STAT_KEYS,
     _extract_resilient_stat,
@@ -18,6 +21,7 @@ from backend.services.forge.core import (
     generate_ai_json,
     generate_ai_response,
     logger,
+    parse_manual_asi_choice,
     resolve_generate_ai_json,
     resolve_generate_ai_response,
 )
@@ -31,7 +35,7 @@ from backend.services.stats_service import (
     strip_derived_character_fields,
     sync_character_stats,
 )
-from backend.services.validation_service import deterministic_validate_build
+from backend.services.validation_service import deterministic_validate_build, is_feat_repeatable
 
 
 def forge_character_manual(
@@ -434,9 +438,8 @@ def forge_character_manual(
         lessons_origin_bonus = (
             sum(
                 1
-                for f in (result.get("features_traits") or [])
-                if "lessons of the first ones"
-                in str((f.get("name") if isinstance(f, dict) else f) or "").lower()
+                for c in (validated_class_choices or [])
+                if "lessons of the first ones" in str(c.get("name") or "").lower()
             )
             if is_2024_ed and class_low_asi == "warlock"
             else 0
@@ -447,24 +450,15 @@ def forge_character_manual(
             if is_2024_ed
             else 0
         )
+        seen_non_repeatable: set[str] = set()
+        pending_epic_boons: list[tuple[dict | None, str, str | None]] = []
 
         for f_name in chosen_feats:
             f_clean = str(f_name or "").strip()
             if not f_clean:
                 continue
-            asi_matches = list(
-                re.finditer(
-                    r"(?:\+\s*([12])\s*(strength|dexterity|constitution|intelligence|wisdom|charisma|str|dex|con|int|wis|cha)\b"
-                    r"|\b(strength|dexterity|constitution|intelligence|wisdom|charisma|str|dex|con|int|wis|cha)\s*\+\s*([12]))",
-                    f_clean,
-                    flags=re.IGNORECASE,
-                )
-            )
-            f_base = re.sub(r"\s*\([^)]*\)\s*$", "", f_clean).strip()
-            f_data = all_rules_feats.get(f_clean.lower()) or all_rules_feats.get(f_base.lower())
-            if f_base.lower() in ("ability score improvement", "asi") or (
-                bool(asi_matches) and f_data is None
-            ):
+            is_asi, asi_matches, f_data = parse_manual_asi_choice(f_clean, all_rules_feats)
+            if is_asi:
                 # Class ASIs require a level >= 4 milestone (never 2014 Variant Human / Custom Lineage L1 feat slot)
                 asi_idx = next(
                     (i for i, lvl_m in enumerate(remaining_milestones) if lvl_m >= 4), None
@@ -481,11 +475,17 @@ def forge_character_manual(
                 continue
 
             name = f_data["name"] if f_data else f_clean
+            canon_feat_low = name.strip().lower()
+            if (
+                not is_feat_repeatable(f_data, canon_feat_low)
+                and canon_feat_low in seen_non_repeatable
+            ):
+                continue
             desc = f_data.get("description", "") if f_data else ""
             cat_low = (
                 f_data.get("category", "General Feats") if f_data else "General Feats"
             ).lower()
-            is_origin_feat = "origin" in cat_low
+            is_origin_feat = is_2024_ed and "origin" in cat_low
             is_epic_boon = is_2024_ed and (
                 "epic boon" in cat_low or name.lower().startswith("boon of ")
             )
@@ -497,18 +497,17 @@ def forge_character_manual(
                     adv_level = remaining_milestones.pop(0)
                 else:
                     continue
-                feat_cap = 20
             elif is_epic_boon:
                 if target_level < 19 or 19 not in remaining_milestones:
                     continue
                 remaining_milestones.remove(19)
                 adv_level = 19
-                feat_cap = 30
             else:
                 if not remaining_milestones:
                     continue
                 adv_level = remaining_milestones.pop(0)
-                feat_cap = 20
+            if not is_feat_repeatable(f_data, canon_feat_low):
+                seen_non_repeatable.add(canon_feat_low)
             advancements.append(
                 {
                     "level": adv_level,
@@ -534,61 +533,52 @@ def forge_character_manual(
                 if chosen_save and chosen_save not in cur_saves:
                     cur_saves.append(chosen_save)
                 result["saving_throws"] = cur_saves
-            if f_data:
-                for sk, bv in (f_data.get("stat_bonus") or {}).items():
-                    if bv and int(bv) > 0:
-                        code = str(sk).upper()[:3]
-                        cur_v = int(cur_stats.get(code, 10) or 10)
-                        cur_stats[code] = max(cur_v, min(feat_cap, cur_v + int(bv)))
-                if f_data.get("has_stat_choice"):
-                    explicit_st = chosen_save or _extract_resilient_stat(f_clean)
-                    allowed_opts = [
-                        str(o).upper()[:3]
-                        for o in (f_data.get("stat_choice_options") or [])
-                        if str(o).strip()
-                    ]
-                    if explicit_st and (not allowed_opts or explicit_st in allowed_opts):
-                        pick_st = explicit_st
-                    else:
-                        cand_pool = [
-                            s for s in priority_order if not allowed_opts or s in allowed_opts
-                        ]
-                        cand_pool.extend(
-                            s for s in (allowed_opts or _STAT_KEYS) if s not in cand_pool
-                        )
-                        pick_st = next(
-                            (
-                                s
-                                for s in cand_pool
-                                if int(cur_stats.get(s, 10)) < feat_cap
-                                and int(cur_stats.get(s, 10)) % 2 == 1
-                            ),
-                            None,
-                        ) or next(
-                            (s for s in cand_pool if int(cur_stats.get(s, 10)) < feat_cap),
-                            cand_pool[0] if cand_pool else None,
-                        )
-                    if pick_st:
-                        cur_v = int(cur_stats.get(pick_st, 10) or 10)
-                        cur_stats[pick_st] = max(cur_v, min(feat_cap, cur_v + 1))
+            if is_epic_boon:
+                pending_epic_boons.append((f_data, f_clean, chosen_save))
+            else:
+                apply_manual_feat_stat_bonuses(
+                    f_data,
+                    f_clean,
+                    chosen_save,
+                    cur_stats,
+                    priority_order,
+                    20,
+                    extract_resilient_fn=_extract_resilient_stat,
+                    stat_keys=_STAT_KEYS,
+                )
+
+        # Apply Level 19 Epic Boon stat increases (cap 30) after all L1–L18 ASIs/General Feats
+        # so chronological ability progression is independent of chosen_feats ordering.
+        for boon_data, boon_clean, boon_save in pending_epic_boons:
+            apply_manual_feat_stat_bonuses(
+                boon_data,
+                boon_clean,
+                boon_save,
+                cur_stats,
+                priority_order,
+                30,
+                extract_resilient_fn=_extract_resilient_stat,
+                stat_keys=_STAT_KEYS,
+            )
 
         advancements.sort(key=lambda a: int(a.get("level") or 0))
         result["stats"] = cur_stats
         result["advancements"] = advancements
         existing_traits = [
             f
-            for f in result.get("features_traits", [])
-            if not (isinstance(f, dict) and f.get("name", "").lower().startswith("feat:"))
+            for f in (result.get("features_traits") or [])
+            if not is_feat_trait_entry(f, all_rules_feats)
         ]
         existing_traits.extend(feat_traits)
         result["features_traits"] = existing_traits
     elif not auto_feats:
         result["advancements"] = []
         if "features_traits" in result and isinstance(result["features_traits"], list):
+            strip_feats_lookup = {f["name"].lower(): f for f in repo.get_all_feats(edition)}
             result["features_traits"] = [
                 f
                 for f in result["features_traits"]
-                if not (isinstance(f, dict) and f.get("name", "").lower().startswith("feat:"))
+                if not is_feat_trait_entry(f, strip_feats_lookup)
             ]
 
     # Apply AI-generated advancements (ASIs & half-feats) to stats and features_traits
@@ -622,13 +612,14 @@ def forge_character_manual(
         chosen_feats=chosen_feats,
         chosen_spells=chosen_spells,
         chosen_equipment=chosen_equipment,
+        chosen_class_choices=validated_class_choices,
     )
     if isinstance(result.get("advancements"), list):
         result["advancements"].sort(
             key=lambda a: int(a.get("level") or 0) if isinstance(a, dict) else 0
         )
 
-    from backend.services.forge.choices import ensure_class_skill_expertise
+    from backend.services.forge.level_up_spell_skill_choices import ensure_class_skill_expertise
 
     ensure_class_skill_expertise(
         result, char_class=char_class, target_level=target_level, edition=edition

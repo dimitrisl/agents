@@ -52,10 +52,11 @@
             forgeInput
             id="manual-level"
             type="number"
-            [(ngModel)]="manualLevel"
+            [ngModel]="manualLevel"
             min="1"
             max="20"
-            (ngModelChange)="manualLevelChange.emit($event); updateManualSubclasses.emit()"
+            (ngModelChange)="onLevelInputChange($event)"
+            (blur)="onLevelInputBlur($event)"
           />
         </div>
 
@@ -933,10 +934,24 @@
                   forgeButton
                   [variant]="isFeatSelected(feat.name) ? 'primary' : 'secondary'"
                   size="sm"
-                  [title]="!isFeatSelected(feat.name) && !canAddFeat(feat) ? 'Capacity limit reached. Click to see details.' : ''"
+                  [title]="
+                    !isFeatSelected(feat.name) && !canAddFeat(feat)
+                      ? isEpicBoonFeat(feat) && manualLevel < 19
+                        ? 'Epic Boons unlock at Level 19.'
+                        : 'Capacity limit reached. Click to see details.'
+                      : ''
+                  "
                   (click)="toggleFeat(feat.name)"
                 >
-                  {{ isFeatSelected(feat.name) ? '✓ Selected' : (!canAddFeat(feat) ? '+ Select (Maxed)' : '+ Select') }}
+                  {{
+                    isFeatSelected(feat.name)
+                      ? '✓ Selected'
+                      : !canAddFeat(feat)
+                        ? isEpicBoonFeat(feat) && manualLevel < 19
+                          ? 'Locked (Lvl 19+)'
+                          : '+ Select (Maxed)'
+                        : '+ Select'
+                  }}
                 </button>
               </div>
             </div>
