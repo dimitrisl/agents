@@ -32,6 +32,8 @@ import { RollToastService } from '../../core/services/roll-toast.service';
 import {
   getMaxCantrips,
   getMaxCastableSpellLevel,
+  getMaxGeneralFeats,
+  getMaxOriginFeats,
   getSubclassUnlockLevel,
   isSpellcasterClass,
 } from '../../core/rules/recommendations';
@@ -504,11 +506,61 @@ export class ForgeComponent implements OnInit, OnDestroy {
     }
   }
 
+  private pruneManualFeats() {
+    if (!this.manualFeats.length) return;
+    if (!this.is2024) {
+      const totalCap =
+        getMaxOriginFeats(this.manualRace, '2014') +
+        getMaxGeneralFeats(this.manualClass, this.manualLevel);
+      if (this.manualFeats.length > totalCap) {
+        this.manualFeats = this.manualFeats.slice(0, totalCap);
+      }
+      return;
+    }
+    const maxOrigin = getMaxOriginFeats(this.manualRace, '2024');
+    const maxGeneral = getMaxGeneralFeats(this.manualClass, this.manualLevel);
+    let originUsed = 0;
+    let generalUsed = 0;
+    let epicBoonUsed = false;
+    this.manualFeats = this.manualFeats.filter((featName) => {
+      const meta = this.availableFeats.find((f) => f.name === featName);
+      const catLow = String(meta?.category || '').toLowerCase();
+      const isOrigin = catLow.includes('origin');
+      const isEpicBoon =
+        catLow.includes('epic boon') || featName.trim().toLowerCase().startsWith('boon of ');
+      if (isEpicBoon) {
+        if (this.manualLevel < 19 || epicBoonUsed || generalUsed >= maxGeneral) {
+          return false;
+        }
+        epicBoonUsed = true;
+        generalUsed += 1;
+        return true;
+      }
+      if (isOrigin) {
+        if (originUsed < maxOrigin) {
+          originUsed += 1;
+          return true;
+        }
+        if (generalUsed < maxGeneral) {
+          generalUsed += 1;
+          return true;
+        }
+        return false;
+      }
+      if (generalUsed < maxGeneral) {
+        generalUsed += 1;
+        return true;
+      }
+      return false;
+    });
+  }
+
   onManualRaceChange(race?: string) {
     if (race !== undefined) this.manualRace = race;
     if (!this.is2024) {
       this.applyOriginAbilityDefaults();
     }
+    this.pruneManualFeats();
   }
 
   onManualBackgroundChange(background?: string) {
@@ -573,6 +625,7 @@ export class ForgeComponent implements OnInit, OnDestroy {
       this.manualLevel = Number(newLevel);
     }
     this.updateManualSubclasses();
+    this.pruneManualFeats();
     if (!isSpellcasterClass(this.manualClass, this.manualSubclass, this.manualLevel, this.is2024)) {
       this.manualSpells = [];
     } else {

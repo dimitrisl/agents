@@ -585,5 +585,33 @@ describe('ForgeComponent', () => {
       expect(component.bgOptions).toContain('Merchant');
       expect(component.subclassMap2024['Ranger']).toContain('Horizon Walker');
     });
+
+    it('prunes over-cap manualFeats when lowering manualLevel or switching race', () => {
+      if (!component.is2024) {
+        component.toggleEditionAndRefresh();
+        httpMock.expectOne((req) => req.url.includes('/rules/feats')).flush([]);
+        httpMock.expectOne((req) => req.url.includes('/rules/spells')).flush([]);
+        httpMock.expectOne((req) => req.url.includes('/rules/class-choices')).flush({});
+      }
+      component.availableFeats = [
+        { name: 'Alert', category: 'Origin Feats' },
+        { name: 'Tough', category: 'Origin Feats' },
+        { name: 'War Caster', category: 'General Feats' },
+        { name: 'Boon of Fortitude', category: 'Epic Boon' },
+      ];
+      component.manualRace = 'Human';
+      component.manualClass = 'Wizard';
+      component.manualLevel = 19;
+      component.manualFeats = ['Alert', 'Tough', 'War Caster', 'Boon of Fortitude'];
+
+      // Lowering level from 19 -> 3 prunes Epic Boon and General Feat, keeping 2 Human Origin Feats
+      component.onManualLevelChange(3);
+      httpMock.expectOne((req) => req.url.includes('/rules/spells')).flush([]);
+      expect(component.manualFeats).toEqual(['Alert', 'Tough']);
+
+      // Switching from 2024 Human (2 Origin) -> Elf (1 Origin) at L3 prunes 2nd Origin Feat
+      component.onManualRaceChange('Elf');
+      expect(component.manualFeats).toEqual(['Alert']);
+    });
   });
 });

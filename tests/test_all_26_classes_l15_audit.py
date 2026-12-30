@@ -1612,3 +1612,175 @@ def test_unified_lineage_resolver_manual_forge_milestone_cap_and_dance_magic_arm
     synced_dance = sync_character_stats(dance_bard)
     assert synced_dance["equipment"][0]["equipped"] is True
     assert synced_dance["armor_class"] == 15  # 11 + 2 magic + 2 DEX > 10 + 2 DEX + 2 CHA (14)
+
+
+def test_manual_forge_milestone_queue_variant_human_symmetric_cap_and_epic_boon_order():
+    """Verify 2014 Variant Human L1 feat-only slot, symmetric ASI/General Feat cap, and L19 Epic Boon slot allocation."""
+    from backend.services.forge.manual_forge import forge_character_manual
+
+    common = dict(alignment="Neutral", gender="M", name="EdgeQA", saving_throws=[], concept="audit")
+    with patch("backend.services.forge.manual_forge.generate_ai_json", return_value={}):
+        # Edge Case 1a: 2014 Variant Human L1 cannot spend racial bonus feat slot on an ASI
+        vh1 = forge_character_manual(
+            target_level=1,
+            race="Variant Human",
+            char_class="Fighter",
+            background="Soldier",
+            subclass="",
+            base_stats={"STR": 16, "DEX": 12, "CON": 14, "INT": 10, "WIS": 10, "CHA": 10},
+            skill_proficiencies=["Athletics", "Perception"],
+            spell_ability="",
+            chosen_feats=["+2 STR"],
+            auto_spells=False,
+            auto_feats=False,
+            edition=EDITION_2014,
+            **common,
+        )
+        assert vh1["stats"]["STR"] == 16
+        assert vh1["advancements"] == []
+
+        # Edge Case 1b: 2014 Variant Human L4 reversed order ["+2 STR", "Polearm Master"] -> Feat@1, ASI@4 (chronological)
+        vh4_rev = forge_character_manual(
+            target_level=4,
+            race="Variant Human",
+            char_class="Fighter",
+            background="Soldier",
+            subclass="Champion",
+            base_stats={"STR": 16, "DEX": 12, "CON": 14, "INT": 10, "WIS": 10, "CHA": 10},
+            skill_proficiencies=["Athletics", "Perception"],
+            spell_ability="",
+            chosen_feats=["+2 STR", "Polearm Master"],
+            auto_spells=False,
+            auto_feats=False,
+            edition=EDITION_2014,
+            **common,
+        )
+        assert vh4_rev["stats"]["STR"] == 18
+        assert [(a["type"], a["level"], a["name"]) for a in vh4_rev["advancements"]] == [
+            ("Feat", 1, "Polearm Master"),
+            ("ASI", 4, "+2 STR"),
+        ]
+
+        # Edge Case 1c: 2014 Variant Human L4 ["+2 STR", "+2 CON"] allows only 1 ASI (L4); cannot convert L1 feat to 2nd ASI
+        vh4_dbl = forge_character_manual(
+            target_level=4,
+            race="Variant Human",
+            char_class="Fighter",
+            background="Soldier",
+            subclass="Champion",
+            base_stats={"STR": 16, "DEX": 12, "CON": 14, "INT": 10, "WIS": 10, "CHA": 10},
+            skill_proficiencies=["Athletics", "Perception"],
+            spell_ability="",
+            chosen_feats=["+2 STR", "+2 CON"],
+            auto_spells=False,
+            auto_feats=False,
+            edition=EDITION_2014,
+            **common,
+        )
+        assert vh4_dbl["stats"]["STR"] == 18
+        assert vh4_dbl["stats"]["CON"] == 14
+        assert [(a["type"], a["level"], a["name"]) for a in vh4_dbl["advancements"]] == [
+            ("ASI", 4, "+2 STR"),
+        ]
+
+        # Edge Case 2a: 2024 L15 Wizard with ASIs first symmetrically caps overflow General Feats (no extra stat/save grants)
+        wiz15_asi_first = forge_character_manual(
+            target_level=15,
+            race="Human",
+            char_class="Wizard",
+            background="Sage",
+            subclass="Evoker",
+            base_stats={"STR": 8, "DEX": 14, "CON": 14, "INT": 15, "WIS": 12, "CHA": 10},
+            skill_proficiencies=["Arcana", "History"],
+            spell_ability="INT",
+            chosen_feats=["Alert", "+2 INT", "+2 CON", "+2 DEX", "War Caster", "Resilient (CON)"],
+            auto_spells=False,
+            auto_feats=False,
+            chosen_spells=["Fire Bolt", "Shield"],
+            edition=EDITION_2024,
+            **common,
+        )
+        assert [(a["type"], a["level"], a["name"]) for a in wiz15_asi_first["advancements"]] == [
+            ("Feat", 1, "Alert"),
+            ("ASI", 4, "+2 INT"),
+            ("ASI", 8, "+2 CON"),
+            ("ASI", 12, "+2 DEX"),
+        ]
+        assert wiz15_asi_first["stats"]["INT"] == 17  # War Caster +1 INT blocked
+        assert wiz15_asi_first["stats"]["CON"] == 16  # Resilient +1 CON blocked
+        assert "CON" not in wiz15_asi_first["saving_throws"]
+
+        # Edge Case 2b: 2024 L3 non-VH skips General Feats while preserving Origin Feats
+        wiz3 = forge_character_manual(
+            target_level=3,
+            race="Elf",
+            char_class="Wizard",
+            background="Sage",
+            subclass="Evoker",
+            base_stats={"STR": 8, "DEX": 14, "CON": 14, "INT": 16, "WIS": 12, "CHA": 10},
+            skill_proficiencies=["Arcana", "History"],
+            spell_ability="INT",
+            chosen_feats=["Alert", "War Caster"],
+            auto_spells=False,
+            auto_feats=False,
+            chosen_spells=["Fire Bolt", "Shield"],
+            edition=EDITION_2024,
+            **common,
+        )
+        assert [(a["type"], a["level"], a["name"]) for a in wiz3["advancements"]] == [
+            ("Feat", 1, "Alert"),
+        ]
+        assert wiz3["stats"]["INT"] == 16
+
+        # Edge Case 3a: 2024 L19 Wizard with Epic Boon listed FIRST consumes L19 specifically -> L4/8/12/16/19 clean
+        wiz19_boon_first = forge_character_manual(
+            target_level=19,
+            race="Human",
+            char_class="Wizard",
+            background="Sage",
+            subclass="Evoker",
+            base_stats={"STR": 8, "DEX": 14, "CON": 14, "INT": 16, "WIS": 12, "CHA": 10},
+            skill_proficiencies=["Arcana", "History"],
+            spell_ability="INT",
+            chosen_feats=[
+                "Boon of Fortitude",
+                "+2 INT",
+                "+2 CON",
+                "War Caster",
+                "Sentinel",
+                "Boon of Speed",  # 2nd Epic Boon beyond single L19 slot -> skipped
+            ],
+            auto_spells=False,
+            auto_feats=False,
+            chosen_spells=["Fire Bolt", "Shield"],
+            edition=EDITION_2024,
+            **common,
+        )
+        assert [(a["type"], a["level"], a["name"]) for a in wiz19_boon_first["advancements"]] == [
+            ("ASI", 4, "+2 INT"),
+            ("ASI", 8, "+2 CON"),
+            ("Feat", 12, "War Caster"),
+            ("Feat", 16, "Sentinel"),
+            ("Feat", 19, "Boon of Fortitude"),
+        ]
+
+        # Edge Case 3b: 2024 L15 Wizard cannot select an Epic Boon below Level 19
+        wiz15_boon = forge_character_manual(
+            target_level=15,
+            race="Human",
+            char_class="Wizard",
+            background="Sage",
+            subclass="Evoker",
+            base_stats={"STR": 8, "DEX": 14, "CON": 14, "INT": 16, "WIS": 12, "CHA": 10},
+            skill_proficiencies=["Arcana", "History"],
+            spell_ability="INT",
+            chosen_feats=["Boon of Fortitude", "+2 INT"],
+            auto_spells=False,
+            auto_feats=False,
+            chosen_spells=["Fire Bolt", "Shield"],
+            edition=EDITION_2024,
+            **common,
+        )
+        assert [(a["type"], a["level"], a["name"]) for a in wiz15_boon["advancements"]] == [
+            ("ASI", 4, "+2 INT"),
+        ]
