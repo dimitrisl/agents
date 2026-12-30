@@ -228,7 +228,7 @@ def test_forge_character_manual_explicit_choices():
         "char_name": "Test Wizard",
         "gender": "Female",
         "char_class": "Wizard",
-        "char_level": 3,
+        "char_level": 4,
         "race": "Elf",
         "background": "Sage",
         "alignment": "Neutral Good",
@@ -240,7 +240,7 @@ def test_forge_character_manual_explicit_choices():
 
     with patch("backend.services.forge_service.generate_ai_json", return_value=mock_ai_char):
         result = forge_character_manual(
-            target_level=3,
+            target_level=4,
             race="Elf",
             char_class="Wizard",
             background="Sage",

@@ -717,6 +717,27 @@ _STAT_WORD_MAP: dict[str, str] = {
 }
 
 
+_MANUAL_ASI_RE = re.compile(
+    r"(?:\+\s*([12])\s*(strength|dexterity|constitution|intelligence|wisdom|charisma|str|dex|con|int|wis|cha)\b"
+    r"|\b(strength|dexterity|constitution|intelligence|wisdom|charisma|str|dex|con|int|wis|cha)\s*\+\s*([12]))",
+    flags=re.IGNORECASE,
+)
+
+
+def parse_manual_asi_choice(
+    f_clean: str, feats_by_low: dict[str, dict] | None = None
+) -> tuple[bool, list, dict | None]:
+    """Classify a chosen feat/ASI entry and return (is_asi, asi_matches, feat_meta)."""
+    asi_matches = list(_MANUAL_ASI_RE.finditer(f_clean))
+    f_base = re.sub(r"\s*\([^)]*\)\s*$", "", f_clean).strip()
+    lookup = feats_by_low or {}
+    f_data = lookup.get(f_clean.lower()) or lookup.get(f_base.lower())
+    is_asi = f_base.lower() in ("ability score improvement", "asi") or (
+        bool(asi_matches) and f_data is None
+    )
+    return is_asi, asi_matches, f_data
+
+
 def apply_manual_asi_choice(
     f_clean: str,
     asi_matches: list,

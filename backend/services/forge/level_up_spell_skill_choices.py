@@ -511,3 +511,57 @@ def _append_spell_and_skill_choices(
         )
 
     return replaceable_spells, spell_swap_options
+
+
+def ensure_class_skill_expertise(
+    result: dict, *, char_class: str, target_level: int, edition: str
+) -> None:
+    """Deterministically populate missing class Expertise entitlements (Rogue, Bard, 2024 Ranger/Wizard)."""
+    is_2024_ed = "2024" in str(edition or "")
+    cls_low = str(char_class or "").strip().lower()
+    exp_target = 0
+    exp_candidates: list[str] | None = None
+    if cls_low == "rogue":
+        exp_target = 4 if target_level >= 6 else 2
+    elif cls_low == "bard":
+        if is_2024_ed:
+            exp_target = 4 if target_level >= 9 else (2 if target_level >= 2 else 0)
+        else:
+            exp_target = 4 if target_level >= 10 else (2 if target_level >= 3 else 0)
+    elif cls_low == "ranger" and is_2024_ed:
+        exp_target = 3 if target_level >= 9 else (1 if target_level >= 2 else 0)
+    elif cls_low == "wizard" and is_2024_ed and target_level >= 2:
+        exp_target = 1
+        exp_candidates = ["Arcana", "History", "Investigation", "Medicine", "Nature", "Religion"]
+
+    if exp_target <= 0:
+        return
+
+    cur_exp = [str(s).strip() for s in (result.get("skill_expertise") or []) if str(s).strip()]
+    seen_exp = {s.lower() for s in cur_exp}
+    profs_list = [
+        str(s).strip() for s in (result.get("skill_proficiencies") or []) if str(s).strip()
+    ]
+    exp_prose = " ".join(
+        str((ft.get("description") if isinstance(ft, dict) else "") or "")
+        for ft in (result.get("features_traits") or [])
+        if any(
+            kw in str((ft.get("name") if isinstance(ft, dict) else ft) or "").lower()
+            for kw in ("expertise", "deft explorer", "scholar")
+        )
+    ).lower()
+    pool = (
+        [s for s in profs_list if s in exp_candidates]
+        if exp_candidates is not None
+        else list(profs_list)
+    )
+    prioritized = [s for s in pool if s.lower() in exp_prose] + [
+        s for s in pool if s.lower() not in exp_prose
+    ]
+    for sk in prioritized:
+        if len(cur_exp) >= exp_target:
+            break
+        if sk.lower() not in seen_exp:
+            cur_exp.append(sk)
+            seen_exp.add(sk.lower())
+    result["skill_expertise"] = cur_exp

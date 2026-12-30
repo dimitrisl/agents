@@ -704,55 +704,76 @@ def apply_manual_advancements(
     result["advancements"] = cleaned_advs
 
 
-def ensure_class_skill_expertise(
-    result: dict, *, char_class: str, target_level: int, edition: str
+def apply_manual_feat_stat_bonuses(
+    f_data: dict | None,
+    f_clean: str,
+    chosen_save: str | None,
+    cur_stats: dict,
+    priority_order: list[str],
+    feat_cap: int,
+    *,
+    extract_resilient_fn,
+    stat_keys: tuple[str, ...] | list[str],
 ) -> None:
-    """Deterministically populate missing class Expertise entitlements (Rogue, Bard, 2024 Ranger/Wizard)."""
-    is_2024_ed = "2024" in str(edition or "")
-    cls_low = str(char_class or "").strip().lower()
-    exp_target = 0
-    exp_candidates: list[str] | None = None
-    if cls_low == "rogue":
-        exp_target = 4 if target_level >= 6 else 2
-    elif cls_low == "bard":
-        if is_2024_ed:
-            exp_target = 4 if target_level >= 9 else (2 if target_level >= 2 else 0)
-        else:
-            exp_target = 4 if target_level >= 10 else (2 if target_level >= 3 else 0)
-    elif cls_low == "ranger" and is_2024_ed:
-        exp_target = 3 if target_level >= 9 else (1 if target_level >= 2 else 0)
-    elif cls_low == "wizard" and is_2024_ed and target_level >= 2:
-        exp_target = 1
-        exp_candidates = ["Arcana", "History", "Investigation", "Medicine", "Nature", "Religion"]
-
-    if exp_target <= 0:
+    """Apply fixed and choice-based ability score increases for a chosen feat up to feat_cap."""
+    if not f_data:
         return
-
-    cur_exp = [str(s).strip() for s in (result.get("skill_expertise") or []) if str(s).strip()]
-    seen_exp = {s.lower() for s in cur_exp}
-    profs_list = [
-        str(s).strip() for s in (result.get("skill_proficiencies") or []) if str(s).strip()
+    for sk, bv in (f_data.get("stat_bonus") or {}).items():
+        if bv and int(bv) > 0:
+            code = str(sk).upper()[:3]
+            cur_v = int(cur_stats.get(code, 10) or 10)
+            cur_stats[code] = max(cur_v, min(feat_cap, cur_v + int(bv)))
+    if not f_data.get("has_stat_choice"):
+        return
+    explicit_st = chosen_save or extract_resilient_fn(f_clean)
+    allowed_opts = [
+        str(o).upper()[:3] for o in (f_data.get("stat_choice_options") or []) if str(o).strip()
     ]
-    exp_prose = " ".join(
-        str((ft.get("description") if isinstance(ft, dict) else "") or "")
-        for ft in (result.get("features_traits") or [])
-        if any(
-            kw in str((ft.get("name") if isinstance(ft, dict) else ft) or "").lower()
-            for kw in ("expertise", "deft explorer", "scholar")
+    if explicit_st and (not allowed_opts or explicit_st in allowed_opts):
+        pick_st = explicit_st
+    else:
+        cand_pool = [s for s in priority_order if not allowed_opts or s in allowed_opts]
+        cand_pool.extend(s for s in (allowed_opts or stat_keys) if s not in cand_pool)
+        pick_st = next(
+            (
+                s
+                for s in cand_pool
+                if int(cur_stats.get(s, 10)) < feat_cap and int(cur_stats.get(s, 10)) % 2 == 1
+            ),
+            None,
+        ) or next(
+            (s for s in cand_pool if int(cur_stats.get(s, 10)) < feat_cap),
+            cand_pool[0] if cand_pool else None,
         )
-    ).lower()
-    pool = (
-        [s for s in profs_list if s in exp_candidates]
-        if exp_candidates is not None
-        else list(profs_list)
-    )
-    prioritized = [s for s in pool if s.lower() in exp_prose] + [
-        s for s in pool if s.lower() not in exp_prose
-    ]
-    for sk in prioritized:
-        if len(cur_exp) >= exp_target:
-            break
-        if sk.lower() not in seen_exp:
-            cur_exp.append(sk)
-            seen_exp.add(sk.lower())
-    result["skill_expertise"] = cur_exp
+    if pick_st:
+        cur_v = int(cur_stats.get(pick_st, 10) or 10)
+        cur_stats[pick_st] = max(cur_v, min(feat_cap, cur_v + 1))
+
+
+def is_feat_trait_entry(entry: object, feat_lookup: dict[str, dict]) -> bool:
+    """Return True when a features_traits entry represents a feat rather than a species/class trait."""
+    from backend.services.validation_service import _is_racial_homonym_entry, resolve_known_feat
+
+    if isinstance(entry, str):
+        entry_dict: dict = {"name": entry, "source": "", "description": ""}
+    elif isinstance(entry, dict):
+        entry_dict = entry
+    else:
+        return False
+    raw_name = str(entry_dict.get("name") or "").strip()
+    if not raw_name:
+        return False
+    low_name = raw_name.lower()
+    src_low = str(entry_dict.get("source") or "").strip().lower()
+    if low_name.startswith(("feat:", "origin feat:", "feat (", "origin feat (", "boon of ")):
+        return True
+    if src_low in ("feat", "origin feat"):
+        return True
+    if src_low in ("lineage", "racial trait"):
+        return False
+    resolved = resolve_known_feat(raw_name, feat_lookup, source=src_low or None)
+    if resolved is not None:
+        canon_low = resolved[0].strip().lower()
+        if not _is_racial_homonym_entry(entry_dict, canon_low):
+            return True
+    return False

@@ -34,6 +34,7 @@ import {
   getMaxCastableSpellLevel,
   getSubclassUnlockLevel,
   isSpellcasterClass,
+  pruneSelectedFeats,
 } from '../../core/rules/recommendations';
 
 const TEMP_HERO_STORAGE_KEY = 'phyrexian_forge_temp_hero';
@@ -504,11 +505,38 @@ export class ForgeComponent implements OnInit, OnDestroy {
     }
   }
 
+  private pruneManualFeats() {
+    const parsedLevel = Number(this.manualLevel);
+    if (
+      !this.manualFeats.length ||
+      this.manualLevel === null ||
+      this.manualLevel === ('' as any) ||
+      !Number.isFinite(parsedLevel) ||
+      parsedLevel < 1
+    ) {
+      return;
+    }
+    const safeLevel = Math.min(20, Math.max(1, Math.floor(parsedLevel)));
+    const validChoices = this.isManualClassChoiceValidForCurrentSelection()
+      ? [this.manualClassChoice]
+      : [];
+    this.manualFeats = pruneSelectedFeats(
+      this.manualFeats,
+      this.availableFeats,
+      this.manualRace,
+      this.manualClass,
+      safeLevel,
+      this.is2024,
+      validChoices
+    );
+  }
+
   onManualRaceChange(race?: string) {
     if (race !== undefined) this.manualRace = race;
     if (!this.is2024) {
       this.applyOriginAbilityDefaults();
     }
+    this.pruneManualFeats();
   }
 
   onManualBackgroundChange(background?: string) {
@@ -569,10 +597,14 @@ export class ForgeComponent implements OnInit, OnDestroy {
   }
 
   onManualLevelChange(newLevel?: number) {
-    if (newLevel !== undefined) {
-      this.manualLevel = Number(newLevel);
+    const rawLevel = newLevel !== undefined ? newLevel : this.manualLevel;
+    const parsedLevel = Number(rawLevel);
+    if (rawLevel === null || rawLevel === ('' as any) || !Number.isFinite(parsedLevel) || parsedLevel < 1) {
+      return;
     }
+    this.manualLevel = Math.min(20, Math.max(1, Math.floor(parsedLevel)));
     this.updateManualSubclasses();
+    this.pruneManualFeats();
     if (!isSpellcasterClass(this.manualClass, this.manualSubclass, this.manualLevel, this.is2024)) {
       this.manualSpells = [];
     } else {
@@ -604,6 +636,7 @@ export class ForgeComponent implements OnInit, OnDestroy {
     if (choice !== undefined) {
       this.manualClassChoice = choice;
     }
+    this.pruneManualFeats();
     const maxCantrips = getMaxCantrips(
       this.manualClass,
       this.manualLevel,
@@ -1009,6 +1042,12 @@ export class ForgeComponent implements OnInit, OnDestroy {
 
   createManualCharacter() {
     if (this.loading) return;
+    const parsedLevel = Number(this.manualLevel);
+    const safeLevel = Number.isFinite(parsedLevel) && parsedLevel >= 1
+      ? Math.min(20, Math.max(1, Math.floor(parsedLevel)))
+      : 1;
+    this.manualLevel = safeLevel;
+    this.pruneManualFeats();
     this.loading = true;
     this.startForgingProgress();
 
@@ -1020,7 +1059,7 @@ export class ForgeComponent implements OnInit, OnDestroy {
       name: this.manualName,
       char_class: this.manualClass,
       race: this.manualRace,
-      target_level: this.manualLevel,
+      target_level: safeLevel,
       background: this.manualBackground,
       subclass: !this.manualSubclassLocked && this.manualSubclass !== 'None' ? this.manualSubclass : null,
       alignment: this.manualAlignment,

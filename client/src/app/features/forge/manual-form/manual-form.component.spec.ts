@@ -132,6 +132,57 @@ describe('ManualFormComponent', () => {
     expect(component.canAddFeat(originFeat)).toBe(false); // limit 2 reached
   });
 
+  it('gates 2024 Epic Boons to Level 19+ and max 1 selection', () => {
+    const boonFortitude = { name: 'Boon of Fortitude', category: 'Epic Boon', prerequisites: { min_level: 19 } };
+    const boonSpeed = { name: 'Boon of Speed', category: 'Epic Boon', prerequisites: { min_level: 19 } };
+    component.availableFeats = [...component.availableFeats, boonFortitude, boonSpeed];
+    component.manualLevel = 15;
+    component.manualFeats = [];
+
+    expect(component.canAddFeat(boonFortitude)).toBe(false);
+    component.toggleFeat('Boon of Fortitude');
+    expect(component.manualFeats).not.toContain('Boon of Fortitude');
+    expect(component.featLimitWarning).toContain('Level 19');
+
+    component.manualLevel = 19;
+    expect(component.canAddFeat(boonFortitude)).toBe(true);
+    component.toggleFeat('Boon of Fortitude');
+    expect(component.manualFeats).toContain('Boon of Fortitude');
+    expect(component.featLimitWarning).toBeNull();
+
+    // 2nd Epic Boon blocked at Level 19
+    expect(component.canAddFeat(boonSpeed)).toBe(false);
+    component.toggleFeat('Boon of Speed');
+    expect(component.manualFeats).not.toContain('Boon of Speed');
+    expect(component.featLimitWarning).toContain('Epic Boon limit reached');
+
+    // Verify locked button copy for Epic Boons below Level 19 in template
+    component.manualLevel = 15;
+    component.manualFeats = [];
+    component.featTab = 'general';
+    fixture.detectChanges();
+    expect(fixture.nativeElement.textContent).toContain('Locked (Lvl 19+)');
+  });
+
+  it('grants +1 Origin Feat slot for 2024 Warlock with Lessons of the First Ones', () => {
+    component.is2024 = true;
+    component.manualRace = 'Elf';
+    component.manualClass = 'Warlock';
+    component.manualLevel = 1;
+    component.manualClassChoice = '';
+    component.manualFeats = ['Alert'];
+
+    const toughFeat = { name: 'Tough', category: 'Origin Feats' };
+    expect(component.maxOriginFeats).toBe(1);
+    expect(component.canAddFeat(toughFeat)).toBe(false);
+
+    component.manualClassChoice = 'Lessons of the First Ones';
+    expect(component.maxOriginFeats).toBe(2);
+    expect(component.canAddFeat(toughFeat)).toBe(true);
+    component.toggleFeat('Tough');
+    expect(component.manualFeats).toEqual(['Alert', 'Tough']);
+  });
+
   it('should load recommended feat suggestions up to capacity', () => {
     component.manualClass = 'Wizard';
     component.loadFeatSuggestions();

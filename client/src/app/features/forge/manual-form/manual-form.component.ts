@@ -19,8 +19,9 @@ import {
   getMaxCastableSpellLevel,
   getRecommendedFeats,
   getRecommendedSpells,
+  isEpicBoonFeatMeta,
+  isOriginFeatMeta,
   isSpellcasterClass,
-  ORIGIN_SUGGESTED_FEATS,
   getBackgroundSkills,
   getBackgroundOriginFeat,
   getRacialBonusSkillCount,
@@ -106,6 +107,35 @@ export class ManualFormComponent {
   @Output() rollStats = new EventEmitter<void>();
   @Output() create = new EventEmitter<void>();
 
+  onLevelInputChange(rawValue: unknown): void {
+    if (rawValue === null || rawValue === undefined || rawValue === '') {
+      return;
+    }
+    const parsed = Number(rawValue);
+    if (!Number.isFinite(parsed) || parsed < 1) {
+      return;
+    }
+    const clamped = Math.min(20, Math.max(1, Math.floor(parsed)));
+    if (clamped !== this.manualLevel) {
+      this.manualLevelChange.emit(clamped);
+    }
+  }
+
+  onLevelInputBlur(event: Event): void {
+    const input = event.target as HTMLInputElement | null;
+    if (!input) return;
+    const raw = input.value.trim();
+    const parsed = raw === '' ? Number.NaN : Number(raw);
+    const clamped =
+      Number.isFinite(parsed) && parsed >= 1
+        ? Math.min(20, Math.max(1, Math.floor(parsed)))
+        : this.manualLevel;
+    if (clamped !== this.manualLevel) {
+      this.manualLevelChange.emit(clamped);
+    }
+    input.value = String(clamped);
+  }
+
   // --- Skills Section ---
   readonly allSkills = ALL_DND_SKILLS;
 
@@ -183,16 +213,30 @@ export class ManualFormComponent {
   featLimitWarning: string | null = null;
 
   isOriginFeat(feat: any): boolean {
-    const name = typeof feat === 'string' ? feat : feat?.name || '';
-    const category = (feat?.category || '').toLowerCase();
-    if (category.includes('origin')) return true;
-    if (ORIGIN_SUGGESTED_FEATS.some((of) => of.toLowerCase() === name.toLowerCase())) return true;
-    return this.is2024 && feat?.prerequisites?.min_level === 0;
+    return isOriginFeatMeta(feat, this.is2024);
+  }
+
+  isEpicBoonFeat(feat: any): boolean {
+    return isEpicBoonFeatMeta(feat, this.is2024);
+  }
+
+  private get hasSelectedEpicBoon(): boolean {
+    return (this.manualFeats || []).some((name) => {
+      const f = (this.availableFeats || []).find((feat) => feat.name === name) || { name };
+      return this.isEpicBoonFeat(f);
+    });
   }
 
   canAddFeat(feat: any): boolean {
     if (!this.is2024) {
       return (this.manualFeats || []).length < this.maxOriginFeats + this.maxGeneralFeats;
+    }
+    if (this.isEpicBoonFeat(feat)) {
+      return (
+        this.manualLevel >= 19 &&
+        !this.hasSelectedEpicBoon &&
+        this.generalFeatsCount < this.maxGeneralFeats
+      );
     }
     const isOrigin = this.isOriginFeat(feat);
     if (isOrigin) {
@@ -202,7 +246,12 @@ export class ManualFormComponent {
   }
 
   get maxOriginFeats(): number {
-    return getMaxOriginFeats(this.manualRace, this.is2024 ? '2024' : '2014');
+    return getMaxOriginFeats(
+      this.manualRace,
+      this.is2024 ? '2024' : '2014',
+      this.manualClass,
+      this.manualClassChoice ? [this.manualClassChoice] : []
+    );
   }
 
   get maxGeneralFeats(): number {
@@ -274,7 +323,7 @@ export class ManualFormComponent {
         const totalCap = this.maxOriginFeats + this.maxGeneralFeats;
         if (list.length >= totalCap) {
           if (totalCap === 0) {
-            this.featLimitWarning = `In 2014 rules, only Variant Human receives a bonus feat at Level 1. Switch species to Variant Human or level up to 4.`;
+            this.featLimitWarning = `In 2014 rules, only Variant Human or Custom Lineage receives a bonus feat at Level 1. Switch race or level up to 4.`;
           } else {
             this.featLimitWarning = `Feat capacity reached (${totalCap} allowed for Level ${this.manualLevel} ${this.manualRace} ${this.manualClass}). Deselect one first.`;
           }
@@ -283,8 +332,22 @@ export class ManualFormComponent {
         list.push(name);
       } else {
         const isOrigin = this.isOriginFeat(f);
+        const isEpicBoon = this.isEpicBoonFeat(f);
 
-        if (isOrigin) {
+        if (isEpicBoon) {
+          if (this.manualLevel < 19) {
+            this.featLimitWarning = `Epic Boons unlock at Level 19. You cannot select an Epic Boon at Level ${this.manualLevel}.`;
+            return;
+          }
+          if (this.hasSelectedEpicBoon) {
+            this.featLimitWarning = `Epic Boon limit reached (1 allowed at Level 19+). Deselect your current Epic Boon first.`;
+            return;
+          }
+          if (this.generalFeatsCount >= this.maxGeneralFeats) {
+            this.featLimitWarning = `General Feat limit reached (${this.maxGeneralFeats} allowed for Level ${this.manualLevel} ${this.manualClass}). Deselect one first.`;
+            return;
+          }
+        } else if (isOrigin) {
           if (this.originFeatsCount >= this.maxOriginFeats && this.generalFeatsCount >= this.maxGeneralFeats) {
             if (this.maxOriginFeats === 0) {
               this.featLimitWarning = `Origin Feat limit reached (${this.maxOriginFeats}). General feats unlock at Level 4. Deselect an Origin Feat first.`;
