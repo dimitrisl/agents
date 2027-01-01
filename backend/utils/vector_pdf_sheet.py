@@ -523,7 +523,7 @@ def _draw_ability_box(
     c.setFillColor(INK)
     c.drawCentredString(x + w / 2, box_y + box_h - 9.5, label.upper())
     c.setFont(font_b, 15.0)
-    c.drawCentredString(x + w / 2, box_y + box_h / 2 - 2, mod)
+    c.drawCentredString(x + w / 2, box_y + box_h / 2 - 2, score)
 
     ow, oh = 28, 15
     ox = x + w / 2 - ow / 2
@@ -536,7 +536,7 @@ def _draw_ability_box(
     c.ellipse(ox + 1.5, oy + 1.5, ox + ow - 1.5, oy + oh - 1.5, stroke=1, fill=0)
     c.setFont(font_b, 8.0)
     c.setFillColor(INK)
-    c.drawCentredString(x + w / 2, oy + 4.5, score)
+    c.drawCentredString(x + w / 2, oy + 4.5, mod)
     c.restoreState()
 
 
