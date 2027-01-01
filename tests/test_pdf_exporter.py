@@ -2105,3 +2105,23 @@ def test_l15_all_classes_audit_regression_fixes(edition, monkeypatch):
     )
     assert len(built_rogue["skill_expertise"]) == 4
     assert built_rogue["tool_proficiencies"]
+
+
+def test_vector_pdf_ability_box_puts_score_above_modifier():
+    """Vector PDF ability boxes render the raw score in the main box and the modifier in the bottom oval."""
+    from unittest.mock import MagicMock
+
+    from backend.utils.vector_pdf_sheet import _draw_ability_box
+
+    mock_canvas = MagicMock()
+    _draw_ability_box(
+        mock_canvas, x=20.0, y=100.0, w=50.0, h=60.0, label="DEXTERITY", mod="+5", score="20"
+    )
+
+    drawn = [(call.args[1], call.args[2]) for call in mock_canvas.drawCentredString.call_args_list]
+    by_text = {text: y for y, text in drawn}
+    assert "DEXTERITY" in by_text
+    assert "20" in by_text
+    assert "+5" in by_text
+    # Label at top, score in main box below label, modifier in bottom oval below score
+    assert by_text["DEXTERITY"] > by_text["20"] > by_text["+5"]
